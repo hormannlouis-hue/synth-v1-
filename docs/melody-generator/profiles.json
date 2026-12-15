@@ -1,0 +1,1026 @@
+{
+ "_hinweis": "Profile des Formel-Melodie-Generators. Herkunft siehe prov. Nicht alles ist belegt.",
+ "prov": {
+  "neon": "Tempo, Skalengewichte, Akkordschleifen, Swing, Gate-Bereiche, Akzent-, Slide- und Oktavquoten, Euklid-Muster (aus Neons Analyse)",
+  "eigen": "Zellenlänge P, Umfang M, Schrittmultiplikatoren u und t, Auswahl der Euklid-k pro Profil und die Zuordnung Akkordschleife zu Skala sind eigene Übersetzung in den Generator und nicht belegt",
+  "louis": "Profil louis: Tempo, Tonart, Akkordstufen aus Louis' MIDI-Spuren GMS und GMS #3 (Projekt 1422); Rhythmus Platzhalter"
+ },
+ "scales": {
+  "Moll (natürlich)": [
+   0,
+   2,
+   3,
+   5,
+   7,
+   8,
+   10
+  ],
+  "Dur": [
+   0,
+   2,
+   4,
+   5,
+   7,
+   9,
+   11
+  ],
+  "Dorisch": [
+   0,
+   2,
+   3,
+   5,
+   7,
+   9,
+   10
+  ],
+  "Phrygisch": [
+   0,
+   1,
+   3,
+   5,
+   7,
+   8,
+   10
+  ],
+  "Harmonisch Moll": [
+   0,
+   2,
+   3,
+   5,
+   7,
+   8,
+   11
+  ],
+  "Lokrisch": [
+   0,
+   1,
+   3,
+   5,
+   6,
+   8,
+   10
+  ],
+  "Pentatonik Moll": [
+   0,
+   3,
+   5,
+   7,
+   10
+  ],
+  "Pentatonik Dur": [
+   0,
+   2,
+   4,
+   7,
+   9
+  ],
+  "Blues (Moll-Pentatonik + ♭5)": [
+   0,
+   3,
+   5,
+   6,
+   7,
+   10
+  ],
+  "Hirajoshi (Pentatonik)": [
+   0,
+   2,
+   3,
+   7,
+   8
+  ],
+  "In-Sen (Pentatonik)": [
+   0,
+   1,
+   5,
+   7,
+   10
+  ],
+  "Ägyptisch (Pentatonik)": [
+   0,
+   2,
+   5,
+   7,
+   10
+  ],
+  "Ryukyu (Pentatonik)": [
+   0,
+   4,
+   5,
+   7,
+   11
+  ],
+  "Ganzton": [
+   0,
+   2,
+   4,
+   6,
+   8,
+   10
+  ],
+  "Chromatische Zelle (0,1,3)": [
+   0,
+   1,
+   3
+  ],
+  "Chromatische Zelle (0,1,6)": [
+   0,
+   1,
+   6
+  ]
+ },
+ "profiles": {
+  "louis": {
+   "name": "Louis 1422 (aus deinem Projekt)",
+   "info": "140 BPM, Fis dorisch (die Dorisch-Wahl stützt sich nur auf ein einziges Dis). Bass folgt deiner GMS-Spur (2 Takte pro Ton), die Melodie sitzt auf deiner 8-Takt-Linie aus GMS #3. Der Rhythmus ist noch ein Platzhalter, deine Drums habe ich noch nicht gelesen.",
+   "conf": "Quelle: dein Projekt 1422",
+   "loop": 8,
+   "bpm": [
+    140,
+    140
+   ],
+   "roots": [
+    6
+   ],
+   "scales": [
+    [
+     "Dorisch",
+     1
+    ]
+   ],
+   "chords": [
+    [
+     0,
+     2,
+     -2,
+     0,
+     -1,
+     0,
+     4,
+     6
+    ]
+   ],
+   "bassLine": [
+    4,
+    4,
+    3,
+    3,
+    2,
+    2,
+    7,
+    7
+   ],
+   "rhy": {
+    "kList": [
+     5,
+     6,
+     7,
+     9
+    ],
+    "rot": [
+     0,
+     3
+    ]
+   },
+   "swing": [
+    50,
+    50
+   ],
+   "gate": [
+    0.35,
+    0.6
+   ],
+   "mel": {
+    "P": [
+     16,
+     8,
+     12
+    ],
+    "M": [
+     4,
+     7
+    ],
+    "u": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      2
+     ]
+    ],
+    "t": [
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "accM": [
+     4
+    ],
+    "slM": [
+     0
+    ],
+    "octM": [
+     0
+    ],
+    "lp": false
+   },
+   "bass": "drone",
+   "stab": null,
+   "hat": true,
+   "kick": true,
+   "fx": {
+    "hall": 0.25,
+    "dist": 0.1,
+    "echo": 0.25
+   }
+  },
+  "peak": {
+   "name": "Techno: Peak-Time / Driving",
+   "info": "130 bis 140 BPM, Moll mit Phrygisch, Drone auf dem Grundton, selten i nach bII. Kurze Zellen über Euklid-Rhythmus E(5,16) oder E(7,16), Offbeat-Bass und Offbeat-Hats.",
+   "conf": "Tempo und Moll-Anteil belegt, Skalenmix und Patterns Konsens in der Praxis",
+   "loop": 4,
+   "bpm": [
+    130,
+    140
+   ],
+   "roots": [
+    0,
+    5,
+    7,
+    9
+   ],
+   "scales": [
+    [
+     "Phrygisch",
+     0.45
+    ],
+    [
+     "Moll (natürlich)",
+     0.35
+    ],
+    [
+     "Pentatonik Moll",
+     0.2
+    ]
+   ],
+   "chords": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    {
+     "c": [
+      0,
+      0,
+      1,
+      1
+     ],
+     "sc": [
+      "Phrygisch"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      5,
+      5
+     ],
+     "sc": [
+      "Phrygisch",
+      "Moll (natürlich)"
+     ]
+    }
+   ],
+   "rhy": {
+    "kList": [
+     5,
+     7
+    ],
+    "rot": {
+     "5": [
+      1,
+      3
+     ],
+     "7": [
+      0,
+      3
+     ]
+    }
+   },
+   "swing": [
+    50,
+    53
+   ],
+   "gate": [
+    0.25,
+    0.55
+   ],
+   "mel": {
+    "P": [
+     4,
+     6,
+     8
+    ],
+    "M": [
+     3,
+     6
+    ],
+    "u": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      1
+     ]
+    ],
+    "t": [
+     [
+      0,
+      1
+     ]
+    ],
+    "accM": [
+     4,
+     5
+    ],
+    "slM": [
+     0
+    ],
+    "octM": [
+     0
+    ],
+    "lp": false
+   },
+   "bass": "offbeat",
+   "stab": null,
+   "hat": true,
+   "kick": true,
+   "fx": {
+    "hall": 0.15,
+    "dist": 0.1,
+    "echo": 0.2
+   }
+  },
+  "melodic": {
+   "name": "Techno: Melodic / Progressive",
+   "info": "120 bis 126 BPM, Äolisch vor Dorisch, 2 Takte pro Akkord, Schleifen wie i–VI–III–VII. Luftige Arps mit 3/16-Echo, Stabs auf Offbeat-Schritten 6 und 14.",
+   "conf": "Moll-Anteil und Stimmführung belegt, Akkordschleifen Konsens in der Praxis",
+   "loop": 8,
+   "bpm": [
+    120,
+    126
+   ],
+   "roots": [
+    9,
+    5,
+    2,
+    0
+   ],
+   "scales": [
+    [
+     "Moll (natürlich)",
+     0.6
+    ],
+    [
+     "Dorisch",
+     0.25
+    ],
+    [
+     "Harmonisch Moll",
+     0.15
+    ]
+   ],
+   "chords": [
+    {
+     "c": [
+      0,
+      0,
+      5,
+      5,
+      2,
+      2,
+      6,
+      6
+     ],
+     "sc": [
+      "Moll (natürlich)"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      2,
+      2,
+      6,
+      6,
+      5,
+      5
+     ],
+     "sc": [
+      "Moll (natürlich)"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      6,
+      6,
+      5,
+      5,
+      6,
+      6
+     ],
+     "sc": [
+      "Moll (natürlich)"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      3,
+      3,
+      5,
+      5,
+      4,
+      4
+     ],
+     "sc": [
+      "Moll (natürlich)"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      3,
+      3,
+      0,
+      0,
+      6,
+      6
+     ],
+     "sc": [
+      "Dorisch"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      6,
+      6,
+      3,
+      3,
+      0,
+      0
+     ],
+     "sc": [
+      "Dorisch"
+     ]
+    },
+    {
+     "c": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "sc": [
+      "Harmonisch Moll"
+     ]
+    }
+   ],
+   "rhy": {
+    "kList": [
+     3,
+     4,
+     5,
+     6
+    ],
+    "rot": [
+     0,
+     3
+    ]
+   },
+   "swing": [
+    52,
+    56
+   ],
+   "gate": [
+    0.35,
+    0.65
+   ],
+   "mel": {
+    "P": [
+     16,
+     12,
+     8
+    ],
+    "M": [
+     5,
+     8
+    ],
+    "u": [
+     [
+      1,
+      5
+     ],
+     [
+      2,
+      2
+     ]
+    ],
+    "t": [
+     [
+      0,
+      2
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "accM": [
+     4,
+     6
+    ],
+    "slM": [
+     0
+    ],
+    "octM": [
+     0
+    ],
+    "lp": false
+   },
+   "bass": "long",
+   "stab": {
+    "steps": [
+     6,
+     14
+    ],
+    "voicing": "lead"
+   },
+   "hat": true,
+   "kick": true,
+   "fx": {
+    "hall": 0.35,
+    "dist": 0,
+    "echo": 0.35
+   }
+  },
+  "acid": {
+   "name": "Techno: Acid (TB-303)",
+   "info": "135 bis 148 BPM, Moll-Pentatonik und Phrygisch, eine Stimme. Muster mit 16, 15, 13, 12 oder 7 Schritten gegen die Kick, dazu Akzente, Slides und Oktavsprünge.",
+   "conf": "Schaltkreis belegt, Quoten für Akzent und Slide Konsens in der Praxis",
+   "loop": 4,
+   "bpm": [
+    135,
+    148
+   ],
+   "roots": [
+    9,
+    4,
+    2,
+    7,
+    0,
+    6
+   ],
+   "scales": [
+    [
+     "Pentatonik Moll",
+     0.4
+    ],
+    [
+     "Phrygisch",
+     0.35
+    ],
+    [
+     "Moll (natürlich)",
+     0.25
+    ]
+   ],
+   "chords": [
+    [
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "rhy": {
+    "kList": [
+     11,
+     12,
+     13,
+     14
+    ],
+    "rot": [
+     0,
+     0
+    ]
+   },
+   "swing": [
+    50,
+    52
+   ],
+   "gate": [
+    0.3,
+    0.55
+   ],
+   "mel": {
+    "P": [
+     16,
+     15,
+     13,
+     12,
+     7
+    ],
+    "M": [
+     4,
+     7
+    ],
+    "u": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      1
+     ]
+    ],
+    "t": [
+     [
+      0,
+      2
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "accM": [
+     4,
+     5,
+     8
+    ],
+    "slM": [
+     5,
+     7,
+     8
+    ],
+    "octM": [
+     6,
+     7,
+     9
+    ],
+    "lp": true
+   },
+   "bass": "drone",
+   "stab": null,
+   "hat": false,
+   "kick": true,
+   "fx": {
+    "hall": 0.1,
+    "dist": 0.35,
+    "echo": 0.2
+   }
+  },
+  "detroit": {
+   "name": "Techno: Detroit",
+   "info": "124 bis 134 BPM, Dorisch und Äolisch. Ein festes m7-Paket wird parallel über 2 bis 4 Stufen verschoben (Parallel-Planing), Stabs als 3+3+2, leichter Swing.",
+   "conf": "Synkopierung belegt, Planing-Charakter Konsens in der Praxis, ungeprüft im Blindtest",
+   "loop": 4,
+   "bpm": [
+    124,
+    134
+   ],
+   "roots": [
+    0,
+    11
+   ],
+   "scales": [
+    [
+     "Dorisch",
+     0.4
+    ],
+    [
+     "Moll (natürlich)",
+     0.35
+    ],
+    [
+     "Pentatonik Moll",
+     0.25
+    ]
+   ],
+   "chords": [
+    [
+     0,
+     0,
+     2,
+     3
+    ],
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     3,
+     2
+    ],
+    [
+     0,
+     0,
+     2,
+     2
+    ]
+   ],
+   "rhy": {
+    "kList": [
+     7,
+     8,
+     9
+    ],
+    "rot": [
+     0,
+     3
+    ]
+   },
+   "swing": [
+    52,
+    56
+   ],
+   "gate": [
+    0.2,
+    0.45
+   ],
+   "mel": {
+    "P": [
+     8,
+     12,
+     16
+    ],
+    "M": [
+     4,
+     7
+    ],
+    "u": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      2
+     ]
+    ],
+    "t": [
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "accM": [
+     4
+    ],
+    "slM": [
+     0
+    ],
+    "octM": [
+     0
+    ],
+    "lp": false
+   },
+   "bass": "long",
+   "stab": {
+    "steps": [
+     0,
+     3,
+     6,
+     8,
+     11,
+     14
+    ],
+    "voicing": "plane",
+    "ints": [
+     0,
+     3,
+     7,
+     10
+    ]
+   },
+   "hat": true,
+   "kick": true,
+   "fx": {
+    "hall": 0.25,
+    "dist": 0,
+    "echo": 0.3
+   }
+  },
+  "hard": {
+   "name": "Techno: Hard / Industrial",
+   "info": "140 bis 155 BPM, Phrygisch, Lokrisch oder Zellen aus 3 Halbtönen. Drone, 1 bis 3 Töne Umfang, strikt gerade, starke Verzerrung, kurze Gates.",
+   "conf": "Dunkler Valenzpol belegt, Details Konsens in der Praxis",
+   "loop": 4,
+   "bpm": [
+    140,
+    155
+   ],
+   "roots": [
+    0,
+    5,
+    7,
+    9,
+    2
+   ],
+   "scales": [
+    [
+     "Phrygisch",
+     0.5
+    ],
+    [
+     "Lokrisch",
+     0.25
+    ],
+    [
+     "Chromatische Zelle (0,1,3)",
+     0.15
+    ],
+    [
+     "Chromatische Zelle (0,1,6)",
+     0.1
+    ]
+   ],
+   "chords": [
+    [
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     0,
+     1,
+     0
+    ]
+   ],
+   "rhy": {
+    "kList": [
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "rot": [
+     0,
+     0
+    ]
+   },
+   "swing": [
+    50,
+    50
+   ],
+   "gate": [
+    0.2,
+    0.4
+   ],
+   "mel": {
+    "P": [
+     2,
+     3,
+     4
+    ],
+    "M": [
+     2,
+     4
+    ],
+    "u": [
+     [
+      1,
+      4
+     ],
+     [
+      2,
+      1
+     ]
+    ],
+    "t": [
+     [
+      0,
+      1
+     ]
+    ],
+    "accM": [
+     4
+    ],
+    "slM": [
+     0
+    ],
+    "octM": [
+     0
+    ],
+    "lp": false
+   },
+   "bass": "drone",
+   "stab": null,
+   "hat": false,
+   "kick": true,
+   "fx": {
+    "hall": 0.2,
+    "dist": 0.65,
+    "echo": 0.1
+   }
+  },
+  "frei": {
+   "name": "Frei (wie bisher)",
+   "legacy": true,
+   "info": "Der erste Prototyp: Modulo-Rhythmus und freie Zahlenfolge, ohne Genre-Regeln. Alte Codes funktionieren hier weiter.",
+   "conf": "eigener Entwurf",
+   "loop": 4,
+   "bpm": [
+    104,
+    104
+   ],
+   "roots": [
+    9
+   ],
+   "scales": [
+    [
+     "Moll (natürlich)",
+     1
+    ]
+   ],
+   "swing": [
+    50,
+    50
+   ],
+   "gate": [
+    0.9,
+    0.9
+   ],
+   "bass": "long",
+   "stab": null,
+   "hat": false,
+   "kick": true,
+   "fx": {
+    "hall": 0.25,
+    "dist": 0,
+    "echo": 0.25
+   }
+  }
+ },
+ "order": [
+  "louis",
+  "peak",
+  "melodic",
+  "acid",
+  "detroit",
+  "hard",
+  "frei"
+ ]
+}
