@@ -220,6 +220,10 @@
       1
      ]
     ],
+    "longM": [
+     4,
+     5
+    ],
     "accM": [
      4
     ],
@@ -231,6 +235,7 @@
     ],
     "lp": false
    },
+   "hold": 0.5,
    "bass": "drone",
    "stab": null,
    "hat": true,
@@ -357,6 +362,10 @@
       1
      ]
     ],
+    "longM": [
+     6,
+     8
+    ],
     "accM": [
      4,
      5
@@ -369,6 +378,7 @@
     ],
     "lp": false
    },
+   "hold": 0.15,
    "bass": "offbeat",
    "stab": null,
    "hat": true,
@@ -565,6 +575,10 @@
       1
      ]
     ],
+    "longM": [
+     3,
+     4
+    ],
     "accM": [
      4,
      6
@@ -577,6 +591,7 @@
     ],
     "lp": false
    },
+   "hold": 0.45,
    "bass": "long",
    "stab": {
     "steps": [
@@ -688,6 +703,10 @@
       1
      ]
     ],
+    "longM": [
+     0,
+     8
+    ],
     "accM": [
      4,
      5,
@@ -705,6 +724,7 @@
     ],
     "lp": true
    },
+   "hold": 0.2,
    "bass": "drone",
    "stab": null,
    "hat": false,
@@ -817,6 +837,10 @@
       1
      ]
     ],
+    "longM": [
+     6,
+     8
+    ],
     "accM": [
      4
     ],
@@ -828,6 +852,7 @@
     ],
     "lp": false
    },
+   "hold": 0.1,
    "bass": "long",
    "stab": {
     "steps": [
@@ -955,6 +980,9 @@
       1
      ]
     ],
+    "longM": [
+     0
+    ],
     "accM": [
      4
     ],
@@ -966,6 +994,7 @@
     ],
     "lp": false
    },
+   "hold": 0,
    "bass": "drone",
    "stab": null,
    "hat": false,
@@ -1003,6 +1032,7 @@
     0.9,
     0.9
    ],
+   "hold": 0,
    "bass": "long",
    "stab": null,
    "hat": false,
