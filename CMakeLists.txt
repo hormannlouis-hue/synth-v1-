@@ -45,11 +45,18 @@ juce_add_plugin(WTSynth
     COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
     ${WTSYNTH_VST3_COPY_ARGS})
 
+# Embedded UI assets: @2x images from docs/ui-assets and the handwriting font (OFL, see Assets/fonts/OFL.txt).
+juce_add_binary_data(WTSynthAssets SOURCES
+    docs/ui-assets/bg@2x.jpg docs/ui-assets/grain@2x.png docs/ui-assets/knob@2x.png docs/ui-assets/pebble@2x.png
+    docs/ui-assets/track_l@2x.png docs/ui-assets/track_s@2x.png docs/ui-assets/bud@2x.png docs/ui-assets/flower@2x.png
+    Assets/fonts/PatrickHand-Regular.ttf)
+
 set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp)
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
     ${WTSYNTH_DSP_SOURCES})
 target_include_directories(WTSynth PRIVATE Source)
 target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
@@ -59,6 +66,7 @@ target_link_libraries(WTSynth
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_basics
+        WTSynthAssets
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)

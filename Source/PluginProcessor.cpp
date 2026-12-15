@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "Presets.h"
+#include "PluginEditor.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
@@ -100,12 +101,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
 juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
 {
-    // MVP: JUCE's generic editor directly (sliders/combos with proper begin/endChangeGesture).
-    auto* ed = new juce::GenericAudioProcessorEditor (*this);
-    ed->setResizable (true, true);
-    ed->setResizeLimits (360, 240, 900, 1600);
-    ed->setSize (520, juce::jmin (ed->getHeight(), 720));
-    return ed;
+    return new WTSynthEditor (*this);
 }
 
 double WTSynthProcessor::getTailLengthSeconds() const

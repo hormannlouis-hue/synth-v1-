@@ -1,6 +1,9 @@
 // Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
 #include "PluginProcessor.h"
 #include "Presets.h"
+#include "PluginEditor.h"
+#include <set>
+#include <cstdlib>
 #include <cstdio>
 #include <vector>
 
@@ -81,13 +84,32 @@ int main()
         check (integral, "filter_mode raw value is always integral over 1001 automation values (cast is safe)");
     }
     {
+        // Own GUI (pencil style): a single editor, logical size 960x600, renders non-trivially at several scales.
         WTSynthProcessor p;
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-        const bool direct = dynamic_cast<juce::GenericAudioProcessorEditor*> (ed.get()) != nullptr;
+        const bool own = dynamic_cast<WTSynthEditor*> (ed.get()) != nullptr;
         int nested = 0;
         for (auto* c : ed->getChildren()) if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr) ++nested;
-        char s[96]; std::snprintf (s, sizeof s, "editor is a single GenericAudioProcessorEditor (direct=%d, nested editors=%d)", direct ? 1 : 0, nested);
-        check (direct && nested == 0, s);
+        char s[128]; std::snprintf (s, sizeof s, "editor is a single WTSynthEditor %dx%d (own=%d, nested editors=%d)", ed->getWidth(), ed->getHeight(), own ? 1 : 0, nested);
+        check (own && nested == 0 && ed->getWidth() == 960 && ed->getHeight() == 600, s);
+
+        const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
+        bool allOk = true;
+        for (int w : { 960, 640, 1920 })
+        {
+            ed->setSize (w, w * 5 / 8);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            int colours = 0; std::set<juce::uint32> seen;
+            for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) seen.insert (img.getPixelAt (x, y).getARGB() >> 3);
+            colours = (int) seen.size();
+            allOk &= img.getWidth() == w && colours > 200;
+            if (dir != nullptr)
+            {
+                juce::File f (juce::String (dir) + "/editor_" + juce::String (w) + ".png");
+                f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+        check (allOk, "editor renders at 640/960/1920 px width (not blank: > 200 distinct colours)");
     }
 
     std::puts ("start presets as host programs");

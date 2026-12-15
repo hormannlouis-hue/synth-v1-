@@ -1,0 +1,25 @@
+#pragma once
+#include "PluginProcessor.h"
+
+// Own GUI in the hand-drawn "pencil sea" style (assets in docs/ui-assets, embedded as binary data).
+// Logical size 960x600 (8:5); the window scales with a fixed aspect ratio.
+class WTSynthEditor final : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit WTSynthEditor (WTSynthProcessor&);
+    ~WTSynthEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    static constexpr int kLogicalW = 960, kLogicalH = 600;
+
+private:
+    void timerCallback() override;
+
+    struct Content;
+    std::unique_ptr<Content> content;
+    juce::ComponentBoundsConstrainer constrainer;
+    juce::Image grainTile;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthEditor)
+};
