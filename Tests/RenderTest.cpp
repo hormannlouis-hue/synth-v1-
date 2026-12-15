@@ -5,6 +5,7 @@
 #include "Adsr.h"
 #include <algorithm>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace
@@ -358,6 +359,41 @@ int main()
         }
         check (wts::SynthEngine::softClip (std::nanf ("")) == 0.0f && wts::SynthEngine::softClip (INFINITY) == 0.0f
                && wts::SynthEngine::softClip (-INFINITY) == 0.0f, "softClip(NaN/+-inf) returns 0, never passes NaN on");
+    }
+
+    std::puts ("same-key retrigger velocity + stealing salvo");
+    {
+        wts::Params vp; vp.wtPos = 0.0f; vp.cutoffHz = 20000.0f; vp.resonance = 0.0f; vp.filterEnvOct = 0.0f;
+        vp.amp = { 0.002f, 0.1f, 1.0f, 0.2f };
+        const double period = sr / 55.0;                       // note 33, sine
+        const int t1 = (int) std::lround (period * 5.0 + period * 0.25);   // retrigger exactly at a sine peak
+        const int t2 = (int) std::lround (period * 8.0 + period * 0.25);
+        struct Case { juce::uint8 v0, v1; const char* name; };
+        for (Case c : { Case { 127, 13, "vel 1.0 -> 0.1" }, Case { 25, 127, "vel 0.2 -> 1.0" } })
+        {
+            Rig r (vp, sr);
+            r.block (t2 + 2000, { { 0, { 0x90, 33, c.v0 } }, { t1, { 0x90, 33, c.v1 } } });
+            // natural slope of the sine at the LOUDER of the two velocities (before / well after the retrigger)
+            float steady = 0;
+            for (int i = t1 - 1500; i < t1 - 5; ++i)   steady = juce::jmax (steady, std::abs (r.out[(size_t) i] - r.out[(size_t) i - 1]));
+            for (int i = t1 + 1200; i < t2 + 1900; ++i) steady = juce::jmax (steady, std::abs (r.out[(size_t) i] - r.out[(size_t) i - 1]));
+            float jump = 0;   for (int i = t1 - 3; i < t1 + 600; ++i)  jump   = juce::jmax (jump,   std::abs (r.out[(size_t) i] - r.out[(size_t) i - 1]));
+            char m[160]; std::snprintf (m, sizeof m, "same-key retrigger %s has no 1-sample jump (max step %.5f vs steady %.5f)", c.name, jump, steady);
+            check (jump < 4.0f * steady, m);
+        }
+
+        // 8 held notes, then a salvo of 12 note-ons in the same instant: the LAST 8 must sound.
+        wts::Params sp = vp;
+        Rig r (sp, sr);
+        std::vector<Ev> ev;
+        for (int i = 0; i < 8; ++i) ev.push_back ({ i, { 0x90, (juce::uint8) (40 + i), 100 } });
+        r.block (4000, ev); ev.clear();
+        for (int i = 0; i < 12; ++i) ev.push_back ({ 10 + i, { 0x90, (juce::uint8) (60 + i), 100 } });
+        r.block (4000, ev); r.run (8000);
+        std::string got, want;
+        for (int n = 60; n < 72; ++n) if (r.e.isNoteSounding (n)) got += std::to_string (n) + " ";
+        for (int n = 64; n < 72; ++n) want += std::to_string (n) + " ";
+        check (got == want && r.e.activeVoices() == 8, ("salvo of 12 notes keeps the last 8 (sounding: " + got + "| want: " + want + ")").c_str());
     }
 
     std::puts ("wavetable sanity");

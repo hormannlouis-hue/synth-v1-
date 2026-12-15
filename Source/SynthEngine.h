@@ -38,6 +38,9 @@ public:
         return x < 0.0f ? -y : y;
     }
 
+    // Read-only introspection for tests: is `note` currently sounding (not merely queued behind a steal)?
+    bool isNoteSounding (int note) const noexcept { for (auto& v : voices) if (v.active && ! v.pending && v.note == note) return true; return false; }
+
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept
@@ -45,6 +48,7 @@ public:
         sr = sampleRate;
         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
+        velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         reset();
     }
 
@@ -94,7 +98,7 @@ private:
         double phase = 0.0;
         bool   active = false, gate = false, pending = false, sustained = false, pendingSustained = false;
         int    note = -1, pendingNote = -1;
-        float  velocity = 0.0f, pendingVel = 0.0f;
+        float  velocity = 0.0f, velSmooth = 0.0f, pendingVel = 0.0f;
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Svf    filter;
@@ -113,7 +117,7 @@ private:
     {
         v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
-        if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); }
+        if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -125,6 +129,7 @@ private:
     {
         v.phase = 0.0; v.filter.reset(); v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
+        v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
     }
 
@@ -147,6 +152,7 @@ private:
                 if (victim == nullptr || v.age < victim->age) victim = &v;
 
         victim->pendingNote = note; victim->pendingVel = vel; victim->pendingSustained = false;
+        victim->age = ++ageCounter;                               // newest request: the next salvo note takes another slot
         if (! victim->pending)
         {
             victim->pending = true; victim->gate = false;
@@ -282,7 +288,8 @@ private:
                 level = wavetables.levelForIncrement (inc);
             }
             const float osc = wavetables.readMorph (v.phase, wt, level);
-            dst[i] += v.filter.template process<M> (osc) * (amp * v.velocity * kVoiceGain);   // OSC -> FILTER -> VCA
+            v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
+            dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain);   // OSC -> FILTER -> VCA
             v.phase += inc; if (v.phase >= 1.0) v.phase -= 1.0;
         }
     }
@@ -295,7 +302,7 @@ private:
     bool sustainPedal = false;
     double sr = 44100.0;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f,
-          cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f;
+          cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f, velCoef = 0.009f;
     int countdown = 0;
 };
 }
