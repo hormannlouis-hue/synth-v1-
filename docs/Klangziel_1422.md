@@ -24,6 +24,16 @@ Die Klangfamilie ist: fette Sägezahn-Bässe mit Tiefpassfilter, hörbarer Verze
 
 GMS4 hält ein einzelnes C als Dauerton. Das liegt außerhalb von Fis-Moll und ist Absicht (Louis, 15.12.2026). Der Generator und die Tests dürfen das nicht als Fehler behandeln: ein Dauerton darf außerhalb der Tonleiter liegen.
 
+## Messwerte der Referenz-Beats (15.12.2026)
+
+Gemessen an den fertigen Mixen, also mit Kick und Drums. Das sind keine Werte des Synths allein und keine Zielwerte, die der Synth erreichen muss. Sie zeigen nur die Umgebung, in der er klingen soll.
+
+1422 beat 140: -13,3 LUFS, Lautheitsumfang 1,6 LU, Spitze 0,70, Spektralschwerpunkt 254 Hz. Energie: 47 % Sub (20 bis 60 Hz), 27 % Bass (60 bis 120 Hz), 11 % Tiefmitten (120 bis 250 Hz), 13 % Mitten (250 Hz bis 2 kHz), 2 % Höhen (2 bis 8 kHz).
+
+1421 car beat: -11,1 LUFS, Lautheitsumfang 10,7 LU, Spitze 1,00, Spektralschwerpunkt 129 Hz. Energie: 81 % Sub, 13 % Bass, 3 % Tiefmitten, 3 % Mitten, 1 % Höhen.
+
+Stärkster Peak unter 200 Hz in beiden Beats bei etwa 54 Hz, vermutlich die Kick. Folge für den Synth: zuerst Sub und Bass bis etwa 120 Hz sauber prüfen, Obertöne danach.
+
 ## Offen
 
 GMS #3 und GMS #4: Fenster nicht gelesen, nur die Muster (Noten) liegen als MIDI vor.
