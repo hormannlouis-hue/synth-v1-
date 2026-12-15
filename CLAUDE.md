@@ -46,3 +46,9 @@ Primärquelle geprüft. Alles ohne Marke ist im Code, in Tests oder in der CI be
 - **Regel:** Keine weiteren Klangänderungen ohne Freigabe von Louis.
 
 - **Geplant, noch nicht bauen: Würfel (Zufalls-Patch).** Bedingung: erst nach Gehör in FL und wenn pro Regler sichere Bereiche bekannt sind (insbesondere Resonanz und Pegel, Entscheidung 5b). Dann nur innerhalb dieser Bereiche würfeln, mit Pegelbegrenzung. Der Melodie-Würfel ist etwas anderes und gehört zum Melodie-Generator (`docs/melody-generator/INTEGRATION.md`, später portiert; Datei liegt nicht im Repo).
+
+## 6. Stufe 1: Start-Presets (Quelle: `docs/Klangziel_1422.md`)
+- **Gebaut:** 3 Host-Programme in `Source/Presets.h` (Fat Saw Bass, Echo Bass, Sub 808), nur Parameterwerte. Neuer Parameter `drive` (14. Parameter, 0 = bypass, sonst `tanh`-Sättigung der Stimmensumme, Raster-geglättet, blockgrößen-unabhängig getestet). Oszillator und Filterkern unverändert.
+- **Nur gemessen:** Energieverteilung bei Note 33 (Sub 62/81/95 %), Pegel in [−1,1]. **Ungehört.** Die Werte sind Vorschläge aus der Beschreibung, nicht aus gemessenen Reglerwerten (die fehlen im Klangziel).
+- **Offen:** Echo (Tempo-Sync-Delay, Preset „Echo Bass" klingt ohne Echo), Unisono/Verstimmung und Sub-Oszillator (im Klangziel genannt), LFO mit Tempo-Sync, Tonhöhen-Glide (Slide). Überlappende Noten laufen polyphon korrekt (Test), aber ohne Gleiten.
+

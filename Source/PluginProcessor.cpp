@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Presets.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
@@ -18,6 +19,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.2f));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flt_env_amt", 1 }, "Filter Env Amount",
                 NormalisableRange<float> (-7.0f, 7.0f, 0.01f), 3.0f, AudioParameterFloatAttributes().withLabel ("oct")));
+
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "Drive",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
 
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
@@ -43,6 +47,7 @@ WTSynthProcessor::WTSynthProcessor()
     pCutoff = apvts.getRawParameterValue ("cutoff");
     pRes    = apvts.getRawParameterValue ("resonance");
     pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
+    pDrive  = apvts.getRawParameterValue ("drive");
     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
     for (int i = 0; i < 4; ++i)
     {
@@ -65,6 +70,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.cutoffHz     = pCutoff->load();
     p.resonance    = pRes->load();
     p.filterEnvOct = pEnvAmt->load();
+    p.drive        = pDrive->load();
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
     return p;
@@ -106,6 +112,37 @@ double WTSynthProcessor::getTailLengthSeconds() const
 {
     // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
     return (double) pAmp[3]->load() * 1.7 + 0.5;
+}
+
+int WTSynthProcessor::getNumPrograms() { return wts::kNumPresets; }
+
+const juce::String WTSynthProcessor::getProgramName (int i)
+{
+    return i >= 0 && i < wts::kNumPresets ? juce::String (wts::kPresets[i].name) : juce::String();
+}
+
+void WTSynthProcessor::setCurrentProgram (int i)
+{
+    if (i < 0 || i >= wts::kNumPresets) return;
+    currentProgram = i;
+    const auto& p = wts::kPresets[i];
+    auto set = [this] (const char* id, float v)
+    {
+        if (auto* prm = apvts.getParameter (id))
+        {
+            prm->beginChangeGesture();                                   // host sees one clean gesture per parameter
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            prm->endChangeGesture();
+        }
+    };
+    set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
+    set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
+    const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+    for (int k = 0; k < 4; ++k)
+    {
+        set ((juce::String ("amp") + sfx[k]).toRawUTF8(), p.amp[k]);
+        set ((juce::String ("flt") + sfx[k]).toRawUTF8(), p.flt[k]);
+    }
 }
 
 void WTSynthProcessor::reset()

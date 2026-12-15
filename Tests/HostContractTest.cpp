@@ -1,5 +1,6 @@
 // Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
 #include "PluginProcessor.h"
+#include "Presets.h"
 #include <cstdio>
 #include <vector>
 
@@ -87,6 +88,28 @@ int main()
         for (auto* c : ed->getChildren()) if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr) ++nested;
         char s[96]; std::snprintf (s, sizeof s, "editor is a single GenericAudioProcessorEditor (direct=%d, nested editors=%d)", direct ? 1 : 0, nested);
         check (direct && nested == 0, s);
+    }
+
+    std::puts ("start presets as host programs");
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        check (p.getNumPrograms() == 3 && p.getProgramName (0).isNotEmpty() && p.getProgramName (2).isNotEmpty(), "3 programs with names");
+        bool ok = true;
+        for (int i = 0; i < p.getNumPrograms(); ++i)
+        {
+            p.setCurrentProgram (i);
+            ok &= p.getCurrentProgram() == i;
+            ok &= std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - wts::kPresets[i].cutoff) < 0.5f;
+            ok &= std::abs (p.apvts.getRawParameterValue ("drive")->load() - wts::kPresets[i].drive) < 1e-3f;
+            ok &= std::abs (p.apvts.getRawParameterValue ("amp_d")->load() - wts::kPresets[i].amp[1]) < 1e-2f;
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            const juce::uint8 on[3] = { 0x90, 36, 110 }; m.addEvent (on, 3, 0);
+            float pk = 0;
+            for (int k = 0; k < 40; ++k) { p.processBlock (b, m); m.clear(); for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) { const float v = b.getSample (c, n); ok &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v)); } }
+            ok &= pk > 0.001f && pk <= 1.0f;
+            const juce::uint8 off[3] = { 0x80, 36, 0 }; m.addEvent (off, 3, 0); p.processBlock (b, m); p.reset();
+        }
+        check (ok, "each program applies its values and renders finite audio in [-1,1]");
     }
 
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);

@@ -3,6 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
 #include "Adsr.h"
+#include "Presets.h"
 #include <algorithm>
 #include <random>
 #include <string>
@@ -580,6 +581,88 @@ int main()
         char m[128]; std::snprintf (m, sizeof m, "note %d: tick-rate sidebands (n * 2756 Hz +- f0) %.1f dB below the peak (< -60)", cfg.note, -db);
         check (db < -60.0, m);
       }
+    }
+
+    std::puts ("drive stage and start presets (stage 1)");
+    {
+        // drive 0 is bypassed; drive > 0 adds harmonics to a sine, stays finite/bounded and is block-size independent.
+        auto thd = [&] (float drive)
+        {
+            wts::Params dp; dp.wtPos = 0.0f; dp.cutoffHz = 20000.0f; dp.filterEnvOct = 0.0f; dp.resonance = 0.0f; dp.drive = drive;
+            dp.amp = { 0.001f, 0.1f, 1.0f, 0.1f };
+            const int N = 16384;
+            const auto o = render ({ { 0, { 0x90, 57, 127 } } }, N + 8192, 44100.0, dp, [] { return 480; });
+            std::vector<float> d ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            for (int i = 0; i < N; ++i) d[(size_t) i] = o[(size_t) (8192 + i)];
+            w.multiplyWithWindowingTable (d.data(), (size_t) N);
+            juce::dsp::FFT fft (14); fft.performFrequencyOnlyForwardTransform (d.data());
+            const double binHz = 44100.0 / N, f0 = 220.0;
+            double fund = 0, harm = 0;
+            for (int j = 1; j < N / 2; ++j)
+            {
+                const double f = j * binHz, e = (double) d[(size_t) j] * d[(size_t) j];
+                if (std::abs (f - f0) < 4 * binHz) fund += e;
+                else for (int k = 2; k <= 9; ++k) if (std::abs (f - k * f0) < 4 * binHz) harm += e;
+            }
+            return 10.0 * std::log10 (harm / fund + 1e-30);
+        };
+        const double t0 = thd (0.0f), t3 = thd (0.3f), t8 = thd (0.8f);
+        char m[160]; std::snprintf (m, sizeof m, "drive adds harmonics monotonically (harmonics vs fundamental: 0 -> %.1f dB, 0.3 -> %.1f dB, 0.8 -> %.1f dB)", t0, t3, t8);
+        check (t0 < -60.0 && t3 > t0 + 20.0 && t8 > t3, m);
+
+        wts::Params dp; dp.drive = 0.8f; dp.wtPos = 0.667f;
+        const std::vector<Ev> dev { { 0, { 0x90, 40, 127 } }, { 3000, { 0x90, 47, 120 } }, { 9000, { 0x80, 40, 0 } } };
+        const auto ref = render (dev, 14000, 44100.0, dp, [] { return 480; });
+        bool same = true;
+        for (int bs : { 1, 17, 64, 1000 }) { const auto o = render (dev, 14000, 44100.0, dp, [bs] { return bs; }); same &= (o == ref); }
+        check (same && allFinite (ref), "drive stream identical at block sizes 1/17/64/1000 and finite");
+    }
+    {
+        // Start presets: finite, bounded, and where their energy sits (Klangziel: Sub/Bass bis ~120 Hz zuerst pruefen).
+        const int N = 32768;
+        for (int pi = 0; pi < wts::kNumPresets; ++pi)
+        {
+            const auto& pr = wts::kPresets[pi];
+            wts::Params pp; pp.wtPos = pr.wtPos; pp.filterMode = (int) pr.mode; pp.cutoffHz = pr.cutoff; pp.resonance = pr.res;
+            pp.filterEnvOct = pr.envAmt; pp.drive = pr.drive;
+            pp.amp = { pr.amp[0], pr.amp[1], pr.amp[2], pr.amp[3] }; pp.flt = { pr.flt[0], pr.flt[1], pr.flt[2], pr.flt[3] };
+            const float master = std::pow (10.0f, pr.master / 20.0f);
+            const auto o = render ({ { 0, { 0x90, 33, 110 } } }, N + 4096, 44100.0, pp, [] { return 480; });   // A1 = 55 Hz
+            std::vector<float> d ((size_t) N * 2, 0.0f);
+            double pk = 0;
+            for (int i = 0; i < N; ++i) { d[(size_t) i] = o[(size_t) i + 4096] * master; pk = std::max (pk, (double) std::abs (d[(size_t) i])); }
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (d.data());
+            double eSub = 0, eBass = 0, eRest = 0;
+            for (int j = 1; j < N / 2; ++j)
+            {
+                const double f = j * 44100.0 / N, e = (double) d[(size_t) j] * d[(size_t) j];
+                (f < 60.0 ? eSub : f < 120.0 ? eBass : eRest) += e;
+            }
+            const double tot = eSub + eBass + eRest + 1e-30;
+            char m[200];
+            std::snprintf (m, sizeof m, "preset '%s' (note 33): peak %.2f (after master), energy sub %.0f%% / bass %.0f%% / above 120 Hz %.0f%%", pr.name, pk, 100 * eSub / tot, 100 * eBass / tot, 100 * eRest / tot);
+            check (allFinite (o) && pk > 0.01 && pk <= 1.0, m);
+            if (pi == 2) check ((eSub + eBass) / tot > 0.9, "Sub 808: more than 90% of the energy below 120 Hz at note 33");
+        }
+    }
+    {
+        // Overlapping notes (slide in the sequencer sense) and different note lengths.
+        wts::Params op; op.wtPos = 0.0f; op.cutoffHz = 20000.0f; op.filterEnvOct = 0.0f; op.resonance = 0.0f;
+        op.amp = { 0.002f, 0.1f, 1.0f, 0.05f };
+        Rig r (op, 44100.0);
+        r.block (4000, { { 0, { 0x90, 60, 100 } } });                               // A: long
+        r.block (4000, { { 0, { 0x90, 67, 100 } } });                               // B overlaps A (legato)
+        const int soundingBoth = r.e.activeVoices();
+        r.block (4000, { { 0, { 0x80, 60, 0 } } });                                 // A ends while B still held
+        r.run (6000);
+        const bool bAlive = r.e.isNoteSounding (67), aGone = ! r.e.isNoteSounding (60);
+        r.block (2000, { { 0, { 0x90, 72, 100 } }, { 1000, { 0x80, 72, 0 } } });    // short note on top of B
+        r.run (6000);
+        const bool shortGone = ! r.e.isNoteSounding (72), bStill = r.e.isNoteSounding (67);
+        r.block (512, { { 0, { 0x80, 67, 0 } } }); r.run (12000);
+        char m[160]; std::snprintf (m, sizeof m, "overlapping notes: %d voices while overlapped; A released, B holds; short note ends; all end after last off", soundingBoth);
+        check (soundingBoth == 2 && bAlive && aGone && shortGone && bStill && r.e.activeVoices() == 0 && allFinite (r.out), m);
     }
 
     std::puts ("wavetable sanity");

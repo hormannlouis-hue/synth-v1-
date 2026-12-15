@@ -24,10 +24,10 @@ public:
     double getTailLengthSeconds() const override;
     void reset() override;
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int) override;
+    const juce::String getProgramName (int) override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -47,6 +47,8 @@ private:
     std::atomic<float>* pCutoff = nullptr;
     std::atomic<float>* pRes = nullptr;
     std::atomic<float>* pEnvAmt = nullptr;
+    std::atomic<float>* pDrive = nullptr;
+    int currentProgram = 0;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)

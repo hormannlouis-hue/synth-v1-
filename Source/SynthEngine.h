@@ -15,6 +15,7 @@ struct Params
     float cutoffHz = 12000.0f;
     float resonance = 0.2f;    // 0..1
     float filterEnvOct = 3.0f; // filter envelope depth in octaves (bipolar)
+    float drive = 0.0f;        // 0..1 tanh saturation of the voice sum; 0 = bypassed (bit-identical to no stage)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -62,6 +63,7 @@ public:
         resCur = target.resonance;
         pitchBend = bendCur = 0.0f;
         envOctCur = target.filterEnvOct;
+        driveCur = target.drive;
         sustainPedal = false;
     }
 
@@ -228,6 +230,11 @@ private:
             if (countdown == 0) startTick();
             const int m = juce::jmin (n, countdown);
             for (auto& v : voices) renderVoice (v, dst, m, kControlPeriod - countdown);
+            if (driveCur > 1.0e-4f)                                   // stateless per-sample shaper, gain constant within a tick
+            {
+                const float g = 1.0f + 9.0f * driveCur;
+                for (int i = 0; i < m; ++i) dst[i] = std::tanh (g * dst[i]);
+            }
             dst += m; n -= m; countdown -= m;
             if (countdown == 0) endTick();
         }
@@ -242,6 +249,7 @@ private:
         resCur        += (target.resonance - resCur) * smoothCoef;
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
         bendCur       += (pitchBend - bendCur) * smoothCoef;
+        driveCur      += (target.drive - driveCur) * smoothCoef;
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
         for (auto& v : voices) if (v.active) setFilter (v);
@@ -306,7 +314,7 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
-    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, envOctCur = 3.0f,
+    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f, velCoef = 0.009f;
     int countdown = 0;
 };
