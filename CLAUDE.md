@@ -36,3 +36,12 @@ Primärquelle geprüft. Alles ohne Marke ist im Code, in Tests oder in der CI be
 - Klick-Tests sind phasenabhängig: über eine Periode sweepen und A/B gegen denselben Stream ohne das Ereignis messen.
 - Windows-CI: `pluginval.exe` ist ein GUI-Programm, daher `Start-Process -Wait`; die Ausgabe muss „Fuzz parameters" und „SUCCESS" enthalten. Testcode nicht `near`/`min`/`max` nennen (Windows-Makros).
 - `clap-validator`/VST3Validator empfiehlt der Bericht; nicht eingebunden (ungeprüft).
+
+## 5. Stand und offene Entscheidungen (Review-Runde, Head siehe `git log`)
+- **Gebaut + CI-getestet (Windows MSVC, Linux GCC; ctest, pluginval 10):** Prio 3 (Host-Vertrag, MIDI, Editor), Prio 1 (Signalkette OSC→Filter→VCA, Retrigger, ADSR, Oszillator), Prio 2: 5a Bandpass `kk*v1`, 5c Glättung `filterEnvOct`/`pitchBend`. Prio 2 war noch nicht freigegeben; die Commits bleiben, weil klein und rückholbar.
+- **Nur gemessen, nie gehört:** alles Klangliche. Kein Test ersetzt FL. Das Plugin wurde weder in FL geladen noch gehört; Neons Prüfung steht aus.
+- **Nicht reproduziert, unverändert:** `(int) pMode->load()`, `SharedResourcePointer`, Filter-Stepping 5d (Seitenbänder ≥ 101 dB unter Peak, nur als Test), Sub-Bass-Imaging (Note 21: −74,6 dB, Grenze −70).
+- **Offene Entscheidung nach Gehör (5b, nichts eingebaut):** Eine einzelne Säge-Stimme, LP 220 Hz, Resonanz 1,0 erreicht schon allein Pegel 1,0 (rms 0,94, fast hart geclippt); weitere Stimmen ändern daran nichts. Varianten: (a) Resonanz-Kompensation (Spitze sinkt, Filter klingt bei hoher Resonanz dünner), (b) weicher Limiter pro Stimme (sanftere Verzerrung statt hartem `softClip`). Erst entscheiden, wenn Louis es in FL gehört hat.
+- **Zurückgestellt, nicht anfassen:** Mipmap-Erweiterungen (Pitch-Bend über Mip-Grenzen, Überblenden der Stufen).
+- **Regel:** Keine weiteren Klangänderungen ohne Freigabe von Louis.
+
