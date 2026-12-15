@@ -28,6 +28,16 @@ public:
     static constexpr int kNumVoices = 8;
     static constexpr float kVoiceGain = 0.3f;
 
+    // Linear below 0.8, smooth knee up to a hard ceiling of 1.0 (tames resonance peaks).
+    static float softClip (float x) noexcept
+    {
+        if (! std::isfinite (x)) return 0.0f;                          // never pass NaN/inf on to the host
+        const float a = std::abs (x);
+        if (a <= 0.8f) return x;
+        const float y = 0.8f + 0.2f * std::tanh ((a - 0.8f) * 5.0f);
+        return x < 0.0f ? -y : y;
+    }
+
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept
@@ -89,15 +99,6 @@ private:
         Adsr   ampEnv, fltEnv;
         Svf    filter;
     };
-
-    // Linear below 0.8, smooth knee up to a hard ceiling of 1.0 (tames resonance peaks).
-    static float softClip (float x) noexcept
-    {
-        const float a = std::abs (x);
-        if (a <= 0.8f) return x;
-        const float y = 0.8f + 0.2f * std::tanh ((a - 0.8f) * 5.0f);
-        return x < 0.0f ? -y : y;
-    }
 
     static float midiToHz (float note) noexcept { return 440.0f * std::exp2 ((note - 69.0f) / 12.0f); }
 
@@ -243,7 +244,7 @@ private:
         wtCur = wtNext;
         // Retire only on the global control grid: independent of host block size.
         for (auto& v : voices)
-            if (v.active && ! v.pending && v.ampEnv.isIdle() && v.filter.isQuiet())
+            if (v.active && ! v.pending && v.ampEnv.isIdle())      // VCA is after the filter: idle env == silent voice
                 v.active = false;
     }
 
@@ -274,14 +275,14 @@ private:
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
             const float amp = v.ampEnv.next (ampCoef, fastCoef);
             v.fltEnv.next (fltCoef, fastCoef);
-            if (v.pending && amp < 1.0e-3f)                               // stolen voice is silent: start new note
+            if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
             {
                 beginPending (v);
                 inc = incrementFor (v);
                 level = wavetables.levelForIncrement (inc);
             }
             const float osc = wavetables.readMorph (v.phase, wt, level);
-            dst[i] += v.filter.template process<M> (osc * amp * v.velocity * kVoiceGain);
+            dst[i] += v.filter.template process<M> (osc) * (amp * v.velocity * kVoiceGain);   // OSC -> FILTER -> VCA
             v.phase += inc; if (v.phase >= 1.0) v.phase -= 1.0;
         }
     }

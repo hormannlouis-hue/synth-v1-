@@ -43,6 +43,21 @@ std::vector<float> render (const std::vector<Ev>& events, int total, double sr,
     return out;
 }
 
+// Persistent engine so state carries across blocks (this is how a host drives it).
+struct Rig
+{
+    wts::SynthEngine e; juce::AudioBuffer<float> buf { 2, 131072 }; std::vector<float> out;
+    explicit Rig (const wts::Params& p, double fs) { e.setParams (p); e.prepare (fs); }
+    void block (int n, std::vector<Ev> evs = {})
+    {
+        juce::MidiBuffer mb; for (auto& v : evs) mb.addEvent (v.b, 3, v.t);
+        e.render (buf, mb, 0, n);
+        for (int i = 0; i < n; ++i) out.push_back (buf.getSample (0, i));
+    }
+    void run (int n) { while (n > 0) { const int k = juce::jmin (n, 512); block (k); n -= k; } }
+    double rms (size_t a, size_t b) const { double s2 = 0; for (size_t i = a; i < b; ++i) s2 += (double) out[i] * out[i]; return std::sqrt (s2 / (double) (b - a)); }
+};
+
 bool allFinite (const std::vector<float>& v)
 {
     for (float x : v) if (! std::isfinite (x) || std::abs (x) > 4.0f) return false;
@@ -260,20 +275,6 @@ int main()
 
     std::puts ("MIDI contract: 0-sample blocks, sustain pedal (CC64), reset controllers (CC121)");
     {
-        // Persistent engine so state carries across blocks (this is how a host drives it).
-        struct Rig
-        {
-            wts::SynthEngine e; juce::AudioBuffer<float> buf { 2, 8192 }; std::vector<float> out;
-            explicit Rig (const wts::Params& p, double fs) { e.setParams (p); e.prepare (fs); }
-            void block (int n, std::vector<Ev> evs = {})
-            {
-                juce::MidiBuffer mb; for (auto& v : evs) mb.addEvent (v.b, 3, v.t);
-                e.render (buf, mb, 0, n);
-                for (int i = 0; i < n; ++i) out.push_back (buf.getSample (0, i));
-            }
-            void run (int n) { while (n > 0) { const int k = juce::jmin (n, 512); block (k); n -= k; } }
-            double rms (size_t a, size_t b) const { double s2 = 0; for (size_t i = a; i < b; ++i) s2 += (double) out[i] * out[i]; return std::sqrt (s2 / (double) (b - a)); }
-        };
         wts::Params mp; mp.wtPos = 0.0f; mp.cutoffHz = 20000.0f; mp.resonance = 0.0f; mp.filterEnvOct = 0.0f;
         mp.amp = { 0.002f, 0.1f, 1.0f, 0.1f };
 
@@ -317,6 +318,46 @@ int main()
             q.run (44100);
             check (q.e.activeVoices() == 0, "CC121 releases the sustain pedal (pedal-held note releases)");
         }
+    }
+
+    std::puts ("signal chain OSC -> FILTER -> VCA, resonant voice stealing");
+    {
+        wts::Params rp; rp.wtPos = 0.0f; rp.cutoffHz = 600.0f; rp.resonance = 0.9f;   // sine: low intrinsic steps, steal click stands out
+        rp.filterEnvOct = 0.0f;
+        rp.amp = { 0.002f, 0.1f, 1.0f, 0.1f };
+        // 8 held voices through a resonant LP; only the oldest is loud (587 Hz = on the 600 Hz resonance, Q~22).
+        // A 9th, nearly inaudible note steals it. A/B against the same stream WITHOUT the stealing note.
+        // A cut is phase dependent (free at a zero crossing, full resonance amplitude at a peak),
+        // so the steal time is swept over one period of the resonance and the worst case counts.
+        auto stream = [&] (int stealAt) {
+            std::vector<Ev> chord;
+            for (int i = 0; i < 8; ++i) chord.push_back ({ i * 40, { 0x90, (juce::uint8) (74 + i), (juce::uint8) (i == 0 ? 127 : 1) } });
+            if (stealAt > 0) chord.push_back ({ stealAt, { 0x90, 40, 1 } });
+            auto r = std::make_unique<Rig> (rp, sr); r->block (40000, chord); return r;
+        };
+        auto maxStep = [] (const Rig& r, int a, int b) { float d = 0; for (int i = a + 1; i < b; ++i) d = juce::jmax (d, std::abs (r.out[(size_t) i] - r.out[(size_t) i - 1])); return d; };
+        float worstSteal = 0, worstRef = 0, worstExcess = -1.0e9f;
+        for (int k = 0; k < 15; ++k)
+        {
+            const int t = 20000 + k * 5;
+            const float a = maxStep (*stream (t), t - 10, t + 1500), ref = maxStep (*stream (0), t - 10, t + 1500);
+            if (a - ref > worstExcess) { worstExcess = a - ref; worstSteal = a; worstRef = ref; }
+        }
+        char m[200]; std::snprintf (m, sizeof m, "resonant steal is click-free (worst phase: max step %.4f with steal vs %.4f without)", worstSteal, worstRef);
+        check (worstSteal < worstRef + 0.05f, m);
+
+        for (float co : { 600.0f, 60.0f })
+        {
+            wts::Params q = rp; q.cutoffHz = co;
+            Rig v (q, sr);
+            v.block (22050, { { 0, { 0x90, 33, 127 } } });
+            v.block (64, { { 0, { 0x80, 33, 0 } } });
+            int n = 0; while (v.e.activeVoices() > 0 && n < 10 * 44100) { v.block (64); n += 64; }
+            char t[160]; std::snprintf (t, sizeof t, "voice retires with amp release (cutoff %.0f Hz, Q~22): %.3f s after note-off (release 0.1 s)", co, n / sr);
+            check (n / sr < 0.4, t);
+        }
+        check (wts::SynthEngine::softClip (std::nanf ("")) == 0.0f && wts::SynthEngine::softClip (INFINITY) == 0.0f
+               && wts::SynthEngine::softClip (-INFINITY) == 0.0f, "softClip(NaN/+-inf) returns 0, never passes NaN on");
     }
 
     std::puts ("wavetable sanity");
