@@ -313,12 +313,62 @@ function drumPlan(seed){
 }
 function kickFreq(dp,t){return dp.f1+(dp.f0-dp.f1)/(1+dp.k*t/0.3)}
 function ghostHat(dp,s){return s%4!==2&&((dp.ha*s+dp.hb)%dp.hm===0)}
+
+/* Zahl-Modus, Lesart "Schritte": Ziffern zur Basis 16, jede Ziffer ist ein Schritt auf der Skala (d − 7, also −7 bis +7), 15 = Pause.
+   Die Stufe wandert: n(s) = n(s−1) + Δ(s), an den Rändern gespiegelt. Idee aus dem Intervall-Video "Synth Orbit". */
+var ST_REST=15,ST_OFF=7;
+function digits16(N,len){var o=[],s;for(s=0;s<len;s++){o.push(Number(N%16n));N=N/16n}return o}
+function count16(N){var c=0;while(N>0n){N=N/16n;c++}return c}
+function foldDeg(n,L){var lo=-2,hi=2*L,g=0;while((n<lo||n>hi)&&g++<8){if(n>hi)n=2*hi-n;if(n<lo)n=2*lo-n}return Math.max(lo,Math.min(hi,n))}
+function stepsToNumber(ds){var N=0n,s;for(s=ds.length-1;s>=0;s--)N=N*16n+BigInt(ds[s]);return N}
+function encodeSteps(p,pat){
+  var cur=Math.floor(p.L*0.6),ds=[],s,x,d;
+  for(s=0;s<pat.length;s++){
+    if(!pat[s].on){ds.push(ST_REST);continue}
+    x=Math.max(-ST_OFF,Math.min(ST_OFF,pat[s].n-cur));
+    ds.push(x+ST_OFF);cur=foldDeg(cur+x,p.L);
+  }
+  return stepsToNumber(ds);
+}
+function fromSteps(p,pat,N,base){
+  var LEN=pat.length,L=p.L,sc=p.sc,dg=digits16(N,LEN),out=[],cur=Math.floor(L*0.6),s,d,e,on,n;
+  for(s=0;s<LEN;s++){
+    d=dg[s];e=pat[s];on=(d!==ST_REST);
+    if(on)cur=foldDeg(cur+d-ST_OFF,L);
+    n=cur;
+    out.push({on:on,n:n,pitch:base+12*fdiv(n,L)+sc[pmod(n,L)],acc:e.acc,sg:e.sg,slide:false});
+  }
+  for(s=0;s<LEN;s++){
+    out[s].slide=!!out[s].sg&&out[s].on&&out[(s+1)%LEN].on;
+    var g=1;while(g<LEN&&!out[(s+g)%LEN].on)g++;
+    out[s].gap=g;
+    out[s].long=p.lng.m>0&&out[s].on&&((p.lng.a*s+p.lng.b)%p.lng.m===0);
+  }
+  return out;
+}
+function randomSteps(seed,len){
+  var r=mulberry32(seed),ds=[],s,x,w=[0,1,1,2,2,3,4,5];
+  for(s=0;s<len;s++){
+    if(s>0&&r()<0.27){ds.push(ST_REST);continue}
+    x=w[Math.floor(r()*w.length)]*(r()<0.5?-1:1);
+    ds.push(x+ST_OFF);
+  }
+  return stepsToNumber(ds);
+}
+function stepsFromSource(p,pat,id,off){
+  var dg=sourceDegrees(id,off,pat.length,p.L),mid=(id==="fib"||id==="prim")?Math.floor((p.L-1)/2):4,ds=[],s,x;
+  for(s=0;s<pat.length;s++){
+    if(!pat[s].on){ds.push(ST_REST);continue}
+    x=Math.max(-ST_OFF,Math.min(ST_OFF,dg[s]-mid));ds.push(x+ST_OFF);
+  }
+  return stepsToNumber(ds);
+}
 /* Swing nach Roger-Linn-Art, die kurze zweite Sechzehntel soll nicht unter 100 ms fallen (Neons Regel T1, ungeprüft) */
 function effSwing(pct,bpm){
   var spb=60/bpm/4,mx=(1-0.05/spb)*100;
   return Math.max(50,Math.min(pct,mx));
 }
 return {mulberry32:mulberry32,SCALES:SCALES,PROFILES:PROFILES,ORDER:ORDER,pickSetup:pickSetup,derive:derive,build:build,baseOf:baseOf,
-  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,drumPlan:drumPlan,kickFreq:kickFreq,ghostHat:ghostHat,SOURCES:SOURCES,sourceDegrees:sourceDegrees,numberFromSource:numberFromSource,constDigits:constDigits,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
+  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,digits16:digits16,count16:count16,encodeSteps:encodeSteps,fromSteps:fromSteps,randomSteps:randomSteps,stepsFromSource:stepsFromSource,ST_OFF:ST_OFF,ST_REST:ST_REST,drumPlan:drumPlan,kickFreq:kickFreq,ghostHat:ghostHat,SOURCES:SOURCES,sourceDegrees:sourceDegrees,numberFromSource:numberFromSource,constDigits:constDigits,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
 })();
 if(typeof module!=="undefined")module.exports=FM;
