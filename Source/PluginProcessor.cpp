@@ -17,6 +17,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 AudioParameterFloatAttributes().withLabel ("Hz")));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "resonance", 1 }, "Resonance",
                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.2f));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flt_env_amt", 1 }, "Filter Env Amount",
+                NormalisableRange<float> (-7.0f, 7.0f, 0.01f), 3.0f, AudioParameterFloatAttributes().withLabel ("oct")));
+
+    auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
+    auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
+    {
+        const String id (pre), nm (name);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_a", 1 }, nm + " Attack",  timeRange(), a, AudioParameterFloatAttributes().withLabel ("s")));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_d", 1 }, nm + " Decay",   timeRange(), d, AudioParameterFloatAttributes().withLabel ("s")));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_s", 1 }, nm + " Sustain", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), s));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_r", 1 }, nm + " Release", timeRange(), r, AudioParameterFloatAttributes().withLabel ("s")));
+    };
+    addEnv ("amp", "Amp",    0.005f, 0.3f, 0.7f, 0.2f);
+    addEnv ("flt", "Filter", 0.001f, 0.4f, 0.2f, 0.3f);
     return layout;
 }
 
@@ -29,6 +43,13 @@ WTSynthProcessor::WTSynthProcessor()
     pMode   = apvts.getRawParameterValue ("filter_mode");
     pCutoff = apvts.getRawParameterValue ("cutoff");
     pRes    = apvts.getRawParameterValue ("resonance");
+    pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
+    const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+    for (int i = 0; i < 4; ++i)
+    {
+        pAmp[i] = apvts.getRawParameterValue (juce::String ("amp") + sfx[i]);
+        pFlt[i] = apvts.getRawParameterValue (juce::String ("flt") + sfx[i]);
+    }
 }
 
 bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -56,6 +77,9 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     p.filterMode = (int) pMode->load();
     p.cutoffHz   = pCutoff->load();
     p.resonance  = pRes->load();
+    p.filterEnvOct = pEnvAmt->load();
+    p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
+    p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
     engine.setParams (p);
     engine.render (buffer, midi, 0, n);
 

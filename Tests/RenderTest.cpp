@@ -2,6 +2,7 @@
 #include "SynthEngine.h"
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
+#include "Adsr.h"
 #include <random>
 #include <vector>
 
@@ -123,7 +124,7 @@ int main()
             return 10.0 * std::log10 (e + 1e-20);
         };
         std::vector<Ev> on { { 0, { 0x90, 45, 127 } } };           // A2, 110 Hz saw
-        wts::Params open; open.wtPos = 2.0f / 3.0f; open.cutoffHz = 20000.0f; open.resonance = 0.0f;
+        wts::Params open; open.wtPos = 2.0f / 3.0f; open.cutoffHz = 20000.0f; open.resonance = 0.0f; open.filterEnvOct = 0.0f;
         const auto ro = render (on, 30000, sr, open, [] { return 256; });
         wts::Params lp = open; lp.cutoffHz = 800.0f;
         const auto rl = render (on, 30000, sr, lp, [] { return 256; });
@@ -157,6 +158,40 @@ int main()
             }
         char m[96]; std::snprintf (m, sizeof m, "all finite, peak %.3f <= 1.0 (soft clip ceiling)", worst);
         check (ok && worst <= 1.0001f, m);
+    }
+
+    std::puts ("ADSR");
+    {
+        const double fs = 48000.0;
+        wts::EnvParams ep { 0.010f, 0.100f, 0.5f, 0.200f };
+        const auto c = wts::AdsrCoefs::make (ep, fs);
+        const float fc = (float) std::exp (-6.9078 / (0.003 * fs));
+        wts::Adsr a; a.gateOn();
+        int n = 0; while (a.getState() == wts::Adsr::Attack && n < 100000) { a.next (c, fc); ++n; }
+        check (std::abs (n / fs - 0.010) < 0.0005, "attack reaches 1.0 in 10 ms (+-0.5 ms)");
+        n = 0; while (a.getState() == wts::Adsr::Decay && n < 100000) { a.next (c, fc); ++n; }
+        check (a.value() == 0.5f && n / fs <= 0.1005, "decay settles on sustain level");
+        for (int i = 0; i < 1000; ++i) a.next (c, fc);
+        check (a.value() == 0.5f, "sustain holds");
+        a.gateOff(); n = 0; float last = a.value(); bool mono = true;
+        while (! a.isIdle() && n < 1000000) { const float v = a.next (c, fc); mono &= (v <= last); last = v; ++n; }
+        check (mono && n / fs > 0.2 && n / fs < 0.5, "release monotonic, idle after ~1.67 x release");
+        // retrigger mid-release: continues from current level, no jump
+        a.reset(); a.gateOn(); for (int i = 0; i < 5000; ++i) a.next (c, fc);
+        a.gateOff(); for (int i = 0; i < 2000; ++i) a.next (c, fc);
+        const float before = a.value(); a.gateOn(); const float after = a.next (c, fc);
+        check (after >= before && after - before < 0.01f, "retrigger continues from current level (no click)");
+    }
+
+    std::puts ("engine envelopes");
+    {
+        wts::Params ep; ep.wtPos = 2.0f / 3.0f; ep.cutoffHz = 20000.0f; ep.filterEnvOct = 0.0f;
+        ep.amp = { 0.050f, 0.1f, 1.0f, 0.100f };
+        const auto o = render ({ { 0, { 0x90, 57, 127 } }, { 20000, { 0x80, 57, 0 } } }, 40000, sr, ep, [] { return 300; });
+        auto rms = [&] (int a, int b) { double e = 0; for (int i = a; i < b; ++i) e += (double) o[(size_t) i] * o[(size_t) i]; return std::sqrt (e / (b - a)); };
+        check (rms (0, 200) < 0.2 * rms (10000, 12000), "attack: starts quiet, then reaches full level");
+        check (rms (12000, 14000) > 0.05, "sustain audible");
+        check (rms (38000, 40000) < 1e-5, "after release (and filter ring-out) silent");
     }
 
     std::puts ("wavetable sanity");

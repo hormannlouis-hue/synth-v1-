@@ -44,5 +44,8 @@ private:
     std::atomic<float>* pMode = nullptr;
     std::atomic<float>* pCutoff = nullptr;
     std::atomic<float>* pRes = nullptr;
+    std::atomic<float>* pEnvAmt = nullptr;
+    std::atomic<float>* pAmp[4] {};
+    std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)
 };
