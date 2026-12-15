@@ -20,6 +20,10 @@ Effekte im Mixer: Fruity Fast Dist (auf der Snare), Love Philter, Gross Beat, Fr
 
 Die Klangfamilie ist: fette Sägezahn-Bässe mit Tiefpassfilter, hörbarer Verzerrung und einem synchronen Echo. Für das Plugin heißt das Oszillatoren mit Sägezahn und leichter Verstimmung plus Sub, Tiefpassfilter mit Resonanz und Hüllkurve, eine weiche Sättigung als Verzerrung und ein Delay mit Tempo-Sync (zum Beispiel 3/16). Drums kommen nicht aus dem Synth.
 
+## Bewusste Entscheidung
+
+GMS4 hält ein einzelnes C als Dauerton. Das liegt außerhalb von Fis-Moll und ist Absicht (Louis, 15.12.2026). Der Generator und die Tests dürfen das nicht als Fehler behandeln: ein Dauerton darf außerhalb der Tonleiter liegen.
+
 ## Offen
 
 GMS #3 und GMS #4: Fenster nicht gelesen, nur die Muster (Noten) liegen als MIDI vor.
