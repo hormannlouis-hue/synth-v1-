@@ -45,3 +45,4 @@ Primärquelle geprüft. Alles ohne Marke ist im Code, in Tests oder in der CI be
 - **Zurückgestellt, nicht anfassen:** Mipmap-Erweiterungen (Pitch-Bend über Mip-Grenzen, Überblenden der Stufen).
 - **Regel:** Keine weiteren Klangänderungen ohne Freigabe von Louis.
 
+- **Geplant, noch nicht bauen: Würfel (Zufalls-Patch).** Bedingung: erst nach Gehör in FL und wenn pro Regler sichere Bereiche bekannt sind (insbesondere Resonanz und Pegel, Entscheidung 5b). Dann nur innerhalb dieser Bereiche würfeln, mit Pegelbegrenzung. Der Melodie-Würfel ist etwas anderes und gehört zum Melodie-Generator (`docs/melody-generator/INTEGRATION.md`, später portiert; Datei liegt nicht im Repo).
