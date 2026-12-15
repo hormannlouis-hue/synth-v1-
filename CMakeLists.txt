@@ -12,7 +12,18 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(WTSYNTH_COPY_AFTER_BUILD "Copy VST3 to the system VST3 folder after build" OFF)
 option(WTSYNTH_BUILD_TESTS "Build offline DSP tests" ON)
 
-add_subdirectory(external/JUCE)
+# JUCE is pinned to 9.0.7. Use a local checkout in external/JUCE if present (offline builds),
+# otherwise fetch exactly that tag.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLists.txt")
+    add_subdirectory(external/JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 9.0.7
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
 if(WIN32)
     set(WTSYNTH_VST3_DIR "C:/Program Files/Common Files/VST3")
