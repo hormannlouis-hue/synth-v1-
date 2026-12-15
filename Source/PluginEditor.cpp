@@ -135,6 +135,68 @@ struct FlowerSwitch final : ParamWidget
     int index, numChoices; std::function<void()> clicked;
 };
 
+
+// ---------------------------------------------------------------- melody generator controls (Stage 3c)
+// Bud/flower as on-off switch for a bool parameter.
+struct BudToggle final : ParamWidget
+{
+    using ParamWidget::ParamWidget;
+    void paint (Graphics& g) override
+    {
+        g.setImageResamplingQuality (Graphics::highResamplingQuality);
+        g.drawImage (norm > 0.5f ? assets.flower : assets.bud, getLocalBounds().toFloat(), RectanglePlacement::centred);
+    }
+    void mouseDown (const MouseEvent&) override { attachment->setValueAsCompleteGesture (norm > 0.5f ? 0.0f : 1.0f); }
+};
+
+// Pencil box showing the chosen profile; click = next, right click = previous.
+struct ProfileButton final : ParamWidget
+{
+    using ParamWidget::ParamWidget;
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, kInk, 1.4f, 2.0f);
+        g.setFont (handFont (assets, 20.0f)); g.setColour (kInk);
+        const auto& names = static_cast<AudioParameterChoice&> (param).choices;
+        g.drawText (names[roundToInt (norm * (float) (names.size() - 1))], getLocalBounds().reduced (8, 0), Justification::centred, true);
+    }
+    void step (int d)
+    {
+        const int n = static_cast<AudioParameterChoice&> (param).choices.size();
+        const int cur = roundToInt (norm * (float) (n - 1));
+        attachment->setValueAsCompleteGesture ((float) ((cur + d + n) % n));
+    }
+    void mouseDown (const MouseEvent& e) override { step (e.mods.isRightButtonDown() ? -1 : 1); }
+};
+
+// Pencil-drawn die: click = new melody (both seeds re-rolled). Does not touch any sound parameter.
+struct DiceButton final : Component
+{
+    DiceButton (RangedAudioParameter& a, RangedAudioParameter& b) : pa (a), pb (b) {}
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (5.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, kInk, 1.6f, 4.0f);
+        const float cx = r.getCentreX(), cy = r.getCentreY(), d = r.getWidth() * 0.26f;
+        g.setColour (kInk);
+        for (auto o : { Point<float> (-d, -d), Point<float> (d, -d), Point<float> (0, 0), Point<float> (-d, d), Point<float> (d, d) })
+            g.fillEllipse (cx + o.x - 2.6f, cy + o.y - 2.6f, 5.2f, 5.2f);
+    }
+    void mouseDown (const MouseEvent&) override
+    {
+        for (auto* prm : { &pa, &pb })
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) rng.nextInt (100000)));
+            prm->endChangeGesture();
+        }
+    }
+    RangedAudioParameter &pa, &pb; Random rng;
+};
+
 // ---------------------------------------------------------------- displays (drawn in code)
 struct Display : Component
 {
@@ -271,6 +333,14 @@ struct WTSynthEditor::Content final : Component
                 sl->setBounds (x, y, 120, 24);
                 labels.push_back ({ id, String::charToString ((juce_wchar) "ADSR"[i]), { x - 22, y, 20, 24 } });
             }
+        // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
+        {
+            auto* on = buds.add (new BudToggle (prm ("gen_on"), assets)); addAndMakeVisible (on); on->setBounds (40, 546, 52, 52);
+            auto* pr = profileButtons.add (new ProfileButton (prm ("gen_profile"), assets)); addAndMakeVisible (pr); pr->setBounds (200, 552, 190, 38);
+            auto* dice = new DiceButton (prm ("gen_rs"), prm ("gen_ts")); dices.add (dice); addAndMakeVisible (dice); dice->setBounds (404, 550, 44, 44);
+            auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 150, 24);
+            labels.push_back ({ "gen_build", "", { 590, 558, 150, 24 } });
+        }
         auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 170); };
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
@@ -297,6 +367,9 @@ struct WTSynthEditor::Content final : Component
         {
             g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
         };
+        text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
+        text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
+        text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 744, 556, 70, 30 }, 18.0f, kInk, Justification::centredLeft);
         text ("Welle", { 40, 232, 280, 24 }, 20.0f, kPaper);
         text ("Filterkurve", { 340, 232, 280, 24 }, 20.0f, kPaper);
         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 232, 280, 24 }, 17.0f, kPaper);
@@ -344,7 +417,7 @@ struct WTSynthEditor::Content final : Component
     struct Label { String id, text; Rectangle<int> bounds; };
     WTSynthProcessor& proc;
     Assets assets;
-    OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays;
+    OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
 };
 
