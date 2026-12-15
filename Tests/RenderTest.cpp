@@ -258,6 +258,67 @@ int main()
         check (e2.activeVoices() == 0, "stress: all voices retire after all-notes-off (no stuck notes)");
     }
 
+    std::puts ("MIDI contract: 0-sample blocks, sustain pedal (CC64), reset controllers (CC121)");
+    {
+        // Persistent engine so state carries across blocks (this is how a host drives it).
+        struct Rig
+        {
+            wts::SynthEngine e; juce::AudioBuffer<float> buf { 2, 8192 }; std::vector<float> out;
+            explicit Rig (const wts::Params& p, double fs) { e.setParams (p); e.prepare (fs); }
+            void block (int n, std::vector<Ev> evs = {})
+            {
+                juce::MidiBuffer mb; for (auto& v : evs) mb.addEvent (v.b, 3, v.t);
+                e.render (buf, mb, 0, n);
+                for (int i = 0; i < n; ++i) out.push_back (buf.getSample (0, i));
+            }
+            void run (int n) { while (n > 0) { const int k = juce::jmin (n, 512); block (k); n -= k; } }
+            double rms (size_t a, size_t b) const { double s2 = 0; for (size_t i = a; i < b; ++i) s2 += (double) out[i] * out[i]; return std::sqrt (s2 / (double) (b - a)); }
+        };
+        wts::Params mp; mp.wtPos = 0.0f; mp.cutoffHz = 20000.0f; mp.resonance = 0.0f; mp.filterEnvOct = 0.0f;
+        mp.amp = { 0.002f, 0.1f, 1.0f, 0.1f };
+
+        { // 1) note-off delivered in a 0-sample block must not be dropped
+            Rig r (mp, sr);
+            r.block (512, { { 0, { 0x90, 69, 100 } } });
+            r.block (0, { { 0, { 0x80, 69, 0 } } });          // host sends MIDI with numSamples == 0
+            r.run (44100);
+            check (r.e.activeVoices() == 0, "0-sample block: note-off is processed (note releases, no hanging note)");
+        }
+        { // 2) sustain pedal holds released notes until CC64 = 0
+            Rig r (mp, sr);
+            r.block (512, { { 0, { 0xB0, 64, 127 } }, { 10, { 0x90, 69, 100 } }, { 300, { 0x80, 69, 0 } } });
+            r.run (44100);
+            check (r.e.activeVoices() == 1 && r.rms (r.out.size() - 4410, r.out.size()) > 0.05,
+                   "CC64 down: released note keeps sounding");
+            r.block (512, { { 0, { 0xB0, 64, 0 } } });
+            r.run (44100);
+            check (r.e.activeVoices() == 0, "CC64 up: held note releases and retires");
+        }
+        { // 3) CC121 resets pitch bend and pedal
+            auto freq = [&] (const std::vector<float>& o, size_t a, size_t b)
+            {
+                int c = 0; for (size_t i = a + 1; i < b; ++i) if (o[i - 1] < 0.0f && o[i] >= 0.0f) ++c;
+                return (double) c / ((double) (b - a) / sr);
+            };
+            Rig r (mp, sr);
+            r.block (512, { { 0, { 0x90, 69, 100 } }, { 0, { 0xE0, 0x7F, 0x7F } } });
+            r.run (22050);
+            const double fBent = freq (r.out, 11025, 22050);
+            r.block (512, { { 0, { 0xB0, 121, 0 } } });
+            r.run (22050);
+            const double fAfter = freq (r.out, r.out.size() - 11025, r.out.size());
+            char m[128]; std::snprintf (m, sizeof m, "CC121 resets pitch bend (bent %.1f Hz -> %.1f Hz, expect 440)", fBent, fAfter);
+            check (fBent > 480.0 && std::abs (fAfter - 440.0) < 5.0, m);
+
+            Rig q (mp, sr);
+            q.block (512, { { 0, { 0xB0, 64, 127 } }, { 5, { 0x90, 69, 100 } }, { 100, { 0x80, 69, 0 } } });
+            q.run (4410);
+            q.block (512, { { 0, { 0xB0, 121, 0 } } });
+            q.run (44100);
+            check (q.e.activeVoices() == 0, "CC121 releases the sustain pedal (pedal-held note releases)");
+        }
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

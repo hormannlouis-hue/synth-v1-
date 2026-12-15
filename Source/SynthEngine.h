@@ -47,13 +47,19 @@ public:
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
         resCur = target.resonance;
         pitchBend = 0.0f;
+        sustainPedal = false;
     }
 
     void setParams (const Params& p) noexcept { target = p; }
 
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num) noexcept
     {
-        if (num <= 0 || out.getNumChannels() == 0) return;
+        if (num <= 0 || out.getNumChannels() == 0)
+        {
+            // Hosts may send MIDI with numSamples == 0 (transport stop, FL "reset"): never drop it.
+            for (const auto meta : midi) handleMidi (meta.data, meta.numBytes);
+            return;
+        }
         float* left = out.getWritePointer (0, start);
         juce::FloatVectorOperations::clear (left, num);
 
@@ -76,7 +82,7 @@ private:
     struct Voice
     {
         double phase = 0.0;
-        bool   active = false, gate = false, pending = false;
+        bool   active = false, gate = false, pending = false, sustained = false, pendingSustained = false;
         int    note = -1, pendingNote = -1;
         float  velocity = 0.0f, pendingVel = 0.0f;
         unsigned age = 0;
@@ -104,7 +110,7 @@ private:
     // --- note allocation -------------------------------------------------------------
     void beginNote (Voice& v, int note, float vel, bool fresh) noexcept
     {
-        v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true;
+        v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); }
         v.ampEnv.clearFast();
@@ -118,6 +124,7 @@ private:
     {
         v.phase = 0.0; v.filter.reset(); v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
+        if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
     }
 
     void noteOn (int note, float vel) noexcept
@@ -138,7 +145,7 @@ private:
             for (auto& v : voices)
                 if (victim == nullptr || v.age < victim->age) victim = &v;
 
-        victim->pendingNote = note; victim->pendingVel = vel;
+        victim->pendingNote = note; victim->pendingVel = vel; victim->pendingSustained = false;
         if (! victim->pending)
         {
             victim->pending = true; victim->gate = false;
@@ -146,13 +153,38 @@ private:
         }
     }
 
+    void releaseVoice (Voice& v) noexcept
+    {
+        v.gate = false; v.sustained = false;
+        v.ampEnv.gateOff(); v.fltEnv.gateOff();
+    }
+
     void noteOff (int note) noexcept
     {
         for (auto& v : voices)
         {
-            if (v.pending && v.pendingNote == note) v.pending = false;      // released before it ever sounded
-            if (v.active && v.gate && v.note == note) { v.gate = false; v.ampEnv.gateOff(); v.fltEnv.gateOff(); }
+            if (v.pending && v.pendingNote == note)
+            {
+                if (sustainPedal) v.pendingSustained = true;               // pedal keeps it: sounds once the slot is free
+                else v.pending = false;                                    // released before it ever sounded
+            }
+            if (v.active && v.gate && ! v.sustained && v.note == note)
+            {
+                if (sustainPedal) v.sustained = true;                      // hold until pedal up
+                else releaseVoice (v);
+            }
         }
+    }
+
+    void setSustainPedal (bool down) noexcept
+    {
+        sustainPedal = down;
+        if (! down)
+            for (auto& v : voices)
+            {
+                if (v.sustained) releaseVoice (v);
+                if (v.pending && v.pendingSustained) { v.pending = false; v.pendingSustained = false; }   // key was already up
+            }
     }
 
     void handleMidi (const juce::uint8* d, int n) noexcept
@@ -165,13 +197,18 @@ private:
             noteOff (d[1]);
         else if (type == 0xE0 && n >= 3)
             pitchBend = ((float) (d[1] | (d[2] << 7)) - 8192.0f) / 8192.0f;
-        else if (type == 0xB0 && n >= 3 && (d[1] == 120 || d[1] == 123))
+        else if (type == 0xB0 && n >= 3)
         {
-            for (auto& v : voices)
+            if (d[1] == 64)  setSustainPedal (d[2] >= 64);
+            else if (d[1] == 121) { pitchBend = 0.0f; setSustainPedal (false); }          // reset all controllers
+            else if (d[1] == 120 || d[1] == 123)                                           // all sound / all notes off
             {
-                v.pending = false; v.gate = false;
-                v.ampEnv.gateOff(); v.fltEnv.gateOff();
-                if (d[1] == 120) v.ampEnv.fastRelease();
+                for (auto& v : voices)
+                {
+                    v.pending = false; v.pendingSustained = false;
+                    releaseVoice (v);
+                    if (d[1] == 120) v.ampEnv.fastRelease();
+                }
             }
         }
     }
@@ -254,6 +291,7 @@ private:
     AdsrCoefs ampCoef, fltCoef;
     std::array<Voice, kNumVoices> voices;
     unsigned ageCounter = 0;
+    bool sustainPedal = false;
     double sr = 44100.0;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f;

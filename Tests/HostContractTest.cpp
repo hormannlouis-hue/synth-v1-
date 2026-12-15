@@ -1,0 +1,94 @@
+// Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
+#include "PluginProcessor.h"
+#include <cstdio>
+#include <vector>
+
+static int failures = 0;
+static void check (bool ok, const char* what)
+{
+    std::printf ("  [%s] %s\n", ok ? "ok" : "FAIL", what);
+    if (! ok) ++failures;
+}
+
+static void setParam (WTSynthProcessor& p, const char* id, float plain)
+{
+    auto* prm = p.apvts.getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (plain));
+}
+
+static void process (WTSynthProcessor& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) { p.processBlock (b, m); }
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const double sr = 44100.0;
+
+    std::puts ("host contract");
+    {
+        WTSynthProcessor p;
+        check (p.getTailLengthSeconds() > 0.0, "getTailLengthSeconds() > 0 (FL Smart Disable / export tail)");
+        char m[96]; std::snprintf (m, sizeof m, "tail covers amp release (tail %.2f s, release default 0.2 s)", p.getTailLengthSeconds());
+        check (p.getTailLengthSeconds() >= 0.2 * 1.6, m);
+    }
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 120 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        float pk = 0; for (int i = 0; i < 512; ++i) pk = juce::jmax (pk, std::abs (b.getSample (0, i)));
+        m.clear(); process (p, b, m);
+        p.reset();                                    // FL: "reset plugins on transport"
+        m.clear(); process (p, b, m);
+        float after = 0; for (int i = 0; i < 512; ++i) after = juce::jmax (after, std::abs (b.getSample (0, i)));
+        char s[96]; std::snprintf (s, sizeof s, "reset() silences sounding voices (peak before %.3f, after %.6f)", pk, after);
+        check (pk > 0.001f && after == 0.0f, s);
+    }
+    {
+        WTSynthProcessor p; setParam (p, "master", -48.0f);
+        p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 127 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        float pk = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) pk = juce::jmax (pk, std::abs (b.getSample (c, i)));
+        char s[96]; std::snprintf (s, sizeof s, "master -48 dB is exactly 0.0f from sample 0 (peak %.6g)", pk);
+        check (pk == 0.0f, s);
+    }
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 100 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        juce::AudioBuffer<float> zero (2, 0); juce::MidiBuffer off;
+        const juce::uint8 no[3] = { 0x80, 69, 0 }; off.addEvent (no, 3, 0);
+        process (p, zero, off);                        // 0-sample block carrying the note-off
+        float last = 0;
+        for (int blk = 0; blk < 200; ++blk) { juce::MidiBuffer e; process (p, b, e); }
+        for (int i = 0; i < 512; ++i) last = juce::jmax (last, std::abs (b.getSample (0, i)));
+        char s[96]; std::snprintf (s, sizeof s, "processBlock(0 samples) still handles note-off (level after 2.3 s: %.4f)", last);
+        check (last < 1.0e-4f, s);
+    }
+    {
+        // choice parameter: is the raw value ever non-integral (truncation hazard)?
+        WTSynthProcessor p; bool integral = true;
+        auto* raw = p.apvts.getRawParameterValue ("filter_mode");
+        auto* prm = p.apvts.getParameter ("filter_mode");
+        for (int i = 0; i <= 1000; ++i)
+        {
+            prm->setValueNotifyingHost ((float) i / 1000.0f);
+            const float v = raw->load(); integral &= (v == std::floor (v));
+        }
+        check (integral, "filter_mode raw value is always integral over 1001 automation values (cast is safe)");
+    }
+    {
+        WTSynthProcessor p;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        const bool direct = dynamic_cast<juce::GenericAudioProcessorEditor*> (ed.get()) != nullptr;
+        int nested = 0;
+        for (auto* c : ed->getChildren()) if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr) ++nested;
+        char s[96]; std::snprintf (s, sizeof s, "editor is a single GenericAudioProcessorEditor (direct=%d, nested editors=%d)", direct ? 1 : 0, nested);
+        check (direct && nested == 0, s);
+    }
+
+    std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
+    return failures ? 1 : 0;
+}

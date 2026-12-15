@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
@@ -76,7 +75,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int)
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
     masterGain.reset (sr, 0.02);
-    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load()));
+    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
 }
 
 void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -84,16 +83,35 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();            // never trust samplesPerBlock
     buffer.clear();                                   // all channels, whole block
-    if (n <= 0) return;
 
     engine.setParams (readParams());
-    engine.render (buffer, midi, 0, n);
+    engine.render (buffer, midi, 0, n);               // also consumes MIDI of 0-sample blocks
+    if (n <= 0) return;
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
     masterGain.applyGain (buffer, n);
 }
 
-juce::AudioProcessorEditor* WTSynthProcessor::createEditor() { return new WTSynthEditor (*this); }
+juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
+{
+    // MVP: JUCE's generic editor directly (sliders/combos with proper begin/endChangeGesture).
+    auto* ed = new juce::GenericAudioProcessorEditor (*this);
+    ed->setResizable (true, true);
+    ed->setResizeLimits (360, 240, 900, 1600);
+    ed->setSize (520, juce::jmin (ed->getHeight(), 720));
+    return ed;
+}
+
+double WTSynthProcessor::getTailLengthSeconds() const
+{
+    // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
+    return (double) pAmp[3]->load() * 1.7 + 0.5;
+}
+
+void WTSynthProcessor::reset()
+{
+    engine.reset();                                   // FL Studio "reset plugins on transport"
+}
 
 void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {

@@ -50,7 +50,6 @@ set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
 
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp
     ${WTSYNTH_DSP_SOURCES})
 target_include_directories(WTSynth PRIVATE Source)
 target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
@@ -72,6 +71,11 @@ if(WTSYNTH_BUILD_TESTS)
     target_link_libraries(WTSynthTests PRIVATE
         juce::juce_audio_basics juce::juce_core juce::juce_dsp
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
+    target_include_directories(WTSynthHostTests PRIVATE Source)
+    target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
     enable_testing()
+    add_test(NAME host_contract COMMAND WTSynthHostTests)
     add_test(NAME offline_render COMMAND WTSynthTests)
 endif()
