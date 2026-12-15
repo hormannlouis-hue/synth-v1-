@@ -475,6 +475,35 @@ int main()
         check (strict && ws.maxHarmonics[wts::WavetableSet::kNumLevels - 1] == 1, m);
     }
 
+    std::puts ("filter level: bandpass peak gain is normalised (priority 2, item 5a)");
+    {
+        auto bpPeak = [] (float res, double fs)
+        {
+            wts::Svf f; f.setCoefficients (1000.0, wts::resonanceToDamping (res), fs);
+            double pk = 0;
+            for (int i = 0; i < 40000; ++i)
+            {
+                const float y = f.process<wts::Svf::Bandpass> ((float) std::sin (2.0 * 3.14159265358979323846 * 1000.0 * i / fs));
+                if (i > 30000) pk = std::max (pk, (double) std::abs (y));
+            }
+            return pk;
+        };
+        const double g0 = bpPeak (0.0f, 44100.0), g5 = bpPeak (0.5f, 44100.0), g1 = bpPeak (1.0f, 44100.0);
+        char m[128]; std::snprintf (m, sizeof m, "BP gain at cutoff: res 0 %.2f, res 0.5 %.2f, res 1 %.2f (all within 0.8..1.2)", g0, g5, g1);
+        check (g0 > 0.8 && g0 < 1.2 && g5 > 0.8 && g5 < 1.2 && g1 > 0.8 && g1 < 1.2, m);
+
+        auto engRms = [&] (float res)
+        {
+            wts::Params bp; bp.filterMode = 2; bp.wtPos = 2.0f / 3.0f; bp.cutoffHz = 440.0f; bp.resonance = res; bp.filterEnvOct = 0.0f;
+            const auto o = render ({ { 0, { 0x90, 69, 100 } } }, 30000, 44100.0, bp, [] { return 480; });
+            double a = 0; for (size_t i = 20000; i < 30000; ++i) a += (double) o[i] * o[i];
+            return std::sqrt (a / 10000.0);
+        };
+        const double r0 = engRms (0.0f), r1 = engRms (1.0f);
+        std::snprintf (m, sizeof m, "engine BP at cutoff = f0: rms res 1 / res 0 = %.2f (<= 2)", r1 / r0);
+        check (r1 / r0 <= 2.0, m);
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

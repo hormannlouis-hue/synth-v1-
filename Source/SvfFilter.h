@@ -35,7 +35,7 @@ public:
         ic1 = 2.0 * v1 - ic1;
         ic2 = 2.0 * v2 - ic2;
         if constexpr (M == Lowpass)       return (float) v2;
-        else if constexpr (M == Bandpass) return (float) v1;
+        else if constexpr (M == Bandpass) return (float) (kk * v1);                // unity gain at cutoff for every resonance
         else                              return (float) (x - kk * v1 - v2);   // Highpass
     }
 
