@@ -60,7 +60,8 @@ public:
         wtCur = wtBase = wtNext = target.wtPos;
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
         resCur = target.resonance;
-        pitchBend = 0.0f;
+        pitchBend = bendCur = 0.0f;
+        envOctCur = target.filterEnvOct;
         sustainPedal = false;
     }
 
@@ -108,7 +109,7 @@ private:
 
     void setFilter (Voice& v) noexcept
     {
-        const double oct = (double) cutoffLog2Cur + (double) target.filterEnvOct * (double) v.fltEnv.value();
+        const double oct = (double) cutoffLog2Cur + (double) envOctCur * (double) v.fltEnv.value();
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
     }
 
@@ -239,6 +240,8 @@ private:
         wtStep = (wtNext - wtBase) / (float) kControlPeriod;
         cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * smoothCoef;
         resCur        += (target.resonance - resCur) * smoothCoef;
+        envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
+        bendCur       += (pitchBend - bendCur) * smoothCoef;
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
         for (auto& v : voices) if (v.active) setFilter (v);
@@ -268,7 +271,7 @@ private:
 
     double incrementFor (const Voice& v) const noexcept
     {
-        return (double) midiToHz ((float) v.note + 2.0f * pitchBend) / sr;
+        return (double) midiToHz ((float) v.note + 2.0f * bendCur) / sr;
     }
 
     template <Svf::Mode M>
@@ -303,7 +306,7 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
-    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f,
+    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, envOctCur = 3.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f, velCoef = 0.009f;
     int countdown = 0;
 };

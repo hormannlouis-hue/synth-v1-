@@ -504,6 +504,55 @@ int main()
         check (r1 / r0 <= 2.0, m);
     }
 
+    std::puts ("parameter smoothing: filterEnvOct and pitch bend glide (priority 2, item 5c)");
+    {
+        // (a) filter envelope depth 0 -> 4 octaves while a note sustains: the level must not follow in one step.
+        auto envRun = [&] (float octStart, float octEnd, int switchAt)
+        {
+            wts::Params ep; ep.wtPos = 2.0f / 3.0f; ep.filterMode = 0; ep.cutoffHz = 1000.0f; ep.resonance = 0.0f;
+            ep.flt = { 0.001f, 0.01f, 1.0f, 0.1f };            // sustain 1: envelope value is 1.0 -> depth is the full offset
+            Rig r (ep, 44100.0);
+            ep.filterEnvOct = octStart; r.e.setParams (ep);
+            r.block (4000, { { 0, { 0x90, 84, 127 } } });
+            ep.filterEnvOct = octEnd;
+            r.e.setParams (ep);
+            r.block (switchAt - 4000 > 0 ? switchAt - 4000 : 0);
+            r.block (4000);
+            return r;
+        };
+        const int t0 = 4000;
+        const auto A = envRun (0.0f, 0.0f, t0), B = envRun (4.0f, 4.0f, t0), C = envRun (0.0f, 4.0f, t0);
+        auto win = [] (const Rig& r, size_t a, size_t b) { return r.rms (a, b); };
+        const double rA = win (A, t0 + 16, t0 + 80), rB = win (B, t0 + 16, t0 + 80), rC = win (C, t0 + 16, t0 + 80);
+        const double frac = (rC - rA) / (rB - rA);
+        char m[160]; std::snprintf (m, sizeof m, "filterEnvOct 0 -> 4 glides: first 64 samples after the tick reach %.2f of the final level change (< 0.8; a step gives 1.00)", frac);
+        check (frac < 0.8, m);
+
+        // (b) pitch bend 0 -> +1 (two semitones) in a single MIDI event: the pitch must glide.
+        auto bendRun = [&] (bool bend, bool bendFromStart)
+        {
+            wts::Params bp; bp.wtPos = 0.0f; bp.cutoffHz = 20000.0f; bp.filterEnvOct = 0.0f; bp.resonance = 0.0f;
+            Rig r (bp, 44100.0);
+            std::vector<Ev> ev { { 0, { 0x90, 100, 127 } } };
+            if (bendFromStart) ev.push_back ({ 1, { 0xE0, 0x7F, 0x7F } });
+            r.block (6000, ev);
+            if (bend) r.block (400, { { 0, { 0xE0, 0x7F, 0x7F } } }); else r.block (400);
+            return r;
+        };
+        auto freqIn = [] (const Rig& r, size_t a, size_t b)
+        {
+            std::vector<double> cr;
+            for (size_t i = a + 1; i < b; ++i)
+                if (r.out[i - 1] < 0.0f && r.out[i] >= 0.0f) cr.push_back ((double) i - 1 + (double) (-r.out[i - 1]) / (double) (r.out[i] - r.out[i - 1]));
+            return cr.size() < 3 ? 0.0 : (double) (cr.size() - 1) / (cr.back() - cr.front());   // cycles / sample
+        };
+        const auto lo = bendRun (false, false), hi = bendRun (false, true), ch = bendRun (true, false);
+        const double f0 = freqIn (lo, 6100, 6300), f1 = freqIn (hi, 6100, 6300), fw = freqIn (ch, 6016, 6096);
+        const double fr = (fw - f0) / (f1 - f0);
+        std::snprintf (m, sizeof m, "pitch bend glides: 80 samples after the event the pitch has moved %.2f of the way (< 0.6)", fr);
+        check (fr < 0.6, m);
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;
