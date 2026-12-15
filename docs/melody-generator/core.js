@@ -239,12 +239,77 @@ function randomNumber(seed,len,L){
   for(s=len-1;s>=0;s--)N=N*32n+BigInt(ds[s]);
   return N;
 }
+
+/* Zahlenquellen: bekannte Zahlenfolgen liefern die Stufen, der Rhythmus (Töne und Pausen) bleibt aus dem Profil */
+var SOURCES={
+  pi:{name:"π (Pi)",kind:"digits"},
+  e:{name:"e (Eulersche Zahl)",kind:"digits"},
+  w2:{name:"√2",kind:"digits"},
+  fib:{name:"Fibonacci mod Stufenzahl",kind:"seq"},
+  prim:{name:"Primzahlen mod Stufenzahl",kind:"seq"}
+};
+var _dig={};
+function bigPi(n){
+  var one=10n**BigInt(n+12);
+  function at(x){var t=one/x,s=t,x2=x*x,k=1n,sg=-1n;while(t>0n){t=t/x2;s+=sg*(t/(2n*k+1n));sg=-sg;k++}return s}
+  return (16n*at(5n)-4n*at(239n))/(10n**12n);
+}
+function bigE(n){
+  var one=10n**BigInt(n+12),t=one,s=0n,k=0n;
+  while(t>0n){s+=t;k++;t=t/k}
+  return s/(10n**12n);
+}
+function isqrt(v){
+  if(v<2n)return v;
+  var x=v,y=(x+1n)/2n;
+  while(y<x){x=y;y=(x+v/x)/2n}
+  return x;
+}
+function constDigits(id){
+  if(_dig[id])return _dig[id];
+  var n=600,v;
+  if(id==="pi")v=bigPi(n);else if(id==="e")v=bigE(n);else v=isqrt(2n*10n**BigInt(2*n));
+  return _dig[id]=v.toString().slice(0,n);
+}
+var _pr=null;
+function primes(){
+  if(_pr)return _pr;
+  var lim=6000,sv=[],i,j,out=[];
+  for(i=0;i<=lim;i++)sv.push(true);
+  for(i=2;i<=lim;i++){if(sv[i]){out.push(i);for(j=i*i;j<=lim;j+=i)sv[j]=false}}
+  return _pr=out;
+}
+/* Stufen n für die Schritte 0..len-1 ab Stelle off */
+function sourceDegrees(id,off,len,L){
+  var out=[],s,d,a,b,t,i;
+  off=Math.max(0,Math.floor(off)||0);
+  if(id==="pi"||id==="e"||id==="w2"){
+    d=constDigits(id);
+    for(s=0;s<len;s++)out.push(Number(d.charAt((off+s)%d.length))); /* 0 bis 9 als Stufe */
+  }else if(id==="fib"){
+    a=0;b=1;
+    for(i=0;i<off;i++){t=(a+b)%L;a=b;b=t}
+    for(s=0;s<len;s++){out.push(a%L);t=(a+b)%L;a=b;b=t}
+  }else if(id==="prim"){
+    var pr=primes();
+    for(s=0;s<len;s++)out.push(pr[(off+s)%pr.length]%L);
+  }
+  return out;
+}
+function numberFromSource(p,pat,id,off){
+  var len=pat.length,dg=sourceDegrees(id,off,len,p.L),N=0n,s,d;
+  for(s=len-1;s>=0;s--){
+    d=pat[s].on?Math.max(1,Math.min(30,dg[s]+NUM_OFF)):NUM_REST;
+    N=N*32n+BigInt(d);
+  }
+  return N;
+}
 /* Swing nach Roger-Linn-Art, die kurze zweite Sechzehntel soll nicht unter 100 ms fallen (Neons Regel T1, ungeprüft) */
 function effSwing(pct,bpm){
   var spb=60/bpm/4,mx=(1-0.05/spb)*100;
   return Math.max(50,Math.min(pct,mx));
 }
 return {mulberry32:mulberry32,SCALES:SCALES,PROFILES:PROFILES,ORDER:ORDER,pickSetup:pickSetup,derive:derive,build:build,baseOf:baseOf,
-  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
+  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,SOURCES:SOURCES,sourceDegrees:sourceDegrees,numberFromSource:numberFromSource,constDigits:constDigits,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
 })();
 if(typeof module!=="undefined")module.exports=FM;
