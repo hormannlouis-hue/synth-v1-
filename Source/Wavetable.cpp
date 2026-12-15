@@ -21,8 +21,15 @@ namespace
 
 WavetableSet::WavetableSet()
 {
-    for (int l = 0; l < kNumLevels; ++l)
-        maxHarmonics[(size_t) l] = std::max (1, (int) std::floor (1024.0 * std::pow (2.0, -l / 2.0)));
+    {   // two levels per octave; levels that would repeat the previous harmonic count are skipped
+        int n = 0, last = 0;
+        for (int l = 0; n < kNumLevels; ++l)
+        {
+            const int h = std::max (1, (int) std::floor (1024.0 * std::pow (2.0, -l / 2.0)));
+            if (h == last) continue;
+            maxHarmonics[(size_t) n++] = last = h;
+        }
+    }
 
     data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
 

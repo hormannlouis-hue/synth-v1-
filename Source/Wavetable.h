@@ -17,7 +17,7 @@ public:
     static constexpr int kFrameSize = 2048;           // samples per frame
     static constexpr int kMask      = kFrameSize - 1;
     static constexpr int kNumFrames = 4;               // sine, triangle, saw, square
-    static constexpr int kNumLevels = 21;              // 1024 harmonics ... 1
+    static constexpr int kNumLevels = 19;              // 1024 harmonics ... 1
 
     WavetableSet();
 
@@ -52,6 +52,7 @@ public:
     // Morph position 0..1 across all frames; two table reads + crossfade.
     inline float readMorph (double phase, float pos, int level) const noexcept
     {
+        pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;   // clamp to [0,1]; NaN -> 0 (no out-of-range frame index)
         const float fp = pos * (float) (kNumFrames - 1);
         int f0 = (int) fp;
         if (f0 > kNumFrames - 2) f0 = kNumFrames - 2;

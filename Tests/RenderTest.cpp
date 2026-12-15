@@ -94,9 +94,10 @@ int main()
     }
 
     std::puts ("anti-aliasing (pure saw, non-harmonic energy vs fundamental)");
-    for (int note : { 36, 69, 100, 108 })
+    for (int note : { 21, 24, 28, 36, 69, 100, 108 })
     {
         wts::Params sp; sp.wtPos = 2.0f / 3.0f;   // exact saw frame
+        sp.cutoffHz = 20000.0f;                    // do not let the filter hide images
         const int N = 32768;
         const auto o = render ({ { 0, { 0x90, (juce::uint8) note, 127 } } }, N + 8192, sr, sp, [] { return 480; });
         std::vector<float> fftData ((size_t) N * 2, 0.0f);
@@ -436,6 +437,42 @@ int main()
             char m[128]; std::snprintf (m, sizeof m, "reset() clears fast release: normal release %.3f s (expect ~0.33 s, fast would be 0.005 s)", n / fs);
             check (n / fs > 0.2, m);
         }
+    }
+
+    std::puts ("oscillator: Nyquist mute, phase wrap, morph clamp, level table");
+    {
+        // Fundamental at/above Nyquist (low sample rate, top note + full bend up): must be exactly silent
+        // and must stay finite for a long time (phase must not run away: it used to grow by inc-1 per sample).
+        for (double fs : { 8000.0, 22050.0 })
+        {
+            wts::Params op; op.wtPos = 2.0f / 3.0f; op.cutoffHz = 20000.0f;
+            Rig r (op, fs);
+            r.block (512, { { 0, { 0x90, 127, 127 } }, { 0, { 0xE0, 0x7F, 0x7F } } });
+            const int total = fs < 10000.0 ? 2300000 : 200000;      // >1.05e6 phase units overflows (int) p at inc 1.57
+            r.run (total);
+            double pk = 0; bool fin = true;
+            for (size_t i = 600; i < r.out.size(); ++i) { fin &= std::isfinite (r.out[i]); pk = std::max (pk, (double) std::abs (r.out[i])); }
+            char m[128]; std::snprintf (m, sizeof m, "fs %.0f: note 127 + bend (fundamental >= Nyquist) is finite and silent (peak %.5f over %d samples)", fs, pk, total);
+            check (fin && pk == 0.0, m);
+        }
+
+        wts::WavetableSet ws;
+        bool ok = true; float worst = 0;
+        const float refLo = ws.readMorph (0.3, 0.0f, 0), refHi = ws.readMorph (0.3, 1.0f, 0);
+        for (float pos : { -1.0f, -5.0f, -0.0001f, 1.5f, 7.0f, std::nanf ("") })
+        {
+            const float v = ws.readMorph (0.3, pos, 0);
+            const float want = std::isnan (pos) ? refLo : (pos < 0 ? refLo : refHi);
+            ok &= std::isfinite (v) && std::abs (v - want) < 1e-6f; worst = std::max (worst, std::abs (v - want));
+        }
+        char m[96]; std::snprintf (m, sizeof m, "readMorph clamps pos to [0,1], NaN -> 0 (worst deviation %.6f)", worst);
+        check (ok, m);
+
+        bool strict = true; int dup = 0;
+        for (int l = 1; l < wts::WavetableSet::kNumLevels; ++l)
+            if (ws.maxHarmonics[(size_t) l] >= ws.maxHarmonics[(size_t) (l - 1)]) { strict = false; ++dup; }
+        std::snprintf (m, sizeof m, "mip levels strictly decreasing (%d duplicate levels)", dup);
+        check (strict && ws.maxHarmonics[wts::WavetableSet::kNumLevels - 1] == 1, m);
     }
 
     std::puts ("wavetable sanity");

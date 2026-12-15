@@ -276,6 +276,7 @@ private:
     {
         double inc = incrementFor (v);
         int level = wavetables.levelForIncrement (inc);
+        bool mute = inc >= 0.5;                                           // fundamental at/above Nyquist: nothing to play
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -286,11 +287,12 @@ private:
                 beginPending (v);
                 inc = incrementFor (v);
                 level = wavetables.levelForIncrement (inc);
+                mute = inc >= 0.5;
             }
-            const float osc = wavetables.readMorph (v.phase, wt, level);
+            const float osc = mute ? 0.0f : wavetables.readMorph (v.phase, wt, level);
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain);   // OSC -> FILTER -> VCA
-            v.phase += inc; if (v.phase >= 1.0) v.phase -= 1.0;
+            v.phase += inc; v.phase -= std::floor (v.phase);                  // stays in [0,1) even for inc >= 1
         }
     }
 
