@@ -304,12 +304,21 @@ function numberFromSource(p,pat,id,off){
   }
   return N;
 }
+
+/* Drums als Formeln: Kick = hyperbolischer Tonhöhen-Abfall (wie bei matharium), Hats = Gate (a·s+b) mod m plus Offbeat */
+function drumPlan(seed){
+  var r=mulberry32(seed*13+5);
+  return {k:8+Math.floor(r()*13),f0:140+Math.floor(r()*41),f1:42+Math.floor(r()*9),tau:0.09+r()*0.05,
+          ha:1+2*Math.floor(r()*4),hb:Math.floor(r()*16),hm:5+Math.floor(r()*4)};
+}
+function kickFreq(dp,t){return dp.f1+(dp.f0-dp.f1)/(1+dp.k*t/0.3)}
+function ghostHat(dp,s){return s%4!==2&&((dp.ha*s+dp.hb)%dp.hm===0)}
 /* Swing nach Roger-Linn-Art, die kurze zweite Sechzehntel soll nicht unter 100 ms fallen (Neons Regel T1, ungeprüft) */
 function effSwing(pct,bpm){
   var spb=60/bpm/4,mx=(1-0.05/spb)*100;
   return Math.max(50,Math.min(pct,mx));
 }
 return {mulberry32:mulberry32,SCALES:SCALES,PROFILES:PROFILES,ORDER:ORDER,pickSetup:pickSetup,derive:derive,build:build,baseOf:baseOf,
-  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,SOURCES:SOURCES,sourceDegrees:sourceDegrees,numberFromSource:numberFromSource,constDigits:constDigits,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
+  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,drumPlan:drumPlan,kickFreq:kickFreq,ghostHat:ghostHat,SOURCES:SOURCES,sourceDegrees:sourceDegrees,numberFromSource:numberFromSource,constDigits:constDigits,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
 })();
 if(typeof module!=="undefined")module.exports=FM;
