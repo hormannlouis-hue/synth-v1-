@@ -38,5 +38,8 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     wts::SynthEngine engine;
+    juce::SmoothedValue<float> masterGain;
+    std::atomic<float>* pMaster = nullptr;
+    std::atomic<float>* pWtPos  = nullptr;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)
 };

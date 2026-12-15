@@ -8,6 +8,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "master", 1 }, "Master",
                 NormalisableRange<float> (-48.0f, 6.0f, 0.01f, 2.5f), -6.0f,
                 AudioParameterFloatAttributes().withLabel ("dB")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "wt_pos", 1 }, "WT Position",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.667f));
     return layout;
 }
 
@@ -15,6 +17,8 @@ WTSynthProcessor::WTSynthProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    pMaster = apvts.getRawParameterValue ("master");
+    pWtPos  = apvts.getRawParameterValue ("wt_pos");
 }
 
 bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -26,6 +30,8 @@ bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 void WTSynthProcessor::prepareToPlay (double sr, int)
 {
     engine.prepare (sr);
+    masterGain.reset (sr, 0.02);
+    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load()));
 }
 
 void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -33,8 +39,15 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();            // never trust samplesPerBlock
     buffer.clear();                                   // all channels, whole block
-    if (n > 0)
-        engine.render (buffer, midi, 0, n);
+    if (n <= 0) return;
+
+    wts::Params p;
+    p.wtPos = pWtPos->load();
+    engine.setParams (p);
+    engine.render (buffer, midi, 0, n);
+
+    masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
+    masterGain.applyGain (buffer, n);
 }
 
 juce::AudioProcessorEditor* WTSynthProcessor::createEditor() { return new WTSynthEditor (*this); }

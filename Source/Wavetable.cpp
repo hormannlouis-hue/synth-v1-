@@ -1,1 +1,59 @@
 #include "Wavetable.h"
+#include <cmath>
+#include <algorithm>
+
+namespace wts
+{
+namespace
+{
+    // Harmonic amplitude (sine phase) of each classic frame.
+    double harmonicAmp (int frame, int h)
+    {
+        switch (frame)
+        {
+            case 0:  return h == 1 ? 1.0 : 0.0;                                         // sine
+            case 1:  return (h & 1) ? (((h >> 1) & 1) ? -1.0 : 1.0) / ((double) h * h) : 0.0; // triangle
+            case 2:  return 1.0 / h;                                                    // saw
+            default: return (h & 1) ? 1.0 / h : 0.0;                                    // square
+        }
+    }
+}
+
+WavetableSet::WavetableSet()
+{
+    for (int l = 0; l < kNumLevels; ++l)
+        maxHarmonics[(size_t) l] = std::max (1, (int) std::floor (1024.0 * std::pow (2.0, -l / 2.0)));
+
+    data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
+
+    // One sine cycle, indexed by (h * n) & mask: exact, no per-sample trig in the inner loop.
+    std::vector<double> sine ((size_t) kFrameSize);
+    for (int n = 0; n < kFrameSize; ++n)
+        sine[(size_t) n] = std::sin (2.0 * 3.14159265358979323846 * n / kFrameSize);
+
+    for (int f = 0; f < kNumFrames; ++f)
+    {
+        double norm = 1.0;
+        for (int l = 0; l < kNumLevels; ++l)
+        {
+            float* t = data.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
+            std::vector<double> acc ((size_t) kFrameSize, 0.0);
+            for (int h = 1; h <= maxHarmonics[(size_t) l]; ++h)
+            {
+                const double a = harmonicAmp (f, h);
+                if (a == 0.0) continue;
+                for (int n = 0; n < kFrameSize; ++n)
+                    acc[(size_t) n] += a * sine[(size_t) ((h * n) & kMask)];
+            }
+            if (l == 0)   // normalise every frame by its full-bandwidth peak; same factor for all levels
+            {
+                double peak = 0.0;
+                for (double v : acc) peak = std::max (peak, std::abs (v));
+                norm = peak > 0.0 ? 1.0 / peak : 1.0;
+            }
+            for (int n = 0; n < kFrameSize; ++n)
+                t[n] = (float) (acc[(size_t) n] * norm);
+        }
+    }
+}
+}
