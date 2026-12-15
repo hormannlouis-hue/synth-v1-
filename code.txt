@@ -1,0 +1,1103 @@
+
+===== /home/user/wtsynth/CMakeLists.txt =====
+   1: cmake_minimum_required(VERSION 3.22)
+   2: project(WTSynth VERSION 0.1.0 LANGUAGES C CXX)
+   3: 
+   4: set(CMAKE_CXX_STANDARD 20)
+   5: set(CMAKE_CXX_STANDARD_REQUIRED ON)
+   6: set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+   7: # Static MSVC runtime: no vcruntime DLL dependency on the user's machine.
+   8: set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+   9: 
+  10: # Copying into C:\Program Files\Common Files\VST3 needs an elevated shell,
+  11: # so it is opt-in:  cmake -B build -DWTSYNTH_COPY_AFTER_BUILD=ON
+  12: option(WTSYNTH_COPY_AFTER_BUILD "Copy VST3 to the system VST3 folder after build" OFF)
+  13: option(WTSYNTH_BUILD_TESTS "Build offline DSP tests" ON)
+  14: 
+  15: # JUCE is pinned to 9.0.7. Use a local checkout in external/JUCE if present (offline builds),
+  16: # otherwise fetch exactly that tag.
+  17: if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLists.txt")
+  18:     add_subdirectory(external/JUCE)
+  19: else()
+  20:     include(FetchContent)
+  21:     FetchContent_Declare(JUCE
+  22:         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+  23:         GIT_TAG 9.0.7
+  24:         GIT_SHALLOW ON)
+  25:     FetchContent_MakeAvailable(JUCE)
+  26: endif()
+  27: 
+  28: set(WTSYNTH_VST3_COPY_ARGS "")
+  29: if(WIN32)
+  30:     set(WTSYNTH_VST3_COPY_ARGS VST3_COPY_DIR "C:/Program Files/Common Files/VST3")
+  31: endif()
+  32: 
+  33: juce_add_plugin(WTSynth
+  34:     COMPANY_NAME "WTSynthDev"
+  35:     PLUGIN_MANUFACTURER_CODE WtSd
+  36:     PLUGIN_CODE Wts1
+  37:     PRODUCT_NAME "WT Synth"
+  38:     IS_SYNTH TRUE
+  39:     NEEDS_MIDI_INPUT TRUE
+  40:     NEEDS_MIDI_OUTPUT FALSE
+  41:     IS_MIDI_EFFECT FALSE
+  42:     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+  43:     FORMATS VST3 Standalone
+  44:     VST3_CATEGORIES Instrument Synth
+  45:     COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
+  46:     ${WTSYNTH_VST3_COPY_ARGS})
+  47: 
+  48: set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp)
+  49: set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+  50: 
+  51: target_sources(WTSynth PRIVATE
+  52:     Source/PluginProcessor.cpp
+  53:     Source/PluginEditor.cpp
+  54:     ${WTSYNTH_DSP_SOURCES})
+  55: target_include_directories(WTSynth PRIVATE Source)
+  56: target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
+  57: 
+  58: target_link_libraries(WTSynth
+  59:     PRIVATE
+  60:         juce::juce_audio_utils
+  61:         juce::juce_audio_processors
+  62:         juce::juce_gui_basics
+  63:         juce::juce_recommended_config_flags
+  64:         juce::juce_recommended_lto_flags
+  65:         juce::juce_recommended_warning_flags)
+  66: 
+  67: if(WTSYNTH_BUILD_TESTS)
+  68:     juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
+  69:     target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
+  70:     target_include_directories(WTSynthTests PRIVATE Source)
+  71:     target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
+  72:     target_link_libraries(WTSynthTests PRIVATE
+  73:         juce::juce_audio_basics juce::juce_core juce::juce_dsp
+  74:         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  75:     enable_testing()
+  76:     add_test(NAME offline_render COMMAND WTSynthTests)
+  77: endif()
+  78: 
+
+===== /home/user/wtsynth/Source/Adsr.h =====
+   1: #pragma once
+   2: #include <cmath>
+   3: #include <algorithm>
+   4: 
+   5: namespace wts
+   6: {
+   7: struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release = 0.2f; };   // seconds, level 0..1
+   8: 
+   9: struct AdsrCoefs
+  10: {
+  11:     float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f;
+  12: 
+  13:     static AdsrCoefs make (const EnvParams& p, double sr) noexcept
+  14:     {
+  15:         auto tc = [sr] (double seconds, double decades60dB) {
+  16:             return (float) std::exp (-decades60dB / (std::max (seconds, 0.0005) * sr));
+  17:         };
+  18:         AdsrCoefs c;
+  19:         c.attack  = tc (p.attack, 1.466);    // analog-style curve aiming at 1.3, reaches 1.0 after `attack` s
+  20:         c.decay   = tc (p.decay,  6.9078);   // -60 dB in `decay` s
+  21:         c.release = tc (p.release, 6.9078);  // -60 dB in `release` s
+  22:         c.sustain = std::min (std::max (p.sustain, 0.0f), 1.0f);
+  23:         return c;
+  24:     }
+  25: };
+  26: 
+  27: // Per-sample ADSR with exponential segments. Retriggering continues from the current
+  28: // level (no click). Fully deterministic: depends only on the sample count since gate events.
+  29: class Adsr
+  30: {
+  31: public:
+  32:     enum State { Idle, Attack, Decay, Sustain, Release };
+  33: 
+  34:     void reset() noexcept { state = Idle; value_ = 0.0f; }
+  35:     void gateOn() noexcept  { state = Attack; }
+  36:     void gateOff() noexcept { if (state != Idle) state = Release; }
+  37:     // Steal: overrides release speed (~3 ms to -60 dB) so a voice can be reused without a click.
+  38:     void fastRelease() noexcept { if (state != Idle) { state = Release; fast = true; } }
+  39:     void clearFast() noexcept { fast = false; }
+  40: 
+  41:     float value() const noexcept { return value_; }
+  42:     bool  isIdle() const noexcept { return state == Idle; }
+  43:     State getState() const noexcept { return state; }
+  44: 
+  45:     inline float next (const AdsrCoefs& c, float fastCoef) noexcept
+  46:     {
+  47:         switch (state)
+  48:         {
+  49:             case Idle: break;
+  50:             case Attack:
+  51:                 value_ = 1.3f + (value_ - 1.3f) * c.attack;
+  52:                 if (value_ >= 1.0f) { value_ = 1.0f; state = Decay; }
+  53:                 break;
+  54:             case Decay:
+  55:                 value_ = c.sustain + (value_ - c.sustain) * c.decay;
+  56:                 if (value_ - c.sustain <= 0.001f * (1.0f - c.sustain) + 1.0e-6f) { value_ = c.sustain; state = Sustain; }   // within -60 dB of the target
+  57:                 break;
+  58:             case Sustain:
+  59:                 value_ = c.sustain;
+  60:                 break;
+  61:             case Release:
+  62:                 value_ *= fast ? fastCoef : c.release;
+  63:                 if (value_ < 1.0e-5f) { value_ = 0.0f; state = Idle; fast = false; }
+  64:                 break;
+  65:         }
+  66:         return value_;
+  67:     }
+  68: 
+  69: private:
+  70:     State state = Idle;
+  71:     float value_ = 0.0f;
+  72:     bool fast = false;
+  73: };
+  74: }
+  75: 
+
+===== /home/user/wtsynth/Source/PluginEditor.cpp =====
+   1: #include "PluginEditor.h"
+   2: 
+   3: // MVP: JUCE's generic editor gives every parameter a slider with proper
+   4: // begin/endChangeGesture, which is what FL Studio needs for automation recording.
+   5: WTSynthEditor::WTSynthEditor (WTSynthProcessor& p)
+   6:     : AudioProcessorEditor (p), generic (p)
+   7: {
+   8:     addAndMakeVisible (generic);
+   9:     setSize (520, 420);
+  10: }
+  11: void WTSynthEditor::resized() { generic.setBounds (getLocalBounds()); }
+  12: 
+
+===== /home/user/wtsynth/Source/PluginEditor.h =====
+   1: #pragma once
+   2: #include "PluginProcessor.h"
+   3: 
+   4: class WTSynthEditor final : public juce::AudioProcessorEditor
+   5: {
+   6: public:
+   7:     explicit WTSynthEditor (WTSynthProcessor&);
+   8:     void resized() override;
+   9: private:
+  10:     juce::GenericAudioProcessorEditor generic;
+  11: };
+  12: 
+
+===== /home/user/wtsynth/Source/PluginProcessor.cpp =====
+   1: #include "PluginProcessor.h"
+   2: #include "PluginEditor.h"
+   3: 
+   4: juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
+   5: {
+   6:     using namespace juce;
+   7:     AudioProcessorValueTreeState::ParameterLayout layout;
+   8:     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "master", 1 }, "Master",
+   9:                 NormalisableRange<float> (-48.0f, 6.0f, 0.01f, 2.5f), -6.0f,
+  10:                 AudioParameterFloatAttributes().withLabel ("dB")));
+  11:     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "wt_pos", 1 }, "WT Position",
+  12:                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.667f));
+  13:     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "filter_mode", 1 }, "Filter Mode",
+  14:                 StringArray { "Lowpass", "Highpass", "Bandpass" }, 0));
+  15:     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "cutoff", 1 }, "Cutoff",
+  16:                 NormalisableRange<float> (20.0f, 20000.0f, 0.01f, 0.3f), 12000.0f,
+  17:                 AudioParameterFloatAttributes().withLabel ("Hz")));
+  18:     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "resonance", 1 }, "Resonance",
+  19:                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.2f));
+  20:     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flt_env_amt", 1 }, "Filter Env Amount",
+  21:                 NormalisableRange<float> (-7.0f, 7.0f, 0.01f), 3.0f, AudioParameterFloatAttributes().withLabel ("oct")));
+  22: 
+  23:     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
+  24:     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
+  25:     {
+  26:         const String id (pre), nm (name);
+  27:         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_a", 1 }, nm + " Attack",  timeRange(), a, AudioParameterFloatAttributes().withLabel ("s")));
+  28:         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_d", 1 }, nm + " Decay",   timeRange(), d, AudioParameterFloatAttributes().withLabel ("s")));
+  29:         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_s", 1 }, nm + " Sustain", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), s));
+  30:         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_r", 1 }, nm + " Release", timeRange(), r, AudioParameterFloatAttributes().withLabel ("s")));
+  31:     };
+  32:     addEnv ("amp", "Amp",    0.005f, 0.3f, 0.7f, 0.2f);
+  33:     addEnv ("flt", "Filter", 0.001f, 0.4f, 0.2f, 0.3f);
+  34:     return layout;
+  35: }
+  36: 
+  37: WTSynthProcessor::WTSynthProcessor()
+  38:     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+  39:       apvts (*this, nullptr, "STATE", createLayout())
+  40: {
+  41:     pMaster = apvts.getRawParameterValue ("master");
+  42:     pWtPos  = apvts.getRawParameterValue ("wt_pos");
+  43:     pMode   = apvts.getRawParameterValue ("filter_mode");
+  44:     pCutoff = apvts.getRawParameterValue ("cutoff");
+  45:     pRes    = apvts.getRawParameterValue ("resonance");
+  46:     pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
+  47:     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+  48:     for (int i = 0; i < 4; ++i)
+  49:     {
+  50:         pAmp[i] = apvts.getRawParameterValue (juce::String ("amp") + sfx[i]);
+  51:         pFlt[i] = apvts.getRawParameterValue (juce::String ("flt") + sfx[i]);
+  52:     }
+  53: }
+  54: 
+  55: bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+  56: {
+  57:     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+  58:         && l.getMainInputChannelSet().isDisabled();
+  59: }
+  60: 
+  61: wts::Params WTSynthProcessor::readParams() const noexcept
+  62: {
+  63:     wts::Params p;
+  64:     p.wtPos        = pWtPos->load();
+  65:     p.filterMode   = (int) pMode->load();
+  66:     p.cutoffHz     = pCutoff->load();
+  67:     p.resonance    = pRes->load();
+  68:     p.filterEnvOct = pEnvAmt->load();
+  69:     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
+  70:     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
+  71:     return p;
+  72: }
+  73: 
+  74: void WTSynthProcessor::prepareToPlay (double sr, int)
+  75: {
+  76:     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
+  77:     engine.prepare (sr);
+  78:     masterGain.reset (sr, 0.02);
+  79:     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load()));
+  80: }
+  81: 
+  82: void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+  83: {
+  84:     juce::ScopedNoDenormals noDenormals;
+  85:     const int n = buffer.getNumSamples();            // never trust samplesPerBlock
+  86:     buffer.clear();                                   // all channels, whole block
+  87:     if (n <= 0) return;
+  88: 
+  89:     engine.setParams (readParams());
+  90:     engine.render (buffer, midi, 0, n);
+  91: 
+  92:     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
+  93:     masterGain.applyGain (buffer, n);
+  94: }
+  95: 
+  96: juce::AudioProcessorEditor* WTSynthProcessor::createEditor() { return new WTSynthEditor (*this); }
+  97: 
+  98: void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
+  99: {
+ 100:     if (auto xml = apvts.copyState().createXml())
+ 101:         copyXmlToBinary (*xml, dest);
+ 102: }
+ 103: 
+ 104: void WTSynthProcessor::setStateInformation (const void* data, int size)
+ 105: {
+ 106:     if (auto xml = getXmlFromBinary (data, size))
+ 107:         if (xml->hasTagName (apvts.state.getType()))
+ 108:             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+ 109: }
+ 110: 
+ 111: juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
+ 112: 
+
+===== /home/user/wtsynth/Source/PluginProcessor.h =====
+   1: #pragma once
+   2: #include <juce_audio_processors/juce_audio_processors.h>
+   3: #include "SynthEngine.h"
+   4: 
+   5: class WTSynthProcessor final : public juce::AudioProcessor
+   6: {
+   7: public:
+   8:     WTSynthProcessor();
+   9:     ~WTSynthProcessor() override = default;
+  10: 
+  11:     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+  12:     void releaseResources() override {}
+  13:     bool isBusesLayoutSupported (const BusesLayout&) const override;
+  14:     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+  15:     using AudioProcessor::processBlock;
+  16: 
+  17:     juce::AudioProcessorEditor* createEditor() override;
+  18:     bool hasEditor() const override { return true; }
+  19: 
+  20:     const juce::String getName() const override { return JucePlugin_Name; }
+  21:     bool acceptsMidi() const override { return true; }
+  22:     bool producesMidi() const override { return false; }
+  23:     bool isMidiEffect() const override { return false; }
+  24:     double getTailLengthSeconds() const override { return 0.0; }
+  25: 
+  26:     int getNumPrograms() override { return 1; }
+  27:     int getCurrentProgram() override { return 0; }
+  28:     void setCurrentProgram (int) override {}
+  29:     const juce::String getProgramName (int) override { return {}; }
+  30:     void changeProgramName (int, const juce::String&) override {}
+  31: 
+  32:     void getStateInformation (juce::MemoryBlock&) override;
+  33:     void setStateInformation (const void*, int) override;
+  34: 
+  35:     juce::AudioProcessorValueTreeState apvts;
+  36: 
+  37: private:
+  38:     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+  39:     wts::Params readParams() const noexcept;
+  40: 
+  41:     wts::SynthEngine engine;
+  42:     juce::SmoothedValue<float> masterGain;
+  43:     std::atomic<float>* pMaster = nullptr;
+  44:     std::atomic<float>* pWtPos  = nullptr;
+  45:     std::atomic<float>* pMode = nullptr;
+  46:     std::atomic<float>* pCutoff = nullptr;
+  47:     std::atomic<float>* pRes = nullptr;
+  48:     std::atomic<float>* pEnvAmt = nullptr;
+  49:     std::atomic<float>* pAmp[4] {};
+  50:     std::atomic<float>* pFlt[4] {};
+  51:     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)
+  52: };
+  53: 
+
+===== /home/user/wtsynth/Source/SvfFilter.h =====
+   1: #pragma once
+   2: #include <cmath>
+   3: #include <algorithm>
+   4: 
+   5: namespace wts
+   6: {
+   7: // Zero-delay-feedback (TPT) state variable filter, Cytomic/Zavalishin topology.
+   8: // Double precision state: stays well-behaved at 20 Hz cutoff with high resonance.
+   9: class Svf
+  10: {
+  11: public:
+  12:     enum Mode { Lowpass = 0, Highpass = 1, Bandpass = 2 };
+  13: 
+  14:     void reset() noexcept { ic1 = ic2 = 0.0; }
+  15: 
+  16:     // k = 1/Q (damping). Clamped so the filter can never become undamped/unstable,
+  17:     // and cutoff is kept below 0.49 * fs so tan() stays finite.
+  18:     void setCoefficients (double cutoffHz, double k, double sampleRate) noexcept
+  19:     {
+  20:         const double fc = std::min (std::max (cutoffHz, 10.0), 0.49 * sampleRate);
+  21:         kk = std::max (k, 0.03);
+  22:         const double g = std::tan (3.14159265358979323846 * fc / sampleRate);
+  23:         a1 = 1.0 / (1.0 + g * (g + kk));
+  24:         a2 = g * a1;
+  25:         a3 = g * a2;
+  26:     }
+  27: 
+  28:     template <Mode M>
+  29:     inline float process (float input) noexcept
+  30:     {
+  31:         const double x = (double) input;
+  32:         const double v3 = x - ic2;
+  33:         const double v1 = a1 * ic1 + a2 * v3;
+  34:         const double v2 = ic2 + a2 * ic1 + a3 * v3;
+  35:         ic1 = 2.0 * v1 - ic1;
+  36:         ic2 = 2.0 * v2 - ic2;
+  37:         if constexpr (M == Lowpass)       return (float) v2;
+  38:         else if constexpr (M == Bandpass) return (float) v1;
+  39:         else                              return (float) (x - kk * v1 - v2);   // Highpass
+  40:     }
+  41: 
+  42:     bool isQuiet() const noexcept { return std::abs (ic1) < 1.0e-7 && std::abs (ic2) < 1.0e-7; }
+  43: 
+  44:     // Safety net against NaN/inf poisoning from any upstream bug: resets the state.
+  45:     void sanitize() noexcept
+  46:     {
+  47:         if (! (std::abs (ic1) < 1.0e6 && std::abs (ic2) < 1.0e6)) reset();
+  48:     }
+  49: 
+  50: private:
+  51:     double ic1 = 0.0, ic2 = 0.0;
+  52:     double a1 = 1.0, a2 = 0.0, a3 = 0.0, kk = 1.4142;
+  53: };
+  54: 
+  55: // Resonance 0..1 -> damping k: 1.414 (Butterworth, Q 0.71) down to ~0.03 (Q ~ 33).
+  56: inline double resonanceToDamping (float res) noexcept
+  57: {
+  58:     const double r = std::min (std::max ((double) res, 0.0), 1.0);
+  59:     return 1.41421356 * std::pow (0.03 / 1.41421356, r);
+  60: }
+  61: }
+  62: 
+
+===== /home/user/wtsynth/Source/SynthEngine.cpp =====
+   1: #include "SynthEngine.h"
+   2: 
+
+===== /home/user/wtsynth/Source/SynthEngine.h =====
+   1: #pragma once
+   2: #include <juce_audio_basics/juce_audio_basics.h>
+   3: #include "Wavetable.h"
+   4: #include "SvfFilter.h"
+   5: #include "Adsr.h"
+   6: #include <array>
+   7: #include <cmath>
+   8: 
+   9: namespace wts
+  10: {
+  11: struct Params
+  12: {
+  13:     float wtPos = 0.667f;      // 0..1 morph across frames
+  14:     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
+  15:     float cutoffHz = 12000.0f;
+  16:     float resonance = 0.2f;    // 0..1
+  17:     float filterEnvOct = 3.0f; // filter envelope depth in octaves (bipolar)
+  18:     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
+  19:     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
+  20: };
+  21: 
+  22: // Real-time safe: no allocation, no locks after construction. All control values update on a
+  23: // fixed global 16-sample grid, so output is independent of the host's block size.
+  24: class SynthEngine
+  25: {
+  26: public:
+  27:     static constexpr int kControlPeriod = 16;
+  28:     static constexpr int kNumVoices = 8;
+  29:     static constexpr float kVoiceGain = 0.3f;
+  30: 
+  31:     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
+  32: 
+  33:     void prepare (double sampleRate) noexcept
+  34:     {
+  35:         sr = sampleRate;
+  36:         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
+  37:         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
+  38:         reset();
+  39:     }
+  40: 
+  41:     void reset() noexcept
+  42:     {
+  43:         for (auto& v : voices) v = {};
+  44:         ageCounter = 0;
+  45:         countdown = 0;
+  46:         wtCur = wtBase = wtNext = target.wtPos;
+  47:         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
+  48:         resCur = target.resonance;
+  49:         pitchBend = 0.0f;
+  50:     }
+  51: 
+  52:     void setParams (const Params& p) noexcept { target = p; }
+  53: 
+  54:     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num) noexcept
+  55:     {
+  56:         if (num <= 0 || out.getNumChannels() == 0) return;
+  57:         float* left = out.getWritePointer (0, start);
+  58:         juce::FloatVectorOperations::clear (left, num);
+  59: 
+  60:         int pos = 0;
+  61:         for (const auto meta : midi)
+  62:         {
+  63:             const int t = juce::jlimit (0, num, meta.samplePosition);
+  64:             if (t > pos) { renderChunk (left + pos, t - pos); pos = t; }
+  65:             handleMidi (meta.data, meta.numBytes);
+  66:         }
+  67:         if (num > pos) renderChunk (left + pos, num - pos);
+  68: 
+  69:         for (int i = 0; i < num; ++i) left[i] = softClip (left[i]);   // output can never exceed +-1
+  70: 
+  71:         for (int ch = 1; ch < out.getNumChannels(); ++ch)
+  72:             juce::FloatVectorOperations::copy (out.getWritePointer (ch, start), left, num);
+  73:     }
+  74: 
+  75: private:
+  76:     struct Voice
+  77:     {
+  78:         double phase = 0.0;
+  79:         bool   active = false, gate = false, pending = false;
+  80:         int    note = -1, pendingNote = -1;
+  81:         float  velocity = 0.0f, pendingVel = 0.0f;
+  82:         unsigned age = 0;
+  83:         Adsr   ampEnv, fltEnv;
+  84:         Svf    filter;
+  85:     };
+  86: 
+  87:     // Linear below 0.8, smooth knee up to a hard ceiling of 1.0 (tames resonance peaks).
+  88:     static float softClip (float x) noexcept
+  89:     {
+  90:         const float a = std::abs (x);
+  91:         if (a <= 0.8f) return x;
+  92:         const float y = 0.8f + 0.2f * std::tanh ((a - 0.8f) * 5.0f);
+  93:         return x < 0.0f ? -y : y;
+  94:     }
+  95: 
+  96:     static float midiToHz (float note) noexcept { return 440.0f * std::exp2 ((note - 69.0f) / 12.0f); }
+  97: 
+  98:     void setFilter (Voice& v) noexcept
+  99:     {
+ 100:         const double oct = (double) cutoffLog2Cur + (double) target.filterEnvOct * (double) v.fltEnv.value();
+ 101:         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
+ 102:     }
+ 103: 
+ 104:     // --- note allocation -------------------------------------------------------------
+ 105:     void beginNote (Voice& v, int note, float vel, bool fresh) noexcept
+ 106:     {
+ 107:         v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true;
+ 108:         v.age = ++ageCounter;
+ 109:         if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); }
+ 110:         v.ampEnv.clearFast();
+ 111:         v.ampEnv.gateOn(); v.fltEnv.gateOn();
+ 112:         setFilter (v);
+ 113:     }
+ 114: 
+ 115:     // Stolen voice has faded to (almost) silence: start the queued note. The amp envelope
+ 116:     // keeps its tiny current value, so there is no discontinuity.
+ 117:     void beginPending (Voice& v) noexcept
+ 118:     {
+ 119:         v.phase = 0.0; v.filter.reset(); v.fltEnv.reset();
+ 120:         beginNote (v, v.pendingNote, v.pendingVel, false);
+ 121:     }
+ 122: 
+ 123:     void noteOn (int note, float vel) noexcept
+ 124:     {
+ 125:         for (auto& v : voices)                                    // same key again: retrigger in place
+ 126:             if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); return; }
+ 127:         for (auto& v : voices)                                    // free voice
+ 128:             if (! v.active) { beginNote (v, note, vel, true); return; }
+ 129: 
+ 130:         Voice* victim = nullptr;                                  // steal: quietest releasing voice,
+ 131:         for (auto& v : voices)                                    // else oldest held voice
+ 132:             if (! v.pending && ! v.gate && (victim == nullptr || v.ampEnv.value() < victim->ampEnv.value()))
+ 133:                 victim = &v;
+ 134:         if (victim == nullptr)
+ 135:             for (auto& v : voices)
+ 136:                 if (! v.pending && (victim == nullptr || v.age < victim->age)) victim = &v;
+ 137:         if (victim == nullptr)                                    // everything already waiting: replace oldest request
+ 138:             for (auto& v : voices)
+ 139:                 if (victim == nullptr || v.age < victim->age) victim = &v;
+ 140: 
+ 141:         victim->pendingNote = note; victim->pendingVel = vel;
+ 142:         if (! victim->pending)
+ 143:         {
+ 144:             victim->pending = true; victim->gate = false;
+ 145:             victim->ampEnv.fastRelease(); victim->fltEnv.gateOff();
+ 146:         }
+ 147:     }
+ 148: 
+ 149:     void noteOff (int note) noexcept
+ 150:     {
+ 151:         for (auto& v : voices)
+ 152:         {
+ 153:             if (v.pending && v.pendingNote == note) v.pending = false;      // released before it ever sounded
+ 154:             if (v.active && v.gate && v.note == note) { v.gate = false; v.ampEnv.gateOff(); v.fltEnv.gateOff(); }
+ 155:         }
+ 156:     }
+ 157: 
+ 158:     void handleMidi (const juce::uint8* d, int n) noexcept
+ 159:     {
+ 160:         if (n < 1) return;
+ 161:         const int type = d[0] & 0xF0;
+ 162:         if (type == 0x90 && n >= 3 && d[2] > 0)
+ 163:             noteOn (d[1], (float) d[2] / 127.0f);
+ 164:         else if ((type == 0x80 || type == 0x90) && n >= 2)
+ 165:             noteOff (d[1]);
+ 166:         else if (type == 0xE0 && n >= 3)
+ 167:             pitchBend = ((float) (d[1] | (d[2] << 7)) - 8192.0f) / 8192.0f;
+ 168:         else if (type == 0xB0 && n >= 3 && (d[1] == 120 || d[1] == 123))
+ 169:         {
+ 170:             for (auto& v : voices)
+ 171:             {
+ 172:                 v.pending = false; v.gate = false;
+ 173:                 v.ampEnv.gateOff(); v.fltEnv.gateOff();
+ 174:                 if (d[1] == 120) v.ampEnv.fastRelease();
+ 175:             }
+ 176:         }
+ 177:     }
+ 178: 
+ 179:     void renderChunk (float* dst, int n) noexcept
+ 180:     {
+ 181:         while (n > 0)
+ 182:         {
+ 183:             if (countdown == 0) startTick();
+ 184:             const int m = juce::jmin (n, countdown);
+ 185:             for (auto& v : voices) renderVoice (v, dst, m, kControlPeriod - countdown);
+ 186:             dst += m; n -= m; countdown -= m;
+ 187:             if (countdown == 0) endTick();
+ 188:         }
+ 189:     }
+ 190: 
+ 191:     void startTick() noexcept
+ 192:     {
+ 193:         wtBase = wtCur;
+ 194:         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
+ 195:         wtStep = (wtNext - wtBase) / (float) kControlPeriod;
+ 196:         cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * smoothCoef;
+ 197:         resCur        += (target.resonance - resCur) * smoothCoef;
+ 198:         ampCoef = AdsrCoefs::make (target.amp, sr);
+ 199:         fltCoef = AdsrCoefs::make (target.flt, sr);
+ 200:         for (auto& v : voices) if (v.active) setFilter (v);
+ 201:         countdown = kControlPeriod;
+ 202:     }
+ 203: 
+ 204:     void endTick() noexcept
+ 205:     {
+ 206:         wtCur = wtNext;
+ 207:         // Retire only on the global control grid: independent of host block size.
+ 208:         for (auto& v : voices)
+ 209:             if (v.active && ! v.pending && v.ampEnv.isIdle() && v.filter.isQuiet())
+ 210:                 v.active = false;
+ 211:     }
+ 212: 
+ 213:     void renderVoice (Voice& v, float* dst, int m, int tickPos) noexcept
+ 214:     {
+ 215:         if (! v.active) return;
+ 216:         switch (target.filterMode)
+ 217:         {
+ 218:             case 1:  voiceLoop<Svf::Highpass> (v, dst, m, tickPos); break;
+ 219:             case 2:  voiceLoop<Svf::Bandpass> (v, dst, m, tickPos); break;
+ 220:             default: voiceLoop<Svf::Lowpass>  (v, dst, m, tickPos); break;
+ 221:         }
+ 222:         v.filter.sanitize();
+ 223:     }
+ 224: 
+ 225:     double incrementFor (const Voice& v) const noexcept
+ 226:     {
+ 227:         return (double) midiToHz ((float) v.note + 2.0f * pitchBend) / sr;
+ 228:     }
+ 229: 
+ 230:     template <Svf::Mode M>
+ 231:     void voiceLoop (Voice& v, float* dst, int m, int tickPos) noexcept
+ 232:     {
+ 233:         double inc = incrementFor (v);
+ 234:         int level = wavetables.levelForIncrement (inc);
+ 235:         for (int i = 0; i < m; ++i)
+ 236:         {
+ 237:             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
+ 238:             const float amp = v.ampEnv.next (ampCoef, fastCoef);
+ 239:             v.fltEnv.next (fltCoef, fastCoef);
+ 240:             if (v.pending && amp < 1.0e-3f)                               // stolen voice is silent: start new note
+ 241:             {
+ 242:                 beginPending (v);
+ 243:                 inc = incrementFor (v);
+ 244:                 level = wavetables.levelForIncrement (inc);
+ 245:             }
+ 246:             const float osc = wavetables.readMorph (v.phase, wt, level);
+ 247:             dst[i] += v.filter.template process<M> (osc * amp * v.velocity * kVoiceGain);
+ 248:             v.phase += inc; if (v.phase >= 1.0) v.phase -= 1.0;
+ 249:         }
+ 250:     }
+ 251: 
+ 252:     WavetableSet wavetables;
+ 253:     Params target;
+ 254:     AdsrCoefs ampCoef, fltCoef;
+ 255:     std::array<Voice, kNumVoices> voices;
+ 256:     unsigned ageCounter = 0;
+ 257:     double sr = 44100.0;
+ 258:     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f,
+ 259:           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f;
+ 260:     int countdown = 0;
+ 261: };
+ 262: }
+ 263: 
+
+===== /home/user/wtsynth/Source/Wavetable.cpp =====
+   1: #include "Wavetable.h"
+   2: #include <cmath>
+   3: #include <algorithm>
+   4: 
+   5: namespace wts
+   6: {
+   7: namespace
+   8: {
+   9:     // Harmonic amplitude (sine phase) of each classic frame.
+  10:     double harmonicAmp (int frame, int h)
+  11:     {
+  12:         switch (frame)
+  13:         {
+  14:             case 0:  return h == 1 ? 1.0 : 0.0;                                         // sine
+  15:             case 1:  return (h & 1) ? (((h >> 1) & 1) ? -1.0 : 1.0) / ((double) h * h) : 0.0; // triangle
+  16:             case 2:  return 1.0 / h;                                                    // saw
+  17:             default: return (h & 1) ? 1.0 / h : 0.0;                                    // square
+  18:         }
+  19:     }
+  20: }
+  21: 
+  22: WavetableSet::WavetableSet()
+  23: {
+  24:     for (int l = 0; l < kNumLevels; ++l)
+  25:         maxHarmonics[(size_t) l] = std::max (1, (int) std::floor (1024.0 * std::pow (2.0, -l / 2.0)));
+  26: 
+  27:     data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
+  28: 
+  29:     // One sine cycle, indexed by (h * n) & mask: exact, no per-sample trig in the inner loop.
+  30:     std::vector<double> sine ((size_t) kFrameSize);
+  31:     for (int n = 0; n < kFrameSize; ++n)
+  32:         sine[(size_t) n] = std::sin (2.0 * 3.14159265358979323846 * n / kFrameSize);
+  33: 
+  34:     for (int f = 0; f < kNumFrames; ++f)
+  35:     {
+  36:         double norm = 1.0;
+  37:         for (int l = 0; l < kNumLevels; ++l)
+  38:         {
+  39:             float* t = data.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
+  40:             std::vector<double> acc ((size_t) kFrameSize, 0.0);
+  41:             for (int h = 1; h <= maxHarmonics[(size_t) l]; ++h)
+  42:             {
+  43:                 const double a = harmonicAmp (f, h);
+  44:                 if (a == 0.0) continue;
+  45:                 for (int n = 0; n < kFrameSize; ++n)
+  46:                     acc[(size_t) n] += a * sine[(size_t) ((h * n) & kMask)];
+  47:             }
+  48:             if (l == 0)   // normalise every frame by its full-bandwidth peak; same factor for all levels
+  49:             {
+  50:                 double peak = 0.0;
+  51:                 for (double v : acc) peak = std::max (peak, std::abs (v));
+  52:                 norm = peak > 0.0 ? 1.0 / peak : 1.0;
+  53:             }
+  54:             for (int n = 0; n < kFrameSize; ++n)
+  55:                 t[n] = (float) (acc[(size_t) n] * norm);
+  56:         }
+  57:     }
+  58: }
+  59: }
+  60: 
+
+===== /home/user/wtsynth/Source/Wavetable.h =====
+   1: #pragma once
+   2: #include <array>
+   3: #include <cstdint>
+   4: #include <vector>
+   5: 
+   6: namespace wts
+   7: {
+   8: // Band-limited wavetable set: kNumFrames morphable single-cycle frames,
+   9: // each stored at kNumLevels mip levels (two per octave). Level L contains only
+  10: // harmonics <= maxHarmonics[L], so a voice picks the first level whose top
+  11: // harmonic stays below Nyquist for its phase increment -> no aliasing.
+  12: // Built once in the constructor (allocates); read-only afterwards, so it is
+  13: // safe to share with the audio thread without locks.
+  14: class WavetableSet
+  15: {
+  16: public:
+  17:     static constexpr int kFrameSize = 2048;           // samples per frame
+  18:     static constexpr int kMask      = kFrameSize - 1;
+  19:     static constexpr int kNumFrames = 4;               // sine, triangle, saw, square
+  20:     static constexpr int kNumLevels = 21;              // 1024 harmonics ... 1
+  21: 
+  22:     WavetableSet();
+  23: 
+  24:     // Smallest level whose highest harmonic * increment stays <= 0.5 (Nyquist).
+  25:     int levelForIncrement (double cyclesPerSample) const noexcept
+  26:     {
+  27:         int level = 0;
+  28:         while (level < kNumLevels - 1 && maxHarmonics[(size_t) level] * cyclesPerSample > 0.5)
+  29:             ++level;
+  30:         return level;
+  31:     }
+  32: 
+  33:     const float* table (int frame, int level) const noexcept
+  34:     {
+  35:         return data.data() + (size_t) ((frame * kNumLevels + level) * kFrameSize);
+  36:     }
+  37: 
+  38:     // 4-point Catmull-Rom read, phase in [0,1).
+  39:     static inline float read (const float* t, double phase) noexcept
+  40:     {
+  41:         const double p = phase * kFrameSize;
+  42:         const int i = (int) p;
+  43:         const float f = (float) (p - (double) i);
+  44:         const float p0 = t[(i - 1) & kMask], p1 = t[i & kMask],
+  45:                     p2 = t[(i + 1) & kMask], p3 = t[(i + 2) & kMask];
+  46:         const float c1 = 0.5f * (p2 - p0);
+  47:         const float c2 = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
+  48:         const float c3 = 0.5f * (p3 - p0) + 1.5f * (p1 - p2);
+  49:         return ((c3 * f + c2) * f + c1) * f + p1;
+  50:     }
+  51: 
+  52:     // Morph position 0..1 across all frames; two table reads + crossfade.
+  53:     inline float readMorph (double phase, float pos, int level) const noexcept
+  54:     {
+  55:         const float fp = pos * (float) (kNumFrames - 1);
+  56:         int f0 = (int) fp;
+  57:         if (f0 > kNumFrames - 2) f0 = kNumFrames - 2;
+  58:         const float fr = fp - (float) f0;
+  59:         const float a = read (table (f0, level), phase);
+  60:         const float b = read (table (f0 + 1, level), phase);
+  61:         return a + (b - a) * fr;
+  62:     }
+  63: 
+  64:     std::array<int, kNumLevels> maxHarmonics {};
+  65: 
+  66: private:
+  67:     std::vector<float> data;
+  68: };
+  69: }
+  70: 
+
+===== /home/user/wtsynth/Tests/RenderTest.cpp =====
+   1: // Offline DSP tests: finite output, block-size invariance, anti-aliasing, table sanity.
+   2: #include "SynthEngine.h"
+   3: #include <juce_dsp/juce_dsp.h>
+   4: #include <cstdio>
+   5: #include "Adsr.h"
+   6: #include <algorithm>
+   7: #include <random>
+   8: #include <vector>
+   9: 
+  10: namespace
+  11: {
+  12: struct Ev { int t; juce::uint8 b[3]; };
+  13: 
+  14: int failures = 0;
+  15: void check (bool ok, const char* what)
+  16: {
+  17:     std::printf ("  [%s] %s\n", ok ? "ok" : "FAIL", what);
+  18:     if (! ok) ++failures;
+  19: }
+  20: 
+  21: // Render `total` samples; blockSizes() yields successive host block sizes.
+  22: template <typename NextBlock>
+  23: std::vector<float> render (const std::vector<Ev>& events, int total, double sr,
+  24:                            const wts::Params& params, NextBlock nextBlock)
+  25: {
+  26:     wts::SynthEngine eng; eng.setParams (params); eng.prepare (sr);
+  27:     std::vector<float> out ((size_t) total);
+  28:     juce::AudioBuffer<float> buf (2, total);
+  29:     juce::MidiBuffer midi;
+  30:     int done = 0;
+  31:     while (done < total)
+  32:     {
+  33:         const int n = juce::jmin (nextBlock(), total - done);
+  34:         buf.clear(); midi.clear();
+  35:         for (auto& e : events)
+  36:             if (e.t >= done && e.t < done + n)
+  37:                 midi.addEvent (e.b, 3, e.t - done);
+  38:         eng.setParams (params);
+  39:         eng.render (buf, midi, 0, n);
+  40:         for (int i = 0; i < n; ++i) out[(size_t) (done + i)] = buf.getSample (0, i);
+  41:         done += n;
+  42:     }
+  43:     return out;
+  44: }
+  45: 
+  46: bool allFinite (const std::vector<float>& v)
+  47: {
+  48:     for (float x : v) if (! std::isfinite (x) || std::abs (x) > 4.0f) return false;
+  49:     return true;
+  50: }
+  51: }
+  52: 
+  53: int main()
+  54: {
+  55:     const double sr = 44100.0;
+  56:     wts::Params p; p.wtPos = 0.3f;
+  57: 
+  58:     std::puts ("block-size invariance");
+  59:     const std::vector<Ev> ev {
+  60:         { 100,  { 0x90, 60, 100 } }, { 3000, { 0x90, 72, 90 } },
+  61:         { 4000, { 0xE0, 0x00, 0x70 } }, { 6000, { 0x80, 72, 0 } },
+  62:         { 8000, { 0x90, 40, 127 } }, { 11000, { 0xB0, 123, 0 } } };
+  63:     const int total = 14000;
+  64:     const auto ref = render (ev, total, sr, p, [] { return 100000; });
+  65:     check (allFinite (ref), "finite, bounded");
+  66:     float peak = 0; for (float x : ref) peak = juce::jmax (peak, std::abs (x));
+  67:     check (peak > 0.05f, "produces sound");
+  68:     for (int bs : { 1, 17, 64, 512, 4096 })
+  69:     {
+  70:         const auto o = render (ev, total, sr, p, [bs] { return bs; });
+  71:         char m[64]; std::snprintf (m, sizeof m, "identical at block size %d", bs);
+  72:         check (o == ref, m);
+  73:     }
+  74:     {
+  75:         std::mt19937 rng (1234);
+  76:         const auto o = render (ev, total, sr, p, [&] { return 1 + (int) (rng() % 700); });
+  77:         check (o == ref, "identical at random block sizes");
+  78:     }
+  79: 
+  80:     std::puts ("anti-aliasing (pure saw, non-harmonic energy vs fundamental)");
+  81:     for (int note : { 36, 69, 100, 108 })
+  82:     {
+  83:         wts::Params sp; sp.wtPos = 2.0f / 3.0f;   // exact saw frame
+  84:         const int N = 32768;
+  85:         const auto o = render ({ { 0, { 0x90, (juce::uint8) note, 127 } } }, N + 8192, sr, sp, [] { return 480; });
+  86:         std::vector<float> fftData ((size_t) N * 2, 0.0f);
+  87:         std::vector<float> win ((size_t) N);
+  88:         juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+  89:         for (int i = 0; i < N; ++i) fftData[(size_t) i] = o[(size_t) (8192 + i)];
+  90:         w.multiplyWithWindowingTable (fftData.data(), (size_t) N);
+  91:         juce::dsp::FFT fft (15);
+  92:         fft.performFrequencyOnlyForwardTransform (fftData.data());
+  93:         const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+  94:         const double binHz = sr / N;
+  95:         std::vector<char> isNear ((size_t) N / 2, 0);
+  96:         for (int k = 1; k * f0 < sr * 0.5 + 100; ++k)
+  97:         {
+  98:             const int c = (int) std::lround (k * f0 / binHz);
+  99:             for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNear[(size_t) j] = 1;
+ 100:         }
+ 101:         double fund = 0, rest = 0;
+ 102:         for (int j = 1; j < N / 2; ++j)
+ 103:         {
+ 104:             const double pw = (double) fftData[(size_t) j] * fftData[(size_t) j];
+ 105:             if (isNear[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; }
+ 106:             else rest = juce::jmax (rest, pw);
+ 107:         }
+ 108:         const double db = 10.0 * std::log10 (rest / fund + 1e-30);
+ 109:         char m[96]; std::snprintf (m, sizeof m, "note %d (%.0f Hz): worst inharmonic bin %.1f dB (< -70)", note, f0, db);
+ 110:         check (db < -70.0, m);
+ 111:     }
+ 112: 
+ 113:     std::puts ("filter response");
+ 114:     {
+ 115:         auto bandEnergy = [&] (const std::vector<float>& o, double lo, double hi)
+ 116:         {
+ 117:             const int N = 16384;
+ 118:             std::vector<float> d ((size_t) N * 2, 0.0f);
+ 119:             juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::hann);
+ 120:             for (int i = 0; i < N; ++i) d[(size_t) i] = o[(size_t) (8192 + i)];
+ 121:             w.multiplyWithWindowingTable (d.data(), (size_t) N);
+ 122:             juce::dsp::FFT fft (14); fft.performFrequencyOnlyForwardTransform (d.data());
+ 123:             double e = 0;
+ 124:             for (int j = 1; j < N / 2; ++j) { const double f = j * sr / N; if (f >= lo && f < hi) e += (double) d[(size_t) j] * d[(size_t) j]; }
+ 125:             return 10.0 * std::log10 (e + 1e-20);
+ 126:         };
+ 127:         std::vector<Ev> on { { 0, { 0x90, 45, 127 } } };           // A2, 110 Hz saw
+ 128:         wts::Params open; open.wtPos = 2.0f / 3.0f; open.cutoffHz = 20000.0f; open.resonance = 0.0f; open.filterEnvOct = 0.0f;
+ 129:         const auto ro = render (on, 30000, sr, open, [] { return 256; });
+ 130:         wts::Params lp = open; lp.cutoffHz = 800.0f;
+ 131:         const auto rl = render (on, 30000, sr, lp, [] { return 256; });
+ 132:         wts::Params hp = open; hp.filterMode = 1; hp.cutoffHz = 3000.0f;
+ 133:         const auto rh = render (on, 30000, sr, hp, [] { return 256; });
+ 134:         wts::Params bp = open; bp.filterMode = 2; bp.cutoffHz = 1000.0f; bp.resonance = 0.5f;
+ 135:         const auto rb = render (on, 30000, sr, bp, [] { return 256; });
+ 136:         check (bandEnergy (ro, 5000, 20000) - bandEnergy (rl, 5000, 20000) > 35.0, "LP 800 Hz: >35 dB less energy above 5 kHz");
+ 137:         check (bandEnergy (ro, 50, 300) - bandEnergy (rl, 50, 300) < 3.0, "LP 800 Hz: passband (50-300 Hz) preserved");
+ 138:         check (bandEnergy (ro, 50, 300) - bandEnergy (rh, 50, 300) > 35.0, "HP 3 kHz: >35 dB less energy below 300 Hz");
+ 139:         check (bandEnergy (rb, 700, 1400) - bandEnergy (rb, 50, 300) > 10.0 && bandEnergy (rb, 700, 1400) - bandEnergy (rb, 6000, 20000) > 10.0,
+ 140:                "BP 1 kHz: band dominates both low and high");
+ 141:     }
+ 142: 
+ 143:     std::puts ("filter stability fuzz (rates 8k..192k, extreme cutoff/resonance, all modes)");
+ 144:     {
+ 145:         std::mt19937 rng (99);
+ 146:         bool ok = true; float worst = 0;
+ 147:         for (double fsr : { 8000.0, 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 })
+ 148:             for (int trial = 0; trial < 12; ++trial)
+ 149:             {
+ 150:                 wts::Params q;
+ 151:                 q.wtPos = (float) (rng() % 1000) / 999.0f; q.filterMode = (int) (rng() % 3);
+ 152:                 q.cutoffHz = (trial % 3 == 0) ? 20.0f : (trial % 3 == 1 ? 20000.0f : 20.0f + (float) (rng() % 19980));
+ 153:                 q.resonance = (trial % 2) ? 1.0f : (float) (rng() % 1000) / 999.0f;
+ 154:                 const juce::uint8 note = (juce::uint8) (24 + rng() % 84);
+ 155:                 const auto o = render ({ { 0, { 0x90, note, 127 } }, { 6000, { 0x80, note, 0 } } }, 12000, fsr, q,
+ 156:                                        [&] { return 1 + (int) (rng() % 512); });
+ 157:                 ok &= allFinite (o);
+ 158:                 for (float x : o) worst = juce::jmax (worst, std::abs (x));
+ 159:             }
+ 160:         char m[96]; std::snprintf (m, sizeof m, "all finite, peak %.3f <= 1.0 (soft clip ceiling)", worst);
+ 161:         check (ok && worst <= 1.0001f, m);
+ 162:     }
+ 163: 
+ 164:     std::puts ("ADSR");
+ 165:     {
+ 166:         const double fs = 48000.0;
+ 167:         wts::EnvParams ep { 0.010f, 0.100f, 0.5f, 0.200f };
+ 168:         const auto c = wts::AdsrCoefs::make (ep, fs);
+ 169:         const float fc = (float) std::exp (-6.9078 / (0.003 * fs));
+ 170:         wts::Adsr a; a.gateOn();
+ 171:         int n = 0; while (a.getState() == wts::Adsr::Attack && n < 100000) { a.next (c, fc); ++n; }
+ 172:         check (std::abs (n / fs - 0.010) < 0.0005, "attack reaches 1.0 in 10 ms (+-0.5 ms)");
+ 173:         n = 0; while (a.getState() == wts::Adsr::Decay && n < 100000) { a.next (c, fc); ++n; }
+ 174:         check (a.value() == 0.5f && n / fs <= 0.1005, "decay settles on sustain level");
+ 175:         for (int i = 0; i < 1000; ++i) a.next (c, fc);
+ 176:         check (a.value() == 0.5f, "sustain holds");
+ 177:         a.gateOff(); n = 0; float last = a.value(); bool mono = true;
+ 178:         while (! a.isIdle() && n < 1000000) { const float v = a.next (c, fc); mono &= (v <= last); last = v; ++n; }
+ 179:         check (mono && n / fs > 0.2 && n / fs < 0.5, "release monotonic, idle after ~1.67 x release");
+ 180:         // retrigger mid-release: continues from current level, no jump
+ 181:         a.reset(); a.gateOn(); for (int i = 0; i < 5000; ++i) a.next (c, fc);
+ 182:         a.gateOff(); for (int i = 0; i < 2000; ++i) a.next (c, fc);
+ 183:         const float before = a.value(); a.gateOn(); const float after = a.next (c, fc);
+ 184:         check (after >= before && after - before < 0.01f, "retrigger continues from current level (no click)");
+ 185:     }
+ 186: 
+ 187:     std::puts ("engine envelopes");
+ 188:     {
+ 189:         wts::Params ep; ep.wtPos = 2.0f / 3.0f; ep.cutoffHz = 20000.0f; ep.filterEnvOct = 0.0f;
+ 190:         ep.amp = { 0.050f, 0.1f, 1.0f, 0.100f };
+ 191:         const auto o = render ({ { 0, { 0x90, 57, 127 } }, { 20000, { 0x80, 57, 0 } } }, 40000, sr, ep, [] { return 300; });
+ 192:         auto rms = [&] (int a, int b) { double e = 0; for (int i = a; i < b; ++i) e += (double) o[(size_t) i] * o[(size_t) i]; return std::sqrt (e / (b - a)); };
+ 193:         check (rms (0, 200) < 0.2 * rms (10000, 12000), "attack: starts quiet, then reaches full level");
+ 194:         check (rms (12000, 14000) > 0.05, "sustain audible");
+ 195:         check (rms (38000, 40000) < 1e-5, "after release (and filter ring-out) silent");
+ 196:     }
+ 197: 
+ 198:     std::puts ("polyphony + voice stealing");
+ 199:     {
+ 200:         wts::Params pp; pp.wtPos = 0.0f; pp.cutoffHz = 20000.0f; pp.resonance = 0.0f; pp.filterEnvOct = 0.0f;
+ 201:         pp.amp = { 0.002f, 0.1f, 1.0f, 0.3f };
+ 202: 
+ 203:         // 8 low sines held, 9th note-on at t=20000 must steal (not exceed 8 voices) without a click.
+ 204:         std::vector<Ev> chord;
+ 205:         for (int i = 0; i < 8; ++i) chord.push_back ({ i * 40, { 0x90, (juce::uint8) (33 + i), 100 } });
+ 206:         chord.push_back ({ 20000, { 0x90, 60, 100 } });
+ 207:         wts::SynthEngine eng; eng.setParams (pp); eng.prepare (sr);
+ 208:         juce::AudioBuffer<float> buf (2, 40000); juce::MidiBuffer mb;
+ 209:         for (auto& e : chord) mb.addEvent (e.b, 3, e.t);
+ 210:         eng.render (buf, mb, 0, 40000);
+ 211:         check (eng.activeVoices() == 8, "9 notes -> exactly 8 active voices");
+ 212:         auto maxDiff = [&] (int a, int b) { float d = 0; for (int i = a + 1; i < b; ++i) d = juce::jmax (d, std::abs (buf.getSample (0, i) - buf.getSample (0, i - 1))); return d; };
+ 213:         const float before = maxDiff (12000, 19900), around = maxDiff (19900, 21500);
+ 214:         char m[128]; std::snprintf (m, sizeof m, "steal is click-free (max step %.4f vs %.4f before)", around, before);
+ 215:         check (around < 3.0f * before, m);
+ 216: 
+ 217:         // block-size invariance with heavy stealing, overlapping releases and bend
+ 218:         std::mt19937 rng (7);
+ 219:         std::vector<Ev> busy;
+ 220:         for (int t = 0; t < 60000; t += 150 + (int) (rng() % 500))
+ 221:         {
+ 222:             const juce::uint8 nt = (juce::uint8) (36 + rng() % 48);
+ 223:             busy.push_back ({ t, { 0x90, nt, (juce::uint8) (30 + rng() % 97) } });
+ 224:             if (rng() % 3) busy.push_back ({ t + 200 + (int) (rng() % 4000), { 0x80, nt, 0 } });
+ 225:         }
+ 226:         busy.push_back ({ 30000, { 0xE0, 0x00, 0x50 } });
+ 227:         std::sort (busy.begin(), busy.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; });
+ 228:         wts::Params bp; bp.wtPos = 0.5f; bp.cutoffHz = 3000.0f; bp.resonance = 0.6f; bp.filterEnvOct = 3.0f;
+ 229:         const auto bref = render (busy, 70000, sr, bp, [] { return 70000; });
+ 230:         check (allFinite (bref), "busy 8-voice stream finite and bounded");
+ 231:         bool same = true;
+ 232:         for (int bs : { 1, 17, 480, 1000 }) same &= (render (busy, 70000, sr, bp, [bs] { return bs; }) == bref);
+ 233:         std::mt19937 r2 (5);
+ 234:         same &= (render (busy, 70000, sr, bp, [&] { return 1 + (int) (r2() % 900); }) == bref);
+ 235:         check (same, "stealing stream identical at block sizes 1/17/480/1000/random");
+ 236: 
+ 237:         // stuck-note stress: random notes, then everything released -> all voices must retire
+ 238:         wts::SynthEngine e2; e2.setParams (bp); e2.prepare (sr);
+ 239:         juce::AudioBuffer<float> b2 (2, 1024); std::mt19937 r3 (11); bool fin = true;
+ 240:         for (int blk = 0; blk < 400; ++blk)
+ 241:         {
+ 242:             juce::MidiBuffer m2;
+ 243:             for (int k = 0; k < 4; ++k)
+ 244:             {
+ 245:                 const juce::uint8 nt = (juce::uint8) (30 + r3() % 70);
+ 246:                 const int pos = (int) (r3() % 1024);
+ 247:                 if (r3() % 2) { const juce::uint8 on[3] = { 0x90, nt, 100 }; m2.addEvent (on, 3, pos); }
+ 248:                 else          { const juce::uint8 off[3] = { 0x80, nt, 0 }; m2.addEvent (off, 3, pos); }
+ 249:             }
+ 250:             const int nr = 1 + (int) (r3() % 1024);
+ 251:             e2.render (b2, m2, 0, nr);
+ 252:             for (int i = 0; i < nr; ++i) fin &= std::isfinite (b2.getSample (0, i)) && std::abs (b2.getSample (0, i)) <= 1.0f;
+ 253:         }
+ 254:         juce::MidiBuffer panic; const juce::uint8 ano[3] = { 0xB0, 123, 0 }; panic.addEvent (ano, 3, 0);
+ 255:         e2.render (b2, panic, 0, 1024);
+ 256:         for (int i = 0; i < 400; ++i) e2.render (b2, juce::MidiBuffer(), 0, 1024);   // ~9 s tail
+ 257:         check (fin, "stress: always finite");
+ 258:         check (e2.activeVoices() == 0, "stress: all voices retire after all-notes-off (no stuck notes)");
+ 259:     }
+ 260: 
+ 261:     std::puts ("wavetable sanity");
+ 262:     {
+ 263:         wts::WavetableSet ws;
+ 264:         bool finite = true; float pk = 0;
+ 265:         for (int f = 0; f < wts::WavetableSet::kNumFrames; ++f)
+ 266:             for (int l = 0; l < wts::WavetableSet::kNumLevels; ++l)
+ 267:                 for (int i = 0; i < wts::WavetableSet::kFrameSize; ++i)
+ 268:                 {
+ 269:                     const float v = ws.table (f, l)[i];
+ 270:                     finite &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v));
+ 271:                 }
+ 272:         check (finite && pk <= 1.3f, "tables finite, peak <= 1.3");
+ 273:         check (std::abs (ws.table (0, 0)[512] - 1.0f) < 1e-4f && std::abs (ws.table (0, 0)[0]) < 1e-4f, "sine frame exact");
+ 274:         check (ws.levelForIncrement (0.0001) == 0 && ws.maxHarmonics[(size_t) ws.levelForIncrement (0.45)] == 1, "level selection range");
+ 275:     }
+ 276: 
+ 277:     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
+ 278:     return failures ? 1 : 0;
+ 279: }
+ 280: 
