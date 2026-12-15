@@ -17,8 +17,18 @@ jobs:
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
           Expand-Archive pv.zip -DestinationPath pv
-          ./pv/pluginval.exe --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
+          # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
+          $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
+          $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
+                 -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
+                 -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
+          Get-Content pv_out.txt, pv_err.txt
+          Write-Host "pluginval exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          # Guard against truncated output: the run must have reached the end.
+          if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
+          if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: WT-Synth-VST3-windows

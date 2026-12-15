@@ -34,9 +34,9 @@ public:
         const double v2 = ic2 + a2 * ic1 + a3 * v3;
         ic1 = 2.0 * v1 - ic1;
         ic2 = 2.0 * v2 - ic2;
-        if constexpr (M == Lowpass)  return (float) v2;
-        if constexpr (M == Bandpass) return (float) v1;
-        return (float) (x - kk * v1 - v2);   // Highpass
+        if constexpr (M == Lowpass)       return (float) v2;
+        else if constexpr (M == Bandpass) return (float) v1;
+        else                              return (float) (x - kk * v1 - v2);   // Highpass
     }
 
     bool isQuiet() const noexcept { return std::abs (ic1) < 1.0e-7 && std::abs (ic2) < 1.0e-7; }
