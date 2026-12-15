@@ -152,7 +152,8 @@ function build(p,base){
   }
   if(p.sld.m>0){
     for(s=0;s<LEN;s++){
-      pat[s].slide=((p.sld.a*s+p.sld.b)%p.sld.m===0)&&pat[s].on&&pat[(s+1)%LEN].on;
+      pat[s].sg=((p.sld.a*s+p.sld.b)%p.sld.m===0);
+      pat[s].slide=pat[s].sg&&pat[s].on&&pat[(s+1)%LEN].on;
     }
   }
   for(s=0;s<LEN;s++){
@@ -187,12 +188,63 @@ function stabPitches(p,base,s){
   for(i=0;i<out.length;i++){x=out[i];while(x>base+12)x-=12;while(x<base-5)x+=12;out[i]=x}
   return out;
 }
+
+/* Zahl-Modus: die Melodie steckt als Ziffern (Basis 32) in einer einzigen Zahl N.
+   Ziffer d = ⌊N / 32^s⌋ mod 32 für Schritt s. d = 31 oder 0 ist Pause, sonst Stufe n = d − 8 der Skala. */
+var NUM_OFF=8,NUM_REST=31;
+function encodeNumber(pat){
+  var N=0n,s,d;
+  for(s=pat.length-1;s>=0;s--){
+    d=pat[s].on?Math.max(1,Math.min(30,pat[s].n+NUM_OFF)):NUM_REST;
+    N=N*32n+BigInt(d);
+  }
+  return N;
+}
+function parseNumber(str){
+  var t=String(str).replace(/[\s'_.,]/g,"");
+  if(!/^\d+$/.test(t))return null;
+  return BigInt(t);
+}
+function digitsOf(N,len){
+  var out=[],s;
+  for(s=0;s<len;s++){out.push(Number(N%32n));N=N/32n}
+  return out;
+}
+function digitCount(N){var c=0;while(N>0n){N=N/32n;c++}return c}
+/* legt die Zahl über ein per build() erzeugtes Muster: Töne und Pausen kommen aus N, Akzent, Slide und lange Noten bleiben aus Seed und Profil */
+function fromNumber(p,pat,N,base){
+  var LEN=pat.length,L=p.L,sc=p.sc,dg=digitsOf(N,LEN),out=[],s,d,e;
+  for(s=0;s<LEN;s++){
+    d=dg[s];e=pat[s];
+    var on=!(d===0||d===NUM_REST),n=on?d-NUM_OFF:e.n;
+    out.push({on:on,n:n,pitch:base+12*fdiv(n,L)+sc[pmod(n,L)],acc:e.acc,sg:e.sg,slide:false});
+  }
+  for(s=0;s<LEN;s++){
+    out[s].slide=!!out[s].sg&&out[s].on&&out[(s+1)%LEN].on;
+    var g=1;
+    while(g<LEN&&!out[(s+g)%LEN].on)g++;
+    out[s].gap=g;
+    out[s].long=p.lng.m>0&&out[s].on&&((p.lng.a*s+p.lng.b)%p.lng.m===0);
+  }
+  return out;
+}
+/* neue Zufallszahl: Irrgang über die Stufen, etwa jede vierte Stelle Pause */
+function randomNumber(seed,len,L){
+  var r=mulberry32(seed),N=0n,ds=[],n=Math.floor(L*0.6),s,d,st;
+  for(s=0;s<len;s++){
+    if(s>0&&r()<0.27){ds.push(NUM_REST);continue}
+    st=Math.floor(r()*5)-2;n=Math.max(-2,Math.min(L+3,n+st));
+    ds.push(Math.max(1,Math.min(30,n+NUM_OFF)));
+  }
+  for(s=len-1;s>=0;s--)N=N*32n+BigInt(ds[s]);
+  return N;
+}
 /* Swing nach Roger-Linn-Art, die kurze zweite Sechzehntel soll nicht unter 100 ms fallen (Neons Regel T1, ungeprüft) */
 function effSwing(pct,bpm){
   var spb=60/bpm/4,mx=(1-0.05/spb)*100;
   return Math.max(50,Math.min(pct,mx));
 }
 return {mulberry32:mulberry32,SCALES:SCALES,PROFILES:PROFILES,ORDER:ORDER,pickSetup:pickSetup,derive:derive,build:build,baseOf:baseOf,
-  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV};
+  bassPitch:bassPitch,noteSteps:noteSteps,stabPitches:stabPitches,effSwing:effSwing,pmod:pmod,fdiv:fdiv,euclidOn:euclidOn,euclidBits:euclidBits,PROV:PROV,encodeNumber:encodeNumber,parseNumber:parseNumber,digitsOf:digitsOf,digitCount:digitCount,fromNumber:fromNumber,randomNumber:randomNumber,NUM_OFF:NUM_OFF,NUM_REST:NUM_REST};
 })();
 if(typeof module!=="undefined")module.exports=FM;
