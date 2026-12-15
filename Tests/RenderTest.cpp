@@ -108,6 +108,57 @@ int main()
         check (db < -70.0, m);
     }
 
+    std::puts ("filter response");
+    {
+        auto bandEnergy = [&] (const std::vector<float>& o, double lo, double hi)
+        {
+            const int N = 16384;
+            std::vector<float> d ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::hann);
+            for (int i = 0; i < N; ++i) d[(size_t) i] = o[(size_t) (8192 + i)];
+            w.multiplyWithWindowingTable (d.data(), (size_t) N);
+            juce::dsp::FFT fft (14); fft.performFrequencyOnlyForwardTransform (d.data());
+            double e = 0;
+            for (int j = 1; j < N / 2; ++j) { const double f = j * sr / N; if (f >= lo && f < hi) e += (double) d[(size_t) j] * d[(size_t) j]; }
+            return 10.0 * std::log10 (e + 1e-20);
+        };
+        std::vector<Ev> on { { 0, { 0x90, 45, 127 } } };           // A2, 110 Hz saw
+        wts::Params open; open.wtPos = 2.0f / 3.0f; open.cutoffHz = 20000.0f; open.resonance = 0.0f;
+        const auto ro = render (on, 30000, sr, open, [] { return 256; });
+        wts::Params lp = open; lp.cutoffHz = 800.0f;
+        const auto rl = render (on, 30000, sr, lp, [] { return 256; });
+        wts::Params hp = open; hp.filterMode = 1; hp.cutoffHz = 3000.0f;
+        const auto rh = render (on, 30000, sr, hp, [] { return 256; });
+        wts::Params bp = open; bp.filterMode = 2; bp.cutoffHz = 1000.0f; bp.resonance = 0.5f;
+        const auto rb = render (on, 30000, sr, bp, [] { return 256; });
+        check (bandEnergy (ro, 5000, 20000) - bandEnergy (rl, 5000, 20000) > 35.0, "LP 800 Hz: >35 dB less energy above 5 kHz");
+        check (bandEnergy (ro, 50, 300) - bandEnergy (rl, 50, 300) < 3.0, "LP 800 Hz: passband (50-300 Hz) preserved");
+        check (bandEnergy (ro, 50, 300) - bandEnergy (rh, 50, 300) > 35.0, "HP 3 kHz: >35 dB less energy below 300 Hz");
+        check (bandEnergy (rb, 700, 1400) - bandEnergy (rb, 50, 300) > 10.0 && bandEnergy (rb, 700, 1400) - bandEnergy (rb, 6000, 20000) > 10.0,
+               "BP 1 kHz: band dominates both low and high");
+    }
+
+    std::puts ("filter stability fuzz (rates 8k..192k, extreme cutoff/resonance, all modes)");
+    {
+        std::mt19937 rng (99);
+        bool ok = true; float worst = 0;
+        for (double fsr : { 8000.0, 22050.0, 44100.0, 48000.0, 96000.0, 192000.0 })
+            for (int trial = 0; trial < 12; ++trial)
+            {
+                wts::Params q;
+                q.wtPos = (float) (rng() % 1000) / 999.0f; q.filterMode = (int) (rng() % 3);
+                q.cutoffHz = (trial % 3 == 0) ? 20.0f : (trial % 3 == 1 ? 20000.0f : 20.0f + (float) (rng() % 19980));
+                q.resonance = (trial % 2) ? 1.0f : (float) (rng() % 1000) / 999.0f;
+                const juce::uint8 note = (juce::uint8) (24 + rng() % 84);
+                const auto o = render ({ { 0, { 0x90, note, 127 } }, { 6000, { 0x80, note, 0 } } }, 12000, fsr, q,
+                                       [&] { return 1 + (int) (rng() % 512); });
+                ok &= allFinite (o);
+                for (float x : o) worst = juce::jmax (worst, std::abs (x));
+            }
+        char m[96]; std::snprintf (m, sizeof m, "all finite, peak %.3f <= 1.0 (soft clip ceiling)", worst);
+        check (ok && worst <= 1.0001f, m);
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

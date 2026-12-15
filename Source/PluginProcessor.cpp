@@ -10,6 +10,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 AudioParameterFloatAttributes().withLabel ("dB")));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "wt_pos", 1 }, "WT Position",
                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.667f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "filter_mode", 1 }, "Filter Mode",
+                StringArray { "Lowpass", "Highpass", "Bandpass" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "cutoff", 1 }, "Cutoff",
+                NormalisableRange<float> (20.0f, 20000.0f, 0.01f, 0.3f), 12000.0f,
+                AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "resonance", 1 }, "Resonance",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.2f));
     return layout;
 }
 
@@ -19,6 +26,9 @@ WTSynthProcessor::WTSynthProcessor()
 {
     pMaster = apvts.getRawParameterValue ("master");
     pWtPos  = apvts.getRawParameterValue ("wt_pos");
+    pMode   = apvts.getRawParameterValue ("filter_mode");
+    pCutoff = apvts.getRawParameterValue ("cutoff");
+    pRes    = apvts.getRawParameterValue ("resonance");
 }
 
 bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -42,7 +52,10 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (n <= 0) return;
 
     wts::Params p;
-    p.wtPos = pWtPos->load();
+    p.wtPos      = pWtPos->load();
+    p.filterMode = (int) pMode->load();
+    p.cutoffHz   = pCutoff->load();
+    p.resonance  = pRes->load();
     engine.setParams (p);
     engine.render (buffer, midi, 0, n);
 

@@ -41,5 +41,8 @@ private:
     juce::SmoothedValue<float> masterGain;
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pWtPos  = nullptr;
+    std::atomic<float>* pMode = nullptr;
+    std::atomic<float>* pCutoff = nullptr;
+    std::atomic<float>* pRes = nullptr;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)
 };
