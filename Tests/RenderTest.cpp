@@ -553,6 +553,35 @@ int main()
         check (fr < 0.6, m);
     }
 
+    std::puts ("filter stepping: tick-rate sidebands during a fast filter-envelope sweep (priority 2, item 5d)");
+    {
+      struct Cfg { int note; float cutoff, atk; };
+      for (const Cfg cfg : { Cfg { 36, 30.0f, 0.03f }, Cfg { 96, 500.0f, 0.005f } })   // slow bass sweep, fast sweep through a high sine
+      {
+        wts::Params fp; fp.wtPos = 0.0f; fp.filterMode = 0; fp.cutoffHz = cfg.cutoff; fp.resonance = 1.0f; fp.filterEnvOct = 4.0f;
+        fp.flt = { cfg.atk, 0.5f, 1.0f, 0.2f };
+        fp.amp = { 0.001f, 0.5f, 1.0f, 0.2f };
+        const int N = 8192;
+        const auto o = render ({ { 0, { 0x90, (juce::uint8) cfg.note, 127 } } }, N, 44100.0, fp, [] { return 480; });
+        std::vector<float> d ((size_t) N * 2, 0.0f);
+        juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+        for (int i = 0; i < N; ++i) d[(size_t) i] = o[(size_t) i];
+        w.multiplyWithWindowingTable (d.data(), (size_t) N);
+        juce::dsp::FFT fft (13); fft.performFrequencyOnlyForwardTransform (d.data());
+        const double binHz = 44100.0 / N, tickHz = 44100.0 / wts::SynthEngine::kControlPeriod;
+        const double f0 = 440.0 * std::pow (2.0, (cfg.note - 69) / 12.0);
+        double peak = 0, side = 0;
+        for (int j = 1; j < N / 2; ++j) peak = std::max (peak, (double) d[(size_t) j]);
+        for (int k = 1; k * tickHz - f0 < 20000.0; ++k)                       // gain steps at the tick rate sit at k * tickHz +- f0
+            for (const double fc : { k * tickHz - f0, k * tickHz + f0 })
+                for (int j = (int) (fc / binHz) - 12; j <= (int) (fc / binHz) + 12; ++j)
+                    if (j > 0 && j < N / 2) side = std::max (side, (double) d[(size_t) j]);
+        const double db = 20.0 * std::log10 (side / peak + 1e-12);
+        char m[128]; std::snprintf (m, sizeof m, "note %d: tick-rate sidebands (n * 2756 Hz +- f0) %.1f dB below the peak (< -60)", cfg.note, -db);
+        check (db < -60.0, m);
+      }
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;
