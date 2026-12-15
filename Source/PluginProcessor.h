@@ -1,12 +1,13 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
+#include "Sequencer.h"
 
-class WTSynthProcessor final : public juce::AudioProcessor
+class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
     WTSynthProcessor();
-    ~WTSynthProcessor() override = default;
+    ~WTSynthProcessor() override { stopTimer(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -37,6 +38,8 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void timerCallback() override { regenerateIfNeeded(); }
+    void regenerateIfNeeded();       // message thread: allocates, hands the pattern over lock-free
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
@@ -49,6 +52,14 @@ private:
     std::atomic<float>* pEnvAmt = nullptr;
     std::atomic<float>* pDrive = nullptr;
     int currentProgram = 0;
+    // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
+    wts::PatternExchange patternExchange;
+    wts::Sequencer sequencer;
+    juce::MidiBuffer seqMidi;
+    bool sequencerActive = false;
+    std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
+    std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
+    int genProf = -1, genRs = -1, genTs = -1;      // message thread only: what the published pattern was made from
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)

@@ -24,6 +24,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "Drive",
                 NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
 
+    // Melody generator (off by default: without it the plugin behaves exactly as before)
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "gen_on", 1 }, "Melody On", false));
+    {
+        StringArray names; for (int i = 0; i < wts::numProfiles(); ++i) names.add (String::fromUTF8 (wts::profileName (i)));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_profile", 1 }, "Melody Profile", names, 0));
+    }
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gen_build", 1 }, "Buildup", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.6f));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_rs", 1 }, "Melody Seed A", 0, 99999, 1));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_ts", 1 }, "Melody Seed B", 0, 99999, 1));
+
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
     {
@@ -49,6 +59,10 @@ WTSynthProcessor::WTSynthProcessor()
     pRes    = apvts.getRawParameterValue ("resonance");
     pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
     pDrive  = apvts.getRawParameterValue ("drive");
+    pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
+    pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
+    regenerateIfNeeded();
+    startTimerHz (10);
     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
     for (int i = 0; i < 4; ++i)
     {
@@ -77,8 +91,19 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     return p;
 }
 
+void WTSynthProcessor::regenerateIfNeeded()
+{
+    const int prof = (int) pGenProf->load(), rs = (int) pGenRs->load(), ts = (int) pGenTs->load();
+    if (prof == genProf && rs == genRs && ts == genTs) return;
+    genProf = prof; genRs = rs; genTs = ts;
+    patternExchange.writeSlot() = wts::makePattern (prof, rs, ts);   // allocates: message thread only
+    patternExchange.publish();
+}
+
 void WTSynthProcessor::prepareToPlay (double sr, int)
 {
+    seqMidi.ensureSize (8192);          // no allocation in processBlock
+    sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
     masterGain.reset (sr, 0.02);
@@ -92,6 +117,28 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();                                   // all channels, whole block
 
     engine.setParams (readParams());
+    if (pGenOn->load() > 0.5f || sequencerActive)
+    {
+        // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
+        bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+            {
+                playing = pos->getIsPlaying(); bpm = pos->getBpm().orFallback (120.0);
+                if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
+            }
+        wts::SeqEvent ev[128];
+        const int ne = sequencer.process (patternExchange, pGenOn->load() > 0.5f, playing, havePpq, ppq, bpm, getSampleRate(), n,
+                                          pGenBuild->load(), ev, 128);
+        sequencerActive = pGenOn->load() > 0.5f || ne > 0;
+        if (ne > 0)
+        {
+            seqMidi.clear(); seqMidi.addEvents (midi, 0, -1, 0);
+            for (int i = 0; i < ne; ++i)
+                seqMidi.addEvent (juce::MidiMessage (ev[i].data[0], ev[i].data[1], ev[i].data[2]), ev[i].sample);
+            midi.swapWith (seqMidi);
+        }
+    }
     engine.render (buffer, midi, 0, n);               // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
 
@@ -143,6 +190,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 
 void WTSynthProcessor::reset()
 {
+    sequencer.reset();
     engine.reset();                                   // FL Studio "reset plugins on transport"
 }
 

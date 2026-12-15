@@ -22,6 +22,35 @@ static void setParam (WTSynthProcessor& p, const char* id, float plain)
 
 static void process (WTSynthProcessor& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) { p.processBlock (b, m); }
 
+struct FakeHead : juce::AudioPlayHead
+{
+    double ppq = 0.0, bpm = 128.0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i; i.setBpm (bpm); i.setPpqPosition (ppq); i.setIsPlaying (playing); return i;
+    }
+};
+
+// Renders `total` samples with the melody generator in blocks of `blk`; returns the audio of channel 0.
+static std::vector<float> renderGen (int blk, int total, bool genOn)
+{
+    const double sr2 = 48000.0;
+    WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 4096); p.prepareToPlay (sr2, 4096);
+    setParam (p, "gen_on", genOn ? 1.0f : 0.0f); setParam (p, "gen_build", 1.0f);
+    FakeHead head; p.setPlayHead (&head);
+    std::vector<float> out; juce::AudioBuffer<float> b (2, 4096); juce::MidiBuffer m;
+    for (int pos = 0; pos < total; pos += blk)
+    {
+        const int n = std::min (blk, total - pos);
+        head.ppq = (double) pos / (sr2 * 60.0 / head.bpm);
+        juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); m.clear();
+        p.processBlock (view, m);
+        out.insert (out.end(), view.getReadPointer (0), view.getReadPointer (0) + n);
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -134,6 +163,16 @@ int main()
         check (ok, "each program applies its values and renders finite audio in [-1,1]");
     }
 
+    std::puts ("melody generator in the processor");
+    {
+        const int total = 48000 * 6;
+        auto off = renderGen (512, total, false), a = renderGen (512, total, true), b = renderGen (64, total, true), c = renderGen (1000, total, true);
+        float pk = 0.0f; for (float v : off) pk = std::max (pk, std::abs (v));
+        check (pk == 0.0f, "generator off: silence without MIDI (as before)");
+        pk = 0.0f; for (float v : a) pk = std::max (pk, std::abs (v));
+        check (pk > 0.01f && pk <= 1.0f, "generator on + transport running: sound, peak <= 1");
+        check (a == b && a == c, "generator output bit-identical for block sizes 512 / 64 / 1000");
+    }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
