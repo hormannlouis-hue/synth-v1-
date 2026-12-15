@@ -1,0 +1,38 @@
+# WT Synth – Arbeitsregeln
+
+8-stimmiger Wavetable-Synth, VST3 + Standalone, Ziel: FL Studio (Windows). **„ungeprüft"** = steht nur im
+Recherchebericht „Synthesizer-Plugin-Entwicklung für FL Studio" (nicht im Repo), nicht gegen Code oder
+Primärquelle geprüft. Alles ohne Marke ist im Code, in Tests oder in der CI belegt.
+
+## 1. Stack
+- **JUCE 9.0.7**, gepinnt: lokal `external/JUCE`, sonst FetchContent-Tag 9.0.7 (`CMakeLists.txt`). CMake ≥ 3.22, C++20, MSVC (CI) und GCC.
+- **VST3 primär** (+ Standalone). **CLAP später**, über `clap-juce-extensions` (ungeprüft); noch nicht eingebaut.
+- DSP in `Source/*.h` (`SynthEngine`, `Adsr`, `SvfFilter`, `Wavetable`), `PluginProcessor` bleibt dünn.
+- Kopie nach `C:\Program Files\Common Files\VST3` nur mit `-DWTSYNTH_COPY_AFTER_BUILD=ON` (braucht Admin-Shell).
+- `JUCE_DISPLAY_SPLASH_SCREEN=0` ist gesetzt; ob die gewählte JUCE-Lizenzstufe das erlaubt, ist ungeprüft – vor Release klären.
+
+## 2. Echtzeit-Regeln (Audio-Thread, `processBlock` und alles, was er aufruft)
+- Kein `new`/`delete`/`malloc`, kein Wachsen von `std::vector`, keine `String`/`std::string`, keine Locks, kein I/O. Tabellen nur im Konstruktor/`prepareToPlay` bauen.
+- **Kein `juce::Synthesiser`** (nimmt intern `ScopedLock`, JUCE-Quelle geprüft). Eigene Stimmen fester Anzahl.
+- `juce::ScopedNoDenormals` am Anfang von `processBlock`. Parameter-Atomics im Konstruktor cachen, nie per String im Audiopfad.
+- Nur `buffer.getNumSamples()` verarbeiten (nie `samplesPerBlock`); Blöcke mit 0 Samples dürfen MIDI nicht verlieren; alle Ausgangskanäle löschen.
+- Klangrelevanten Zustand nur **pro Sample** oder auf dem **globalen 16-Sample-Raster** ändern, Stimmen nur dort freigeben – nie pro Block/Chunk (sonst hängt der Klang von der Blockgröße ab).
+- Ausgang immer endlich und ≤ 1,0 (`softClip`, NaN → 0); Filter begrenzen (Cutoff < 0,49·fs, Dämpfung k ≥ 0,03).
+- Größere UI↔Audio-Kommunikation per lock-freiem SPSC-Ringpuffer mit `alignas(64)` (ungeprüft, nicht implementiert).
+
+## 3. FL-Studio-Stolpersteine (alle FL-Verhaltensangaben: ungeprüft, nie in FL getestet)
+- [x] **Variable Blockgrößen** (Bericht: FL teilt Blöcke, z. B. 2/512/1 Sample): Ausgabe ist bitidentisch bei Blockgrößen 1…4096 und zufällig; 0-Sample-Blöcke werden verarbeitet.
+- [ ] **Last Tweaked / Gesten:** nur Parameter über `AudioProcessorValueTreeState`. Heute `GenericAudioProcessorEditor`. Eigene GUI muss Attachments nutzen oder `beginChangeGesture → setValue → endChangeGesture` klammern; Presetwechsel nicht als Parameter-Spam senden. Verhalten in FL ungeprüft.
+- [x] **Tail / PDC / Smart Disable:** `getTailLengthSeconds()` = Amp-Release·1,7 + 0,5 s (Test); Latenz 0 (kein Oversampling/Lookahead). Bei Latenz `setLatencySamples` setzen. Wirkung auf FL Smart Disable und Export ungeprüft.
+- [ ] **HiDPI:** nicht auf 4K/125–150 % getestet. Bericht: Skalierung des `ComponentPeer` respektieren, 100–200 % und Monitorwechsel testen (ungeprüft).
+- [ ] **Geklaute Tastenkürzel (Leertaste/Typing Keyboard):** nicht getestet. Eigene GUI: Tasten nur bei aktivem Textfeld konsumieren, Rest an den Host (ungeprüft). `EDITOR_WANTS_KEYBOARD_FOCUS` steht auf FALSE.
+- [ ] **Scan-Pfad:** das Projekt legt die `.vst3` nach `C:\Program Files\Common Files\VST3` (Windows-Pfad konfiguriert, nur der Mechanismus unter Linux ausgeführt). Dass FL dort scannt und der Rescan im Plugin-Manager es findet, ist ungeprüft.
+- [ ] **MIDI:** Sustain (CC64), CC120/121/123 sind umgesetzt. Slide Notes/MPE aus FLs Piano Roll kommen nicht an (ungeprüft).
+
+## 4. Testregeln
+- Nach jeder Änderung an Engine/Processor: `ctest` (`WTSynthTests`, `WTSynthHostTests`) **und** pluginval Strictness 10 grün (Linux: `xvfb-run -a pluginval --strictness-level 10 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"`).
+- **Blockgrößen-Invarianz ist Pflicht:** Ausgabe bitidentisch bei 1, 17, 64, 480, 512, 1000, 4096 und zufälligen Blöcken, auch mit Stealing und Pitch-Bend. Neue Zustandslogik braucht einen Fall in `Tests/RenderTest.cpp`.
+- Fehler zuerst mit einem Test auf dem alten Stand sichtbar machen; nicht reproduzierbare Funde melden und nicht ändern. Prüfungen nie lockern, um grün zu werden.
+- Klick-Tests sind phasenabhängig: über eine Periode sweepen und A/B gegen denselben Stream ohne das Ereignis messen.
+- Windows-CI: `pluginval.exe` ist ein GUI-Programm, daher `Start-Process -Wait`; die Ausgabe muss „Fuzz parameters" und „SUCCESS" enthalten. Testcode nicht `near`/`min`/`max` nennen (Windows-Makros).
+- `clap-validator`/VST3Validator empfiehlt der Bericht; nicht eingebunden (ungeprüft).
