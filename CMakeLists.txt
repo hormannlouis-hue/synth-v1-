@@ -91,7 +91,11 @@ if(WTSYNTH_BUILD_TESTS)
         WTSYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs/melody-generator" WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(WTSynthMelodyTests PRIVATE juce::juce_core juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # Sequencer: events in host tempo, identical for every block size (fake playhead), notes always released.
+    add_executable(WTSynthSeqTests Tests/SequencerTest.cpp Source/Sequencer.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
+    target_include_directories(WTSynthSeqTests PRIVATE Source)
     enable_testing()
+    add_test(NAME sequencer COMMAND WTSynthSeqTests)
     add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
     add_test(NAME host_contract COMMAND WTSynthHostTests)
     add_test(NAME offline_render COMMAND WTSynthTests)
