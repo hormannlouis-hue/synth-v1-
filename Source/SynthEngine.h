@@ -3,6 +3,7 @@
 #include "Wavetable.h"
 #include "SvfFilter.h"
 #include "Adsr.h"
+#include <array>
 #include <cmath>
 
 namespace wts
@@ -24,6 +25,10 @@ class SynthEngine
 {
 public:
     static constexpr int kControlPeriod = 16;
+    static constexpr int kNumVoices = 8;
+    static constexpr float kVoiceGain = 0.3f;
+
+    int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept
     {
@@ -35,7 +40,8 @@ public:
 
     void reset() noexcept
     {
-        voice = {};
+        for (auto& v : voices) v = {};
+        ageCounter = 0;
         countdown = 0;
         wtCur = wtBase = wtNext = target.wtPos;
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
@@ -70,9 +76,10 @@ private:
     struct Voice
     {
         double phase = 0.0;
-        bool   active = false;
-        int    note = -1;
-        float  velocity = 0.0f;
+        bool   active = false, gate = false, pending = false;
+        int    note = -1, pendingNote = -1;
+        float  velocity = 0.0f, pendingVel = 0.0f;
+        unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Svf    filter;
     };
@@ -94,28 +101,78 @@ private:
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
     }
 
+    // --- note allocation -------------------------------------------------------------
+    void beginNote (Voice& v, int note, float vel, bool fresh) noexcept
+    {
+        v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true;
+        v.age = ++ageCounter;
+        if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); }
+        v.ampEnv.clearFast();
+        v.ampEnv.gateOn(); v.fltEnv.gateOn();
+        setFilter (v);
+    }
+
+    // Stolen voice has faded to (almost) silence: start the queued note. The amp envelope
+    // keeps its tiny current value, so there is no discontinuity.
+    void beginPending (Voice& v) noexcept
+    {
+        v.phase = 0.0; v.filter.reset(); v.fltEnv.reset();
+        beginNote (v, v.pendingNote, v.pendingVel, false);
+    }
+
+    void noteOn (int note, float vel) noexcept
+    {
+        for (auto& v : voices)                                    // same key again: retrigger in place
+            if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); return; }
+        for (auto& v : voices)                                    // free voice
+            if (! v.active) { beginNote (v, note, vel, true); return; }
+
+        Voice* victim = nullptr;                                  // steal: quietest releasing voice,
+        for (auto& v : voices)                                    // else oldest held voice
+            if (! v.pending && ! v.gate && (victim == nullptr || v.ampEnv.value() < victim->ampEnv.value()))
+                victim = &v;
+        if (victim == nullptr)
+            for (auto& v : voices)
+                if (! v.pending && (victim == nullptr || v.age < victim->age)) victim = &v;
+        if (victim == nullptr)                                    // everything already waiting: replace oldest request
+            for (auto& v : voices)
+                if (victim == nullptr || v.age < victim->age) victim = &v;
+
+        victim->pendingNote = note; victim->pendingVel = vel;
+        if (! victim->pending)
+        {
+            victim->pending = true; victim->gate = false;
+            victim->ampEnv.fastRelease(); victim->fltEnv.gateOff();
+        }
+    }
+
+    void noteOff (int note) noexcept
+    {
+        for (auto& v : voices)
+        {
+            if (v.pending && v.pendingNote == note) v.pending = false;      // released before it ever sounded
+            if (v.active && v.gate && v.note == note) { v.gate = false; v.ampEnv.gateOff(); v.fltEnv.gateOff(); }
+        }
+    }
+
     void handleMidi (const juce::uint8* d, int n) noexcept
     {
         if (n < 1) return;
         const int type = d[0] & 0xF0;
         if (type == 0x90 && n >= 3 && d[2] > 0)
-        {
-            voice.note = d[1]; voice.velocity = (float) d[2] / 127.0f;
-            voice.active = true; voice.phase = 0.0;
-            voice.filter.reset();                       // deterministic retrigger
-            voice.ampEnv.clearFast(); voice.ampEnv.gateOn(); voice.fltEnv.gateOn();
-            setFilter (voice);
-        }
+            noteOn (d[1], (float) d[2] / 127.0f);
         else if ((type == 0x80 || type == 0x90) && n >= 2)
-        {
-            if (voice.active && voice.note == d[1]) { voice.ampEnv.gateOff(); voice.fltEnv.gateOff(); }
-        }
+            noteOff (d[1]);
         else if (type == 0xE0 && n >= 3)
             pitchBend = ((float) (d[1] | (d[2] << 7)) - 8192.0f) / 8192.0f;
         else if (type == 0xB0 && n >= 3 && (d[1] == 120 || d[1] == 123))
         {
-            voice.ampEnv.gateOff(); voice.fltEnv.gateOff();
-            if (d[1] == 120) voice.ampEnv.fastRelease();
+            for (auto& v : voices)
+            {
+                v.pending = false; v.gate = false;
+                v.ampEnv.gateOff(); v.fltEnv.gateOff();
+                if (d[1] == 120) v.ampEnv.fastRelease();
+            }
         }
     }
 
@@ -125,7 +182,7 @@ private:
         {
             if (countdown == 0) startTick();
             const int m = juce::jmin (n, countdown);
-            renderVoice (dst, m, kControlPeriod - countdown);
+            for (auto& v : voices) renderVoice (v, dst, m, kControlPeriod - countdown);
             dst += m; n -= m; countdown -= m;
             if (countdown == 0) endTick();
         }
@@ -140,7 +197,7 @@ private:
         resCur        += (target.resonance - resCur) * smoothCoef;
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
-        if (voice.active) setFilter (voice);
+        for (auto& v : voices) if (v.active) setFilter (v);
         countdown = kControlPeriod;
     }
 
@@ -148,42 +205,55 @@ private:
     {
         wtCur = wtNext;
         // Retire only on the global control grid: independent of host block size.
-        if (voice.active && voice.ampEnv.isIdle() && voice.filter.isQuiet())
-            voice.active = false;
+        for (auto& v : voices)
+            if (v.active && ! v.pending && v.ampEnv.isIdle() && v.filter.isQuiet())
+                v.active = false;
     }
 
-    void renderVoice (float* dst, int m, int tickPos) noexcept
+    void renderVoice (Voice& v, float* dst, int m, int tickPos) noexcept
     {
-        if (! voice.active) return;
-        const double inc = (double) midiToHz ((float) voice.note + 2.0f * pitchBend) / sr;
-        const int level = wavetables.levelForIncrement (inc);
+        if (! v.active) return;
         switch (target.filterMode)
         {
-            case 1:  voiceLoop<Svf::Highpass> (dst, m, tickPos, inc, level); break;
-            case 2:  voiceLoop<Svf::Bandpass> (dst, m, tickPos, inc, level); break;
-            default: voiceLoop<Svf::Lowpass>  (dst, m, tickPos, inc, level); break;
+            case 1:  voiceLoop<Svf::Highpass> (v, dst, m, tickPos); break;
+            case 2:  voiceLoop<Svf::Bandpass> (v, dst, m, tickPos); break;
+            default: voiceLoop<Svf::Lowpass>  (v, dst, m, tickPos); break;
         }
-        voice.filter.sanitize();
+        v.filter.sanitize();
+    }
+
+    double incrementFor (const Voice& v) const noexcept
+    {
+        return (double) midiToHz ((float) v.note + 2.0f * pitchBend) / sr;
     }
 
     template <Svf::Mode M>
-    void voiceLoop (float* dst, int m, int tickPos, double inc, int level) noexcept
+    void voiceLoop (Voice& v, float* dst, int m, int tickPos) noexcept
     {
+        double inc = incrementFor (v);
+        int level = wavetables.levelForIncrement (inc);
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
-            const float amp = voice.ampEnv.next (ampCoef, fastCoef);
-            voice.fltEnv.next (fltCoef, fastCoef);
-            const float osc = wavetables.readMorph (voice.phase, wt, level);
-            dst[i] += voice.filter.template process<M> (osc * amp * voice.velocity * 0.5f);
-            voice.phase += inc; if (voice.phase >= 1.0) voice.phase -= 1.0;
+            const float amp = v.ampEnv.next (ampCoef, fastCoef);
+            v.fltEnv.next (fltCoef, fastCoef);
+            if (v.pending && amp < 1.0e-3f)                               // stolen voice is silent: start new note
+            {
+                beginPending (v);
+                inc = incrementFor (v);
+                level = wavetables.levelForIncrement (inc);
+            }
+            const float osc = wavetables.readMorph (v.phase, wt, level);
+            dst[i] += v.filter.template process<M> (osc * amp * v.velocity * kVoiceGain);
+            v.phase += inc; if (v.phase >= 1.0) v.phase -= 1.0;
         }
     }
 
     WavetableSet wavetables;
     Params target;
     AdsrCoefs ampCoef, fltCoef;
-    Voice voice;
+    std::array<Voice, kNumVoices> voices;
+    unsigned ageCounter = 0;
     double sr = 44100.0;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f;

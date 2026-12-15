@@ -3,6 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
 #include "Adsr.h"
+#include <algorithm>
 #include <random>
 #include <vector>
 
@@ -192,6 +193,69 @@ int main()
         check (rms (0, 200) < 0.2 * rms (10000, 12000), "attack: starts quiet, then reaches full level");
         check (rms (12000, 14000) > 0.05, "sustain audible");
         check (rms (38000, 40000) < 1e-5, "after release (and filter ring-out) silent");
+    }
+
+    std::puts ("polyphony + voice stealing");
+    {
+        wts::Params pp; pp.wtPos = 0.0f; pp.cutoffHz = 20000.0f; pp.resonance = 0.0f; pp.filterEnvOct = 0.0f;
+        pp.amp = { 0.002f, 0.1f, 1.0f, 0.3f };
+
+        // 8 low sines held, 9th note-on at t=20000 must steal (not exceed 8 voices) without a click.
+        std::vector<Ev> chord;
+        for (int i = 0; i < 8; ++i) chord.push_back ({ i * 40, { 0x90, (juce::uint8) (33 + i), 100 } });
+        chord.push_back ({ 20000, { 0x90, 60, 100 } });
+        wts::SynthEngine eng; eng.setParams (pp); eng.prepare (sr);
+        juce::AudioBuffer<float> buf (2, 40000); juce::MidiBuffer mb;
+        for (auto& e : chord) mb.addEvent (e.b, 3, e.t);
+        eng.render (buf, mb, 0, 40000);
+        check (eng.activeVoices() == 8, "9 notes -> exactly 8 active voices");
+        auto maxDiff = [&] (int a, int b) { float d = 0; for (int i = a + 1; i < b; ++i) d = juce::jmax (d, std::abs (buf.getSample (0, i) - buf.getSample (0, i - 1))); return d; };
+        const float before = maxDiff (12000, 19900), around = maxDiff (19900, 21500);
+        char m[128]; std::snprintf (m, sizeof m, "steal is click-free (max step %.4f vs %.4f before)", around, before);
+        check (around < 3.0f * before, m);
+
+        // block-size invariance with heavy stealing, overlapping releases and bend
+        std::mt19937 rng (7);
+        std::vector<Ev> busy;
+        for (int t = 0; t < 60000; t += 150 + (int) (rng() % 500))
+        {
+            const juce::uint8 nt = (juce::uint8) (36 + rng() % 48);
+            busy.push_back ({ t, { 0x90, nt, (juce::uint8) (30 + rng() % 97) } });
+            if (rng() % 3) busy.push_back ({ t + 200 + (int) (rng() % 4000), { 0x80, nt, 0 } });
+        }
+        busy.push_back ({ 30000, { 0xE0, 0x00, 0x50 } });
+        std::sort (busy.begin(), busy.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; });
+        wts::Params bp; bp.wtPos = 0.5f; bp.cutoffHz = 3000.0f; bp.resonance = 0.6f; bp.filterEnvOct = 3.0f;
+        const auto bref = render (busy, 70000, sr, bp, [] { return 70000; });
+        check (allFinite (bref), "busy 8-voice stream finite and bounded");
+        bool same = true;
+        for (int bs : { 1, 17, 480, 1000 }) same &= (render (busy, 70000, sr, bp, [bs] { return bs; }) == bref);
+        std::mt19937 r2 (5);
+        same &= (render (busy, 70000, sr, bp, [&] { return 1 + (int) (r2() % 900); }) == bref);
+        check (same, "stealing stream identical at block sizes 1/17/480/1000/random");
+
+        // stuck-note stress: random notes, then everything released -> all voices must retire
+        wts::SynthEngine e2; e2.setParams (bp); e2.prepare (sr);
+        juce::AudioBuffer<float> b2 (2, 1024); std::mt19937 r3 (11); bool fin = true;
+        for (int blk = 0; blk < 400; ++blk)
+        {
+            juce::MidiBuffer m2;
+            for (int k = 0; k < 4; ++k)
+            {
+                const juce::uint8 nt = (juce::uint8) (30 + r3() % 70);
+                const int pos = (int) (r3() % 1024);
+                if (r3() % 2) { const juce::uint8 on[3] = { 0x90, nt, 100 }; m2.addEvent (on, 3, pos); }
+                else          { const juce::uint8 off[3] = { 0x80, nt, 0 }; m2.addEvent (off, 3, pos); }
+            }
+            const int nr = 1 + (int) (r3() % 1024);
+            e2.render (b2, m2, 0, nr);
+            for (int i = 0; i < nr; ++i) fin &= std::isfinite (b2.getSample (0, i)) && std::abs (b2.getSample (0, i)) <= 1.0f;
+        }
+        juce::MidiBuffer panic; const juce::uint8 ano[3] = { 0xB0, 123, 0 }; panic.addEvent (ano, 3, 0);
+        e2.render (b2, panic, 0, 1024);
+        for (int i = 0; i < 400; ++i) e2.render (b2, juce::MidiBuffer(), 0, 1024);   // ~9 s tail
+        check (fin, "stress: always finite");
+        check (e2.activeVoices() == 0, "stress: all voices retire after all-notes-off (no stuck notes)");
     }
 
     std::puts ("wavetable sanity");
