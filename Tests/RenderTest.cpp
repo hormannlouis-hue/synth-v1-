@@ -396,6 +396,48 @@ int main()
         check (got == want && r.e.activeVoices() == 8, ("salvo of 12 notes keeps the last 8 (sounding: " + got + "| want: " + want + ")").c_str());
     }
 
+    std::puts ("ADSR: sustain modulation + reset");
+    {
+        const double fs = 44100.0;
+        const float fc = (float) std::exp (-6.9078 / (0.003 * fs));
+        wts::EnvParams ep { 0.002f, 0.3f, 0.2f, 0.2f };
+        auto maxStep = [] (const std::vector<float>& v) { float d = 0; for (size_t i = 1; i < v.size(); ++i) d = juce::jmax (d, std::abs (v[i] - v[i - 1])); return d; };
+
+        { // a) sustain raised 0.2 -> 0.9 while still decaying (value ~0.57): must glide up, not jump
+            wts::Adsr a; a.gateOn(); auto c = wts::AdsrCoefs::make (ep, fs);
+            while (a.getState() == wts::Adsr::Attack) a.next (c, fc);
+            std::vector<float> v; for (int i = 0; i < 1500; ++i) v.push_back (a.next (c, fc));
+            const float mid = v.back();
+            ep.sustain = 0.9f; c = wts::AdsrCoefs::make (ep, fs);
+            for (int i = 0; i < 20000; ++i) { if (i % 16 == 0) c = wts::AdsrCoefs::make (ep, fs); v.push_back (a.next (c, fc)); }
+            char m[128]; std::snprintf (m, sizeof m, "sustain 0.2 -> 0.9 during decay (at %.2f): no jump (max step %.5f, ends %.3f)", mid, maxStep (v), v.back());
+            check (maxStep (v) < 0.01f && std::abs (v.back() - 0.9f) < 0.02f, m);
+            ep.sustain = 0.2f;
+        }
+        { // b) sustain automated like a ramp in 16-sample ticks (0.5 -> 0.9): no staircase
+            wts::Adsr a; a.gateOn(); ep.sustain = 0.5f; auto c = wts::AdsrCoefs::make (ep, fs);
+            for (int i = 0; i < 30000; ++i) a.next (c, fc);              // settle in sustain
+            std::vector<float> v; float sus = 0.5f;
+            for (int i = 0; i < 1600; ++i)
+            {
+                if (i % 16 == 0) { sus += 0.004f; ep.sustain = sus; c = wts::AdsrCoefs::make (ep, fs); }
+                v.push_back (a.next (c, fc));
+            }
+            char m[128]; std::snprintf (m, sizeof m, "sustain ramp 0.5 -> 0.9 in 16-sample ticks: smooth (max step %.5f, tick step 0.004)", maxStep (v));
+            check (maxStep (v) < 0.001f, m);
+            ep.sustain = 0.2f;
+        }
+        { // c) reset() must clear the fast-release flag
+            wts::Adsr a; auto c = wts::AdsrCoefs::make (ep, fs);
+            a.gateOn(); for (int i = 0; i < 20000; ++i) a.next (c, fc);
+            a.fastRelease(); a.reset(); a.gateOn();
+            for (int i = 0; i < 40000; ++i) a.next (c, fc);
+            a.gateOff(); int n = 0; while (! a.isIdle() && n < 500000) { a.next (c, fc); ++n; }
+            char m[128]; std::snprintf (m, sizeof m, "reset() clears fast release: normal release %.3f s (expect ~0.33 s, fast would be 0.005 s)", n / fs);
+            check (n / fs > 0.2, m);
+        }
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

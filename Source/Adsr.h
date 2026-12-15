@@ -8,7 +8,7 @@ struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release 
 
 struct AdsrCoefs
 {
-    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f;
+    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f;
 
     static AdsrCoefs make (const EnvParams& p, double sr) noexcept
     {
@@ -20,6 +20,8 @@ struct AdsrCoefs
         c.decay   = tc (p.decay,  6.9078);   // -60 dB in `decay` s
         c.release = tc (p.release, 6.9078);  // -60 dB in `release` s
         c.sustain = std::min (std::max (p.sustain, 0.0f), 1.0f);
+        c.susSmooth = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));   // sustain level follows automation with ~5 ms
+
         return c;
     }
 };
@@ -31,7 +33,7 @@ class Adsr
 public:
     enum State { Idle, Attack, Decay, Sustain, Release };
 
-    void reset() noexcept { state = Idle; value_ = 0.0f; }
+    void reset() noexcept { state = Idle; value_ = 0.0f; fast = false; }
     void gateOn() noexcept  { state = Attack; }
     void gateOff() noexcept { if (state != Idle) state = Release; }
     // Steal: overrides release speed (~3 ms to -60 dB) so a voice can be reused without a click.
@@ -52,11 +54,13 @@ public:
                 if (value_ >= 1.0f) { value_ = 1.0f; state = Decay; }
                 break;
             case Decay:
+                // Approach the (possibly moving) sustain level from either side: raising sustain during
+                // the decay glides up instead of jumping.
                 value_ = c.sustain + (value_ - c.sustain) * c.decay;
-                if (value_ - c.sustain <= 0.001f * (1.0f - c.sustain) + 1.0e-6f) { value_ = c.sustain; state = Sustain; }   // within -60 dB of the target
+                if (std::abs (value_ - c.sustain) <= 0.001f * std::max (1.0f - c.sustain, 0.05f)) { value_ = c.sustain; state = Sustain; }   // within -60 dB of the target
                 break;
             case Sustain:
-                value_ = c.sustain;
+                value_ += (c.sustain - value_) * c.susSmooth;     // no staircase when sustain is automated
                 break;
             case Release:
                 value_ *= fast ? fastCoef : c.release;
