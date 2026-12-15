@@ -36,6 +36,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
     juce::SmoothedValue<float> masterGain;

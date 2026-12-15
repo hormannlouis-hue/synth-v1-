@@ -92,17 +92,17 @@ int main()
         fft.performFrequencyOnlyForwardTransform (fftData.data());
         const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0);
         const double binHz = sr / N;
-        std::vector<char> near ((size_t) N / 2, 0);
+        std::vector<char> isNear ((size_t) N / 2, 0);
         for (int k = 1; k * f0 < sr * 0.5 + 100; ++k)
         {
             const int c = (int) std::lround (k * f0 / binHz);
-            for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) near[(size_t) j] = 1;
+            for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNear[(size_t) j] = 1;
         }
         double fund = 0, rest = 0;
         for (int j = 1; j < N / 2; ++j)
         {
             const double pw = (double) fftData[(size_t) j] * fftData[(size_t) j];
-            if (near[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; }
+            if (isNear[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; }
             else rest = juce::jmax (rest, pw);
         }
         const double db = 10.0 * std::log10 (rest / fund + 1e-30);

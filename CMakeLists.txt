@@ -25,8 +25,9 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+set(WTSYNTH_VST3_COPY_ARGS "")
 if(WIN32)
-    set(WTSYNTH_VST3_DIR "C:/Program Files/Common Files/VST3")
+    set(WTSYNTH_VST3_COPY_ARGS VST3_COPY_DIR "C:/Program Files/Common Files/VST3")
 endif()
 
 juce_add_plugin(WTSynth
@@ -41,38 +42,21 @@ juce_add_plugin(WTSynth
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     FORMATS VST3 Standalone
     VST3_CATEGORIES Instrument Synth
-    COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD})
+    COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
+    ${WTSYNTH_VST3_COPY_ARGS})
 
-if(WIN32 AND WTSYNTH_COPY_AFTER_BUILD)
-    set_target_properties(WTSynth_VST3 PROPERTIES JUCE_VST3_COPY_DIR "${WTSYNTH_VST3_DIR}")
-endif()
-
-# DSP is a plain static library so tests can link it without any plugin glue.
-add_library(WTSynthDSP STATIC)
-target_sources(WTSynthDSP PRIVATE
-    Source/Wavetable.cpp
-    Source/SynthEngine.cpp)
-target_include_directories(WTSynthDSP PUBLIC Source)
-target_compile_definitions(WTSynthDSP PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_link_libraries(WTSynthDSP PUBLIC
-    juce::juce_audio_basics
-    juce::juce_core
-    juce::juce_dsp
-    PRIVATE juce::juce_recommended_config_flags)
+set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp)
+set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
-
-target_compile_definitions(WTSynth PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    Source/PluginEditor.cpp
+    ${WTSYNTH_DSP_SOURCES})
+target_include_directories(WTSynth PRIVATE Source)
+target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
 
 target_link_libraries(WTSynth
     PRIVATE
-        WTSynthDSP
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_basics
@@ -81,8 +65,13 @@ target_link_libraries(WTSynth
         juce::juce_recommended_warning_flags)
 
 if(WTSYNTH_BUILD_TESTS)
-    add_executable(WTSynthTests Tests/RenderTest.cpp)
-    target_link_libraries(WTSynthTests PRIVATE WTSynthDSP juce::juce_recommended_warning_flags)
+    juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
+    target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
+    target_include_directories(WTSynthTests PRIVATE Source)
+    target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
+    target_link_libraries(WTSynthTests PRIVATE
+        juce::juce_audio_basics juce::juce_core juce::juce_dsp
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     enable_testing()
     add_test(NAME offline_render COMMAND WTSynthTests)
 endif()

@@ -58,8 +58,22 @@ bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
         && l.getMainInputChannelSet().isDisabled();
 }
 
+wts::Params WTSynthProcessor::readParams() const noexcept
+{
+    wts::Params p;
+    p.wtPos        = pWtPos->load();
+    p.filterMode   = (int) pMode->load();
+    p.cutoffHz     = pCutoff->load();
+    p.resonance    = pRes->load();
+    p.filterEnvOct = pEnvAmt->load();
+    p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
+    p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
+    return p;
+}
+
 void WTSynthProcessor::prepareToPlay (double sr, int)
 {
+    engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
     masterGain.reset (sr, 0.02);
     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load()));
@@ -72,15 +86,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();                                   // all channels, whole block
     if (n <= 0) return;
 
-    wts::Params p;
-    p.wtPos      = pWtPos->load();
-    p.filterMode = (int) pMode->load();
-    p.cutoffHz   = pCutoff->load();
-    p.resonance  = pRes->load();
-    p.filterEnvOct = pEnvAmt->load();
-    p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
-    p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
-    engine.setParams (p);
+    engine.setParams (readParams());
     engine.render (buffer, midi, 0, n);
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));

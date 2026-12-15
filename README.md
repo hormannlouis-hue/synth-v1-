@@ -3,7 +3,7 @@
 8-voice wavetable synth, VST3 + Standalone, JUCE 9.0.7 / CMake.
 
 ## Build (Windows, MSVC)
-    cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+    cmake -S . -B build -A x64
     cmake --build build --config Release
 Output: `build/WTSynth_artefacts/Release/VST3/WT Synth.vst3`
 
