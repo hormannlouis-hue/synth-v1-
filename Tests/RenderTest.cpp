@@ -692,10 +692,10 @@ int main()
             w.multiplyWithWindowingTable (fd.data(), (size_t) N);
             juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
             const double f0 = 440.0 * std::pow (2.0, ((note + 2.0 * (bendRaw - 8192) / 8192.0) - 69.0) / 12.0), binHz = sr / N;
-            std::vector<char> near ((size_t) N / 2, 0);
-            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) near[(size_t) j] = 1; }
+            std::vector<char> isNearBin ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNearBin[(size_t) j] = 1; }
             double fund = 0, rest = 0;
-            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (near[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (isNearBin[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
             return 10.0 * std::log10 (rest / fund + 1e-30);
         };
         double worst = -300; int worstNote = 0, worstBend = 0;
@@ -815,7 +815,7 @@ int main()
             std::snprintf (m, sizeof m, "mono retriggers the attack (peak 0-45 ms after the 2nd key: mono %.3f vs legato %.3f)", pm, pl);
             check (pm > 1.15 * pl, m);
         }
-        // Unison: 1/sqrt(N) keeps the level near that of one oscillator; peak stays <= 1
+        // Unison: 1/sqrt(N) keeps the level isNearBin that of one oscillator; peak stays <= 1
         {
             double rms1 = 0, rms4 = 0, pk4 = 0;
             for (int U : { 1, 2, 4 })
@@ -871,10 +871,10 @@ int main()
             for (int i = 0; i < N; ++i) fd[(size_t) i] = x[(size_t) (4096 + i)];
             w.multiplyWithWindowingTable (fd.data(), (size_t) N);
             juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
-            const double binHz = sr / N; std::vector<char> near ((size_t) N / 2, 0);
-            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) near[(size_t) j] = 1; }
+            const double binHz = sr / N; std::vector<char> isNearBin ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNearBin[(size_t) j] = 1; }
             double fund = 0, rest = 0;
-            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (near[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (isNearBin[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
             return 10.0 * std::log10 (rest / fund + 1e-30);
         };
         for (int mode : { 0, 1, 2 })
