@@ -35,7 +35,7 @@ public:
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
     // Stage 1b level control (all unheard; each can be switched off on its own):
-    static constexpr float kResComp = 1.0f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
+    static constexpr float kResComp = 0.5f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
     static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
     static constexpr double kDcHz = 5.0;
     static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms

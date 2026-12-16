@@ -155,9 +155,10 @@ int main()
             ok &= std::abs (p.apvts.getRawParameterValue ("amp_d")->load() - wts::kPresets[i].amp[1]) < 1e-2f;
             juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
             const juce::uint8 on[3] = { 0x90, 36, 110 }; m.addEvent (on, 3, 0);
-            float pk = 0;
-            for (int k = 0; k < 40; ++k) { p.processBlock (b, m); m.clear(); for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) { const float v = b.getSample (c, n); ok &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v)); } }
+            float pk = 0; double ss = 0; int cnt = 0;
+            for (int k = 0; k < 40; ++k) { p.processBlock (b, m); m.clear(); for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) { const float v = b.getSample (c, n); ok &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v)); if (k >= 4) { ss += (double) v * v; ++cnt; } } }
             ok &= pk > 0.001f && pk <= 1.0f;
+            std::printf ("  level preset %d (note 36, 0.05-0.46 s): rms %.4f (%.1f dBFS), peak %.3f\n", i, std::sqrt (ss / cnt), 20.0 * std::log10 (std::sqrt (ss / cnt) + 1e-12), pk);
             const juce::uint8 off[3] = { 0x80, 36, 0 }; m.addEvent (off, 3, 0); p.processBlock (b, m); p.reset();
         }
         check (ok, "each program applies its values and renders finite audio in [-1,1]");
