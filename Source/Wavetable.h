@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -28,6 +29,22 @@ public:
         while (level < kNumLevels - 1 && maxHarmonics[(size_t) level] * cyclesPerSample > 0.5)
             ++level;
         return level;
+    }
+
+    // Continuous mip position: two adjacent *safe* levels (both free of aliasing for this increment) and the weight of the
+    // lower one. The weight falls smoothly to 0 where the lower level would stop being safe, so a pitch sweep never
+    // switches levels with a jump. (log-linear in the increment between the two level thresholds.)
+    struct Mip { int level; float w; };
+    Mip mipFor (double cyclesPerSample) const noexcept
+    {
+        const int L = levelForIncrement (cyclesPerSample);
+        if (L >= kNumLevels - 1) return { L, 1.0f };                          // last level (fundamental only)
+        const double tCur  = 0.5 / (double) maxHarmonics[(size_t) L];         // above this increment level L is unsafe
+        const double tPrev = L > 0 ? 0.5 / (double) maxHarmonics[(size_t) (L - 1)]   // above this level L-1 was unsafe
+                                   : tCur * 0.70710678;                       // level 0: start blending half an octave early
+        double s = std::log (cyclesPerSample / tPrev) / std::log (tCur / tPrev);
+        s = s < 0.0 ? 0.0 : (s > 1.0 ? 1.0 : s);
+        return { L, (float) (1.0 - s) };                                      // output = w * level L + (1-w) * level L+1
     }
 
     const float* table (int frame, int level) const noexcept
@@ -60,6 +77,15 @@ public:
         const float a = read (table (f0, level), phase);
         const float b = read (table (f0 + 1, level), phase);
         return a + (b - a) * fr;
+    }
+
+    // Same as readMorph, with a smooth crossfade between the two mip levels `m.level` and `m.level + 1`.
+    inline float readMorphMip (double phase, float pos, Mip m) const noexcept
+    {
+        const float a = readMorph (phase, pos, m.level);
+        if (m.w >= 1.0f) return a;
+        const float b = readMorph (phase, pos, m.level + 1);
+        return b + (a - b) * m.w;
     }
 
     std::array<int, kNumLevels> maxHarmonics {};

@@ -665,6 +665,65 @@ int main()
         check (soundingBoth == 2 && bAlive && aGone && shortGone && bStill && r.e.activeVoices() == 0 && allFinite (r.out), m);
     }
 
+    std::puts ("oscillator hardening: continuous mip crossfade, aliasing with bend, NaN fuzz (stage 1a/1d)");
+    {
+        wts::WavetableSet ws;
+        // Sweep the increment finely across every mip border: the crossfaded read must not jump, the hard switch does.
+        double jumpMip = 0, jumpHard = 0, prevM = 0, prevH = 0; bool first = true;
+        for (double inc = 0.0004; inc < 0.45; inc *= 1.00002)
+        {
+            const float m = ws.readMorphMip (0.137, 0.667f, ws.mipFor (inc)), h = ws.readMorph (0.137, 0.667f, ws.levelForIncrement (inc));
+            if (! first) { jumpMip = std::max (jumpMip, (double) std::abs (m - prevM)); jumpHard = std::max (jumpHard, (double) std::abs (h - prevH)); }
+            prevM = m; prevH = h; first = false;
+        }
+        char m[160]; std::snprintf (m, sizeof m, "max read jump per 0.002%% increment step: crossfade %.5f vs hard level switch %.5f", jumpMip, jumpHard);
+        check (jumpMip < 0.01 && jumpMip < jumpHard * 0.5, m);
+
+        // Aliasing at fractional pitches (bend), saw, all around the mip thresholds.
+        auto aliasDb = [&] (int note, int bendRaw)
+        {
+            wts::Params sp; sp.wtPos = 2.0f / 3.0f; sp.cutoffHz = 20000.0f;
+            const int N = 32768;
+            const auto o = render ({ { 0, { 0xE0, (juce::uint8) (bendRaw & 127), (juce::uint8) (bendRaw >> 7) } }, { 0, { 0x90, (juce::uint8) note, 127 } } }, N + 8192, sr, sp, [] { return 480; });
+            std::vector<float> fd ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            for (int i = 0; i < N; ++i) fd[(size_t) i] = o[(size_t) (8192 + i)];
+            w.multiplyWithWindowingTable (fd.data(), (size_t) N);
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
+            const double f0 = 440.0 * std::pow (2.0, ((note + 2.0 * (bendRaw - 8192) / 8192.0) - 69.0) / 12.0), binHz = sr / N;
+            std::vector<char> near ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) near[(size_t) j] = 1; }
+            double fund = 0, rest = 0;
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (near[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+            return 10.0 * std::log10 (rest / fund + 1e-30);
+        };
+        double worst = -300; int worstNote = 0, worstBend = 0;
+        for (int note : { 60, 84, 96, 105 })
+            for (int b = 0; b <= 16; ++b)
+            {
+                const int raw = 8192 + (b - 8) * 1000 + (b == 16 ? 191 : 0);
+                const double db = aliasDb (note, std::min (raw, 16383));
+                if (db > worst) { worst = db; worstNote = note; worstBend = raw; }
+            }
+        std::snprintf (m, sizeof m, "saw with pitch bend (4 notes x 17 bends): worst inharmonic bin %.1f dB at note %d bend %d (< -70)", worst, worstNote, worstBend);
+        check (worst < -70.0, m);
+
+        // NaN/inf fuzz: extreme params and notes must never produce non-finite or > 1 output.
+        std::mt19937 rng (77); bool fin = true; float pk = 0;
+        for (int it = 0; it < 40; ++it)
+        {
+            wts::Params fp; fp.wtPos = std::uniform_real_distribution<float> (-0.5f, 1.5f) (rng);
+            fp.cutoffHz = std::uniform_real_distribution<float> (5.0f, 30000.0f) (rng); fp.resonance = std::uniform_real_distribution<float> (0.0f, 1.0f) (rng);
+            fp.filterMode = (int) (rng() % 3); fp.filterEnvOct = std::uniform_real_distribution<float> (-7.0f, 7.0f) (rng); fp.drive = std::uniform_real_distribution<float> (0.0f, 1.0f) (rng);
+            std::vector<Ev> evs;
+            for (int k = 0; k < 12; ++k) { evs.push_back ({ (int) (rng() % 20000), { 0x90, (juce::uint8) (rng() % 128), (juce::uint8) (1 + rng() % 127) } }); if (k % 3 == 0) evs.push_back ({ (int) (rng() % 20000), { 0xE0, (juce::uint8) (rng() % 128), (juce::uint8) (rng() % 128) } }); }
+            const auto o = render (evs, 30000, it % 2 ? 44100.0 : 96000.0, fp, [] { return 333; });
+            for (float x : o) { fin &= std::isfinite (x); pk = std::max (pk, std::abs (x)); }
+        }
+        std::snprintf (m, sizeof m, "40 random patches x random notes/bends: all finite, peak %.3f <= 1", pk);
+        check (fin && pk <= 1.0f, m);
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

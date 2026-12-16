@@ -61,7 +61,7 @@ public:
         wtCur = wtBase = wtNext = target.wtPos;
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
         resCur = target.resonance;
-        pitchBend = bendCur = 0.0f;
+        pitchBend = bendCur = bendPrev = 0.0f;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         sustainPedal = false;
@@ -248,6 +248,7 @@ private:
         cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * smoothCoef;
         resCur        += (target.resonance - resCur) * smoothCoef;
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
+        bendPrev       = bendCur;
         bendCur       += (pitchBend - bendCur) * smoothCoef;
         driveCur      += (target.drive - driveCur) * smoothCoef;
         ampCoef = AdsrCoefs::make (target.amp, sr);
@@ -277,17 +278,20 @@ private:
         v.filter.sanitize();
     }
 
-    double incrementFor (const Voice& v) const noexcept
+    double incrementFor (const Voice& v, float bend) const noexcept
     {
-        return (double) midiToHz ((float) v.note + 2.0f * bendCur) / sr;
+        return (double) midiToHz ((float) v.note + 2.0f * bend) / sr;
     }
 
     template <Svf::Mode M>
     void voiceLoop (Voice& v, float* dst, int m, int tickPos) noexcept
     {
-        double inc = incrementFor (v);
-        int level = wavetables.levelForIncrement (inc);
-        bool mute = inc >= 0.5;                                           // fundamental at/above Nyquist: nothing to play
+        // Phase increment ramps linearly over the control tick (bendPrev -> bendCur): no pitch stairs, and still a pure function
+        // of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
+        double incA = incrementFor (v, bendPrev), incB = incrementFor (v, bendCur);
+        WavetableSet::Mip mip = wavetables.mipFor (incB);
+        bool mute = incB >= 0.5;                                          // fundamental at/above Nyquist: nothing to play
+        double incStep = (incB - incA) / (double) kControlPeriod;
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -296,14 +300,15 @@ private:
             if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
             {
                 beginPending (v);
-                inc = incrementFor (v);
-                level = wavetables.levelForIncrement (inc);
-                mute = inc >= 0.5;
+                incA = incrementFor (v, bendPrev); incB = incrementFor (v, bendCur);
+                incStep = (incB - incA) / (double) kControlPeriod;
+                mip = wavetables.mipFor (incB);
+                mute = incB >= 0.5;
             }
-            const float osc = mute ? 0.0f : wavetables.readMorph (v.phase, wt, level);
+            const float osc = mute ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip);
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain);   // OSC -> FILTER -> VCA
-            v.phase += inc; v.phase -= std::floor (v.phase);                  // stays in [0,1) even for inc >= 1
+            v.phase += (incA + incStep * (double) (tickPos + i)); v.phase -= std::floor (v.phase);                  // stays in [0,1) even for inc >= 1
         }
     }
 
@@ -314,7 +319,7 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
-    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
+    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f, velCoef = 0.009f;
     int countdown = 0;
 };
