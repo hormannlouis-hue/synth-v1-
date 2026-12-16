@@ -185,6 +185,36 @@ int main()
             setParam (p, "echo_mix", 0.5f);
             check (p.getTailLengthSeconds() > tail0 + 0.3, "tail grows with an active echo");
         }
+        {   // sub oscillator routing in the processor: "Sauber" bypasses the distortion, delayed by the same latency
+            char m[260];
+            auto run = [&] (float drive, int driveMode, bool clean, int blk, juce::uint8 note = 36)
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, blk); p.prepareToPlay (sr2, blk);
+                setParam (p, "master", 0.0f); setParam (p, "cutoff", 20.0f); setParam (p, "resonance", 0.0f); setParam (p, "flt_env_amt", 0.0f);
+                setParam (p, "sub_level", 1.0f); setParam (p, "drive", drive); setParam (p, "drive_mode", (float) driveMode); setParam (p, "sub_bypass", clean ? 1.0f : 0.0f);
+                setParam (p, "amp_a", 0.001f); setParam (p, "amp_s", 1.0f);
+                std::vector<float> out; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer mb;
+                const juce::uint8 on[3] = { 0x90, note, 110 }; mb.addEvent (on, 3, 0);
+                for (int k = 0; (int) out.size() < 48000; ++k) { p.processBlock (b, mb); mb.clear(); for (int i = 0; i < blk; ++i) out.push_back (b.getSample (0, i)); }
+                out.resize (48000); return out;
+            };
+            auto gor = [&] (const std::vector<float>& x, double f)   // magnitude of one frequency over the last second-ish
+            {
+                double re = 0, im = 0; const int from = 8000, to = (int) x.size();
+                for (int i = from; i < to; ++i) { const double ph = 6.283185307179586 * f * i / sr2; re += x[(size_t) i] * std::cos (ph); im += x[(size_t) i] * std::sin (ph); }
+                return 2.0 * std::sqrt (re * re + im * im) / (to - from);
+            };
+            const double fs = 440.0 * std::pow (2.0, (36 - 69) / 12.0) * 0.5;
+            const auto d0m = run (0.0f, 2, false, 512, 72), d0c = run (0.0f, 2, true, 512, 72);   // 261 Hz sub: the 5 Hz DC blockers hardly shift its phase, a latency error of 38 samples would (74 degrees)
+            double md = 0, pkv = 0; for (size_t i = 0; i < d0m.size(); ++i) { md = std::max (md, (double) std::abs (d0m[i] - d0c[i])); pkv = std::max (pkv, (double) std::abs (d0m[i])); }
+            std::snprintf (m, sizeof m, "sub routing at drive 0: mixed vs clean differ by at most %.4f (signal peak %.3f): latency alignment", md, pkv);
+            check (pkv > 0.05 && md < 0.08 * pkv, m);   // expected residual ~4 % (two 5 Hz DC blockers act on the main path only); a 38-sample misalignment would give ~120 %
+            const auto hm = run (1.0f, 0, false, 512), hc = run (1.0f, 0, true, 512);
+            const double th = gor (hm, 3 * fs) / gor (hm, fs), tc = gor (hc, 3 * fs) / gor (hc, fs);
+            std::snprintf (m, sizeof m, "sub at drive 1 (soft): 3rd harmonic / fundamental %.3f through the distortion vs %.4f clean", th, tc);
+            check (th > 0.1 && tc < 0.02, m);
+            check (run (1.0f, 0, true, 512) == run (1.0f, 0, true, 64) && run (1.0f, 2, false, 480) == run (1.0f, 2, false, 17), "sub through the processor: bit-identical for different host block sizes (clean and distorted path)");
+        }
         {   // tempo-synced echo: 3/16 at 140 BPM = 0.3214 s
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512);
             setParam (p, "echo_mix", 1.0f); setParam (p, "echo_fb", 0.0f); setParam (p, "echo_lp", 16000.0f); setParam (p, "echo_hp", 20.0f);

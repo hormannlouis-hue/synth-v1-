@@ -20,6 +20,14 @@ struct Params
     float glideSec = 0.0f;     // portamento time constant (mono/legato only); 0 = off
     int   unison = 1;          // 1..kMaxUnison oscillators per voice, summed with 1/sqrt(N)
     float detuneCents = 0.0f;  // unison spread: outermost oscillators are +-detune cents
+    float subLevel = 0.0f;     // 0..1 sub oscillator level (0 = off, bit-identical to no sub)
+    int   subWave = 0;         // 0 sine, 1 square (PolyBLEP)
+    int   subOctDown = 1;      // 1 or 2 octaves below the voice pitch
+    bool  subBypass = false;   // true: sub goes to the separate sub output (the host/processor mixes it behind the distortion)
+    int   lfoDest = 0;         // 0 off, 1 cutoff (+-2 oct at depth 1), 2 pitch (+-2 semitones), 3 wavetable position (+-0.5)
+    int   lfoShape = 0;        // 0 sine, 1 triangle, 2 square, 3 saw down
+    float lfoHz = 2.0f;        // already resolved from free rate or tempo sync by the caller
+    float lfoDepth = 0.0f;     // 0..1
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -74,7 +82,8 @@ public:
         wtCur = wtBase = wtNext = target.wtPos;
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
         resCur = target.resonance;
-        pitchBend = bendCur = bendPrev = 0.0f;
+        pitchBend = bendSm = bendCur = bendPrev = 0.0f;
+        lfoPhase = 0.0; lfoSm = 0.0f; lfoAmtCut = lfoAmtPit = lfoAmtWt = 0.0f; lfoCutOct = 0.0f; lfoWtPrev = 0.0f; subLevelCur = target.subLevel; subWaveCur = (float) target.subWave;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; detuneCur = target.detuneCents;
@@ -84,7 +93,11 @@ public:
 
     void setParams (const Params& p) noexcept { target = p; }
 
-    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num) noexcept
+    void lfoRestart() noexcept { lfoPhase = 0.0; lfoSm = 0.0f; }   // transport start; the phase otherwise free-runs on the control grid
+
+    // subOut: optional buffer of >= num samples. With params.subBypass the sub oscillators are written there instead of into `out`
+    // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
+    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr) noexcept
     {
         if (num <= 0 || out.getNumChannels() == 0)
         {
@@ -94,15 +107,17 @@ public:
         }
         float* left = out.getWritePointer (0, start);
         juce::FloatVectorOperations::clear (left, num);
+        if (subOut != nullptr) juce::FloatVectorOperations::clear (subOut, num);
+        float* const subSep = (subOut != nullptr && target.subBypass) ? subOut : nullptr;
 
         int pos = 0;
         for (const auto meta : midi)
         {
             const int t = juce::jlimit (0, num, meta.samplePosition);
-            if (t > pos) { renderChunk (left + pos, t - pos); pos = t; }
+            if (t > pos) { renderChunk (left + pos, subSep != nullptr ? subSep + pos : nullptr, t - pos); pos = t; }
             handleMidi (meta.data, meta.numBytes);
         }
-        if (num > pos) renderChunk (left + pos, num - pos);
+        if (num > pos) renderChunk (left + pos, subSep != nullptr ? subSep + pos : nullptr, num - pos);
 
         for (int i = 0; i < num; ++i) left[i] = softClip (left[i]);   // output can never exceed +-1
 
@@ -113,7 +128,7 @@ public:
 private:
     struct Voice
     {
-        double phase = 0.0;
+        double phase = 0.0, subPhase = 0.0;
         bool   active = false, gate = false, pending = false, sustained = false, pendingSustained = false;
         int    note = -1, pendingNote = -1;
         float  velocity = 0.0f, velSmooth = 0.0f, pendingVel = 0.0f;
@@ -124,11 +139,19 @@ private:
         Svf    filter;
     };
 
+    // Band-limiting residual for a step at phase 0 (t in [0,1), dt = phase increment): two-sample parabola.
+    static float polyBlep (double t, double dt) noexcept
+    {
+        if (t < dt)        { const double x = t / dt;        return (float) (x + x - x * x - 1.0); }
+        if (t > 1.0 - dt)  { const double x = (t - 1.0) / dt; return (float) (x * x + x + x + 1.0); }
+        return 0.0f;
+    }
+
     static float midiToHz (float note) noexcept { return 440.0f * std::exp2 ((note - 69.0f) / 12.0f); }
 
     void setFilter (Voice& v) noexcept
     {
-        const double oct = (double) cutoffLog2Cur + (double) envOctCur * (double) v.fltEnv.value();
+        const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) envOctCur * (double) v.fltEnv.value();
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
     }
 
@@ -138,7 +161,7 @@ private:
         v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         v.pitchCur = v.pitchPrev = (float) note;
-        if (fresh) { v.phase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -148,7 +171,7 @@ private:
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
     {
-        v.phase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1);
+        v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1);
         v.filter.reset(); v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
@@ -283,13 +306,13 @@ private:
         }
     }
 
-    void renderChunk (float* dst, int n) noexcept
+    void renderChunk (float* dst, float* sub, int n) noexcept
     {
         while (n > 0)
         {
             if (countdown == 0) startTick();
             const int m = juce::jmin (n, countdown);
-            for (auto& v : voices) renderVoice (v, dst, m, kControlPeriod - countdown);
+            for (auto& v : voices) renderVoice (v, dst, sub, m, kControlPeriod - countdown);
             if constexpr (kDcBlock)
                 for (int i = 0; i < m; ++i)
                 {
@@ -301,21 +324,47 @@ private:
                 const float g = 1.0f + 9.0f * driveCur;
                 for (int i = 0; i < m; ++i) dst[i] = std::tanh (g * dst[i]);
             }
-            dst += m; n -= m; countdown -= m;
+            dst += m; if (sub != nullptr) sub += m; n -= m; countdown -= m;
             if (countdown == 0) endTick();
         }
     }
 
     void startTick() noexcept
     {
-        wtBase = wtCur;
+        // LFO (global, on the control grid; each destination's amount is smoothed so switching the destination does not click)
+        {
+            lfoPhase += (double) target.lfoHz * kControlPeriod / sr; lfoPhase -= std::floor (lfoPhase);
+            const float p = (float) lfoPhase;
+            float L;
+            switch (target.lfoShape)
+            {
+                case 1:  L = p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f); break;
+                case 2:  L = p < 0.5f ? 1.0f : -1.0f; break;
+                case 3:  L = 1.0f - 2.0f * p; break;
+                default: L = std::sin (6.28318530718f * p); break;
+            }
+            lfoSm += (L - lfoSm) * smoothCoef;
+            const float dep = std::max (0.0f, std::min (target.lfoDepth, 1.0f));
+            lfoAmtCut += ((target.lfoDest == 1 ? dep : 0.0f) - lfoAmtCut) * smoothCoef;
+            lfoAmtPit += ((target.lfoDest == 2 ? dep : 0.0f) - lfoAmtPit) * smoothCoef;
+            lfoAmtWt  += ((target.lfoDest == 3 ? dep : 0.0f) - lfoAmtWt)  * smoothCoef;
+            lfoCutOct = 2.0f * lfoSm * lfoAmtCut;
+            lfoPit = lfoSm * lfoAmtPit;                    // in bend units (1.0 = 2 semitones)
+            lfoWtNow = 0.5f * lfoSm * lfoAmtWt;
+        }
+        subLevelCur += (target.subLevel - subLevelCur) * smoothCoef;
+        subWaveCur  += ((float) target.subWave - subWaveCur) * smoothCoef;
+        wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
-        wtStep = (wtNext - wtBase) / (float) kControlPeriod;
+        wtEnd  = std::min (1.0f, std::max (0.0f, wtNext + lfoWtNow));
+        wtStep = (wtEnd - wtBase) / (float) kControlPeriod;
+        lfoWtPrev = lfoWtNow;
         cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * cutoffCoef;
         resCur        += (target.resonance - resCur) * smoothCoef;
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
         bendPrev       = bendCur;
-        bendCur       += (pitchBend - bendCur) * smoothCoef;
+        bendSm        += (pitchBend - bendSm) * smoothCoef;
+        bendCur        = bendSm + lfoPit;
         driveCur      += (target.drive - driveCur) * smoothCoef;
         detuneCur     += (target.detuneCents - detuneCur) * smoothCoef;
         unisonCur = std::max (1, std::min (target.unison, kMaxUnison));
@@ -345,14 +394,14 @@ private:
                 v.active = false;
     }
 
-    void renderVoice (Voice& v, float* dst, int m, int tickPos) noexcept
+    void renderVoice (Voice& v, float* dst, float* sub, int m, int tickPos) noexcept
     {
         if (! v.active) return;
         switch (target.filterMode)
         {
-            case 1:  voiceLoop<Svf::Highpass> (v, dst, m, tickPos); break;
-            case 2:  voiceLoop<Svf::Bandpass> (v, dst, m, tickPos); break;
-            default: voiceLoop<Svf::Lowpass>  (v, dst, m, tickPos); break;
+            case 1:  voiceLoop<Svf::Highpass> (v, dst, sub, m, tickPos); break;
+            case 2:  voiceLoop<Svf::Bandpass> (v, dst, sub, m, tickPos); break;
+            default: voiceLoop<Svf::Lowpass>  (v, dst, sub, m, tickPos); break;
         }
         v.filter.sanitize();
     }
@@ -363,7 +412,7 @@ private:
     }
 
     template <Svf::Mode M>
-    void voiceLoop (Voice& v, float* dst, int m, int tickPos) noexcept
+    void voiceLoop (Voice& v, float* dst, float* sub, int m, int tickPos) noexcept
     {
         // Phase increment ramps linearly over the control tick (previous -> current pitch/bend): no pitch stairs, and still a pure
         // function of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
@@ -378,6 +427,10 @@ private:
         setupTick();
         const float resGain = (kResComp > 0.0f && M != Svf::Bandpass)
             ? (float) std::pow (resonanceToDamping (resCur) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
+        const bool subOn = subLevelCur > 1.0e-5f;
+        const double subRatio = target.subOctDown >= 2 ? 0.25 : 0.5;
+        const float subLvl = subLevelCur * kVoiceGain * 0.9f;
+        const float subW = std::min (1.0f, std::max (0.0f, subWaveCur));
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         for (int i = 0; i < m; ++i)
         {
@@ -404,6 +457,20 @@ private:
             }
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain * resGain);   // OSC -> FILTER -> VCA
+            if (subOn)                                                  // sub: after the filter, own level, mono, shaped by the amp envelope only
+            {
+                const double dt = std::min (0.45, inc * subRatio);
+                const double ph = v.subPhase;
+                float sv = subW < 1.0f ? std::sin (6.283185307179586 * ph) : 0.0f;
+                if (subW > 0.0f)
+                {
+                    float sq = ph < 0.5 ? 1.0f : -1.0f;
+                    sq += polyBlep (ph, dt) - polyBlep (ph + 0.5 - std::floor (ph + 0.5), dt);
+                    sv = sv * (1.0f - subW) + 0.7071f * sq * subW;
+                }
+                (sub != nullptr ? sub : dst)[i] += sv * (amp * v.velSmooth * subLvl);
+                v.subPhase += inc * subRatio; v.subPhase -= std::floor (v.subPhase);
+            }
         }
     }
 
@@ -414,12 +481,12 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
-    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
+    float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
     struct Held { int note; float vel; };
     Held held[kMaxHeld] {}; int nHeld = 0;
     int unisonCur = 1; double uRatio[kMaxUnison] { 1.0, 1.0, 1.0, 1.0 }; float detuneCur = 0.0f;
-    double dcR = 0.999, dcX = 0.0, dcY = 0.0;
+    double dcR = 0.999, dcX = 0.0, dcY = 0.0, lfoPhase = 0.0;
     int countdown = 0;
 };
 }

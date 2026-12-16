@@ -33,18 +33,33 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate;
-        os = std::make_unique<juce::dsp::Oversampling<float>> (1, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, false, true);
-        os->initProcessing ((size_t) kMaxBlock);
+        os2 = std::make_unique<juce::dsp::Oversampling<float>> (1, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, false, true);
+        os4 = std::make_unique<juce::dsp::Oversampling<float>> (1, 2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, false, true);
+        os2->initProcessing ((size_t) kMaxBlock);
+        os4->initProcessing ((size_t) kMaxBlock);
+        // Both paths report the same latency to the host: the 2x path (Soft, Hard) is delayed by the difference.
+        lat4 = (int) std::ceil (os4->getLatencyInSamples());
+        pad2 = std::max (0, lat4 - (int) std::ceil (os2->getLatencyInSamples()));
         driveCoef = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
         dcR = 1.0 - 6.283185307179586 * 5.0 / sr;
         reset();
     }
-    void reset() noexcept { if (os) os->reset(); driveCur = 0.0f; dcX = dcY = 0.0; }
-    float latencySamples() const noexcept { return os ? os->getLatencyInSamples() : 0.0f; }
-
-    // oversampled = false is only for the aliasing comparison in the tests.
-    void process (float* x, int n, float drive, int mode, bool oversampled = true) noexcept
+    void reset() noexcept
     {
+        if (os2) os2->reset();
+        if (os4) os4->reset();
+        driveCur = 0.0f; dcX = dcY = 0.0; padBuf.fill (0.0f); padPos = 0; lastFold = false;
+    }
+    float latencySamples() const noexcept { return os4 ? (float) lat4 : 0.0f; }
+    float latencySamples2x() const noexcept { return os2 ? os2->getLatencyInSamples() : 0.0f; }   // for the tests
+
+    // Soft/Hard run at 2x, Fold (aliases badly) at 4x. force: 0 = automatic by mode, 1 = no oversampling, 2 = 2x, 4 = 4x
+    // (1/2/4 only for the aliasing comparison in the tests; forced paths other than the automatic one are not latency-compensated).
+    void process (float* x, int n, float drive, int mode, int force = 0) noexcept
+    {
+        const int factor = force != 0 ? force : (mode == 2 ? 4 : 2);
+        const bool fold = factor == 4;
+        if (force == 0 && fold != lastFold) { (fold ? os4 : os2)->reset(); padBuf.fill (0.0f); padPos = 0; lastFold = fold; }   // switching paths: start from clean filter state
         while (n > 0)
         {
             const int m = std::min (n, kMaxBlock);
@@ -56,18 +71,22 @@ public:
                 const float t = std::min (1.0f, driveCur / 0.03f);
                 w[i] = t * t * (3.0f - 2.0f * t);                          // wet amount, smoothstep: 0 below drive ~0
             }
-            if (oversampled)
+            if (factor > 1)
             {
                 float* ch[1] = { x };
                 juce::dsp::AudioBlock<float> blk (ch, 1, (size_t) m);
-                auto up = os->processSamplesUp (blk);
+                auto& o = fold ? *os4 : *os2;
+                auto up = o.processSamplesUp (blk);
                 float* u = up.getChannelPointer (0);
-                for (int j = 0; j < 2 * m; ++j)
+                const int sh = fold ? 2 : 1;
+                for (int j = 0; j < (m << sh); ++j)
                 {
-                    const int i = j >> 1; const float in = u[j];
+                    const int i = j >> sh; const float in = u[j];
                     u[j] = in + (shape (mode, in * g[i]) - in) * w[i];
                 }
-                os->processSamplesDown (blk);
+                o.processSamplesDown (blk);
+                if (! fold && pad2 > 0 && force == 0)                       // equalise latency with the 4x path
+                    for (int i = 0; i < m; ++i) { const float in = x[i]; x[i] = padBuf[(size_t) padPos]; padBuf[(size_t) padPos] = in; padPos = (padPos + 1) % pad2; }
             }
             else
                 for (int i = 0; i < m; ++i) x[i] = x[i] + (shape (mode, x[i] * g[i]) - x[i]) * w[i];
@@ -81,9 +100,26 @@ public:
     }
 
 private:
-    std::unique_ptr<juce::dsp::Oversampling<float>> os;
+    std::unique_ptr<juce::dsp::Oversampling<float>> os2, os4;
     double sr = 44100.0, dcR = 0.999, dcX = 0.0, dcY = 0.0;
     float driveCoef = 0.005f, driveCur = 0.0f;
+    int lat4 = 0, pad2 = 0, padPos = 0; bool lastFold = false;
+    std::array<float, 128> padBuf {};
+};
+
+// Fixed integer delay (<= 127 samples), used to keep the sub oscillator aligned with the oversampled distortion path.
+class SampleDelay
+{
+public:
+    void setDelay (int d) noexcept { len = std::max (0, std::min (d, 127)); reset(); }
+    void reset() noexcept { buf.fill (0.0f); pos = 0; }
+    void process (float* x, int n) noexcept
+    {
+        if (len == 0) return;
+        for (int i = 0; i < n; ++i) { const float in = x[i]; x[i] = buf[(size_t) pos]; buf[(size_t) pos] = in; pos = (pos + 1) % len; }
+    }
+private:
+    std::array<float, 128> buf {}; int len = 0, pos = 0;
 };
 
 // ------------------------------------------------------------------ echo
@@ -179,5 +215,13 @@ private:
 
 // Tempo-sync divisions in beats (quarter notes); index 0 = free time.
 inline constexpr float kEchoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f };
+// LFO tempo sync: length of one LFO cycle in quarter notes (index 0 = free running in Hz)
+inline constexpr float kLfoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f };
+inline constexpr int kNumLfoSyncs = (int) (sizeof (kLfoBeats) / sizeof (kLfoBeats[0]));
+inline float lfoHzFor (int sync, float freeHz, double bpm) noexcept
+{
+    const float beats = (sync > 0 && sync < kNumLfoSyncs) ? kLfoBeats[sync] : 0.0f;
+    return beats > 0.0f ? (float) (bpm / 60.0) / beats : freeHz;
+}
 inline constexpr int kNumEchoSyncs = (int) (sizeof (kEchoBeats) / sizeof (kEchoBeats[0]));
 }

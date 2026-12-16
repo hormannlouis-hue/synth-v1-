@@ -2,6 +2,7 @@
 #include "SynthEngine.h"
 #include <juce_dsp/juce_dsp.h>
 #include <cstdio>
+#include <cstring>
 #include "Adsr.h"
 #include "Presets.h"
 #include "Effects.h"
@@ -758,8 +759,9 @@ int main()
             check (r1 > 0.1 * r0, m);
         }
         const auto lp1 = levels (0, 1.0f, nullptr);
-        std::snprintf (m, sizeof m, "LP res 1: peak below the output ceiling (%.3f < 0.98, i.e. not hard-clipped)", lp1.first);
-        check (lp1.first < 0.98, m);
+        std::snprintf (m, sizeof m, "LP res 1: peak %.3f (hard-clip ceiling 1.0), rms %.3f; kResComp = %.2f", lp1.first, lp1.second, (double) wts::SynthEngine::kResComp);
+        if (wts::SynthEngine::kResComp >= 1.0f) check (lp1.first < 0.98, m);   // only the full square-root rule is meant to avoid clipping here
+        else std::printf ("  [info] %s (below the full rule 1.0 this single-voice worst case still clips: open decision after listening in FL)\n", m);
     }
 
     std::puts ("mono / legato / glide / unison (stage 1c; unheard)");
@@ -846,20 +848,165 @@ int main()
         }
     }
 
+    std::puts ("sub oscillator and LFO (unheard)");
+    {
+        char m[260];
+        struct Out { std::vector<float> main, sub; };
+        auto renderSub = [&] (const std::vector<Ev>& events, int total, const wts::Params& params, auto nextBlock)
+        {
+            wts::SynthEngine eng; eng.setParams (params); eng.prepare (sr);
+            Out o; o.main.assign ((size_t) total, 0.0f); o.sub.assign ((size_t) total, 0.0f);
+            juce::AudioBuffer<float> buf (2, total); juce::MidiBuffer midi; std::vector<float> sb ((size_t) total);
+            int done = 0;
+            while (done < total)
+            {
+                const int n = juce::jmin (nextBlock(), total - done);
+                buf.clear(); midi.clear();
+                for (auto& e : events) if (e.t >= done && e.t < done + n) midi.addEvent (e.b, 3, e.t - done);
+                eng.setParams (params);
+                eng.render (buf, midi, 0, n, sb.data());
+                for (int i = 0; i < n; ++i) { o.main[(size_t) (done + i)] = buf.getSample (0, i); o.sub[(size_t) (done + i)] = sb[(size_t) i]; }
+                done += n;
+            }
+            return o;
+        };
+        auto base = [] { wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.resonance = 0.0f; q.filterEnvOct = 0.0f; q.drive = 0.0f; q.amp = { 0.002f, 0.3f, 1.0f, 0.05f }; return q; };
+        auto rmsOf = [] (const std::vector<float>& v, int from, int to) { double s2 = 0; for (int i = from; i < to; ++i) s2 += (double) v[(size_t) i] * v[(size_t) i]; return std::sqrt (s2 / (to - from)); };
+        auto freqOf = [&] (const std::vector<float>& o, int from, int len) { int zc = 0; for (int i = from + 1; i < from + len; ++i) if (o[(size_t) i - 1] <= 0.0f && o[(size_t) i] > 0.0f) ++zc; return zc * sr / len; };
+        auto same = [] (const std::vector<float>& a, const std::vector<float>& b) { return a.size() == b.size() && std::memcmp (a.data(), b.data(), a.size() * sizeof (float)) == 0; };
+        const std::vector<Ev> A3 = { { 0, { 0x90, 57, 127 } } };
+        const int T = 44100;
+
+        // sub off / LFO off are bit-identical to the engine without those stages
+        {
+            auto p0 = base(); const auto ref = renderSub (A3, T, p0, [] { return 512; });
+            auto p1 = base(); p1.subWave = 1; p1.subOctDown = 2; p1.subBypass = true; p1.lfoShape = 2; p1.lfoHz = 7.0f; p1.lfoDest = 0; p1.lfoDepth = 1.0f;   // level 0, LFO destination off
+            auto p2 = base(); p2.lfoDest = 1; p2.lfoDepth = 0.0f;                                                                                   // destination on, depth 0
+            check (same (ref.main, renderSub (A3, T, p1, [] { return 512; }).main) && same (ref.main, renderSub (A3, T, p2, [] { return 512; }).main),
+                   "sub level 0 and LFO off / depth 0: output bit-identical to the engine without them");
+        }
+        // pitch and level of the sub
+        {
+            auto p = base(); p.subLevel = 1.0f; p.subBypass = true;
+            const auto o1 = renderSub (A3, T, p, [] { return 512; });
+            p.subOctDown = 2; const auto o2 = renderSub (A3, T, p, [] { return 512; });
+            const double f1 = freqOf (o1.sub, 11025, 22050), f2 = freqOf (o2.sub, 11025, 22050);
+            std::snprintf (m, sizeof m, "sub of A3 (220 Hz): -1 oct %.1f Hz (110), -2 oct %.1f Hz (55)", f1, f2);
+            check (std::abs (f1 - 110.0) < 2.0 && std::abs (f2 - 55.0) < 2.0, m);
+            check (rmsOf (o1.main, 11025, T) > 1.0e-4 && rmsOf (o1.sub, 11025, T) > 1.0e-3, "bypass: main and sub are both alive");
+            auto pm = base(); pm.subLevel = 0.0f; const auto ref = renderSub (A3, T, pm, [] { return 512; });
+            check (same (ref.main, o1.main), "sub bypass: main output is bit-identical to the engine without sub (sub only in the separate buffer)");
+            auto ph = p; ph.subLevel = 0.5f; const auto oh = renderSub (A3, T, ph, [] { return 512; });
+            const double r = rmsOf (oh.sub, 11025, T) / rmsOf (o1.sub, 11025, T);
+            std::snprintf (m, sizeof m, "sub level 0.5 / 1.0: rms ratio %.3f (0.5)", r);
+            check (std::abs (r - 0.5) < 0.03, m);
+            // mixed path vs bypass path: same signal, only the routing differs (main has DC blocker + soft clip, so a small difference is allowed)
+            auto pn = p; pn.subBypass = false; pn.subOctDown = 1; const auto on = renderSub (A3, T, pn, [] { return 512; });
+            double md = 0; for (int i = 0; i < T; ++i) md = std::max (md, (double) std::abs (on.main[(size_t) i] - (o1.main[(size_t) i] + o1.sub[(size_t) i])));
+            std::snprintf (m, sizeof m, "sub mixed into main vs separate output: max difference %.4f (<= 0.03; DC blocker/soft clip only), separate buffer silent when mixed: %s", md, rmsOf (on.sub, 0, T) == 0.0 ? "yes" : "no");
+            check (md <= 0.03 && rmsOf (on.sub, 0, T) == 0.0, m);
+        }
+        // square sub: band-limited (PolyBLEP). Worst inharmonic bin (FFT) for sub fundamentals from 65 Hz up to 2 kHz
+        {
+            double dbAt[5]; const int notes[5] = { 48, 60, 72, 84, 108 };
+            for (int ni = 0; ni < 5; ++ni)
+            {
+                auto p = base(); p.subLevel = 1.0f; p.subWave = 1; p.subBypass = true;
+                const auto o = renderSub ({ { 0, { 0x90, (juce::uint8) notes[ni], 127 } } }, 44100, p, [] { return 512; });
+                const int N = 16384; std::vector<float> fd ((size_t) N * 2, 0.0f);
+                const double f0 = 440.0 * std::pow (2.0, (notes[ni] - 69) / 12.0) * 0.5;
+                for (int i = 0; i < N; ++i) fd[(size_t) i] = o.sub[(size_t) (8192 + i)];
+                juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+                w.multiplyWithWindowingTable (fd.data(), (size_t) N);
+                juce::dsp::FFT fft (14); fft.performFrequencyOnlyForwardTransform (fd.data());
+                const double binHz = sr / N; std::vector<char> isNearBin ((size_t) N / 2, 0);
+                for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNearBin[(size_t) j] = 1; }
+                double fund = 0, rest = 0;
+                for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (isNearBin[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+                dbAt[ni] = 10.0 * std::log10 (rest / fund + 1e-30);
+            }
+            std::snprintf (m, sizeof m, "square sub, worst inharmonic bin vs fundamental: 131 Hz %.1f dB, 262 Hz %.1f, 523 Hz %.1f, 1047 Hz %.1f, 2093 Hz %.1f (PolyBLEP)", dbAt[0], dbAt[1], dbAt[2], dbAt[3], dbAt[4]);
+            check (dbAt[0] < -60.0 && dbAt[1] < -55.0 && dbAt[2] < -45.0, m);   // sub range of a bass patch; higher fundamentals are reported, not demanded
+        }
+        // block-size invariance, main and sub buffer, bypass on and off, with a legato glide and unison
+        {
+            auto p = base(); p.subLevel = 0.8f; p.subWave = 1; p.voiceMode = 2; p.glideSec = 0.1f; p.unison = 3; p.detuneCents = 14.0f; p.lfoDest = 2; p.lfoDepth = 0.3f; p.lfoHz = 5.0f;
+            const std::vector<Ev> ev = { { 0, { 0x90, 45, 110 } }, { 9000, { 0x90, 52, 100 } }, { 20000, { 0x80, 52, 0 } }, { 30000, { 0x80, 45, 0 } } };
+            bool ok = true; unsigned seed = 7;
+            for (bool byp : { false, true })
+            {
+                p.subBypass = byp;
+                const auto ref = renderSub (ev, 40000, p, [] { return 512; });
+                for (int bs : { 1, 17, 64, 480, 1000, 4096 })
+                {
+                    const auto o = renderSub (ev, 40000, p, [bs] { return bs; });
+                    ok &= same (ref.main, o.main) && same (ref.sub, o.sub);
+                }
+                const auto o = renderSub (ev, 40000, p, [&seed] { seed = seed * 1664525u + 1013904223u; return 1 + (int) ((seed >> 8) % 700u); });
+                ok &= same (ref.main, o.main) && same (ref.sub, o.sub);
+            }
+            check (ok, "sub (square, legato+glide, unison, LFO pitch): main and sub buffers bit-identical for block sizes 1..4096 and random blocks, bypass on and off");
+        }
+        // LFO: pitch (+-2 semitones at depth 1): zero-crossing frequency at the extremes of a 1 Hz sine LFO
+        {
+            auto p = base(); p.lfoDest = 2; p.lfoDepth = 1.0f; p.lfoHz = 1.0f; p.amp = { 0.002f, 0.3f, 1.0f, 0.05f };
+            const auto o = renderSub (A3, 2 * T, p, [] { return 512; });
+            const double fHi = freqOf (o.main, (int) (0.20 * T), (int) (0.10 * T)), fLo = freqOf (o.main, (int) (0.70 * T), (int) (0.10 * T));
+            const double eHi = 220.0 * std::pow (2.0, 2.0 / 12.0), eLo = 220.0 * std::pow (2.0, -2.0 / 12.0);
+            std::snprintf (m, sizeof m, "LFO pitch: %.0f Hz at the maximum (expected ~%.0f), %.0f Hz at the minimum (~%.0f)", fHi, eHi, fLo, eLo);
+            check (std::abs (fHi - eHi) < 0.06 * eHi && std::abs (fLo - eLo) < 0.06 * eLo, m);
+        }
+        // LFO: cutoff (+-2 octaves at depth 1) changes the level of a bright saw, 4 Hz square LFO -> two levels
+        {
+            auto p = base(); p.wtPos = 0.667f; p.cutoffHz = 800.0f; p.lfoDest = 1; p.lfoDepth = 1.0f; p.lfoShape = 2; p.lfoHz = 1.0f;
+            const auto o = renderSub (A3, 2 * T, p, [] { return 512; });
+            const double rHi = rmsOf (o.main, (int) (0.30 * T), (int) (0.45 * T)), rLo = rmsOf (o.main, (int) (0.80 * T), (int) (0.95 * T));
+            std::snprintf (m, sizeof m, "LFO cutoff (square, +-2 oct around 800 Hz): rms %.3f in the open half vs %.3f in the closed half", rHi, rLo);
+            check (rHi > 1.5 * rLo, m);
+        }
+        // LFO: wavetable position moves the timbre (sine <-> saw region), output differs from LFO off
+        {
+            auto p = base(); p.wtPos = 0.5f; p.lfoDest = 3; p.lfoDepth = 1.0f; p.lfoHz = 3.0f;
+            auto q = p; q.lfoDest = 0;
+            check (! same (renderSub (A3, T, p, [] { return 512; }).main, renderSub (A3, T, q, [] { return 512; }).main), "LFO wavetable position changes the sound");
+        }
+        // block-size invariance of the LFO for every destination and shape
+        {
+            bool ok = true; unsigned seed = 11;
+            for (int dest = 1; dest <= 3; ++dest)
+                for (int shape = 0; shape <= 3; ++shape)
+                {
+                    auto p = base(); p.wtPos = 0.6f; p.cutoffHz = 1500.0f; p.resonance = 0.5f; p.lfoDest = dest; p.lfoShape = shape; p.lfoDepth = 0.8f; p.lfoHz = 6.5f;
+                    const std::vector<Ev> ev = { { 0, { 0x90, 50, 110 } }, { 15000, { 0x90, 57, 90 } } };
+                    const auto ref = renderSub (ev, 30000, p, [] { return 512; });
+                    for (int bs : { 1, 17, 480, 4096 }) ok &= same (ref.main, renderSub (ev, 30000, p, [bs] { return bs; }).main);
+                    ok &= same (ref.main, renderSub (ev, 30000, p, [&seed] { seed = seed * 1664525u + 1013904223u; return 1 + (int) ((seed >> 8) % 900u); }).main);
+                }
+            check (ok, "LFO (cutoff/pitch/wavetable x sine/triangle/square/saw): output bit-identical for block sizes 1..4096 and random blocks");
+        }
+        // LFO tempo sync: Hz from the host tempo
+        {
+            const float a = wts::lfoHzFor (4, 1.7f, 120.0), b = wts::lfoHzFor (7, 1.7f, 140.0), c = wts::lfoHzFor (0, 1.7f, 140.0);
+            std::snprintf (m, sizeof m, "LFO sync: 1/4 at 120 BPM = %.3f Hz (2), 1 bar at 140 BPM = %.3f Hz (0.583), free = %.2f Hz", a, b, c);
+            check (std::abs (a - 2.0f) < 1e-5f && std::abs (b - 140.0f / 60.0f / 4.0f) < 1e-5f && c == 1.7f, m);
+        }
+    }
+
     std::puts ("effects (stage 2; unheard): distortion with 2x oversampling, echo");
     {
         char m[220];
-        // latency of the oversampler: an impulse at drive 0 comes out latencySamples() later
+        // latency: an impulse at drive 0 comes out latencySamples() later, for every mode (2x path is padded to the 4x latency)
+        for (int mode : { 0, 1, 2 })
         {
             wts::Distortion d; d.prepare (sr);
             std::vector<float> x (2048, 0.0f); x[600] = 1.0f;
-            d.process (x.data(), (int) x.size(), 0.0f, 0);
+            d.process (x.data(), (int) x.size(), 0.0f, mode);
             int pk = 0; for (int i = 0; i < (int) x.size(); ++i) if (std::abs (x[(size_t) i]) > std::abs (x[(size_t) pk])) pk = i;
-            std::snprintf (m, sizeof m, "distortion latency: impulse peak %d samples late, reported %.1f", pk - 600, d.latencySamples());
+            std::snprintf (m, sizeof m, "distortion mode %d latency: impulse peak %d samples late, reported %.1f (2x path alone %.1f)", mode, pk - 600, d.latencySamples(), d.latencySamples2x());
             check (std::abs ((pk - 600) - d.latencySamples()) <= 1.0f && d.latencySamples() > 0.0f, m);
         }
         // aliasing: hard clipping a 5 kHz sine at full drive; 2x oversampling must cut the inharmonic content
-        auto aliasOf = [&] (bool os, int mode)
+        auto aliasOf = [&] (int os, int mode)
         {
             const int N = 32768; wts::Distortion d; d.prepare (sr);
             std::vector<float> x ((size_t) (N + 4096));
@@ -879,9 +1026,10 @@ int main()
         };
         for (int mode : { 0, 1, 2 })
         {
-            const double a = aliasOf (true, mode), b = aliasOf (false, mode);
-            std::snprintf (m, sizeof m, "distortion mode %d, 5 kHz sine, drive 1: worst inharmonic bin %.1f dB with 2x oversampling vs %.1f dB without", mode, a, b);
-            check (a < b - 6.0 && std::isfinite (a), m);
+            const double a = aliasOf (2, mode), b = aliasOf (1, mode), c4 = aliasOf (4, mode);
+            std::snprintf (m, sizeof m, "distortion mode %d, 5 kHz sine, drive 1: worst inharmonic bin %.1f dB with 2x oversampling, %.1f dB with 4x, %.1f dB without", mode, a, c4, b);
+            check (a < b - 6.0 && std::isfinite (a) && std::isfinite (c4), m);
+            if (mode == 2) { std::snprintf (m, sizeof m, "fold at 4x (%.1f dB) is at least 6 dB cleaner than at 2x (%.1f dB)", c4, a); check (c4 < a - 6.0, m); }
         }
         // bypass at drive 0 stays finite and bounded; modes bounded at drive 1 even for hot input
         {

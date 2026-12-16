@@ -56,6 +56,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detune", 1 }, "Unison Detune",
                 NormalisableRange<float> (0.0f, 50.0f, 0.01f), 12.0f, AudioParameterFloatAttributes().withLabel ("ct")));
 
+    // Sub oscillator and LFO (stage 1+: sub first, then LFO)
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sub_level", 1 }, "Sub Level", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_wave", 1 }, "Sub Wave", StringArray { "Sinus", "Rechteck" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_oct", 1 }, "Sub Octave", StringArray { "-1", "-2" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_bypass", 1 }, "Sub Distortion Routing", StringArray { "Verzerrt", "Sauber" }, 0));   // Sauber = sub bypasses the distortion
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_dest", 1 }, "LFO Destination", StringArray { "Aus", "Cutoff", "Pitch", "Welle" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_shape", 1 }, "LFO Shape", StringArray { "Sinus", "Dreieck", "Rechteck", String::fromUTF8 ("S\xc3\xa4ge") }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_rate", 1 }, "LFO Rate",
+                NormalisableRange<float> (0.05f, 20.0f, 0.001f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_sync", 1 }, "LFO Sync",
+                StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_depth", 1 }, "LFO Depth", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
     {
@@ -86,6 +99,10 @@ WTSynthProcessor::WTSynthProcessor()
     pDriveMode = apvts.getRawParameterValue ("drive_mode"); pEchoMix = apvts.getRawParameterValue ("echo_mix");
     pEchoSync = apvts.getRawParameterValue ("echo_sync"); pEchoTime = apvts.getRawParameterValue ("echo_time");
     pEchoFb = apvts.getRawParameterValue ("echo_fb"); pEchoLp = apvts.getRawParameterValue ("echo_lp"); pEchoHp = apvts.getRawParameterValue ("echo_hp");
+    pSubLevel = apvts.getRawParameterValue ("sub_level"); pSubWave = apvts.getRawParameterValue ("sub_wave");
+    pSubOct = apvts.getRawParameterValue ("sub_oct"); pSubBypass = apvts.getRawParameterValue ("sub_bypass");
+    pLfoDest = apvts.getRawParameterValue ("lfo_dest"); pLfoShape = apvts.getRawParameterValue ("lfo_shape"); pLfoRate = apvts.getRawParameterValue ("lfo_rate");
+    pLfoSync = apvts.getRawParameterValue ("lfo_sync"); pLfoDepth = apvts.getRawParameterValue ("lfo_depth");
     pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
@@ -115,6 +132,9 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.drive        = 0.0f;                         // the distortion lives behind the engine now (oversampled, see Effects.h)
     p.voiceMode    = (int) pVoiceMode->load(); p.glideSec = pGlide->load();
     p.unison       = 1 + (int) pUnison->load(); p.detuneCents = pDetune->load();
+    p.subLevel = pSubLevel->load(); p.subWave = (int) pSubWave->load(); p.subOctDown = 1 + (int) pSubOct->load(); p.subBypass = pSubBypass->load() > 0.5f;
+    p.lfoDest = (int) pLfoDest->load(); p.lfoShape = (int) pLfoShape->load(); p.lfoDepth = pLfoDepth->load();
+    p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
     return p;
@@ -129,11 +149,13 @@ void WTSynthProcessor::regenerateIfNeeded()
     patternExchange.publish();
 }
 
-void WTSynthProcessor::prepareToPlay (double sr, int)
+void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+    subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     seqMidi.ensureSize (8192);          // no allocation in processBlock
     distortion.prepare (sr); echo.prepare (sr);
     setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
+    subDelay.setDelay ((int) std::ceil (distortion.latencySamples()));
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
@@ -147,7 +169,6 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();            // never trust samplesPerBlock
     buffer.clear();                                   // all channels, whole block
 
-    engine.setParams (readParams());
     bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
@@ -156,6 +177,9 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
         }
     hostBpm = bpm > 1.0 ? bpm : 120.0;
+    engine.setParams (readParams());
+    if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
+    wasPlaying = playing;
     if (pGenOn->load() > 0.5f || sequencerActive)
     {
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
@@ -171,11 +195,17 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             midi.swapWith (seqMidi);
         }
     }
-    engine.render (buffer, midi, 0, n);               // also consumes MIDI of 0-sample blocks
+    const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
+    engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     {   // effects on the (mono) engine signal, then copied to the other channels
         float* ch0 = buffer.getWritePointer (0);
         distortion.process (ch0, n, pDrive->load(), (int) pDriveMode->load());
+        if (haveSub && pSubBypass->load() > 0.5f)       // sub past the distortion, delayed by the same latency so it stays in phase
+        {
+            subDelay.process (subBuf.data(), n);
+            for (int i = 0; i < n; ++i) ch0[i] += subBuf[(size_t) i];
+        }
         wts::EchoParams ep;
         ep.mix = pEchoMix->load(); ep.feedback = pEchoFb->load(); ep.lpHz = pEchoLp->load(); ep.hpHz = pEchoHp->load();
         ep.timeSec = echoTimeSeconds();
@@ -238,6 +268,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     };
     set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
     set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
+    set ("sub_level", 0.0f); set ("lfo_dest", 0.0f);                             // presets start without sub and LFO
     set ("voice_mode", 0.0f); set ("glide", 0.0f);                                   // presets play poly, without glide
     set ("drive_mode", (float) p.distMode); set ("unison", (float) p.unison); set ("detune", p.detune);
     set ("echo_mix", p.echoMix); set ("echo_sync", (float) p.echoSync); set ("echo_fb", p.echoFb); set ("echo_lp", p.echoLp); set ("echo_hp", p.echoHp);
@@ -252,7 +283,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset();
-    engine.reset(); distortion.reset(); echo.reset();                                   // FL Studio "reset plugins on transport"
+    engine.reset(); distortion.reset(); echo.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
