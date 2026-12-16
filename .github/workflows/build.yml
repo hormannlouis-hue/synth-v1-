@@ -10,6 +10,12 @@ jobs:
         run: cmake -S . -B build -A x64
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: VST3 bundle contains moduleinfo.json
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3" -Recurse -Filter moduleinfo.json
+          if (-not $f) { Write-Error "moduleinfo.json missing in the .vst3 bundle"; exit 1 }
+          $f | ForEach-Object { $_.FullName }
       - name: DSP tests (block-size invariance, aliasing, filter, voices)
         run: ctest --test-dir build -C Release --output-on-failure
       - name: pluginval (strictness 10)
@@ -42,6 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+      - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
       - run: ctest --test-dir build --output-on-failure
       - run: |
           curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip

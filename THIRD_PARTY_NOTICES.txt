@@ -1,0 +1,60 @@
+WT Synth - Third-party notices
+==============================
+
+Stand: dieses Repository, Branch claude/wt-synth-mvp-1765790000. Keine Rechtsberatung; Lizenzfragen fuer ein Release
+(JUCE-Lizenzstufe, Smart App Control/Signierung) entscheidet Louis, siehe CLAUDE.md Abschnitt 13.
+
+1. Uebernommener fremder Quellcode
+----------------------------------
+KEINER. Oszillator (Wavetable, Mips, eigene PolyBLEP-Parabel fuer den Rechteck-Sub), Filter (TPT-SVF), Huellkurven, Verzerrung,
+Echo, Melodie-Generator (C++-Port der eigenen core.js des Projekts) und Sequenzer sind eigene Umsetzungen. Aus GPL/AGPL-Projekten
+(Vital, Surge, Dexed, Odin 2, Helm u. a.) wurde kein Code uebernommen, aus Neons Analyse (docs/Neon_...pdf) und aus dem Buch/Errata
+von hollance (synth-plugin-book) ebenfalls keiner; es wurden nur Verfahren in eigenen Worten umgesetzt.
+FigBug/Gin wird NICHT verwendet. Sollte spaeter fremder Code uebernommen werden, muss er hier mit Quelle, Commit-Hash,
+Dateipfad, Lizenz und Copyright-Hinweis eingetragen werden, bevor er in den Hauptzweig kommt.
+
+2. JUCE 9.0.7  (Abhaengigkeit, lokal external/JUCE bzw. FetchContent-Tag 9.0.7, Commit ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a)
+-------------------------------------------------------------------------------------------------------------------
+Quelle: https://github.com/juce-framework/JUCE
+Copyright (c) Raw Material Software Limited.
+Lizenz: Die JUCE-Module sind zweifach lizenziert: AGPLv3 oder JUCE-9-Lizenz (kommerziell; Starter-Stufe laut Louis' Recherche
+kostenlos bis 20.000 USD Einnahmen in 12 Monaten - von mir nicht gegen die Lizenztexte geprueft).
+Volltext: external/JUCE/LICENSE.md und https://juce.com/legal/juce-9-licence/
+Direkt gelinkte Module: juce_audio_utils, juce_audio_processors, juce_gui_basics, juce_dsp; transitiv u. a. juce_audio_basics,
+juce_audio_devices (nur Standalone relevant), juce_audio_formats, juce_core, juce_data_structures, juce_events, juce_graphics.
+Der Quelltext von WT Synth bleibt unter der Lizenz, die Louis waehlt (nicht festgelegt).
+
+3. Steinberg VST 3 SDK  (in JUCE enthalten: modules/juce_audio_processors_headless/format_types/VST3_SDK)
+------------------------------------------------------------------------------------------------------
+Quelle: https://github.com/steinbergmedia/vst3sdk (von JUCE an zwei Stellen geaendert, siehe JUCE_UPSTREAM.txt dort)
+Lizenz: MIT License, Copyright (c) 2025, Steinberg Media Technologies GmbH
+Volltext: external/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+  files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+  modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software
+  is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be
+  included in all copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+  HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
+
+4. Schrift Patrick Hand
+-----------------------
+Quelle: https://github.com/google/fonts (ofl/patrickhand/), eingebettet aus Assets/fonts/PatrickHand-Regular.ttf
+Copyright (c) 2010-2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)
+Lizenz: SIL Open Font License 1.1, Volltext: Assets/fonts/OFL.txt (liegt dem Projekt bei, Pflicht bei Weitergabe).
+
+5. Bilder der Oberflaeche (docs/ui-assets: Hintergrund, Papierkorn, Knopf, Kiesel, Schienen, Knospe, Blume)
+-----------------------------------------------------------------------------------------------------------
+Herkunft und Nutzungsrechte: von Louis geliefert; ich habe die Rechte nicht geprueft. Louis bitte bestaetigen, bevor ein
+oeffentliches Release entsteht.
+
+6. Nicht verwendet
+------------------
+ASIO SDK (JUCE_ASIO=0), FigBug/Gin, Vital/Surge/Dexed/Odin/Helm-Code, signalsmith-dsp, PolyBLEP-Bibliotheken (martinfinke u. a.).
+Test-/Werkzeug-Abhaengigkeiten (nicht im Plugin): pluginval (Tracktion, GPLv3, nur als externes Pruefprogramm in der CI
+heruntergeladen, nicht verlinkt und nicht ausgeliefert).

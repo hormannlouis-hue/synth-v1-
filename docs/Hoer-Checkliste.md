@@ -7,6 +7,8 @@ Bis alles gehört ist, wird nichts Neues gebaut.
 Vorbereitung: Plugin in einen leeren FL-Kanal laden, Projekt-Tempo 140 BPM, ein Pattern mit langen Noten (A1, C2, E2) und
 einzelnen kurzen Noten. Programme wechselt man im Plugin-Menü von FL (Pfeile oben im Plugin-Fenster).
 
+**Allererster Schritt:** Wenn das Plugin nach dem Scan in FL **fehlt** oder beim Laden **„Bad Image“** erscheint, ist wahrscheinlich Windows Smart App Control schuld (blockiert unsignierte VST3). Bitte mir das melden und **nichts abschalten**; dann klären wir Signierung.
+
 Grundcheck vorab (kein eigener Punkt): Plugin lädt ohne Fehlermeldung, Fenster sichtbar, Knöpfe mit der Maus ziehbar (Doppelklick = Standardwert),
 Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play, Fenster skalierbar, Leertaste startet in FL weiter die Wiedergabe.
 

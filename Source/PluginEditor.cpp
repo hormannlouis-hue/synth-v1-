@@ -298,6 +298,48 @@ struct EnvDisplay final : Display
 };
 } // namespace
 
+// Credits (About): click anywhere to close. Full texts: THIRD_PARTY_NOTICES.txt in the repository.
+struct AboutPanel final : Component
+{
+    explicit AboutPanel (const Assets& as) : assets (as) { setVisible (false); }
+    void paint (Graphics& g) override
+    {
+        g.setColour (Colour (0xe6101a14)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 14.0f);
+        g.setColour (kPaper.withAlpha (0.8f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 14.0f, 1.5f);
+        auto r = getLocalBounds().reduced (30, 22);
+        g.setColour (kPaper); g.setFont (handFont (assets, 34.0f));
+        g.drawText ("WT Synth  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
+        g.setFont (handFont (assets, 19.0f));
+        const char* lines[] = {
+            "Eigener Code: Oszillator, Filter, Effekte, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
+            "",
+            "JUCE 9 (c) Raw Material Software Limited: Framework, JUCE-Lizenz.  juce.com",
+            "VST3 SDK (c) 2025 Steinberg Media Technologies GmbH, MIT-Lizenz (in JUCE enthalten).",
+            "VST is a trademark of Steinberg Media Technologies GmbH.",
+            "Schrift Patrick Hand (c) 2010-2012 Patrick Wagesreiter, SIL Open Font License 1.1.",
+            "",
+            "Volltexte und Quellen: THIRD_PARTY_NOTICES.txt (im Projekt).",
+            "",
+            "Zum Schlie\xc3\x9f" "en irgendwo klicken." };
+        for (auto* l : lines) g.drawText (String::fromUTF8 (l), r.removeFromTop (30), Justification::centredLeft, true);
+    }
+    void mouseDown (const MouseEvent&) override { setVisible (false); }
+    const Assets& assets;
+};
+
+struct InfoButton final : Component
+{
+    explicit InfoButton (const Assets& as, std::function<void()> cb) : assets (as), onClick (std::move (cb)) {}
+    void paint (Graphics& g) override
+    {
+        g.setColour (kPaper.withAlpha (0.85f)); g.setFont (handFont (assets, 18.0f));
+        g.drawText ("Info", getLocalBounds(), Justification::centred, false);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 6.0f, 1.2f);
+    }
+    void mouseDown (const MouseEvent&) override { onClick(); }
+    const Assets& assets; std::function<void()> onClick;
+};
+
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component
 {
@@ -370,6 +412,9 @@ struct WTSynthEditor::Content final : Component
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
+        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 70, 840, 400);
+        info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
+        addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
         setInterceptsMouseClicks (false, true);
     }
 
@@ -454,6 +499,7 @@ struct WTSynthEditor::Content final : Component
     Assets assets;
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
+    std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
 };
 
 // ---------------------------------------------------------------- editor

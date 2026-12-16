@@ -53,56 +53,57 @@
 52:     Assets/fonts/PatrickHand-Regular.ttf)
 53: 
 54: set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
-55: set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
-56: 
-57: target_sources(WTSynth PRIVATE
-58:     Source/PluginProcessor.cpp
-59:     Source/PluginEditor.cpp
-60:     ${WTSYNTH_DSP_SOURCES})
-61: target_include_directories(WTSynth PRIVATE Source)
-62: target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
-63: 
-64: target_link_libraries(WTSynth
-65:     PRIVATE
-66:         juce::juce_audio_utils
-67:         juce::juce_audio_processors
-68:         juce::juce_gui_basics
-69:         juce::juce_dsp
-70:         WTSynthAssets
-71:         juce::juce_recommended_config_flags
-72:         juce::juce_recommended_lto_flags
-73:         juce::juce_recommended_warning_flags)
-74: 
-75: if(WTSYNTH_BUILD_TESTS)
-76:     juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
-77:     target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
-78:     target_include_directories(WTSynthTests PRIVATE Source)
-79:     target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
-80:     target_link_libraries(WTSynthTests PRIVATE
-81:         juce::juce_audio_basics juce::juce_core juce::juce_dsp
-82:         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
-83:     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
-84:     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
-85:     target_include_directories(WTSynthHostTests PRIVATE Source)
-86:     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
-87:     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
-88:     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
-89:     target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
-90:     target_include_directories(WTSynthMelodyTests PRIVATE Source)
-91:     target_compile_definitions(WTSynthMelodyTests PRIVATE
-92:         WTSYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs/melody-generator" WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
-93:         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-94:     target_link_libraries(WTSynthMelodyTests PRIVATE juce::juce_core juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
-95:     # Sequencer: events in host tempo, identical for every block size (fake playhead), notes always released.
-96:     add_executable(WTSynthSeqTests Tests/SequencerTest.cpp Source/Sequencer.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
-97:     target_include_directories(WTSynthSeqTests PRIVATE Source)
-98:     enable_testing()
-99:     add_test(NAME sequencer COMMAND WTSynthSeqTests)
-100:     add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
-101:     add_test(NAME host_contract COMMAND WTSynthHostTests)
-102:     add_test(NAME offline_render COMMAND WTSynthTests)
-103: endif()
-104: 
+55: # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
+56: set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
+57: 
+58: target_sources(WTSynth PRIVATE
+59:     Source/PluginProcessor.cpp
+60:     Source/PluginEditor.cpp
+61:     ${WTSYNTH_DSP_SOURCES})
+62: target_include_directories(WTSynth PRIVATE Source)
+63: target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
+64: 
+65: target_link_libraries(WTSynth
+66:     PRIVATE
+67:         juce::juce_audio_utils
+68:         juce::juce_audio_processors
+69:         juce::juce_gui_basics
+70:         juce::juce_dsp
+71:         WTSynthAssets
+72:         juce::juce_recommended_config_flags
+73:         juce::juce_recommended_lto_flags
+74:         juce::juce_recommended_warning_flags)
+75: 
+76: if(WTSYNTH_BUILD_TESTS)
+77:     juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
+78:     target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
+79:     target_include_directories(WTSynthTests PRIVATE Source)
+80:     target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
+81:     target_link_libraries(WTSynthTests PRIVATE
+82:         juce::juce_audio_basics juce::juce_core juce::juce_dsp
+83:         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+84:     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
+85:     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
+86:     target_include_directories(WTSynthHostTests PRIVATE Source)
+87:     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+88:     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
+89:     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
+90:     target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
+91:     target_include_directories(WTSynthMelodyTests PRIVATE Source)
+92:     target_compile_definitions(WTSynthMelodyTests PRIVATE
+93:         WTSYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs/melody-generator" WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
+94:         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+95:     target_link_libraries(WTSynthMelodyTests PRIVATE juce::juce_core juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+96:     # Sequencer: events in host tempo, identical for every block size (fake playhead), notes always released.
+97:     add_executable(WTSynthSeqTests Tests/SequencerTest.cpp Source/Sequencer.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
+98:     target_include_directories(WTSynthSeqTests PRIVATE Source)
+99:     enable_testing()
+100:     add_test(NAME sequencer COMMAND WTSynthSeqTests)
+101:     add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
+102:     add_test(NAME host_contract COMMAND WTSynthHostTests)
+103:     add_test(NAME offline_render COMMAND WTSynthTests)
+104: endif()
+105: 
 ===== /home/user/wtsynth/.github/workflows/build.yml =====
 1: name: build
 2: on: [push, pull_request, workflow_dispatch]
@@ -116,44 +117,51 @@
 10:         run: cmake -S . -B build -A x64
 11:       - name: Build
 12:         run: cmake --build build --config Release --parallel
-13:       - name: DSP tests (block-size invariance, aliasing, filter, voices)
-14:         run: ctest --test-dir build -C Release --output-on-failure
-15:       - name: pluginval (strictness 10)
-16:         shell: pwsh
-17:         run: |
-18:           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
-19:           Expand-Archive pv.zip -DestinationPath pv
-20:           # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
-21:           # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
-22:           $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
-23:           $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
-24:                  -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
-25:                  -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
-26:           Get-Content pv_out.txt, pv_err.txt
-27:           Write-Host "pluginval exit code: $($p.ExitCode)"
-28:           if ($p.ExitCode -ne 0) { exit 1 }
-29:           # Guard against truncated output: the run must have reached the end.
-30:           if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
-31:           if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
-32:       - uses: actions/upload-artifact@v4
-33:         with:
-34:           name: WT-Synth-VST3-windows
-35:           # parent folder, so the zip contains the "WT Synth.vst3" bundle folder itself
-36:           path: build/WTSynth_artefacts/Release/VST3
-37:           if-no-files-found: error
-38: 
-39:   linux:
-40:     runs-on: ubuntu-latest
-41:     steps:
-42:       - uses: actions/checkout@v4
-43:       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
-44:       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
-45:       - run: ctest --test-dir build --output-on-failure
-46:       - run: |
-47:           curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
-48:           unzip -q pv.zip && chmod +x pluginval
-49:           xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"
-50: 
+13:       - name: VST3 bundle contains moduleinfo.json
+14:         shell: pwsh
+15:         run: |
+16:           $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3" -Recurse -Filter moduleinfo.json
+17:           if (-not $f) { Write-Error "moduleinfo.json missing in the .vst3 bundle"; exit 1 }
+18:           $f | ForEach-Object { $_.FullName }
+19:       - name: DSP tests (block-size invariance, aliasing, filter, voices)
+20:         run: ctest --test-dir build -C Release --output-on-failure
+21:       - name: pluginval (strictness 10)
+22:         shell: pwsh
+23:         run: |
+24:           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+25:           Expand-Archive pv.zip -DestinationPath pv
+26:           # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
+27:           # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
+28:           $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
+29:           $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
+30:                  -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
+31:                  -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
+32:           Get-Content pv_out.txt, pv_err.txt
+33:           Write-Host "pluginval exit code: $($p.ExitCode)"
+34:           if ($p.ExitCode -ne 0) { exit 1 }
+35:           # Guard against truncated output: the run must have reached the end.
+36:           if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
+37:           if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
+38:       - uses: actions/upload-artifact@v4
+39:         with:
+40:           name: WT-Synth-VST3-windows
+41:           # parent folder, so the zip contains the "WT Synth.vst3" bundle folder itself
+42:           path: build/WTSynth_artefacts/Release/VST3
+43:           if-no-files-found: error
+44: 
+45:   linux:
+46:     runs-on: ubuntu-latest
+47:     steps:
+48:       - uses: actions/checkout@v4
+49:       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
+50:       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+51:       - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
+52:       - run: ctest --test-dir build --output-on-failure
+53:       - run: |
+54:           curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+55:           unzip -q pv.zip && chmod +x pluginval
+56:           xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"
+57: 
 ===== /home/user/wtsynth/CLAUDE.md =====
 1: # WT Synth – Arbeitsregeln
 2: 
@@ -272,6 +280,12 @@
 115: - **Bass-Rhythmen** (`GenPattern::bassType`, Deutung der Profilnamen): `drone` 1 Note/Takt (wie vorher), `long` 2 Noten/Takt (Schritt 0 und 8, je 7,5 Schritte), `offbeat` 4 Noten/Takt auf den Achtel-Offbeats (Schritt 2, 6, 10, 14, je 1,5 Schritte). Profile: louis drone, peak offbeat, melodic long, acid drone, detroit long, hard drone, frei long. Test zählt Bass-Noten pro Takt je Profil.
 116: - **Nicht gebaut / offen:** Drums, Zufalls-Patch, Neons Tube-Modus und Sub-Crossover, Phase-Retrigger-Schalter, Echo-Rückkopplung auf 0,92 begrenzen.
 117: 
+118: ## 13. Lizenzlage, Kennungen, Hülle vs. Kern (Hygiene-Runde vor dem Hören)
+119: **Lizenzlage** (Stand Louis' Recherche, von mir nicht gegen die Lizenztexte geprüft): JUCE 9 unter der Starter-Stufe der JUCE-Lizenz: kostenlos bis 20.000 USD Einnahmen in 12 Monaten, solange kein GPL-Code im Produkt steckt (daher die Regel in Abschnitt 10). VST3-SDK: MIT-Lizenz, Copyright Steinberg Media Technologies GmbH (in JUCE enthalten, Volltext dort `LICENSE.txt`); „VST“ ist eine Marke von Steinberg und gehört nicht in den Produktnamen. **Windows Smart App Control blockiert unsignierte VST3** (Folge: Plugin fehlt nach dem Scan oder „Bad Image“); dagegen hilft nur Signierung, nicht Abschalten: bei Auftreten melden, nichts abschalten. Alle Quellen und Texte: `THIRD_PARTY_NOTICES.txt` (kein fremder Code übernommen, ausdrücklich vermerkt); Credits im Editor über die Schaltfläche „Info“ neben dem Titel.
+120: **Kennungen** (`CMakeLists.txt`, `juce_add_plugin`): Hersteller `COMPANY_NAME "WTSynthDev"`, `PLUGIN_MANUFACTURER_CODE WtSd`, `PLUGIN_CODE Wts1`, `PRODUCT_NAME "WT Synth"`. Das sind nicht die JUCE-Vorgaben (`Manu`/`Dem0`) und fest vergeben. Weltweite Eindeutigkeit kann ich nicht prüfen (es gibt keine öffentliche Registerabfrage; die VST3-Klassen-ID entsteht aus diesen Codes). **Nach dem ersten Release nie mehr ändern** (Projekte und Presets anderer Nutzer finden das Plugin sonst nicht mehr). Parameter-IDs und ihre Versionsnummer (`ParameterID { "…", 1 }`) gelten ebenso: nie umbenennen, neue Parameter nur anhängen.
+121: **Bundle/Dialoge/ASIO:** `.vst3` enthält `Contents/Resources/moduleinfo.json` (lokal Linux geprüft; die CI prüft es jetzt auf Windows und Linux, schlägt sonst fehl). `JUCE_ASIO=0` ist gesetzt (kein ASIO im Standalone, SDK nicht eingebunden). Im Quelltext gibt es keinen `AlertWindow`/`NativeMessageBox`; beim Laden öffnet das Plugin kein Fenster (das Splash-Fenster ist per `JUCE_DISPLAY_SPLASH_SCREEN=0` aus; ob die JUCE-Lizenzstufe das erlaubt, ist nach Louis' Recherche zu klären). Ob FL beim Laden etwas anzeigt, ist ungehört.
+122: **Hülle vs. Kern (Ist-Zustand):** ohne JUCE-Header kommen aus: `Wavetable`, `Adsr`, `SvfFilter`, `MelodyCore`/`MelodyData`, `Sequencer` (nur Standardbibliothek). **JUCE steckt im Kern in zwei Stellen:** (1) `SynthEngine.h`: Schnittstelle `render (juce::AudioBuffer&, juce::MidiBuffer&)` plus `jmin/jlimit/FloatVectorOperations/uint8` (klein, aber die Block-/MIDI-Typen stehen in der API, und die Tests rufen sie so auf); (2) `Effects.h`: `juce::dsp::Oversampling` (Halbband-FIR) in der Verzerrung und `juce::dsp::AudioBlock`. Nicht getrennt: ein sauberer Schnitt (Engine nimmt `float*`+Ereignisliste, eigener Oversampler) berührt alle Tests und ändert den Klang der Verzerrung (eigenes Halbband-Filter); das ist nicht klein. Danach ist bei einem Frameworkwechsel zu ersetzen: `PluginProcessor`, `PluginEditor`, `Effects.h`-Oversampler, `SynthEngine::render`-Signatur.
+123: 
 ===== /home/user/wtsynth/Source/Adsr.h =====
 1: #pragma once
 2: #include <cmath>
@@ -2199,205 +2213,251 @@
 298: };
 299: } // namespace
 300: 
-301: // ---------------------------------------------------------------- content (logical 960x600)
-302: struct WTSynthEditor::Content final : Component
+301: // Credits (About): click anywhere to close. Full texts: THIRD_PARTY_NOTICES.txt in the repository.
+302: struct AboutPanel final : Component
 303: {
-304:     explicit Content (WTSynthProcessor& p) : proc (p)
-305:     {
-306:         auto& s = p.apvts;
-307:         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *s.getParameter (id); };
-308:         auto addKnob = [&] (const char* id, Rectangle<int> r, const char* label)
-309:         {
-310:             auto* k = knobs.add (new Knob (prm (id), assets)); addAndMakeVisible (k); k->setBounds (r);
-311:             labels.push_back ({ id, u8 (label), r });
-312:         };
-313:         addKnob ("cutoff",      { 40, 392, 112, 112 }, "Cutoff");
-314:         addKnob ("resonance",   { 182, 402, 96, 96 },  "Resonanz");
-315:         addKnob ("flt_env_amt", { 300, 402, 96, 96 },  "Filter-H\xc3\xbcllk.");
-316:         addKnob ("drive",       { 418, 402, 96, 96 },  "Verzerrung");
-317:         addKnob ("master",      { 536, 402, 96, 96 },  "Lautst\xc3\xa4rke");
-318: 
-319:         auto* wt = sliders.add (new PebbleSlider (prm ("wt_pos"), assets, true)); addAndMakeVisible (wt); wt->setBounds (40, 326, 360, 24);
-320:         labels.push_back ({ "wt_pos", "", { 40, 326, 360, 24 } });
-321: 
-322:         for (int i = 0; i < 3; ++i)
-323:         {
-324:             auto* f = flowers.add (new FlowerSwitch (prm ("filter_mode"), assets, i, 3, {})); addAndMakeVisible (f);
-325:             f->setBounds (440 + i * 66, 314, 60, 60);
-326:         }
-327:         const char* sfx[4] = { "_a", "_d", "_s", "_r" };
-328:         for (int col = 0; col < 2; ++col)
-329:             for (int i = 0; i < 4; ++i)
-330:             {
-331:                 const String id = String (col == 0 ? "amp" : "flt") + sfx[i];
-332:                 auto* sl = sliders.add (new PebbleSlider (prm (id.toRawUTF8()), assets, false)); addAndMakeVisible (sl);
-333:                 const int x = col == 0 ? 665 : 805, y = 334 + i * 56;
-334:                 sl->setBounds (x, y, 120, 24);
-335:                 labels.push_back ({ id, String::charToString ((juce_wchar) "ADSR"[i]), { x - 22, y, 20, 24 } });
-336:             }
-337:         // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
-338:         {
-339:             auto* on = buds.add (new BudToggle (prm ("gen_on"), assets)); addAndMakeVisible (on); on->setBounds (40, 546, 52, 52);
-340:             auto* pr = profileButtons.add (new ProfileButton (prm ("gen_profile"), assets)); addAndMakeVisible (pr); pr->setBounds (200, 552, 190, 38);
-341:             auto* dice = new DiceButton (prm ("gen_rs"), prm ("gen_ts")); dices.add (dice); addAndMakeVisible (dice); dice->setBounds (404, 550, 44, 44);
-342:             auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 120, 24);
-343:             labels.push_back ({ "gen_build", "", { 590, 558, 120, 24 } });
-344:             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
-345:         }
-346:         // voices strip (top, on the sea): mode, glide, unison, detune
-347:         {
-348:             auto* vm = profileButtons.add (new ProfileButton (prm ("voice_mode"), assets)); vm->ink = kPaper; addAndMakeVisible (vm); vm->setBounds (380, 24, 110, 30);
-349:             auto* gl = sliders.add (new PebbleSlider (prm ("glide"), assets, false)); addAndMakeVisible (gl); gl->setBounds (510, 27, 130, 24);
-350:             auto* un = profileButtons.add (new ProfileButton (prm ("unison"), assets)); un->ink = kPaper; addAndMakeVisible (un); un->setBounds (680, 24, 50, 30);
-351:             auto* de = sliders.add (new PebbleSlider (prm ("detune"), assets, false)); addAndMakeVisible (de); de->setBounds (760, 27, 130, 24);
-352:             labels.push_back ({ "glide", "", { 510, 27, 130, 24 } }); labels.push_back ({ "detune", "", { 760, 27, 130, 24 } });
-353:         }
-354:         // effects row (between the displays and the knobs): distortion mode, echo
-355:         {
-356:             auto* dm = profileButtons.add (new ProfileButton (prm ("drive_mode"), assets)); dm->ink = kPaper; addAndMakeVisible (dm); dm->setBounds (40, 246, 100, 28);
-357:             auto slider = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 248, w, 24); labels.push_back ({ id, "", { x, 248, w, 24 } }); };
-358:             slider ("echo_mix", 190, 110);
-359:             auto* sy = profileButtons.add (new ProfileButton (prm ("echo_sync"), assets)); sy->ink = kPaper; addAndMakeVisible (sy); sy->setBounds (316, 246, 70, 28);
-360:             slider ("echo_time", 400, 110); slider ("echo_fb", 530, 110); slider ("echo_lp", 660, 110); slider ("echo_hp", 790, 110);
-361:         }
-362:         // sub oscillator and LFO row (between the displays and the effects row)
-363:         {
-364:             auto btn = [&] (const char* id, int x, int w) { auto* b = profileButtons.add (new ProfileButton (prm (id), assets)); b->ink = kPaper; addAndMakeVisible (b); b->setBounds (x, 186, w, 28); };
-365:             auto sld = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 188, w, 24); labels.push_back ({ id, "", { x, 188, w, 24 } }); };
-366:             sld ("sub_level", 40, 110); btn ("sub_wave", 160, 84); btn ("sub_oct", 254, 50); btn ("sub_bypass", 314, 90);
-367:             btn ("lfo_dest", 440, 90); btn ("lfo_shape", 540, 90); sld ("lfo_rate", 640, 100); btn ("lfo_sync", 750, 76); sld ("lfo_depth", 836, 84);
+304:     explicit AboutPanel (const Assets& as) : assets (as) { setVisible (false); }
+305:     void paint (Graphics& g) override
+306:     {
+307:         g.setColour (Colour (0xe6101a14)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 14.0f);
+308:         g.setColour (kPaper.withAlpha (0.8f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 14.0f, 1.5f);
+309:         auto r = getLocalBounds().reduced (30, 22);
+310:         g.setColour (kPaper); g.setFont (handFont (assets, 34.0f));
+311:         g.drawText ("WT Synth  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
+312:         g.setFont (handFont (assets, 19.0f));
+313:         const char* lines[] = {
+314:             "Eigener Code: Oszillator, Filter, Effekte, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
+315:             "",
+316:             "JUCE 9 (c) Raw Material Software Limited: Framework, JUCE-Lizenz.  juce.com",
+317:             "VST3 SDK (c) 2025 Steinberg Media Technologies GmbH, MIT-Lizenz (in JUCE enthalten).",
+318:             "VST is a trademark of Steinberg Media Technologies GmbH.",
+319:             "Schrift Patrick Hand (c) 2010-2012 Patrick Wagesreiter, SIL Open Font License 1.1.",
+320:             "",
+321:             "Volltexte und Quellen: THIRD_PARTY_NOTICES.txt (im Projekt).",
+322:             "",
+323:             "Zum Schlie\xc3\x9f" "en irgendwo klicken." };
+324:         for (auto* l : lines) g.drawText (String::fromUTF8 (l), r.removeFromTop (30), Justification::centredLeft, true);
+325:     }
+326:     void mouseDown (const MouseEvent&) override { setVisible (false); }
+327:     const Assets& assets;
+328: };
+329: 
+330: struct InfoButton final : Component
+331: {
+332:     explicit InfoButton (const Assets& as, std::function<void()> cb) : assets (as), onClick (std::move (cb)) {}
+333:     void paint (Graphics& g) override
+334:     {
+335:         g.setColour (kPaper.withAlpha (0.85f)); g.setFont (handFont (assets, 18.0f));
+336:         g.drawText ("Info", getLocalBounds(), Justification::centred, false);
+337:         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.5f), 6.0f, 1.2f);
+338:     }
+339:     void mouseDown (const MouseEvent&) override { onClick(); }
+340:     const Assets& assets; std::function<void()> onClick;
+341: };
+342: 
+343: // ---------------------------------------------------------------- content (logical 960x600)
+344: struct WTSynthEditor::Content final : Component
+345: {
+346:     explicit Content (WTSynthProcessor& p) : proc (p)
+347:     {
+348:         auto& s = p.apvts;
+349:         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *s.getParameter (id); };
+350:         auto addKnob = [&] (const char* id, Rectangle<int> r, const char* label)
+351:         {
+352:             auto* k = knobs.add (new Knob (prm (id), assets)); addAndMakeVisible (k); k->setBounds (r);
+353:             labels.push_back ({ id, u8 (label), r });
+354:         };
+355:         addKnob ("cutoff",      { 40, 392, 112, 112 }, "Cutoff");
+356:         addKnob ("resonance",   { 182, 402, 96, 96 },  "Resonanz");
+357:         addKnob ("flt_env_amt", { 300, 402, 96, 96 },  "Filter-H\xc3\xbcllk.");
+358:         addKnob ("drive",       { 418, 402, 96, 96 },  "Verzerrung");
+359:         addKnob ("master",      { 536, 402, 96, 96 },  "Lautst\xc3\xa4rke");
+360: 
+361:         auto* wt = sliders.add (new PebbleSlider (prm ("wt_pos"), assets, true)); addAndMakeVisible (wt); wt->setBounds (40, 326, 360, 24);
+362:         labels.push_back ({ "wt_pos", "", { 40, 326, 360, 24 } });
+363: 
+364:         for (int i = 0; i < 3; ++i)
+365:         {
+366:             auto* f = flowers.add (new FlowerSwitch (prm ("filter_mode"), assets, i, 3, {})); addAndMakeVisible (f);
+367:             f->setBounds (440 + i * 66, 314, 60, 60);
 368:         }
-369:         auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 84); };
-370:         addDisp (new WaveDisplay (s, assets), 40);
-371:         addDisp (new FilterDisplay (s, assets), 340);
-372:         addDisp (new EnvDisplay (s, assets), 640);
-373:         setInterceptsMouseClicks (false, true);
-374:     }
-375: 
-376:     void tick()
-377:     {
-378:         for (auto* d : displays)
-379:         {
-380:             const float sig = d->signature();
-381:             if (std::abs (sig - d->lastSig) > 1.0e-6f) { d->lastSig = sig; d->repaint(); }
-382:         }
-383:     }
-384: 
-385:     void paint (Graphics& g) override
-386:     {
-387:         g.setFont (handFont (assets, 46.0f));
-388:         g.setColour (kPaper);
-389:         g.drawText ("WT Synth", 36, 4, 300, 50, Justification::centredLeft);
-390: 
-391:         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centred)
-392:         {
-393:             g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
-394:         };
-395:         text (u8 ("Verzerrungsart"), { 30, 226, 120, 20 }, 15.0f, kPaper); text ("Echo", { 190, 226, 110, 20 }, 15.0f, kPaper); text ("Takt", { 316, 226, 70, 20 }, 15.0f, kPaper);
-396:         text ("Zeit (frei)", { 400, 226, 110, 20 }, 15.0f, kPaper); text (u8 ("R\xc3\xbc" "ckkopplung"), { 530, 226, 110, 20 }, 15.0f, kPaper);
-397:         text ("Echo Tiefpass", { 660, 226, 110, 20 }, 15.0f, kPaper); text ("Echo Hochpass", { 790, 226, 110, 20 }, 15.0f, kPaper);
-398:         text ("Sub", { 40, 168, 110, 20 }, 15.0f, kPaper); text ("Sub Welle / Oktave", { 160, 168, 144, 20 }, 15.0f, kPaper); text ("Sub-Weg", { 314, 168, 90, 20 }, 15.0f, kPaper);
-399:         text ("LFO Ziel / Form", { 440, 168, 190, 20 }, 15.0f, kPaper); text ("LFO Tempo", { 640, 168, 100, 20 }, 15.0f, kPaper); text ("Takt", { 750, 168, 76, 20 }, 15.0f, kPaper); text ("LFO Tiefe", { 836, 168, 84, 20 }, 15.0f, kPaper);
-400:         text ("Stimmen", { 380, 4, 110, 20 }, 17.0f, kPaper); text ("Gleiten", { 510, 4, 130, 20 }, 17.0f, kPaper);
-401:         text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
-402:         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
-403:         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
-404:         text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 714, 556, 56, 30 }, 18.0f, kInk, Justification::centredLeft);
-405:         text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
-406:         text ("Welle", { 40, 146, 280, 24 }, 20.0f, kPaper);
-407:         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
-408:         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);
-409: 
-410:         text ("Wellenform", { 40, 296, 360, 26 }, 22.0f, kInk, Justification::centredLeft);
-411:         const char* wts[4] = { "Sinus", "Dreieck", "S\xc3\xa4ge", "Rechteck" };
-412:         for (int i = 0; i < 4; ++i)
-413:             text (u8 (wts[i]), { 40 + 15 + (int) ((360 - 30) * i / 3.0) - 40, 352, 80, 22 }, 17.0f, kInk);
-414:         text ("Filter", { 440, 286, 190, 26 }, 22.0f, kInk, Justification::centredLeft);
-415:         const char* fm[3] = { "Tief", "Hoch", "Band" };
-416:         for (int i = 0; i < 3; ++i) text (fm[i], { 440 + i * 66, 374, 60, 22 }, 17.0f, kInk);
-417:         text (u8 ("Lautst\xc3\xa4rke-H\xc3\xbcllkurve"), { 645, 296, 160, 26 }, 18.0f, kInk, Justification::centredLeft);
-418:         text (u8 ("Filter-H\xc3\xbcllkurve"), { 785, 296, 160, 26 }, 18.0f, kInk, Justification::centredLeft);
-419: 
-420:         for (const auto& l : labels)
-421:         {
-422:             if (l.text.isEmpty()) continue;
-423:             const bool isKnob = l.bounds.getWidth() >= 96;
-424:             if (l.id == "wt_pos") continue;
-425:             if (isKnob)
-426:             {
-427:                 text (l.text, { l.bounds.getX() - 10, l.bounds.getBottom() + 0, l.bounds.getWidth() + 20, 24 }, 20.0f, kInk);
-428:                 text (valueText (l.id), { l.bounds.getX() - 10, l.bounds.getBottom() + 20, l.bounds.getWidth() + 20, 20 }, 16.0f, kInk.withAlpha (0.92f));
-429:             }
-430:             else
-431:             {
-432:                 text (l.text, l.bounds, 18.0f, kInk);
-433:                 text (valueText (l.id), { l.bounds.getX(), l.bounds.getBottom() - 2, l.bounds.getWidth() + 22, 16 }, 14.0f, kInk.withAlpha (0.92f));
-434:             }
-435:         }
-436:     }
-437: 
-438:     String valueText (const String& id) const
-439:     {
-440:         const float v = proc.apvts.getRawParameterValue (id)->load();
-441:         if (id == "cutoff")      return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (roundToInt (v)) + " Hz";
-442:         if (id == "sub_level" || id == "lfo_depth") return String (roundToInt (v * 100.0f)) + " %";
-443:         if (id == "lfo_rate")    return String (v, 2) + " Hz";
-444:         if (id == "master")      return String (v, 1) + " dB";
-445:         if (id == "flt_env_amt") return String (v, 1) + " Okt.";
-446:         if (id.endsWithIgnoreCase ("_s") || id == "resonance" || id == "drive") return String (roundToInt (v * 100.0f)) + " %";
-447:         if (id.endsWithIgnoreCase ("_a") || id.endsWithIgnoreCase ("_d") || id.endsWithIgnoreCase ("_r"))
-448:             return v < 1.0f ? String (roundToInt (v * 1000.0f)) + " ms" : String (v, 2) + " s";
-449:         return {};
-450:     }
-451: 
-452:     struct Label { String id, text; Rectangle<int> bounds; };
-453:     WTSynthProcessor& proc;
-454:     Assets assets;
-455:     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
-456:     std::vector<Label> labels;
-457: };
-458: 
-459: // ---------------------------------------------------------------- editor
-460: WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
-461: {
-462:     content = std::make_unique<Content> (p);
-463:     addAndMakeVisible (*content);
-464:     content->setBounds (0, 0, kLogicalW, kLogicalH);
-465:     constrainer.setFixedAspectRatio ((double) kLogicalW / kLogicalH);
-466:     constrainer.setSizeLimits (640, 400, 1920, 1200);
-467:     setConstrainer (&constrainer);
-468:     setResizable (true, true);
-469:     setSize (kLogicalW, kLogicalH);
-470:     setWantsKeyboardFocus (false);
-471:     startTimerHz (30);
-472: }
-473: 
-474: WTSynthEditor::~WTSynthEditor() { stopTimer(); }
-475: 
-476: void WTSynthEditor::resized()
-477: {
-478:     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) kLogicalW));
-479:     const int tile = juce::jmax (64, juce::roundToInt (256.0f * (float) getWidth() / (float) kLogicalW));
-480:     grainTile = content->assets.grain.rescaled (tile, tile, juce::Graphics::highResamplingQuality);
-481: }
+369:         const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+370:         for (int col = 0; col < 2; ++col)
+371:             for (int i = 0; i < 4; ++i)
+372:             {
+373:                 const String id = String (col == 0 ? "amp" : "flt") + sfx[i];
+374:                 auto* sl = sliders.add (new PebbleSlider (prm (id.toRawUTF8()), assets, false)); addAndMakeVisible (sl);
+375:                 const int x = col == 0 ? 665 : 805, y = 334 + i * 56;
+376:                 sl->setBounds (x, y, 120, 24);
+377:                 labels.push_back ({ id, String::charToString ((juce_wchar) "ADSR"[i]), { x - 22, y, 20, 24 } });
+378:             }
+379:         // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
+380:         {
+381:             auto* on = buds.add (new BudToggle (prm ("gen_on"), assets)); addAndMakeVisible (on); on->setBounds (40, 546, 52, 52);
+382:             auto* pr = profileButtons.add (new ProfileButton (prm ("gen_profile"), assets)); addAndMakeVisible (pr); pr->setBounds (200, 552, 190, 38);
+383:             auto* dice = new DiceButton (prm ("gen_rs"), prm ("gen_ts")); dices.add (dice); addAndMakeVisible (dice); dice->setBounds (404, 550, 44, 44);
+384:             auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 120, 24);
+385:             labels.push_back ({ "gen_build", "", { 590, 558, 120, 24 } });
+386:             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
+387:         }
+388:         // voices strip (top, on the sea): mode, glide, unison, detune
+389:         {
+390:             auto* vm = profileButtons.add (new ProfileButton (prm ("voice_mode"), assets)); vm->ink = kPaper; addAndMakeVisible (vm); vm->setBounds (380, 24, 110, 30);
+391:             auto* gl = sliders.add (new PebbleSlider (prm ("glide"), assets, false)); addAndMakeVisible (gl); gl->setBounds (510, 27, 130, 24);
+392:             auto* un = profileButtons.add (new ProfileButton (prm ("unison"), assets)); un->ink = kPaper; addAndMakeVisible (un); un->setBounds (680, 24, 50, 30);
+393:             auto* de = sliders.add (new PebbleSlider (prm ("detune"), assets, false)); addAndMakeVisible (de); de->setBounds (760, 27, 130, 24);
+394:             labels.push_back ({ "glide", "", { 510, 27, 130, 24 } }); labels.push_back ({ "detune", "", { 760, 27, 130, 24 } });
+395:         }
+396:         // effects row (between the displays and the knobs): distortion mode, echo
+397:         {
+398:             auto* dm = profileButtons.add (new ProfileButton (prm ("drive_mode"), assets)); dm->ink = kPaper; addAndMakeVisible (dm); dm->setBounds (40, 246, 100, 28);
+399:             auto slider = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 248, w, 24); labels.push_back ({ id, "", { x, 248, w, 24 } }); };
+400:             slider ("echo_mix", 190, 110);
+401:             auto* sy = profileButtons.add (new ProfileButton (prm ("echo_sync"), assets)); sy->ink = kPaper; addAndMakeVisible (sy); sy->setBounds (316, 246, 70, 28);
+402:             slider ("echo_time", 400, 110); slider ("echo_fb", 530, 110); slider ("echo_lp", 660, 110); slider ("echo_hp", 790, 110);
+403:         }
+404:         // sub oscillator and LFO row (between the displays and the effects row)
+405:         {
+406:             auto btn = [&] (const char* id, int x, int w) { auto* b = profileButtons.add (new ProfileButton (prm (id), assets)); b->ink = kPaper; addAndMakeVisible (b); b->setBounds (x, 186, w, 28); };
+407:             auto sld = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 188, w, 24); labels.push_back ({ id, "", { x, 188, w, 24 } }); };
+408:             sld ("sub_level", 40, 110); btn ("sub_wave", 160, 84); btn ("sub_oct", 254, 50); btn ("sub_bypass", 314, 90);
+409:             btn ("lfo_dest", 440, 90); btn ("lfo_shape", 540, 90); sld ("lfo_rate", 640, 100); btn ("lfo_sync", 750, 76); sld ("lfo_depth", 836, 84);
+410:         }
+411:         auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 84); };
+412:         addDisp (new WaveDisplay (s, assets), 40);
+413:         addDisp (new FilterDisplay (s, assets), 340);
+414:         addDisp (new EnvDisplay (s, assets), 640);
+415:         about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 70, 840, 400);
+416:         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
+417:         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
+418:         setInterceptsMouseClicks (false, true);
+419:     }
+420: 
+421:     void tick()
+422:     {
+423:         for (auto* d : displays)
+424:         {
+425:             const float sig = d->signature();
+426:             if (std::abs (sig - d->lastSig) > 1.0e-6f) { d->lastSig = sig; d->repaint(); }
+427:         }
+428:     }
+429: 
+430:     void paint (Graphics& g) override
+431:     {
+432:         g.setFont (handFont (assets, 46.0f));
+433:         g.setColour (kPaper);
+434:         g.drawText ("WT Synth", 36, 4, 300, 50, Justification::centredLeft);
+435: 
+436:         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centred)
+437:         {
+438:             g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
+439:         };
+440:         text (u8 ("Verzerrungsart"), { 30, 226, 120, 20 }, 15.0f, kPaper); text ("Echo", { 190, 226, 110, 20 }, 15.0f, kPaper); text ("Takt", { 316, 226, 70, 20 }, 15.0f, kPaper);
+441:         text ("Zeit (frei)", { 400, 226, 110, 20 }, 15.0f, kPaper); text (u8 ("R\xc3\xbc" "ckkopplung"), { 530, 226, 110, 20 }, 15.0f, kPaper);
+442:         text ("Echo Tiefpass", { 660, 226, 110, 20 }, 15.0f, kPaper); text ("Echo Hochpass", { 790, 226, 110, 20 }, 15.0f, kPaper);
+443:         text ("Sub", { 40, 168, 110, 20 }, 15.0f, kPaper); text ("Sub Welle / Oktave", { 160, 168, 144, 20 }, 15.0f, kPaper); text ("Sub-Weg", { 314, 168, 90, 20 }, 15.0f, kPaper);
+444:         text ("LFO Ziel / Form", { 440, 168, 190, 20 }, 15.0f, kPaper); text ("LFO Tempo", { 640, 168, 100, 20 }, 15.0f, kPaper); text ("Takt", { 750, 168, 76, 20 }, 15.0f, kPaper); text ("LFO Tiefe", { 836, 168, 84, 20 }, 15.0f, kPaper);
+445:         text ("Stimmen", { 380, 4, 110, 20 }, 17.0f, kPaper); text ("Gleiten", { 510, 4, 130, 20 }, 17.0f, kPaper);
+446:         text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
+447:         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
+448:         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
+449:         text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 714, 556, 56, 30 }, 18.0f, kInk, Justification::centredLeft);
+450:         text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
+451:         text ("Welle", { 40, 146, 280, 24 }, 20.0f, kPaper);
+452:         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
+453:         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);
+454: 
+455:         text ("Wellenform", { 40, 296, 360, 26 }, 22.0f, kInk, Justification::centredLeft);
+456:         const char* wts[4] = { "Sinus", "Dreieck", "S\xc3\xa4ge", "Rechteck" };
+457:         for (int i = 0; i < 4; ++i)
+458:             text (u8 (wts[i]), { 40 + 15 + (int) ((360 - 30) * i / 3.0) - 40, 352, 80, 22 }, 17.0f, kInk);
+459:         text ("Filter", { 440, 286, 190, 26 }, 22.0f, kInk, Justification::centredLeft);
+460:         const char* fm[3] = { "Tief", "Hoch", "Band" };
+461:         for (int i = 0; i < 3; ++i) text (fm[i], { 440 + i * 66, 374, 60, 22 }, 17.0f, kInk);
+462:         text (u8 ("Lautst\xc3\xa4rke-H\xc3\xbcllkurve"), { 645, 296, 160, 26 }, 18.0f, kInk, Justification::centredLeft);
+463:         text (u8 ("Filter-H\xc3\xbcllkurve"), { 785, 296, 160, 26 }, 18.0f, kInk, Justification::centredLeft);
+464: 
+465:         for (const auto& l : labels)
+466:         {
+467:             if (l.text.isEmpty()) continue;
+468:             const bool isKnob = l.bounds.getWidth() >= 96;
+469:             if (l.id == "wt_pos") continue;
+470:             if (isKnob)
+471:             {
+472:                 text (l.text, { l.bounds.getX() - 10, l.bounds.getBottom() + 0, l.bounds.getWidth() + 20, 24 }, 20.0f, kInk);
+473:                 text (valueText (l.id), { l.bounds.getX() - 10, l.bounds.getBottom() + 20, l.bounds.getWidth() + 20, 20 }, 16.0f, kInk.withAlpha (0.92f));
+474:             }
+475:             else
+476:             {
+477:                 text (l.text, l.bounds, 18.0f, kInk);
+478:                 text (valueText (l.id), { l.bounds.getX(), l.bounds.getBottom() - 2, l.bounds.getWidth() + 22, 16 }, 14.0f, kInk.withAlpha (0.92f));
+479:             }
+480:         }
+481:     }
 482: 
-483: void WTSynthEditor::paint (juce::Graphics& g)
-484: {
-485:     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-486:     g.drawImage (content->assets.bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
-487:     if (grainTile.isValid())
-488:     {
-489:         g.setTiledImageFill (grainTile, 0, 0, 0.16f);
-490:         g.fillRect (getLocalBounds());
-491:     }
-492: }
-493: 
-494: void WTSynthEditor::timerCallback()
-495: {
-496:     content->tick();
-497:     content->repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
-498: }
-499: 
+483:     String valueText (const String& id) const
+484:     {
+485:         const float v = proc.apvts.getRawParameterValue (id)->load();
+486:         if (id == "cutoff")      return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (roundToInt (v)) + " Hz";
+487:         if (id == "sub_level" || id == "lfo_depth") return String (roundToInt (v * 100.0f)) + " %";
+488:         if (id == "lfo_rate")    return String (v, 2) + " Hz";
+489:         if (id == "master")      return String (v, 1) + " dB";
+490:         if (id == "flt_env_amt") return String (v, 1) + " Okt.";
+491:         if (id.endsWithIgnoreCase ("_s") || id == "resonance" || id == "drive") return String (roundToInt (v * 100.0f)) + " %";
+492:         if (id.endsWithIgnoreCase ("_a") || id.endsWithIgnoreCase ("_d") || id.endsWithIgnoreCase ("_r"))
+493:             return v < 1.0f ? String (roundToInt (v * 1000.0f)) + " ms" : String (v, 2) + " s";
+494:         return {};
+495:     }
+496: 
+497:     struct Label { String id, text; Rectangle<int> bounds; };
+498:     WTSynthProcessor& proc;
+499:     Assets assets;
+500:     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
+501:     std::vector<Label> labels;
+502:     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
+503: };
+504: 
+505: // ---------------------------------------------------------------- editor
+506: WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
+507: {
+508:     content = std::make_unique<Content> (p);
+509:     addAndMakeVisible (*content);
+510:     content->setBounds (0, 0, kLogicalW, kLogicalH);
+511:     constrainer.setFixedAspectRatio ((double) kLogicalW / kLogicalH);
+512:     constrainer.setSizeLimits (640, 400, 1920, 1200);
+513:     setConstrainer (&constrainer);
+514:     setResizable (true, true);
+515:     setSize (kLogicalW, kLogicalH);
+516:     setWantsKeyboardFocus (false);
+517:     startTimerHz (30);
+518: }
+519: 
+520: WTSynthEditor::~WTSynthEditor() { stopTimer(); }
+521: 
+522: void WTSynthEditor::resized()
+523: {
+524:     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) kLogicalW));
+525:     const int tile = juce::jmax (64, juce::roundToInt (256.0f * (float) getWidth() / (float) kLogicalW));
+526:     grainTile = content->assets.grain.rescaled (tile, tile, juce::Graphics::highResamplingQuality);
+527: }
+528: 
+529: void WTSynthEditor::paint (juce::Graphics& g)
+530: {
+531:     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+532:     g.drawImage (content->assets.bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+533:     if (grainTile.isValid())
+534:     {
+535:         g.setTiledImageFill (grainTile, 0, 0, 0.16f);
+536:         g.fillRect (getLocalBounds());
+537:     }
+538: }
+539: 
+540: void WTSynthEditor::timerCallback()
+541: {
+542:     content->tick();
+543:     content->repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+544: }
+545: 
 ===== /home/user/wtsynth/Source/Sequencer.cpp =====
 1: #include "Sequencer.h"
 2: #include "MelodyCore.h"
