@@ -30,13 +30,16 @@ Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play,
   folgt das Echo?
 - [ ] **6. Presets (Programme).** Fat Saw Bass, Echo Bass, Sub 808 anwählen und je eine tiefe Note (A1) spielen. Passt der Klang zur
   Beschreibung (`docs/Klangziel_1422.md`)? Sind die drei etwa gleich laut (Messwert vorher/nachher: gleich im rms)? Welcher Bass fehlt noch?
-- [ ] **7. Melodie-Generator.** Blume unten links = „Melodie“ an, FL-Transport starten. Profile durchklicken, Würfel neu würfeln, „Aufbau“
+- [ ] **7. Melodie-Generator.** Seite „Melodie →“ (unten links), dort „Start“ (läuft auch ohne FL-Play im Host-Tempo, folgt FL, wenn es spielt). Profile durchklicken, Würfel neu würfeln, „Aufbau“
   von 0 nach 100 % (ab 38 % kommt Bass, ab 55 % die Melodie, ab 75 % Akkorde). Bass-Rhythmus je Profil: Drone = 1 Note/Takt, Long = 2 Noten/Takt,
   Offbeat = 4 Achtel-Offbeats/Takt (**meine Annahme, `core.js` definiert das nicht**: stimmt das?). Läuft er im Takt, auch nach Loop-Sprung
   und Stopp? Akzent-Regler („Akzent“) hochziehen: Akzentnoten (Velocity 120) sollen heller aufmachen.
 - [ ] **8. Sub-Oszillator und LFO (neu).** „Sub“-Regler hochziehen: Sinus eine Oktave tiefer, dann „Rechteck“, „-2“, und „Sub-Weg“ auf
   „Sauber“ (Sub umgeht die Verzerrung): bei starker Verzerrung muss der Sub dann sauber bleiben. LFO: Ziel „Cutoff“, Tiefe hoch, Takt 1/8:
   hörbares Pumpen/Wobbeln im Tempo; Ziel „Pitch“ = Vibrato (±2 Halbtöne bei voller Tiefe); Ziel „Welle“.
+
+- [ ] **9. Runde 2 (Klang).** *Fat Saw Bass*: breiter? Mixer-Mono-Schalter in FL einmal an: bricht der Bass ein (gemessen: Mono-Summe 92–96 % des Kanalpegels, unter 120 Hz Seite −27,5 dB)? *Sub 808*: Punch statt „Boing“ (Pitch-Drop 12 Halbtöne/40 ms, Regler „Pitch-Drop“/„Drop-Zeit“ oben)? *Verzerrung*: kratzt es noch (Soft 0,30, Regler „Ton vor Verzerrung“)? *Echo Bass*: Echo klar unter dem Direktsignal, kein Aufbau?
+- [ ] **10. Melodie-Seite.** Band/Ring per Klick auf die Fläche, Tonart/Skala wählen, Zahlenquelle π/e/√2/Fibonacci/Primzahlen mit Lesart Ton/Schritte, Würfel (ändert nur die Melodie), „von selbst“ (Aufbau-Automatik), Preset speichern und neu laden (Seite/Ansicht/Einstellungen bleiben?).
 
 Notizen:
 
@@ -50,3 +53,5 @@ Notizen:
 | 6 | |
 | 7 | |
 | 8 | |
+| 9 | |
+| 10 | |
