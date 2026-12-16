@@ -984,6 +984,22 @@ int main()
                 }
             check (ok, "LFO (cutoff/pitch/wavetable x sine/triangle/square/saw): output bit-identical for block sizes 1..4096 and random blocks");
         }
+        // accent filter: velocity >= 112 opens the cutoff by accentAmt * 3 octaves; velocity 100 is untouched
+        {
+            auto p = base(); p.wtPos = 0.667f; p.cutoffHz = 300.0f; p.resonance = 0.3f; p.filterEnvOct = 0.0f;
+            auto q = p; q.accentAmt = 1.0f; auto z = p; z.accentAmt = 0.0f;
+            const std::vector<Ev> acc = { { 0, { 0x90, 45, 120 } } }, normal = { { 0, { 0x90, 45, 100 } } };
+            auto bright = [&] (const std::vector<float>& o) { double d2 = 0; for (int i = 4001; i < T / 2; ++i) { const double d = (double) o[(size_t) i] - o[(size_t) i - 1]; d2 += d * d; } return std::sqrt (d2 / (T / 2 - 4000)); };   // rms of the first difference: brightness
+            const double rA1 = bright (renderSub (acc, T, q, [] { return 512; }).main), rA0 = bright (renderSub (acc, T, z, [] { return 512; }).main);
+            std::snprintf (m, sizeof m, "accent filter: brightness (rms of first difference) of an accent note %.3f with amount 1 vs %.3f with amount 0", rA1, rA0);
+            check (rA1 > 1.4 * rA0, m);
+            check (same (renderSub (normal, T, q, [] { return 512; }).main, renderSub (normal, T, z, [] { return 512; }).main), "accent filter: a note below the accent velocity is bit-identical for any amount");
+            auto l = q; l.voiceMode = 2; l.glideSec = 0.05f;
+            const std::vector<Ev> ev = { { 0, { 0x90, 45, 100 } }, { 8000, { 0x90, 52, 120 } }, { 16000, { 0x90, 57, 100 } }, { 26000, { 0x80, 57, 0 } } };
+            const auto ref = renderSub (ev, 36000, l, [] { return 512; });
+            bool ok = true; for (int bs : { 1, 17, 480, 4096 }) ok &= same (ref.main, renderSub (ev, 36000, l, [bs] { return bs; }).main);
+            check (ok, "accent filter (legato, accent in the middle of a held phrase): bit-identical for block sizes 1..4096");
+        }
         // LFO tempo sync: Hz from the host tempo
         {
             const float a = wts::lfoHzFor (4, 1.7f, 120.0), b = wts::lfoHzFor (7, 1.7f, 140.0), c = wts::lfoHzFor (0, 1.7f, 140.0);

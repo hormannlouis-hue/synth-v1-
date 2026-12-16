@@ -339,8 +339,9 @@ struct WTSynthEditor::Content final : Component
             auto* on = buds.add (new BudToggle (prm ("gen_on"), assets)); addAndMakeVisible (on); on->setBounds (40, 546, 52, 52);
             auto* pr = profileButtons.add (new ProfileButton (prm ("gen_profile"), assets)); addAndMakeVisible (pr); pr->setBounds (200, 552, 190, 38);
             auto* dice = new DiceButton (prm ("gen_rs"), prm ("gen_ts")); dices.add (dice); addAndMakeVisible (dice); dice->setBounds (404, 550, 44, 44);
-            auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 150, 24);
-            labels.push_back ({ "gen_build", "", { 590, 558, 150, 24 } });
+            auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 120, 24);
+            labels.push_back ({ "gen_build", "", { 590, 558, 120, 24 } });
+            auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
         }
         // voices strip (top, on the sea): mode, glide, unison, detune
         {
@@ -400,7 +401,8 @@ struct WTSynthEditor::Content final : Component
         text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
-        text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 744, 556, 70, 30 }, 18.0f, kInk, Justification::centredLeft);
+        text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 714, 556, 56, 30 }, 18.0f, kInk, Justification::centredLeft);
+        text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
         text ("Welle", { 40, 146, 280, 24 }, 20.0f, kPaper);
         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);

@@ -1,0 +1,50 @@
+# Hör-Checkliste für FL Studio (WT Synth)
+
+Stand: nichts davon wurde bisher in FL geladen oder gehört. Alle Werte im Plugin sind Vorschläge aus Messungen,
+keine Klangurteile. Bitte beim Hören ehrlich abhaken oder daneben schreiben, was nicht stimmt.
+Bis alles gehört ist, wird nichts Neues gebaut.
+
+Vorbereitung: Plugin in einen leeren FL-Kanal laden, Projekt-Tempo 140 BPM, ein Pattern mit langen Noten (A1, C2, E2) und
+einzelnen kurzen Noten. Programme wechselt man im Plugin-Menü von FL (Pfeile oben im Plugin-Fenster).
+
+Grundcheck vorab (kein eigener Punkt): Plugin lädt ohne Fehlermeldung, Fenster sichtbar, Knöpfe mit der Maus ziehbar (Doppelklick = Standardwert),
+Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play, Fenster skalierbar, Leertaste startet in FL weiter die Wiedergabe.
+
+- [ ] **1. Pegel bei Resonanz.** Einzelne Taste (A2), Filter „Tief“, Cutoff etwa 220 Hz, Resonanz langsam von 0 auf 100 % drehen.
+  Frage: wird es zu leise (dünn), zu laut oder gerade richtig? Aktuell ist die Pegelregelung auf **0,5** (vorläufig, Schalter `kResComp`
+  in `Source/SynthEngine.h`, 0 = aus, 1 = volle Regel). Messwert: bei Resonanz 100 % noch hart am Limit (Spitze 1,0), helle Töne etwa 7 dB leiser.
+  Notieren: ____ (zu leise / passt / zu laut, ab welchem Resonanz-Wert).
+- [ ] **2. Slide / Legato.** „Stimmen“ auf Legato, „Gleiten“ etwa 0,15 s. Zwei überlappende Noten spielen (zweite beginnt vor Ende der ersten):
+  die Tonhöhe soll gleiten, ohne dass die Hüllkurve neu startet. Dann auf Mono: es soll bei jeder Note neu anschlagen. Dann Melodie-Generator
+  (Punkt 7) mit Legato + Gleiten ausprobieren.
+- [ ] **3. Unisono.** „Unisono“ 1 → 4, Verstimmung 0 → 50 Cent. Es soll breiter/dicker werden, nicht lauter oder hohl (Pegel etwa gleich),
+  keine Schwebungs-Klicks bei neuen Noten. Das Plugin ist mono (kein Stereo-Spreizen).
+- [ ] **4. Verzerrung.** „Verzerrung“-Regler hochdrehen, die drei Arten (Weich / Hart / Falten) durchschalten. Auf Aliasing achten (feines
+  Klirren oder „Geschepper“ bei hohen Noten ab C5). Bei „Falten“ ist jetzt 4-faches Oversampling aktiv (Messung: schlechtester Fremdton
+  −44,6 dB statt −4,9 dB). Außerdem: das Plugin meldet 38 Samples Latenz an FL. Bitte prüfen, ob Kick/Bass-Layer mit anderen Spuren
+  zeitlich zusammenbleiben (PDC-Effekt) oder ob es „flammt“.
+- [ ] **5. Echo.** „Echo“ auf etwa 35 %, Takt 3/16, Rückkopplung 45 %. Wiederholungen müssen im Tempo des Projekts sitzen (bei 140 BPM
+  Abstand 0,32 s). Takt auf „frei“ stellen und Zeit ziehen: kein Knacken, kein Aufschaukeln auch bei Rückkopplung 95 %. Tempo in FL ändern:
+  folgt das Echo?
+- [ ] **6. Presets (Programme).** Fat Saw Bass, Echo Bass, Sub 808 anwählen und je eine tiefe Note (A1) spielen. Passt der Klang zur
+  Beschreibung (`docs/Klangziel_1422.md`)? Sind die drei etwa gleich laut (Messwert vorher/nachher: gleich im rms)? Welcher Bass fehlt noch?
+- [ ] **7. Melodie-Generator.** Blume unten links = „Melodie“ an, FL-Transport starten. Profile durchklicken, Würfel neu würfeln, „Aufbau“
+  von 0 nach 100 % (ab 38 % kommt Bass, ab 55 % die Melodie, ab 75 % Akkorde). Bass-Rhythmus je Profil: Drone = 1 Note/Takt, Long = 2 Noten/Takt,
+  Offbeat = 4 Achtel-Offbeats/Takt (**meine Annahme, `core.js` definiert das nicht**: stimmt das?). Läuft er im Takt, auch nach Loop-Sprung
+  und Stopp? Akzent-Regler („Akzent“) hochziehen: Akzentnoten (Velocity 120) sollen heller aufmachen.
+- [ ] **8. Sub-Oszillator und LFO (neu).** „Sub“-Regler hochziehen: Sinus eine Oktave tiefer, dann „Rechteck“, „-2“, und „Sub-Weg“ auf
+  „Sauber“ (Sub umgeht die Verzerrung): bei starker Verzerrung muss der Sub dann sauber bleiben. LFO: Ziel „Cutoff“, Tiefe hoch, Takt 1/8:
+  hörbares Pumpen/Wobbeln im Tempo; Ziel „Pitch“ = Vibrato (±2 Halbtöne bei voller Tiefe); Ziel „Welle“.
+
+Notizen:
+
+| Punkt | Ergebnis (ok / nein / Kommentar) |
+|-------|----------------------------------|
+| 1 | |
+| 2 | |
+| 3 | |
+| 4 | |
+| 5 | |
+| 6 | |
+| 7 | |
+| 8 | |

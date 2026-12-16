@@ -28,6 +28,7 @@ struct Params
     int   lfoShape = 0;        // 0 sine, 1 triangle, 2 square, 3 saw down
     float lfoHz = 2.0f;        // already resolved from free rate or tempo sync by the caller
     float lfoDepth = 0.0f;     // 0..1
+    float accentAmt = 0.0f;    // 0..1 (default off: otherwise every hard-played key would open the filter): notes played with velocity >= kAccentVel open the cutoff by accentAmt * 3 octaves (accent filter, 303 style)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -40,6 +41,7 @@ public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 8;
     static constexpr int kMaxUnison = 4;
+    static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
     // Stage 1b level control (all unheard; each can be switched off on its own):
@@ -132,6 +134,7 @@ private:
         bool   active = false, gate = false, pending = false, sustained = false, pendingSustained = false;
         int    note = -1, pendingNote = -1;
         float  velocity = 0.0f, velSmooth = 0.0f, pendingVel = 0.0f;
+        float  accent = 0.0f, accentCur = 0.0f;         // accent flag of the sounding note (0/1) and its smoothed value
         float  pitchCur = 0.0f, pitchPrev = 0.0f;       // sounding pitch in semitones (glides towards `note` in mono/legato)
         double uphase[kMaxUnison - 1] {};
         unsigned age = 0;
@@ -151,17 +154,17 @@ private:
 
     void setFilter (Voice& v) noexcept
     {
-        const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) envOctCur * (double) v.fltEnv.value();
+        const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value();
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
     }
 
     // --- note allocation -------------------------------------------------------------
     void beginNote (Voice& v, int note, float vel, bool fresh) noexcept
     {
-        v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
+        v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         v.pitchCur = v.pitchPrev = (float) note;
-        if (fresh) { v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -195,7 +198,7 @@ private:
             beginNote (v, note, vel, ! wasSounding);
             if (wasSounding && target.glideSec > 0.0005f) v.pitchCur = v.pitchPrev = oldPitch;   // glide from where we are
         }
-        else { v.note = note; v.velocity = vel; v.age = ++ageCounter; v.sustained = false; }        // legato: envelopes keep running
+        else { v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; }        // legato: envelopes keep running
     }
 
     void monoNoteOn (int note, float vel) noexcept
@@ -381,7 +384,7 @@ private:
         }
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
-        for (auto& v : voices) if (v.active) setFilter (v);
+        for (auto& v : voices) if (v.active) { v.accentCur += (v.accent - v.accentCur) * smoothCoef; setFilter (v); }
         countdown = kControlPeriod;
     }
 

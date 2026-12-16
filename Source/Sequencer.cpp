@@ -20,6 +20,7 @@ GenPattern makePattern (int profileIndex, int rs, int ts)
     g.len = std::min ((int) pat.size(), GenPattern::kMaxLen);
     g.bars = std::min (p.bars, GenPattern::kMaxBars);
     g.swingPct = mel::effSwing ((double) setup.swing, (double) setup.bpm); g.bpmHint = (double) setup.bpm;
+    g.bassType = p.bass == "offbeat" ? 2 : (p.bass == "long" ? 1 : 0);
     for (int b = 0; b < g.bars; ++b) g.bass[b] = mel::bassPitch (p, base, b);
     std::vector<int> st;
     for (int s = 0; s < g.len; ++s)
@@ -75,8 +76,14 @@ void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double 
                 // slide: hold until just after the next step starts, so the next note-on overlaps this one
                 addNote (S, e.slide ? ((double) e.gap * 0.25 + 0.03) : e.lenSteps * 0.25, e.pitch, e.acc ? 120 : 88);
             }
-            if (bassOn && pat.hasBass && (s % 16) == 0)
-                addNote (S, 15.5 * 0.25, pat.bass[(s / 16) % std::max (1, pat.bars)], 100);
+            if (bassOn && pat.hasBass)
+            {
+                const int sb = s % 16; double lenSteps = 0.0;
+                if (pat.bassType == 2)      { if (sb == 2 || sb == 6 || sb == 10 || sb == 14) lenSteps = 1.5; }   // offbeat eighths
+                else if (pat.bassType == 1) { if (sb == 0 || sb == 8) lenSteps = 7.5; }                           // two long notes per bar
+                else if (sb == 0)           lenSteps = 15.5;                                                       // drone: one note per bar
+                if (lenSteps > 0.0) addNote (S, lenSteps * 0.25, pat.bass[(s / 16) % std::max (1, pat.bars)], 100);
+            }
             if (stabOn && e.stabN > 0)
                 for (int i = 0; i < e.stabN; ++i) addNote (S, 0.9 * 0.25, e.stab[i], 80);
         }

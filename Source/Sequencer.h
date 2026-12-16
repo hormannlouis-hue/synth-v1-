@@ -16,6 +16,7 @@ struct GenPattern
     double swingPct = 50.0, bpmHint = 120.0;
     int bass[kMaxBars] {};
     bool hasBass = true;
+    int bassType = 0;          // 0 drone (1 note/bar), 1 long (2 notes/bar), 2 offbeat (4 eighth-note offbeats/bar); rhythms are my own reading of the profile names
     Step steps[kMaxLen];
 };
 

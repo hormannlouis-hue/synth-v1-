@@ -69,6 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte" }, 0));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_depth", 1 }, "LFO Depth", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
 
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "accent", 1 }, "Accent Filter", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
     {
@@ -103,6 +104,7 @@ WTSynthProcessor::WTSynthProcessor()
     pSubOct = apvts.getRawParameterValue ("sub_oct"); pSubBypass = apvts.getRawParameterValue ("sub_bypass");
     pLfoDest = apvts.getRawParameterValue ("lfo_dest"); pLfoShape = apvts.getRawParameterValue ("lfo_shape"); pLfoRate = apvts.getRawParameterValue ("lfo_rate");
     pLfoSync = apvts.getRawParameterValue ("lfo_sync"); pLfoDepth = apvts.getRawParameterValue ("lfo_depth");
+    pAccent = apvts.getRawParameterValue ("accent");
     pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
@@ -134,6 +136,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.unison       = 1 + (int) pUnison->load(); p.detuneCents = pDetune->load();
     p.subLevel = pSubLevel->load(); p.subWave = (int) pSubWave->load(); p.subOctDown = 1 + (int) pSubOct->load(); p.subBypass = pSubBypass->load() > 0.5f;
     p.lfoDest = (int) pLfoDest->load(); p.lfoShape = (int) pLfoShape->load(); p.lfoDepth = pLfoDepth->load();
+    p.accentAmt = pAccent->load();
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };

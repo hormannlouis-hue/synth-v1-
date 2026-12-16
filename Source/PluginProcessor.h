@@ -48,7 +48,7 @@ private:
     wts::SampleDelay subDelay;                  // aligns the sub oscillator (bypassing the distortion) with the oversampler latency
     std::vector<float> subBuf;                  // sized in prepareToPlay
     bool wasPlaying = false;
-    std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
+    std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
     std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;
     double hostBpm = 120.0;
     float echoTimeSeconds() const noexcept;

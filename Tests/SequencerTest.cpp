@@ -66,6 +66,20 @@ int main()
       CHECK (! r1.empty(), "swap empty");
       // The swap time is quantised to block starts in this harness, so only check that every block size is self-consistent and balanced.
       for (int blk : { 64, 480 }) { auto r2 = go (blk); int on = 0, off = 0; for (auto& e : r2) { on += std::get<1> (e) == 0x90; off += std::get<1> (e) == 0x80; } CHECK (off <= on && on - off <= 12, "swap balance %d", blk); } }
+    // bass rhythm per profile type: drone 1 / long 2 / offbeat 4 notes per bar (bass = velocity 100), accent notes = velocity 120
+    for (int prof = 0; prof < numProfiles(); ++prof)
+    {
+        GenPattern g = makePattern (prof, 3 + prof, 99);
+        const double bpm = 120.0, spq = 48000.0 * 60.0 / bpm; const long total = (long) (g.len * 0.25 * spq);   // exactly one loop
+        PatternExchange ex; ex.writeSlot() = g; ex.publish();
+        const auto evs = run (ex, 512, total, bpm, 1.0f, false);
+        int bassOn = 0, accOn = 0; for (auto& [t, st, d1, d2] : evs) { (void) t; (void) d1; if (st == 0x90 && d2 == 100) ++bassOn; if (st == 0x90 && d2 == 120) ++accOn; }
+        const int per = g.bassType == 2 ? 4 : (g.bassType == 1 ? 2 : 1);
+        CHECK (bassOn == per * g.bars, "profile %d bass type %d: %d bass notes in %d bars (expected %d)", prof, g.bassType, bassOn, g.bars, per * g.bars);
+        int accSteps = 0; for (int s = 0; s < g.len; ++s) accSteps += g.steps[s].on && g.steps[s].acc;
+        CHECK (accOn == accSteps, "profile %d accent notes %d vs accented steps %d", prof, accOn, accSteps);
+        std::printf ("  profile %d bass type %d: %d bass notes / %d bars, %d accents\n", prof, g.bassType, bassOn, g.bars, accOn);
+    }
     std::printf ("%s (%d failures)\n", fails ? "FAILED" : "OK", fails);
     return fails ? 1 : 0;
 }
