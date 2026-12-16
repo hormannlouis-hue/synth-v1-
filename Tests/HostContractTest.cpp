@@ -51,6 +51,39 @@ static std::vector<float> renderGen (int blk, int total, bool genOn)
     return out;
 }
 
+
+// ---- Round 2 helpers: render through the real processor, both channels ----
+struct Stereo { std::vector<float> l, r; };
+static Stereo renderNote (WTSynthProcessor& p, int note, int vel, double holdSec, double totalSec, int blk, double bpm = 140.0)
+{
+    const double sr2 = 48000.0;
+    FakeHead head; head.bpm = bpm; head.playing = false; p.setPlayHead (&head);
+    Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m;
+    const int total = (int) (totalSec * sr2), hold = (int) (holdSec * sr2);
+    for (int pos = 0; pos < total; pos += blk)
+    {
+        m.clear();
+        if (pos == 0) { const juce::uint8 on[3] = { 0x90, (juce::uint8) note, (juce::uint8) vel }; m.addEvent (on, 3, 0); }
+        if (hold >= pos && hold < pos + blk) { const juce::uint8 off[3] = { 0x80, (juce::uint8) note, 0 }; m.addEvent (off, 3, hold - pos); }
+        p.processBlock (b, m);
+        o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + blk);
+        o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + blk);
+    }
+    p.setPlayHead (nullptr); o.l.resize ((size_t) total); o.r.resize ((size_t) total); return o;
+}
+static double rmsOf (const std::vector<float>& x, int a, int b) { double s = 0; for (int i = a; i < b; ++i) s += (double) x[(size_t) i] * x[(size_t) i]; return std::sqrt (s / std::max (1, b - a)); }
+// power spectrum (Hann, 2^15) of x[from..from+32768), bins of 48000/32768 Hz
+static std::vector<double> powSpec (const std::vector<float>& x, int from)
+{
+    const int N = 32768; std::vector<float> d ((size_t) N * 2, 0.0f);
+    for (int i = 0; i < N; ++i) d[(size_t) i] = x[(size_t) (from + i)] * (0.5f - 0.5f * std::cos (6.2831853f * i / N));
+    juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (d.data());
+    std::vector<double> pw ((size_t) N / 2); for (int i = 0; i < N / 2; ++i) pw[(size_t) i] = (double) d[(size_t) i] * d[(size_t) i]; return pw;
+}
+static double bandPow (const std::vector<double>& pw, double f0, double f1)
+{ double s = 0; for (size_t i = 0; i < pw.size(); ++i) { const double f = (double) i * 48000.0 / 32768.0; if (f >= f0 && f < f1) s += pw[i]; } return s; }
+static double toDb (double v) { return 10.0 * std::log10 (v + 1e-30); }
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -250,6 +283,124 @@ int main()
             check (q.apvts.getRawParameterValue ("unison")->load() == 0.0f && std::abs (q.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "round trip restores the saved values");
             const char junk[] = "not a state"; q.setStateInformation (junk, (int) sizeof junk);
             check (true, "garbage state does not crash");
+        }
+    }
+
+    std::puts ("round 2: stereo unison, 808, distortion, echo (measured through the processor)");
+    {
+        char m[300]; const double sr2 = 48000.0;
+        auto fat = [&] (int blk, int note, float spread, int unisonIdx = 6) {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, blk); p.prepareToPlay (sr2, blk);
+            p.setCurrentProgram (0); setParam (p, "spread", spread); setParam (p, "unison", (float) unisonIdx);
+            return renderNote (p, note, 110, 1.0, 1.3, blk);
+        };
+        // (1) mono compatibility of the stereo unison, per register
+        for (int note : { 36, 48, 60, 72 })
+        {
+            const auto st = fat (512, note, 0.85f), mo = fat (512, note, 0.0f);
+            std::vector<float> mid (st.l.size()), side (st.l.size());
+            for (size_t i = 0; i < mid.size(); ++i) { mid[i] = 0.5f * (st.l[i] + st.r[i]); side[i] = 0.5f * (st.l[i] - st.r[i]); }
+            const int a = 12000, b = 48000;
+            const double rl = rmsOf (st.l, a, b), rr = rmsOf (st.r, a, b), rm = rmsOf (mid, a, b), rs = rmsOf (side, a, b), r0 = rmsOf (mo.l, a, b);
+            const auto pm = powSpec (mid, 12000), ps = powSpec (side, 12000);
+            const double lowSide = toDb (bandPow (ps, 20, 120)) - toDb (bandPow (pm, 20, 120)), hiSide = toDb (bandPow (ps, 300, 8000)) - toDb (bandPow (pm, 300, 8000));
+            std::printf ("  [measured] Fat Saw note %d: rms L %.4f R %.4f, mono sum %.4f (mono-only voice %.4f), mono sum / mean(L,R) = %.2f; side/mid %.1f dB below 120 Hz, %.1f dB at 300-8000 Hz\n",
+                         note, rl, rr, rm, r0, rm / (0.5 * (rl + rr)), lowSide, hiSide);
+            std::snprintf (m, sizeof m, "Fat Saw note %d: L+R sum keeps >= 85 %% of the channel rms (no collapse), peak <= 1", note);
+            float pk = 0; for (size_t i = 0; i < st.l.size(); ++i) pk = std::max ({ pk, std::abs (st.l[i]), std::abs (st.r[i]) });
+            check (rm >= 0.85 * 0.5 * (rl + rr) && pk <= 1.0f && rs >= 0.0, m);
+            if (note == 36) check (lowSide < -25.0, "bass register (note 36): below 120 Hz the side signal is >= 25 dB under the mid signal (mono bass)");
+            if (note == 72) check (hiSide > -14.0, "mid/high register (note 72): clearly wide (side only 14 dB or less under the mid)");
+        }
+        // (2) block-size invariance of both channels (stereo unison, pitch envelope, tone, echo, sub clean)
+        {
+            const auto a = fat (512, 48, 0.85f), b = fat (17, 48, 0.85f), c = fat (1000, 48, 0.85f);
+            check (a.l == b.l && a.r == b.r && a.l == c.l && a.r == c.r, "Fat Saw (stereo): L and R bit-identical for block sizes 512 / 17 / 1000");
+            WTSynthProcessor p1, p2; for (auto* p : { &p1, &p2 }) { p->setPlayConfigDetails (0, 2, sr2, 512); p->prepareToPlay (sr2, 512); p->setCurrentProgram (2); }
+            const auto x = renderNote (p1, 36, 110, 0.6, 1.0, 512), y = renderNote (p2, 36, 110, 0.6, 1.0, 64);
+            check (x.l == y.l && x.r == y.r, "Sub 808 (legato, glide, pitch envelope): L and R bit-identical for block sizes 512 / 64");
+        }
+        // (3) 808: fundamental trace and spectrum
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (2);
+            const auto o = renderNote (p, 36, 110, 1.2, 2.0, 512);
+            // instantaneous frequency from the spacing of successive rising zero crossings (linear interpolation)
+            std::vector<double> tc, fc;
+            for (size_t i = 1; i < o.l.size() && tc.size() < 400; ++i)
+                if (o.l[i - 1] <= 0.0f && o.l[i] > 0.0f) tc.push_back (((double) i - 1.0 + (0.0 - o.l[i - 1]) / (double) (o.l[i] - o.l[i - 1])) / sr2);
+            for (size_t k = 1; k < tc.size(); ++k) fc.push_back (1.0 / (tc[k] - tc[k - 1]));
+            std::printf ("  [measured] Sub 808 note 36 (65.4 Hz) frequency trace (time of crossing s -> Hz):");
+            double fStart = 0.0, fEnd = 0.0; int ne = 0, shown = 0;
+            for (size_t k = 0; k < fc.size() && shown < 9; ++k) if (fc[k] < 1000.0) { if (shown == 0) fStart = fc[k]; std::printf (" %.3f->%.0f", tc[k + 1], fc[k]); ++shown; }   // the first crossings are start-up ripple (> 1 kHz), skipped
+            for (size_t k = 0; k < fc.size(); ++k) if (tc[k + 1] > 0.3 && tc[k + 1] < 1.0) { fEnd += fc[k]; ++ne; }
+            fEnd = ne > 0 ? fEnd / ne : 0.0;
+            std::printf ("\n  [measured] Sub 808: first usable period %.0f Hz, mean 0.3-1.0 s %.1f Hz\n", fStart, fEnd);
+            const double f0 = fStart;
+            const auto sp = powSpec (o.l, 14400);   // 0.3 s .. 0.98 s
+            const double lo = bandPow (sp, 20, 100), all = bandPow (sp, 20, 20000);
+            const double fracDb = toDb (lo / all);
+            std::printf ("  [measured] Sub 808 spectrum 0.3-0.98 s: energy below 100 Hz = %.1f %% of the total (%.2f dB), peak %.3f\n", 100.0 * lo / all, fracDb, [&] { float q = 0; for (float v : o.l) q = std::max (q, std::abs (v)); return q; }());
+            const auto spAttack = powSpec (o.l, 0);
+            std::printf ("  [measured] Sub 808 spectrum first 0.68 s: energy below 100 Hz = %.1f %%, above 500 Hz = %.3f %%\n", 100.0 * bandPow (spAttack, 20, 100) / bandPow (spAttack, 20, 20000), 100.0 * bandPow (spAttack, 500, 20000) / bandPow (spAttack, 20, 20000));
+            check (f0 > 100.0 && f0 < 200.0, "808: the pitch starts clearly above the fundamental (drop)");
+            check (fEnd > 55.0 && fEnd < 80.0, "808: after the drop the pitch settles on the fundamental (65 Hz)");
+            check (lo / all > 0.9, "808: more than 90 % of the energy lies below 100 Hz");
+        }
+        // (4) distortion before / after: old Fat Saw setting (Hard, drive .55, no tone) vs new (Soft, .30, tone 6 kHz), single saw voice
+        {
+            auto run = [&] (int mode, float drive, float tone) {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (0);
+                setParam (p, "unison", 0.0f); setParam (p, "spread", 0.0f); setParam (p, "sub_level", 0.0f); setParam (p, "cutoff", 5000.0f); setParam (p, "flt_env_amt", 0.0f);
+                setParam (p, "resonance", 0.1f); setParam (p, "drive_mode", (float) mode); setParam (p, "drive", drive); setParam (p, "tone", tone); setParam (p, "master", 0.0f);
+                return renderNote (p, 64, 110, 0.9, 1.0, 512).l;     // E4 = 329.6 Hz
+            };
+            const double f0 = 440.0 * std::pow (2.0, (64 - 69) / 12.0);
+            auto stats = [&] (const std::vector<float>& x, double& hiPct, double& worstInharm, double& oddDb)
+            {
+                const auto sp = powSpec (x, 9000); const double all = bandPow (sp, 20, 20000);
+                hiPct = 100.0 * bandPow (sp, 5000, 20000) / all;
+                double peak = 0; for (double v : sp) peak = std::max (peak, v);
+                worstInharm = -1e9;
+                for (size_t i = 5; i < sp.size(); ++i)
+                {
+                    const double f = (double) i * sr2 / 32768.0; const double k = f / f0; if (std::abs (k - std::round (k)) < 0.12 || f > 20000.0) continue;   // not within +-12 % of a harmonic
+                    worstInharm = std::max (worstInharm, toDb (sp[i] / peak));
+                }
+                oddDb = toDb (bandPow (sp, 3 * f0 - 30, 3 * f0 + 30) / bandPow (sp, f0 - 30, f0 + 30));
+            };
+            double h0, i0, o0, h1, i1, o1;
+            stats (run (1, 0.55f, 20000.0f), h0, i0, o0); stats (run (0, 0.30f, 6000.0f), h1, i1, o1);
+            std::printf ("  [measured] distortion before (Hard .55, no tone): %.2f %% of the energy above 5 kHz, worst non-harmonic bin %.1f dB re peak, 3rd/1st harmonic %.1f dB\n", h0, i0, o0);
+            std::printf ("  [measured] distortion after  (Soft .30, tone 6 kHz): %.2f %% of the energy above 5 kHz, worst non-harmonic bin %.1f dB re peak, 3rd/1st harmonic %.1f dB\n", h1, i1, o1);
+            check (h1 < h0 && i1 < i0 + 0.5, "softer setting: less energy above 5 kHz and no worse non-harmonic content than the old setting");
+        }
+        // (5) echo: repeats stay clearly below the direct signal, no build-up on played notes
+        {
+            auto echoRun = [&] (float mix, float fb, float lp, float hp, double& direct, double& rep, double& growth) {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (1);
+                setParam (p, "echo_mix", mix); setParam (p, "echo_fb", fb); setParam (p, "echo_lp", lp); setParam (p, "echo_hp", hp);
+                // 8 notes, one per beat at 120 BPM, each held 0.3 s; peak per beat window
+                FakeHead head; head.bpm = 120.0; head.playing = false; p.setPlayHead (&head);
+                juce::AudioBuffer<float> b (2, 480); juce::MidiBuffer mb; std::vector<float> x;
+                for (int blk = 0; blk < 100 * 8; ++blk)
+                {
+                    mb.clear(); const int beatLen = 24000 / 480;           // 0.5 s = 50 blocks
+                    if (blk % 50 == 0 && blk < 400) { const juce::uint8 on[3] = { 0x90, 36, 110 }; mb.addEvent (on, 3, 0); }
+                    if (blk % 50 == 30 && blk < 400) { const juce::uint8 off[3] = { 0x80, 36, 0 }; mb.addEvent (off, 3, 0); }
+                    (void) beatLen; p.processBlock (b, mb); x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 480);
+                }
+                p.setPlayHead (nullptr);
+                auto pkIn = [&] (int a, int c) { float q = 0; for (int i = a; i < c; ++i) q = std::max (q, std::abs (x[(size_t) i])); return (double) q; };
+                direct = pkIn (0, 14400);                                    // first note, 0..0.3 s (held)
+                rep = pkIn (24000 * 8 + 0, (int) x.size()) ;                 // after the last note: tail only
+                double lastBeat = pkIn (24000 * 7, 24000 * 8); growth = lastBeat / pkIn (0, 24000);
+                rep = pkIn (24000 * 8, (int) x.size());
+            };
+            double d0, r0, g0, d1, r1, g1;
+            echoRun (0.35f, 0.45f, 4500.0f, 150.0f, d0, r0, g0); echoRun (0.18f, 0.35f, 2500.0f, 200.0f, d1, r1, g1);
+            std::printf ("  [measured] echo bass old (mix .35 fb .45 lp 4500 hp 150): direct peak %.3f, tail peak after the last note %.3f (%.2f x direct), last-beat peak / first-beat peak %.2f\n", d0, r0, r0 / d0, g0);
+            std::printf ("  [measured] echo bass new (mix .18 fb .35 lp 2500 hp 200): direct peak %.3f, tail peak after the last note %.3f (%.2f x direct), last-beat peak / first-beat peak %.2f\n", d1, r1, r1 / d1, g1);
+            check (r1 < 0.5 * d1 && r1 < r0 && g1 < 1.3, "echo (new values): tail well under the direct signal (< 0.5 x), lower than before, no build-up over 8 notes (last beat < 1.3 x first)");
         }
     }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);

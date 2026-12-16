@@ -385,13 +385,14 @@ struct WTSynthEditor::Content final : Component
             labels.push_back ({ "gen_build", "", { 590, 558, 120, 24 } });
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
         }
-        // voices strip (top, on the sea): mode, glide, unison, detune
+        // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
         {
-            auto* vm = profileButtons.add (new ProfileButton (prm ("voice_mode"), assets)); vm->ink = kPaper; addAndMakeVisible (vm); vm->setBounds (380, 24, 110, 30);
-            auto* gl = sliders.add (new PebbleSlider (prm ("glide"), assets, false)); addAndMakeVisible (gl); gl->setBounds (510, 27, 130, 24);
-            auto* un = profileButtons.add (new ProfileButton (prm ("unison"), assets)); un->ink = kPaper; addAndMakeVisible (un); un->setBounds (680, 24, 50, 30);
-            auto* de = sliders.add (new PebbleSlider (prm ("detune"), assets, false)); addAndMakeVisible (de); de->setBounds (760, 27, 130, 24);
-            labels.push_back ({ "glide", "", { 510, 27, 130, 24 } }); labels.push_back ({ "detune", "", { 760, 27, 130, 24 } });
+            auto sld = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 27, w, 24); labels.push_back ({ id, "", { x, 27, w, 24 } }); };
+            auto* vm = profileButtons.add (new ProfileButton (prm ("voice_mode"), assets)); vm->ink = kPaper; addAndMakeVisible (vm); vm->setBounds (360, 24, 86, 30);
+            sld ("glide", 452, 78);
+            auto* un = profileButtons.add (new ProfileButton (prm ("unison"), assets)); un->ink = kPaper; addAndMakeVisible (un); un->setBounds (538, 24, 40, 30);
+            sld ("detune", 584, 72); sld ("spread", 662, 72); sld ("pitch_env_amt", 740, 72); sld ("pitch_env_ms", 818, 72);
+            sld ("tone", 160, 130);
         }
         // effects row (between the displays and the knobs): distortion mode, echo
         {
@@ -442,8 +443,10 @@ struct WTSynthEditor::Content final : Component
         text ("Echo Tiefpass", { 660, 226, 110, 20 }, 15.0f, kPaper); text ("Echo Hochpass", { 790, 226, 110, 20 }, 15.0f, kPaper);
         text ("Sub", { 40, 168, 110, 20 }, 15.0f, kPaper); text ("Sub Welle / Oktave", { 160, 168, 144, 20 }, 15.0f, kPaper); text ("Sub-Weg", { 314, 168, 90, 20 }, 15.0f, kPaper);
         text ("LFO Ziel / Form", { 440, 168, 190, 20 }, 15.0f, kPaper); text ("LFO Tempo", { 640, 168, 100, 20 }, 15.0f, kPaper); text ("Takt", { 750, 168, 76, 20 }, 15.0f, kPaper); text ("LFO Tiefe", { 836, 168, 84, 20 }, 15.0f, kPaper);
-        text ("Stimmen", { 380, 4, 110, 20 }, 17.0f, kPaper); text ("Gleiten", { 510, 4, 130, 20 }, 17.0f, kPaper);
-        text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
+        text ("Stimmen", { 360, 4, 86, 20 }, 15.0f, kPaper); text ("Gleiten", { 452, 4, 78, 20 }, 15.0f, kPaper);
+        text ("Unisono", { 530, 4, 56, 20 }, 15.0f, kPaper); text ("Verstimmung", { 580, 4, 80, 20 }, 15.0f, kPaper);
+        text ("Breite", { 662, 4, 72, 20 }, 15.0f, kPaper); text ("Pitch-Drop", { 740, 4, 72, 20 }, 15.0f, kPaper); text ("Drop-Zeit", { 818, 4, 72, 20 }, 15.0f, kPaper);
+        text ("Ton vor Verzerrung", { 150, 4, 150, 20 }, 15.0f, kPaper);
         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
         text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 714, 556, 56, 30 }, 18.0f, kInk, Justification::centredLeft);

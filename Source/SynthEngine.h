@@ -44,7 +44,7 @@ public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 8;
     static constexpr int kMaxUnison = 7;
-    static constexpr double kSideHpHz = 150.0;   // side signal below this is removed (two one-pole stages): the low end stays mono
+    static constexpr double kSideHpHz = 200.0;   // side signal below this is removed (two one-pole stages): the low end stays mono
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
