@@ -41,6 +41,7 @@ public:
         lat4 = (int) std::ceil (os4->getLatencyInSamples());
         pad2 = std::max (0, lat4 - (int) std::ceil (os2->getLatencyInSamples()));
         driveCoef = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
+        toneCoef = (float) (1.0 - std::exp (-1.0 / (0.010 * sr)));
         dcR = 1.0 - 6.283185307179586 * 5.0 / sr;
         reset();
     }
@@ -48,9 +49,11 @@ public:
     {
         if (os2) os2->reset();
         if (os4) os4->reset();
-        driveCur = 0.0f; dcX = dcY = 0.0; padBuf.fill (0.0f); padPos = 0; lastFold = false;
+        driveCur = 0.0f; tone1 = tone2 = 0.0f; toneLog = std::log2 (toneTarget); dcX = dcY = 0.0; padBuf.fill (0.0f); padPos = 0; lastFold = false;
     }
     float latencySamples() const noexcept { return os4 ? (float) lat4 : 0.0f; }
+    // Tone: 12 dB/oct low-pass in front of the shaper (takes the fizz off before it is distorted); >= 19 kHz = off (bit-identical).
+    void setTone (float hz) noexcept { toneTarget = std::max (200.0f, std::min (hz, 20000.0f)); }
     float latencySamples2x() const noexcept { return os2 ? os2->getLatencyInSamples() : 0.0f; }   // for the tests
 
     // Soft/Hard run at 2x, Fold (aliases badly) at 4x. force: 0 = automatic by mode, 1 = no oversampling, 2 = 2x, 4 = 4x
@@ -63,6 +66,15 @@ public:
         while (n > 0)
         {
             const int m = std::min (n, kMaxBlock);
+            if (toneTarget < 19000.0f || toneLog < 14.2f)           // per-sample smoothed cutoff (log domain): independent of the block size
+                for (int i = 0; i < m; ++i)
+                {
+                    toneLog += (std::log2 (toneTarget) - toneLog) * toneCoef;
+                    if (toneLog >= 14.2f && toneTarget >= 19000.0f) { tone1 = tone2 = 0.0f; break; }   // reached "off"
+                    const float gg = std::tan (3.14159265f * std::min (std::exp2 (toneLog), (float) (0.45 * sr)) / (float) sr), a = gg / (1.0f + gg);
+                    float v = (x[i] - tone1) * a; const float y1 = v + tone1; tone1 = y1 + v; v = (y1 - tone2) * a; const float y2 = v + tone2; tone2 = y2 + v;
+                    x[i] = y2;
+                }
             float g[kMaxBlock], w[kMaxBlock];
             for (int i = 0; i < m; ++i)
             {
@@ -104,6 +116,7 @@ private:
     double sr = 44100.0, dcR = 0.999, dcX = 0.0, dcY = 0.0;
     float driveCoef = 0.005f, driveCur = 0.0f;
     int lat4 = 0, pad2 = 0, padPos = 0; bool lastFold = false;
+    float toneTarget = 20000.0f, toneLog = 14.288f, toneCoef = 0.002f, tone1 = 0.0f, tone2 = 0.0f;
     std::array<float, 128> padBuf {};
 };
 
