@@ -51,6 +51,7 @@ private:
     std::atomic<float>* pRes = nullptr;
     std::atomic<float>* pEnvAmt = nullptr;
     std::atomic<float>* pDrive = nullptr;
+    std::atomic<float>* pVoiceMode = nullptr; std::atomic<float>* pGlide = nullptr; std::atomic<float>* pUnison = nullptr; std::atomic<float>* pDetune = nullptr;
     int currentProgram = 0;
     // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
     wts::PatternExchange patternExchange;

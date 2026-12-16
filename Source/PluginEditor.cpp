@@ -153,12 +153,13 @@ struct BudToggle final : ParamWidget
 struct ProfileButton final : ParamWidget
 {
     using ParamWidget::ParamWidget;
+    Colour ink = kInk;
     void paint (Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat().reduced (3.0f);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
-        pencilLine (g, box, kInk, 1.4f, 2.0f);
-        g.setFont (handFont (assets, 20.0f)); g.setColour (kInk);
+        pencilLine (g, box, ink, 1.4f, 2.0f);
+        g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
         const auto& names = static_cast<AudioParameterChoice&> (param).choices;
         g.drawText (names[roundToInt (norm * (float) (names.size() - 1))], getLocalBounds().reduced (8, 0), Justification::centred, true);
     }
@@ -341,6 +342,14 @@ struct WTSynthEditor::Content final : Component
             auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 150, 24);
             labels.push_back ({ "gen_build", "", { 590, 558, 150, 24 } });
         }
+        // voices strip (top, on the sea): mode, glide, unison, detune
+        {
+            auto* vm = profileButtons.add (new ProfileButton (prm ("voice_mode"), assets)); vm->ink = kPaper; addAndMakeVisible (vm); vm->setBounds (380, 24, 110, 30);
+            auto* gl = sliders.add (new PebbleSlider (prm ("glide"), assets, false)); addAndMakeVisible (gl); gl->setBounds (510, 27, 130, 24);
+            auto* un = profileButtons.add (new ProfileButton (prm ("unison"), assets)); un->ink = kPaper; addAndMakeVisible (un); un->setBounds (680, 24, 50, 30);
+            auto* de = sliders.add (new PebbleSlider (prm ("detune"), assets, false)); addAndMakeVisible (de); de->setBounds (760, 27, 130, 24);
+            labels.push_back ({ "glide", "", { 510, 27, 130, 24 } }); labels.push_back ({ "detune", "", { 760, 27, 130, 24 } });
+        }
         auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 170); };
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
@@ -367,6 +376,8 @@ struct WTSynthEditor::Content final : Component
         {
             g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
         };
+        text ("Stimmen", { 380, 4, 110, 20 }, 17.0f, kPaper); text ("Gleiten", { 510, 4, 130, 20 }, 17.0f, kPaper);
+        text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
         text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 744, 556, 70, 30 }, 18.0f, kInk, Justification::centredLeft);

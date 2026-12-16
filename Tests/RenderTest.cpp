@@ -761,6 +761,90 @@ int main()
         check (lp1.first < 0.98, m);
     }
 
+    std::puts ("mono / legato / glide / unison (stage 1c; unheard)");
+    {
+        auto base = [] { wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.resonance = 0.0f; q.filterEnvOct = 0.0f; q.drive = 0.0f; q.amp = { 0.002f, 0.3f, 1.0f, 0.05f }; return q; };
+        auto freqAt = [&] (const std::vector<float>& o, int from, int len)
+        {
+            int zc = 0; for (int i = from + 1; i < from + len; ++i) if (o[(size_t) i - 1] <= 0.0f && o[(size_t) i] > 0.0f) ++zc;
+            return zc * sr / len;
+        };
+        char m[200];
+        // Legato: A3 held, E4... then A4 while A3 still held; glide 0.15 s (time constant)
+        {
+            auto q = base(); q.voiceMode = 2; q.glideSec = 0.15f;
+            const std::vector<Ev> ev { { 0, { 0x90, 57, 100 } }, { 22050, { 0x90, 69, 100 } }, { 44100, { 0x80, 69, 0 } }, { 44100, { 0x80, 57, 0 } } };
+            const auto o = render (ev, 60000, sr, q, [] { return 480; });
+            const double f0 = freqAt (o, 15000, 6000), fEarly = freqAt (o, 22050 + 200, 2000), fLate = freqAt (o, 22050 + 15000, 6000);
+            // exponential approach, time constant 0.15 s: after ~0.4 s 12*exp(-2.7)=0.8 semitones remain (419 Hz); 5-50 ms avg ~ 59.0 semitones (247 Hz)
+            std::snprintf (m, sizeof m, "legato glide (tau 0.15 s): before %.0f Hz, 5-50 ms after %.0f Hz (theory ~247), 0.35-0.5 s after %.0f Hz (theory ~419)", f0, fEarly, fLate);
+            check (std::abs (f0 - 220.0) < 6 && std::abs (fEarly - 247.0) < 20 && std::abs (fLate - 419.0) < 8, m);
+            // no envelope retrigger: level right after the switch equals level before it
+            double r1 = 0, r2 = 0; for (int i = 20000; i < 22000; ++i) r1 += o[(size_t) i] * o[(size_t) i]; for (int i = 22100; i < 24100; ++i) r2 += o[(size_t) i] * o[(size_t) i];
+            std::snprintf (m, sizeof m, "legato does not retrigger: rms before %.3f / after %.3f switch", std::sqrt (r1 / 2000), std::sqrt (r2 / 2000));
+            check (std::abs (std::sqrt (r2 / 2000) / std::sqrt (r1 / 2000) - 1.0) < 0.1, m);
+        }
+        // Note stack: hold 57, add 64, add 69, release 69 -> back to 64, release 64 -> back to 57, release 57 -> silence
+        {
+            auto q = base(); q.voiceMode = 2; q.glideSec = 0.0f;
+            const std::vector<Ev> ev { { 0, { 0x90, 57, 100 } }, { 8000, { 0x90, 64, 100 } }, { 16000, { 0x90, 69, 100 } }, { 24000, { 0x80, 69, 0 } },
+                                       { 32000, { 0x80, 64, 0 } }, { 40000, { 0x80, 57, 0 } } };
+            const auto o = render (ev, 52000, sr, q, [] { return 333; });
+            const double f1 = freqAt (o, 1500, 6000), f2 = freqAt (o, 9500, 6000), f3 = freqAt (o, 17500, 6000), f4 = freqAt (o, 25500, 6000), f5 = freqAt (o, 33500, 6000);
+            double tail = 0; for (int i = 48000; i < 52000; ++i) tail = std::max (tail, (double) std::abs (o[(size_t) i]));
+            std::snprintf (m, sizeof m, "note stack: %.0f -> %.0f -> %.0f -> back %.0f -> back %.0f Hz (want 220 330 440 330 220), silent after last release (%.4f)", f1, f2, f3, f4, f5, tail);
+            check (std::abs (f1 - 220) < 5 && std::abs (f2 - 329.6) < 7 && std::abs (f3 - 440) < 9 && std::abs (f4 - 329.6) < 7 && std::abs (f5 - 220) < 5 && tail < 0.01, m);
+            // exactly one voice ever sounds
+            wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb;
+            for (auto n : { 57, 64, 69 }) { const juce::uint8 d[3] = { 0x90, (juce::uint8) n, 100 }; mb.addEvent (d, 3, 0); }
+            eng.render (b, mb, 0, 512);
+            std::snprintf (m, sizeof m, "legato: three overlapping keys use exactly 1 voice (%d)", eng.activeVoices());
+            check (eng.activeVoices() == 1, m);
+        }
+        // Mono retriggers (envelope attack restarts from sustain), legato does not
+        {
+            auto run2 = [&] (int mode)
+            {
+                auto q = base(); q.voiceMode = mode; q.amp = { 0.05f, 0.01f, 0.3f, 0.05f };
+                const auto o = render ({ { 0, { 0x90, 57, 100 } }, { 20000, { 0x90, 69, 100 } } }, 24000, sr, q, [] { return 480; });
+                double pk = 0; for (int i = 20000; i < 22000; ++i) pk = std::max (pk, (double) std::abs (o[(size_t) i]));
+                return pk;
+            };
+            const double pm = run2 (1), pl = run2 (2);
+            std::snprintf (m, sizeof m, "mono retriggers the attack (peak 0-45 ms after the 2nd key: mono %.3f vs legato %.3f)", pm, pl);
+            check (pm > 1.15 * pl, m);
+        }
+        // Unison: 1/sqrt(N) keeps the level near that of one oscillator; peak stays <= 1
+        {
+            double rms1 = 0, rms4 = 0, pk4 = 0;
+            for (int U : { 1, 2, 4 })
+            {
+                auto q = base(); q.wtPos = 2.0f / 3.0f; q.unison = U; q.detuneCents = 25.0f; q.cutoffHz = 6000.0f;
+                const auto o = render ({ { 0, { 0x90, 45, 127 } } }, 44100, sr, q, [] { return 512; });
+                double s2 = 0, pk = 0; for (size_t i = 11025; i < o.size(); ++i) { s2 += (double) o[i] * o[i]; pk = std::max (pk, (double) std::abs (o[i])); }
+                const double r = std::sqrt (s2 / (double) (o.size() - 11025));
+                if (U == 1) rms1 = r; if (U == 4) { rms4 = r; pk4 = pk; }
+            }
+            std::snprintf (m, sizeof m, "unison 4 x 25 cents vs 1 oscillator: rms ratio %.2f (0.7..1.4), peak %.2f <= 1", rms4 / rms1, pk4);
+            check (rms4 / rms1 > 0.7 && rms4 / rms1 < 1.4 && pk4 <= 1.0, m);
+        }
+        // Block-size invariance for mono / legato / glide / unison, also with random blocks
+        {
+            std::vector<Ev> ev; std::mt19937 rng (5);
+            for (int k = 0; k < 30; ++k) { ev.push_back ({ k * 2500 + (int) (rng() % 800), { 0x90, (juce::uint8) (40 + rng() % 40), 100 } }); ev.push_back ({ k * 2500 + 1500 + (int) (rng() % 900), { 0x80, (juce::uint8) (40 + rng() % 40), 0 } }); }
+            std::sort (ev.begin(), ev.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; });
+            bool same = true;
+            for (int mode : { 0, 1, 2 })
+            {
+                auto q = base(); q.wtPos = 2.0f / 3.0f; q.voiceMode = mode; q.glideSec = 0.08f; q.unison = 3; q.detuneCents = 18.0f; q.cutoffHz = 3000.0f; q.resonance = 0.4f;
+                const auto ref = render (ev, 80000, sr, q, [] { return 512; });
+                for (int b : { 1, 17, 64, 480, 1000, 4096 }) same &= render (ev, 80000, sr, q, [b] { return b; }) == ref;
+                std::mt19937 r2 (9); same &= render (ev, 80000, sr, q, [&] { return 1 + (int) (r2() % 1500); }) == ref;
+            }
+            check (same, "poly/mono/legato + glide + unison: output bit-identical for block sizes 1..4096 and random blocks");
+        }
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

@@ -16,6 +16,10 @@ struct Params
     float resonance = 0.2f;    // 0..1
     float filterEnvOct = 3.0f; // filter envelope depth in octaves (bipolar)
     float drive = 0.0f;        // 0..1 tanh saturation of the voice sum; 0 = bypassed (bit-identical to no stage)
+    int   voiceMode = 0;       // 0 poly, 1 mono (retriggers), 2 legato (overlapping notes glide, envelopes keep running)
+    float glideSec = 0.0f;     // portamento time constant (mono/legato only); 0 = off
+    int   unison = 1;          // 1..kMaxUnison oscillators per voice, summed with 1/sqrt(N)
+    float detuneCents = 0.0f;  // unison spread: outermost oscillators are +-detune cents
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -27,6 +31,8 @@ class SynthEngine
 public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 8;
+    static constexpr int kMaxUnison = 4;
+    static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
     // Stage 1b level control (all unheard; each can be switched off on its own):
     static constexpr float kResComp = 1.0f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
@@ -71,6 +77,7 @@ public:
         pitchBend = bendCur = bendPrev = 0.0f;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
+        nHeld = 0; detuneCur = target.detuneCents;
         sustainPedal = false;
         dcX = dcY = 0.0;
     }
@@ -110,6 +117,8 @@ private:
         bool   active = false, gate = false, pending = false, sustained = false, pendingSustained = false;
         int    note = -1, pendingNote = -1;
         float  velocity = 0.0f, velSmooth = 0.0f, pendingVel = 0.0f;
+        float  pitchCur = 0.0f, pitchPrev = 0.0f;       // sounding pitch in semitones (glides towards `note` in mono/legato)
+        double uphase[kMaxUnison - 1] {};
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Svf    filter;
@@ -128,7 +137,8 @@ private:
     {
         v.note = note; v.velocity = vel; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
-        if (fresh) { v.phase = 0.0; v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        v.pitchCur = v.pitchPrev = (float) note;
+        if (fresh) { v.phase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -138,14 +148,54 @@ private:
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
     {
-        v.phase = 0.0; v.filter.reset(); v.fltEnv.reset();
+        v.phase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1);
+        v.filter.reset(); v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
     }
 
+    // --- mono / legato with a note stack --------------------------------------------------
+    void removeHeld (int note) noexcept
+    {
+        for (int i = 0; i < nHeld; ++i)
+            if (held[i].note == note) { for (int j = i; j < nHeld - 1; ++j) held[j] = held[j + 1]; --nHeld; return; }
+    }
+
+    void takeNote (Voice& v, int note, float vel, bool retrigger) noexcept
+    {
+        v.pending = false; v.pendingSustained = false;
+        if (retrigger || ! (v.active && v.gate))
+        {
+            const bool wasSounding = v.active;
+            const float oldPitch = v.pitchCur;
+            beginNote (v, note, vel, ! wasSounding);
+            if (wasSounding && target.glideSec > 0.0005f) v.pitchCur = v.pitchPrev = oldPitch;   // glide from where we are
+        }
+        else { v.note = note; v.velocity = vel; v.age = ++ageCounter; v.sustained = false; }        // legato: envelopes keep running
+    }
+
+    void monoNoteOn (int note, float vel) noexcept
+    {
+        removeHeld (note);
+        if (nHeld == kMaxHeld) { for (int j = 0; j < nHeld - 1; ++j) held[j] = held[j + 1]; --nHeld; }
+        held[nHeld++] = { note, vel };
+        takeNote (voices[0], note, vel, target.voiceMode == 1);
+    }
+
+    void monoNoteOff (int note) noexcept
+    {
+        removeHeld (note);
+        Voice& v = voices[0];
+        if (! v.active || v.note != note || ! v.gate || v.sustained) return;      // a held key that is not sounding: nothing to do
+        if (sustainPedal) { v.sustained = true; return; }
+        if (nHeld > 0) takeNote (v, held[nHeld - 1].note, held[nHeld - 1].vel, target.voiceMode == 1);   // back to the previous key
+        else releaseVoice (v);
+    }
+
     void noteOn (int note, float vel) noexcept
     {
+        if (target.voiceMode != 0) { monoNoteOn (note, vel); return; }
         for (auto& v : voices)                                    // same key again: retrigger in place
             if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); return; }
         for (auto& v : voices)                                    // free voice
@@ -179,6 +229,7 @@ private:
 
     void noteOff (int note) noexcept
     {
+        if (target.voiceMode != 0) { monoNoteOff (note); return; }
         for (auto& v : voices)
         {
             if (v.pending && v.pendingNote == note)
@@ -221,6 +272,7 @@ private:
             else if (d[1] == 121) { pitchBend = 0.0f; setSustainPedal (false); }          // reset all controllers
             else if (d[1] == 120 || d[1] == 123)                                           // all sound / all notes off
             {
+                nHeld = 0;
                 for (auto& v : voices)
                 {
                     v.pending = false; v.pendingSustained = false;
@@ -265,6 +317,19 @@ private:
         bendPrev       = bendCur;
         bendCur       += (pitchBend - bendCur) * smoothCoef;
         driveCur      += (target.drive - driveCur) * smoothCoef;
+        detuneCur     += (target.detuneCents - detuneCur) * smoothCoef;
+        unisonCur = std::max (1, std::min (target.unison, kMaxUnison));
+        for (int u = 0; u < unisonCur; ++u)
+        {
+            const float pos = unisonCur > 1 ? 2.0f * (float) u / (float) (unisonCur - 1) - 1.0f : 0.0f;
+            uRatio[u] = (double) std::exp2 (pos * detuneCur / 1200.0f);
+        }
+        const float glideTick = target.glideSec > 0.0005f ? (float) (1.0 - std::exp (-(double) kControlPeriod / ((double) target.glideSec * sr))) : 1.0f;
+        for (auto& v : voices)
+        {
+            v.pitchPrev = v.pitchCur;
+            v.pitchCur = (target.voiceMode == 0 || glideTick >= 1.0f) ? (float) v.note : v.pitchCur + ((float) v.note - v.pitchCur) * glideTick;
+        }
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
         for (auto& v : voices) if (v.active) setFilter (v);
@@ -292,22 +357,28 @@ private:
         v.filter.sanitize();
     }
 
-    double incrementFor (const Voice& v, float bend) const noexcept
+    double incrementFor (const Voice& v, float pitch, float bend) const noexcept
     {
-        return (double) midiToHz ((float) v.note + 2.0f * bend) / sr;
+        return (double) midiToHz (pitch + 2.0f * bend) / sr;
     }
 
     template <Svf::Mode M>
     void voiceLoop (Voice& v, float* dst, int m, int tickPos) noexcept
     {
-        // Phase increment ramps linearly over the control tick (bendPrev -> bendCur): no pitch stairs, and still a pure function
-        // of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
-        double incA = incrementFor (v, bendPrev), incB = incrementFor (v, bendCur);
-        WavetableSet::Mip mip = wavetables.mipFor (incB);
-        bool mute = incB >= 0.5;                                          // fundamental at/above Nyquist: nothing to play
-        double incStep = (incB - incA) / (double) kControlPeriod;
+        // Phase increment ramps linearly over the control tick (previous -> current pitch/bend): no pitch stairs, and still a pure
+        // function of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
+        const int U = unisonCur;
+        double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
+        auto setupTick = [&]
+        {
+            incA = incrementFor (v, v.pitchPrev, bendPrev); incB = incrementFor (v, v.pitchCur, bendCur);
+            incStep = (incB - incA) / (double) kControlPeriod;
+            for (int u = 0; u < U; ++u) { const double ib = incB * (U > 1 ? uRatio[u] : 1.0); mip[u] = wavetables.mipFor (ib); mute[u] = ib >= 0.5; }
+        };
+        setupTick();
         const float resGain = (kResComp > 0.0f && M != Svf::Bandpass)
             ? (float) std::pow (resonanceToDamping (resCur) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
+        const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -316,15 +387,23 @@ private:
             if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
             {
                 beginPending (v);
-                incA = incrementFor (v, bendPrev); incB = incrementFor (v, bendCur);
-                incStep = (incB - incA) / (double) kControlPeriod;
-                mip = wavetables.mipFor (incB);
-                mute = incB >= 0.5;
+                setupTick();
             }
-            const float osc = mute ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip);
+            const double inc = incA + incStep * (double) (tickPos + i);
+            float osc = mute[0] ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip[0]);
+            v.phase += inc * (U > 1 ? uRatio[0] : 1.0); v.phase -= std::floor (v.phase);   // stays in [0,1) even for inc >= 1
+            if (U > 1)
+            {
+                for (int u = 1; u < U; ++u)
+                {
+                    double& ph = v.uphase[u - 1];
+                    if (! mute[u]) osc += wavetables.readMorphMip (ph, wt, mip[u]);
+                    ph += inc * uRatio[u]; ph -= std::floor (ph);
+                }
+                osc *= uniGain;
+            }
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain * resGain);   // OSC -> FILTER -> VCA
-            v.phase += (incA + incStep * (double) (tickPos + i)); v.phase -= std::floor (v.phase);                  // stays in [0,1) even for inc >= 1
         }
     }
 
@@ -337,6 +416,9 @@ private:
     double sr = 44100.0;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
+    struct Held { int note; float vel; };
+    Held held[kMaxHeld] {}; int nHeld = 0;
+    int unisonCur = 1; double uRatio[kMaxUnison] { 1.0, 1.0, 1.0, 1.0 }; float detuneCur = 0.0f;
     double dcR = 0.999, dcX = 0.0, dcY = 0.0;
     int countdown = 0;
 };

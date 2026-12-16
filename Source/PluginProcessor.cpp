@@ -34,6 +34,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_rs", 1 }, "Melody Seed A", 0, 99999, 1));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_ts", 1 }, "Melody Seed B", 0, 99999, 1));
 
+    // Voices (stage 1c)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "voice_mode", 1 }, "Voice Mode", StringArray { "Poly", "Mono", "Legato" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "glide", 1 }, "Glide",
+                NormalisableRange<float> (0.0f, 2.0f, 0.001f, 0.4f), 0.0f, AudioParameterFloatAttributes().withLabel ("s")));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "unison", 1 }, "Unison", StringArray { "1", "2", "3", "4" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detune", 1 }, "Unison Detune",
+                NormalisableRange<float> (0.0f, 50.0f, 0.01f), 12.0f, AudioParameterFloatAttributes().withLabel ("ct")));
+
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
     {
@@ -59,6 +67,8 @@ WTSynthProcessor::WTSynthProcessor()
     pRes    = apvts.getRawParameterValue ("resonance");
     pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
     pDrive  = apvts.getRawParameterValue ("drive");
+    pVoiceMode = apvts.getRawParameterValue ("voice_mode"); pGlide = apvts.getRawParameterValue ("glide");
+    pUnison = apvts.getRawParameterValue ("unison"); pDetune = apvts.getRawParameterValue ("detune");
     pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
@@ -86,6 +96,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.resonance    = pRes->load();
     p.filterEnvOct = pEnvAmt->load();
     p.drive        = pDrive->load();
+    p.voiceMode    = (int) pVoiceMode->load(); p.glideSec = pGlide->load();
+    p.unison       = 1 + (int) pUnison->load(); p.detuneCents = pDetune->load();
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
     return p;
@@ -180,6 +192,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     };
     set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
     set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
+    set ("voice_mode", 0.0f); set ("glide", 0.0f); set ("unison", 0.0f); set ("detune", 12.0f);   // presets play poly, without glide/unison
     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
     for (int k = 0; k < 4; ++k)
     {
