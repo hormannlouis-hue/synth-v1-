@@ -350,7 +350,15 @@ struct WTSynthEditor::Content final : Component
             auto* de = sliders.add (new PebbleSlider (prm ("detune"), assets, false)); addAndMakeVisible (de); de->setBounds (760, 27, 130, 24);
             labels.push_back ({ "glide", "", { 510, 27, 130, 24 } }); labels.push_back ({ "detune", "", { 760, 27, 130, 24 } });
         }
-        auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 170); };
+        // effects row (between the displays and the knobs): distortion mode, echo
+        {
+            auto* dm = profileButtons.add (new ProfileButton (prm ("drive_mode"), assets)); dm->ink = kPaper; addAndMakeVisible (dm); dm->setBounds (40, 246, 100, 28);
+            auto slider = [&] (const char* id, int x, int w) { auto* sl = sliders.add (new PebbleSlider (prm (id), assets, false)); addAndMakeVisible (sl); sl->setBounds (x, 248, w, 24); labels.push_back ({ id, "", { x, 248, w, 24 } }); };
+            slider ("echo_mix", 190, 110);
+            auto* sy = profileButtons.add (new ProfileButton (prm ("echo_sync"), assets)); sy->ink = kPaper; addAndMakeVisible (sy); sy->setBounds (316, 246, 70, 28);
+            slider ("echo_time", 400, 110); slider ("echo_fb", 530, 110); slider ("echo_lp", 660, 110); slider ("echo_hp", 790, 110);
+        }
+        auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 140); };
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
@@ -376,14 +384,17 @@ struct WTSynthEditor::Content final : Component
         {
             g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
         };
+        text (u8 ("Verzerrungsart"), { 30, 226, 120, 20 }, 15.0f, kPaper); text ("Echo", { 190, 226, 110, 20 }, 15.0f, kPaper); text ("Takt", { 316, 226, 70, 20 }, 15.0f, kPaper);
+        text ("Zeit (frei)", { 400, 226, 110, 20 }, 15.0f, kPaper); text (u8 ("R\xc3\xbc" "ckkopplung"), { 530, 226, 110, 20 }, 15.0f, kPaper);
+        text ("Echo Tiefpass", { 660, 226, 110, 20 }, 15.0f, kPaper); text ("Echo Hochpass", { 790, 226, 110, 20 }, 15.0f, kPaper);
         text ("Stimmen", { 380, 4, 110, 20 }, 17.0f, kPaper); text ("Gleiten", { 510, 4, 130, 20 }, 17.0f, kPaper);
         text ("Unisono", { 670, 4, 70, 20 }, 17.0f, kPaper); text ("Verstimmung", { 760, 4, 130, 20 }, 17.0f, kPaper);
         text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
         text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
         text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 744, 556, 70, 30 }, 18.0f, kInk, Justification::centredLeft);
-        text ("Welle", { 40, 232, 280, 24 }, 20.0f, kPaper);
-        text ("Filterkurve", { 340, 232, 280, 24 }, 20.0f, kPaper);
-        text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 232, 280, 24 }, 17.0f, kPaper);
+        text ("Welle", { 40, 204, 280, 24 }, 20.0f, kPaper);
+        text ("Filterkurve", { 340, 204, 280, 24 }, 20.0f, kPaper);
+        text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 204, 280, 24 }, 17.0f, kPaper);
 
         text ("Wellenform", { 40, 296, 360, 26 }, 22.0f, kInk, Justification::centredLeft);
         const char* wts[4] = { "Sinus", "Dreieck", "S\xc3\xa4ge", "Rechteck" };

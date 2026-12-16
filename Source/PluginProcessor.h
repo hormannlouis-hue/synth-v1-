@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
 #include "Sequencer.h"
+#include "Effects.h"
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
@@ -43,6 +44,11 @@ private:
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
+    wts::Distortion distortion; wts::Echo echo;
+    double hostBpm = 120.0;
+    float echoTimeSeconds() const noexcept;
+    std::atomic<float>* pDriveMode = nullptr; std::atomic<float>* pEchoMix = nullptr; std::atomic<float>* pEchoSync = nullptr;
+    std::atomic<float>* pEchoTime = nullptr; std::atomic<float>* pEchoFb = nullptr; std::atomic<float>* pEchoLp = nullptr; std::atomic<float>* pEchoHp = nullptr;
     juce::SmoothedValue<float> masterGain;
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pWtPos  = nullptr;

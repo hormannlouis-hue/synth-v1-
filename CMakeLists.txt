@@ -66,6 +66,7 @@ target_link_libraries(WTSynth
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_gui_basics
+        juce::juce_dsp
         WTSynthAssets
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

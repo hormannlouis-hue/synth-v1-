@@ -4,6 +4,7 @@
 #include <cstdio>
 #include "Adsr.h"
 #include "Presets.h"
+#include "Effects.h"
 #include <algorithm>
 #include <random>
 #include <string>
@@ -842,6 +843,92 @@ int main()
                 std::mt19937 r2 (9); same &= render (ev, 80000, sr, q, [&] { return 1 + (int) (r2() % 1500); }) == ref;
             }
             check (same, "poly/mono/legato + glide + unison: output bit-identical for block sizes 1..4096 and random blocks");
+        }
+    }
+
+    std::puts ("effects (stage 2; unheard): distortion with 2x oversampling, echo");
+    {
+        char m[220];
+        // latency of the oversampler: an impulse at drive 0 comes out latencySamples() later
+        {
+            wts::Distortion d; d.prepare (sr);
+            std::vector<float> x (2048, 0.0f); x[600] = 1.0f;
+            d.process (x.data(), (int) x.size(), 0.0f, 0);
+            int pk = 0; for (int i = 0; i < (int) x.size(); ++i) if (std::abs (x[(size_t) i]) > std::abs (x[(size_t) pk])) pk = i;
+            std::snprintf (m, sizeof m, "distortion latency: impulse peak %d samples late, reported %.1f", pk - 600, d.latencySamples());
+            check (std::abs ((pk - 600) - d.latencySamples()) <= 1.0f && d.latencySamples() > 0.0f, m);
+        }
+        // aliasing: hard clipping a 5 kHz sine at full drive; 2x oversampling must cut the inharmonic content
+        auto aliasOf = [&] (bool os, int mode)
+        {
+            const int N = 32768; wts::Distortion d; d.prepare (sr);
+            std::vector<float> x ((size_t) (N + 4096));
+            const double f0 = 5000.0 * 0.999;       // not exactly bin-centred on purpose
+            for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.9 * std::sin (6.283185307179586 * f0 * (double) i / sr));
+            for (size_t i = 0; i < x.size(); i += 400) d.process (x.data() + i, (int) std::min<size_t> (400, x.size() - i), 1.0f, mode, os);
+            std::vector<float> fd ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            for (int i = 0; i < N; ++i) fd[(size_t) i] = x[(size_t) (4096 + i)];
+            w.multiplyWithWindowingTable (fd.data(), (size_t) N);
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
+            const double binHz = sr / N; std::vector<char> near ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) near[(size_t) j] = 1; }
+            double fund = 0, rest = 0;
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (near[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+            return 10.0 * std::log10 (rest / fund + 1e-30);
+        };
+        for (int mode : { 0, 1, 2 })
+        {
+            const double a = aliasOf (true, mode), b = aliasOf (false, mode);
+            std::snprintf (m, sizeof m, "distortion mode %d, 5 kHz sine, drive 1: worst inharmonic bin %.1f dB with 2x oversampling vs %.1f dB without", mode, a, b);
+            check (a < b - 6.0 && std::isfinite (a), m);
+        }
+        // bypass at drive 0 stays finite and bounded; modes bounded at drive 1 even for hot input
+        {
+            bool ok = true; for (int mode : { 0, 1, 2 }) { wts::Distortion d; d.prepare (sr); std::vector<float> x (8000); for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (3.0 * std::sin (0.05 * (double) i)); d.process (x.data(), (int) x.size(), 1.0f, mode);
+                for (float v : x) ok &= std::isfinite (v) && std::abs (v) <= 1.3f; }
+            check (ok, "distortion output finite and bounded (<= 1.3) for a +-3 input at drive 1, all modes");
+        }
+        // block-size invariance of both effects (chunked calls must give bit-identical streams)
+        {
+            std::vector<float> in (30000); std::mt19937 rng (3);
+            for (size_t i = 0; i < in.size(); ++i) in[i] = (float) (0.6 * std::sin (0.02 * (double) i * (1.0 + 0.0001 * (double) i)) + 0.05 * (std::uniform_real_distribution<float> (-1, 1) (rng)));
+            auto run = [&] (auto nextBlock)
+            {
+                wts::Distortion d; d.prepare (sr); wts::Echo e; e.prepare (sr);
+                wts::EchoParams ep; ep.mix = 0.5f; ep.timeSec = 0.1234f; ep.feedback = 0.6f; ep.lpHz = 4000.0f; ep.hpHz = 120.0f; e.setParams (ep); e.reset(); e.setParams (ep);
+                auto x = in; size_t pos = 0;
+                while (pos < x.size()) { const int n = (int) std::min<size_t> ((size_t) nextBlock(), x.size() - pos); d.process (x.data() + pos, n, 0.7f, 2); e.process (x.data() + pos, n); pos += (size_t) n; }
+                return x;
+            };
+            const auto ref = run ([] { return 512; });
+            bool same = true; for (int b : { 1, 17, 64, 480, 1000, 4096 }) same &= run ([b] { return b; }) == ref;
+            std::mt19937 r2 (4); same &= run ([&] { return 1 + (int) (r2() % 1500); }) == ref;
+            check (same, "distortion + echo: output bit-identical for block sizes 1..4096 and random blocks");
+        }
+        // echo: repeat at the set time (cubic interpolation, fractional delay), decaying, stable, silent when mix = 0
+        {
+            wts::Echo e; e.prepare (sr);
+            wts::EchoParams ep; ep.mix = 1.0f; ep.timeSec = 0.1f; ep.feedback = 0.5f; ep.lpHz = 16000.0f; ep.hpHz = 20.0f;
+            e.setParams (ep); e.reset(); e.setParams (ep);
+            std::vector<float> x (44100, 0.0f); x[1000] = 1.0f;
+            e.process (x.data(), (int) x.size());
+            auto peakNear = [&] (int c) { int best = c; for (int i = c - 40; i <= c + 40; ++i) if (std::abs (x[(size_t) i]) > std::abs (x[(size_t) best])) best = i; return best; };
+            const int p1 = peakNear (1000 + 4410), p2 = peakNear (1000 + 8820);
+            std::snprintf (m, sizeof m, "echo repeats at 100 ms: first echo %d samples after the impulse (want 4410), second %d (want 8820), levels %.3f / %.3f", p1 - 1000, p2 - 1000, x[(size_t) p1], x[(size_t) p2]);
+            check (std::abs (p1 - 1000 - 4410) <= 2 && std::abs (p2 - 1000 - 8820) <= 3 && std::abs (x[(size_t) p2]) < std::abs (x[(size_t) p1]) && std::abs (x[(size_t) p2]) > 0.05f * std::abs (x[(size_t) p1]), m);
+
+            wts::Echo e2; e2.prepare (sr);
+            ep.mix = 1.0f; ep.feedback = 0.95f; ep.lpHz = 500.0f; ep.hpHz = 2000.0f; ep.timeSec = 0.01f;
+            e2.setParams (ep); e2.reset (); e2.setParams (ep);
+            std::vector<float> y (200000, 0.0f); std::mt19937 rng (8); for (size_t i = 0; i < 20000; ++i) y[i] = std::uniform_real_distribution<float> (-1, 1) (rng);
+            e2.process (y.data(), (int) y.size()); bool ok = true; float pk = 0; for (float v : y) { ok &= std::isfinite (v); pk = std::max (pk, std::abs (v)); }
+            std::snprintf (m, sizeof m, "echo at feedback 0.95 with extreme filters and noise input: finite, peak %.2f (< 20)", pk);
+            check (ok && pk < 20.0f, m);
+
+            wts::Echo e3; e3.prepare (sr); wts::EchoParams off; off.mix = 0.0f; e3.setParams (off); e3.reset (); e3.setParams (off);
+            std::vector<float> z (5000), z0; for (size_t i = 0; i < z.size(); ++i) z[i] = (float) std::sin (0.1 * (double) i); z0 = z; e3.process (z.data(), (int) z.size());
+            check (z == z0, "echo mix 0: output identical to the input (bit-exact)");
         }
     }
 

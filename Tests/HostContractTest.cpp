@@ -173,6 +173,54 @@ int main()
         check (pk > 0.01f && pk <= 1.0f, "generator on + transport running: sound, peak <= 1");
         check (a == b && a == c, "generator output bit-identical for block sizes 512 / 64 / 1000");
     }
+    std::puts ("effects in the processor (stage 2) and state versioning");
+    {
+        const double sr2 = 48000.0;
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512);
+            char m[120]; std::snprintf (m, sizeof m, "latency reported to the host: %d samples (oversampling filter of the distortion)", p.getLatencySamples());
+            check (p.getLatencySamples() > 0 && p.getLatencySamples() < 200, m);
+            const double tail0 = p.getTailLengthSeconds();
+            setParam (p, "echo_mix", 0.5f);
+            check (p.getTailLengthSeconds() > tail0 + 0.3, "tail grows with an active echo");
+        }
+        {   // tempo-synced echo: 3/16 at 140 BPM = 0.3214 s
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512);
+            setParam (p, "echo_mix", 1.0f); setParam (p, "echo_fb", 0.0f); setParam (p, "echo_lp", 16000.0f); setParam (p, "echo_hp", 20.0f);
+            setParam (p, "amp_a", 0.001f); setParam (p, "amp_r", 0.01f); setParam (p, "amp_s", 1.0f); setParam (p, "cutoff", 12000.0f); setParam (p, "drive", 0.0f);
+            FakeHead head; head.bpm = 140.0; p.setPlayHead (&head);
+            std::vector<float> out; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            for (int pos = 0; pos < (int) (sr2 * 1.0); pos += 512)
+            {
+                m.clear();
+                if (pos == 0) { const juce::uint8 on[3] = { 0x90, 57, 110 }; m.addEvent (on, 3, 0); }
+                if (pos == 512 * 18) { const juce::uint8 off[3] = { 0x80, 57, 0 }; m.addEvent (off, 3, 0); }       // ~0.19 s
+                p.processBlock (b, m);
+                out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+            }
+            p.setPlayHead (nullptr);
+            int onset = -1; for (int i = 0; i < (int) out.size(); ++i) if (std::abs (out[(size_t) i]) > 0.01f) { onset = i; break; }
+            int echo2 = -1; for (int i = 512 * 22; i < (int) out.size(); ++i) if (std::abs (out[(size_t) i]) > 0.01f) { echo2 = i; break; }
+            const double expect = 0.75 * 60.0 / 140.0 * sr2;
+            char msg[160]; std::snprintf (msg, sizeof msg, "3/16 at 140 BPM: echo starts %d samples after the dry note (want %.0f)", echo2 - onset, expect);
+            check (onset >= 0 && echo2 > 0 && std::abs ((echo2 - onset) - expect) < 120, msg);
+        }
+        {   // state: version 1 (no version, no new parameters) loads; round trip keeps values and writes version 2
+            WTSynthProcessor p; p.prepareToPlay (48000.0, 512);
+            juce::XmlElement old ("STATE"); auto* e = old.createNewChildElement ("PARAM"); e->setAttribute ("id", "cutoff"); e->setAttribute ("value", 777.0);
+            juce::MemoryBlock mb; juce::AudioProcessor::copyXmlToBinary (old, mb);
+            p.setStateInformation (mb.getData(), (int) mb.getSize());
+            check (std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "v1 state loads (cutoff restored)");
+            check (std::abs (p.apvts.getRawParameterValue ("echo_fb")->load() - 0.35f) < 1e-4f && p.apvts.getRawParameterValue ("unison")->load() == 0.0f, "v1 state: parameters added later keep their defaults");
+            juce::MemoryBlock out; p.getStateInformation (out);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (out.getData(), (int) out.getSize());
+            check (xml != nullptr && xml->getIntAttribute ("wtsVersion") == 2 && xml->getChildByName ("Extra") != nullptr, "saved state carries wtsVersion 2 and a reserved Extra tree");
+            WTSynthProcessor q; setParam (q, "unison", 3.0f); q.setStateInformation (out.getData(), (int) out.getSize());
+            check (q.apvts.getRawParameterValue ("unison")->load() == 0.0f && std::abs (q.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "round trip restores the saved values");
+            const char junk[] = "not a state"; q.setStateInformation (junk, (int) sizeof junk);
+            check (true, "garbage state does not crash");
+        }
+    }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

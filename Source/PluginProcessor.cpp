@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "Presets.h"
 #include "PluginEditor.h"
+#include "Effects.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
@@ -33,6 +34,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gen_build", 1 }, "Buildup", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.6f));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_rs", 1 }, "Melody Seed A", 0, 99999, 1));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_ts", 1 }, "Melody Seed B", 0, 99999, 1));
+
+    // Effects (stage 2): distortion mode (amount is the `drive` parameter) and echo
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "drive_mode", 1 }, "Distortion Mode", StringArray { "Soft", "Hard", "Fold" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_mix", 1 }, "Echo Mix", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "echo_sync", 1 }, "Echo Sync",
+                StringArray { "Free", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4" }, 3));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_time", 1 }, "Echo Time",
+                NormalisableRange<float> (10.0f, 1500.0f, 0.1f, 0.5f), 300.0f, AudioParameterFloatAttributes().withLabel ("ms")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_fb", 1 }, "Echo Feedback", NormalisableRange<float> (0.0f, 0.95f, 0.0001f), 0.35f));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_lp", 1 }, "Echo Low-pass",
+                NormalisableRange<float> (500.0f, 16000.0f, 1.0f, 0.4f), 5000.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_hp", 1 }, "Echo High-pass",
+                NormalisableRange<float> (20.0f, 2000.0f, 1.0f, 0.4f), 100.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
 
     // Voices (stage 1c)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "voice_mode", 1 }, "Voice Mode", StringArray { "Poly", "Mono", "Legato" }, 0));
@@ -69,6 +83,9 @@ WTSynthProcessor::WTSynthProcessor()
     pDrive  = apvts.getRawParameterValue ("drive");
     pVoiceMode = apvts.getRawParameterValue ("voice_mode"); pGlide = apvts.getRawParameterValue ("glide");
     pUnison = apvts.getRawParameterValue ("unison"); pDetune = apvts.getRawParameterValue ("detune");
+    pDriveMode = apvts.getRawParameterValue ("drive_mode"); pEchoMix = apvts.getRawParameterValue ("echo_mix");
+    pEchoSync = apvts.getRawParameterValue ("echo_sync"); pEchoTime = apvts.getRawParameterValue ("echo_time");
+    pEchoFb = apvts.getRawParameterValue ("echo_fb"); pEchoLp = apvts.getRawParameterValue ("echo_lp"); pEchoHp = apvts.getRawParameterValue ("echo_hp");
     pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
@@ -95,7 +112,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.cutoffHz     = pCutoff->load();
     p.resonance    = pRes->load();
     p.filterEnvOct = pEnvAmt->load();
-    p.drive        = pDrive->load();
+    p.drive        = 0.0f;                         // the distortion lives behind the engine now (oversampled, see Effects.h)
     p.voiceMode    = (int) pVoiceMode->load(); p.glideSec = pGlide->load();
     p.unison       = 1 + (int) pUnison->load(); p.detuneCents = pDetune->load();
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
@@ -115,6 +132,8 @@ void WTSynthProcessor::regenerateIfNeeded()
 void WTSynthProcessor::prepareToPlay (double sr, int)
 {
     seqMidi.ensureSize (8192);          // no allocation in processBlock
+    distortion.prepare (sr); echo.prepare (sr);
+    setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
@@ -129,16 +148,17 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();                                   // all channels, whole block
 
     engine.setParams (readParams());
+    bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            playing = pos->getIsPlaying(); bpm = pos->getBpm().orFallback (120.0);
+            if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
+        }
+    hostBpm = bpm > 1.0 ? bpm : 120.0;
     if (pGenOn->load() > 0.5f || sequencerActive)
     {
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
-        bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
-        if (auto* ph = getPlayHead())
-            if (auto pos = ph->getPosition())
-            {
-                playing = pos->getIsPlaying(); bpm = pos->getBpm().orFallback (120.0);
-                if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
-            }
         wts::SeqEvent ev[128];
         const int ne = sequencer.process (patternExchange, pGenOn->load() > 0.5f, playing, havePpq, ppq, bpm, getSampleRate(), n,
                                           pGenBuild->load(), ev, 128);
@@ -153,6 +173,17 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
     engine.render (buffer, midi, 0, n);               // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
+    {   // effects on the (mono) engine signal, then copied to the other channels
+        float* ch0 = buffer.getWritePointer (0);
+        distortion.process (ch0, n, pDrive->load(), (int) pDriveMode->load());
+        wts::EchoParams ep;
+        ep.mix = pEchoMix->load(); ep.feedback = pEchoFb->load(); ep.lpHz = pEchoLp->load(); ep.hpHz = pEchoHp->load();
+        ep.timeSec = echoTimeSeconds();
+        echo.setParams (ep);
+        echo.process (ch0, n);
+        for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
+        for (int ch = 1; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
+    }
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
     masterGain.applyGain (buffer, n);
@@ -163,10 +194,25 @@ juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
     return new WTSynthEditor (*this);
 }
 
+float WTSynthProcessor::echoTimeSeconds() const noexcept
+{
+    const int sync = (int) pEchoSync->load();
+    const float beats = (sync > 0 && sync < wts::kNumEchoSyncs) ? wts::kEchoBeats[sync] : 0.0f;
+    const float s = beats > 0.0f ? beats * 60.0f / (float) hostBpm : pEchoTime->load() * 0.001f;
+    return std::min (s, (float) (wts::Echo::kMaxSeconds - 0.1));
+}
+
 double WTSynthProcessor::getTailLengthSeconds() const
 {
     // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
-    return (double) pAmp[3]->load() * 1.7 + 0.5;
+    double tail = (double) pAmp[3]->load() * 1.7 + 0.5;
+    const float mix = pEchoMix->load(), fb = std::min (pEchoFb->load(), 0.95f);
+    if (mix > 0.001f)    // echo repeats until they fall below -60 dB: time * ln(0.001)/ln(fb), capped at 12 s
+    {
+        const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
+        tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
+    }
+    return tail;
 }
 
 int WTSynthProcessor::getNumPrograms() { return wts::kNumPresets; }
@@ -192,7 +238,9 @@ void WTSynthProcessor::setCurrentProgram (int i)
     };
     set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
     set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
-    set ("voice_mode", 0.0f); set ("glide", 0.0f); set ("unison", 0.0f); set ("detune", 12.0f);   // presets play poly, without glide/unison
+    set ("voice_mode", 0.0f); set ("glide", 0.0f);                                   // presets play poly, without glide
+    set ("drive_mode", (float) p.distMode); set ("unison", (float) p.unison); set ("detune", p.detune);
+    set ("echo_mix", p.echoMix); set ("echo_sync", (float) p.echoSync); set ("echo_fb", p.echoFb); set ("echo_lp", p.echoLp); set ("echo_hp", p.echoHp);
     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
     for (int k = 0; k < 4; ++k)
     {
@@ -204,20 +252,33 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset();
-    engine.reset();                                   // FL Studio "reset plugins on transport"
+    engine.reset(); distortion.reset(); echo.reset();                                   // FL Studio "reset plugins on transport"
 }
+
+// State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
+// (generator state etc. can go there later without breaking old sessions). Missing parameters in older states simply keep their
+// defaults; unknown future versions are loaded as far as their parameters match.
+static constexpr int kStateVersion = 2;
 
 void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    state.setProperty ("wtsVersion", kStateVersion, nullptr);
+    if (! state.getChildWithName ("Extra").isValid()) state.appendChild (juce::ValueTree ("Extra"), nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
 
 void WTSynthProcessor::setStateInformation (const void* data, int size)
 {
-    if (auto xml = getXmlFromBinary (data, size))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
+    auto tree = juce::ValueTree::fromXml (*xml);
+    if (! tree.isValid()) return;
+    const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
+    // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
+    (void) version;
+    apvts.replaceState (tree);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
