@@ -724,6 +724,43 @@ int main()
         check (fin && pk <= 1.0f, m);
     }
 
+    std::puts ("filter level control (stage 1b; unheard): resonance compensation, state saturation, DC blocker");
+    {
+        auto levels = [&] (int mode, float res, double* meanOut)
+        {
+            wts::Params fp; fp.wtPos = 2.0f / 3.0f; fp.cutoffHz = 220.0f; fp.resonance = res; fp.filterMode = mode; fp.filterEnvOct = 0.0f;
+            fp.amp = { 0.001f, 0.3f, 1.0f, 0.2f };
+            const auto o = render ({ { 0, { 0x90, 57, 127 } } }, 44100, sr, fp, [] { return 512; });
+            double pk = 0, s2 = 0, sm = 0; int n = 0;
+            for (size_t i = 11025; i < o.size(); ++i) { pk = std::max (pk, (double) std::abs (o[i])); s2 += (double) o[i] * o[i]; sm += o[i]; ++n; }
+            if (meanOut) *meanOut = sm / n;
+            return std::pair<double, double> (pk, std::sqrt (s2 / n));
+        };
+        char m[200];
+        for (int mode : { 0, 1, 2 })
+        {
+            double mean0 = 0; const auto a = levels (mode, 0.0f, &mean0); const auto b = levels (mode, 1.0f, nullptr);
+            std::snprintf (m, sizeof m, "single saw A3, cutoff 220 Hz, mode %d: peak res0 %.2f -> res1 %.2f, rms %.2f -> %.2f (res1 peak <= 1)", mode, a.first, b.first, a.second, b.second);
+            check (b.first <= 1.0 && std::isfinite (b.first), m);
+            if (mode == 0) { std::snprintf (m, sizeof m, "DC after the blocker: mean %.5f (|mean| < 0.002)", mean0); check (std::abs (mean0) < 0.002, m); }
+        }
+        {   // price of the compensation: broadband level of a bright saw (cutoff far above the notes) drops with resonance
+            auto bright = [&] (float res)
+            {
+                wts::Params fp; fp.wtPos = 2.0f / 3.0f; fp.cutoffHz = 8000.0f; fp.resonance = res; fp.filterEnvOct = 0.0f; fp.amp = { 0.001f, 0.3f, 1.0f, 0.2f };
+                const auto o = render ({ { 0, { 0x90, 45, 127 } } }, 44100, sr, fp, [] { return 512; });
+                double s2 = 0; for (size_t i = 11025; i < o.size(); ++i) s2 += (double) o[i] * o[i];
+                return std::sqrt (s2 / (double) (o.size() - 11025));
+            };
+            const double r0 = bright (0.0f), r5 = bright (0.5f), r1 = bright (1.0f);
+            std::snprintf (m, sizeof m, "price of the compensation: saw A1, LP 8 kHz, rms res 0 %.3f / res 0.5 %.3f / res 1 %.3f (%.1f dB at res 1)", r0, r5, r1, 20.0 * std::log10 (r1 / r0));
+            check (r1 > 0.1 * r0, m);
+        }
+        const auto lp1 = levels (0, 1.0f, nullptr);
+        std::snprintf (m, sizeof m, "LP res 1: peak below the output ceiling (%.3f < 0.98, i.e. not hard-clipped)", lp1.first);
+        check (lp1.first < 0.98, m);
+    }
+
     std::puts ("wavetable sanity");
     {
         wts::WavetableSet ws;

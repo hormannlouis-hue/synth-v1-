@@ -28,6 +28,11 @@ public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 8;
     static constexpr float kVoiceGain = 0.3f;
+    // Stage 1b level control (all unheard; each can be switched off on its own):
+    static constexpr float kResComp = 1.0f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
+    static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
+    static constexpr double kDcHz = 5.0;
+    static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms
 
     // Linear below 0.8, smooth knee up to a hard ceiling of 1.0 (tames resonance peaks).
     static float softClip (float x) noexcept
@@ -48,6 +53,8 @@ public:
     {
         sr = sampleRate;
         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
+        cutoffCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (kCutoffSmoothSec * sr)));
+        dcR = 1.0 - 6.283185307179586 * kDcHz / sr;
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         reset();
@@ -65,6 +72,7 @@ public:
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         sustainPedal = false;
+        dcX = dcY = 0.0;
     }
 
     void setParams (const Params& p) noexcept { target = p; }
@@ -230,6 +238,12 @@ private:
             if (countdown == 0) startTick();
             const int m = juce::jmin (n, countdown);
             for (auto& v : voices) renderVoice (v, dst, m, kControlPeriod - countdown);
+            if constexpr (kDcBlock)
+                for (int i = 0; i < m; ++i)
+                {
+                    const double x = (double) dst[i], y = x - dcX + dcR * dcY;
+                    dcX = x; dcY = y; dst[i] = (float) y;
+                }
             if (driveCur > 1.0e-4f)                                   // stateless per-sample shaper, gain constant within a tick
             {
                 const float g = 1.0f + 9.0f * driveCur;
@@ -245,7 +259,7 @@ private:
         wtBase = wtCur;
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
         wtStep = (wtNext - wtBase) / (float) kControlPeriod;
-        cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * smoothCoef;
+        cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * cutoffCoef;
         resCur        += (target.resonance - resCur) * smoothCoef;
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
         bendPrev       = bendCur;
@@ -292,6 +306,8 @@ private:
         WavetableSet::Mip mip = wavetables.mipFor (incB);
         bool mute = incB >= 0.5;                                          // fundamental at/above Nyquist: nothing to play
         double incStep = (incB - incA) / (double) kControlPeriod;
+        const float resGain = (kResComp > 0.0f && M != Svf::Bandpass)
+            ? (float) std::pow (resonanceToDamping (resCur) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -307,7 +323,7 @@ private:
             }
             const float osc = mute ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip);
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
-            dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain);   // OSC -> FILTER -> VCA
+            dst[i] += v.filter.template process<M> (osc) * (amp * v.velSmooth * kVoiceGain * resGain);   // OSC -> FILTER -> VCA
             v.phase += (incA + incStep * (double) (tickPos + i)); v.phase -= std::floor (v.phase);                  // stays in [0,1) even for inc >= 1
         }
     }
@@ -320,7 +336,8 @@ private:
     bool sustainPedal = false;
     double sr = 44100.0;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
-          cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, fastCoef = 0.95f, velCoef = 0.009f;
+          cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
+    double dcR = 0.999, dcX = 0.0, dcY = 0.0;
     int countdown = 0;
 };
 }

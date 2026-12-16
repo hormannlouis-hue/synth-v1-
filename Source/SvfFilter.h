@@ -25,6 +25,19 @@ public:
         a3 = g * a2;
     }
 
+    // Soft saturation of the band-pass state (the resonant feedback path): identity below 1.5 (the unity band-pass scale), soft knee above, bounded for large ones
+    // (at most 3/kk), so a resonating filter distorts gracefully instead of growing until the output clipper hits.
+    // Stage 1b, unheard. Revert: kStateSat = false.
+    static constexpr bool kStateSat = true;
+    static inline double stateSat (double x) noexcept
+    {
+        constexpr double T = 1.5, B = 3.0;                                   // identity up to T, smooth knee up to a ceiling of B
+        const double a = std::abs (x);
+        if (a <= T) return x;
+        const double y = T + (B - T) * std::tanh ((a - T) / (B - T));
+        return x < 0.0 ? -y : y;
+    }
+
     template <Mode M>
     inline float process (float input) noexcept
     {
@@ -34,6 +47,7 @@ public:
         const double v2 = ic2 + a2 * ic1 + a3 * v3;
         ic1 = 2.0 * v1 - ic1;
         ic2 = 2.0 * v2 - ic2;
+        if constexpr (kStateSat) ic1 = stateSat (kk * ic1) / kk;      // kk*v1 is the unity-gain band-pass signal: saturate on that scale
         if constexpr (M == Lowpass)       return (float) v2;
         else if constexpr (M == Bandpass) return (float) (kk * v1);                // unity gain at cutoff for every resonance
         else                              return (float) (x - kk * v1 - v2);   // Highpass
