@@ -174,6 +174,31 @@ int main()
         check (allOk, "editor renders at 640/960/1920 px width (not blank: > 200 distinct colours)");
     }
 
+    std::puts ("melody page (whole editor surface)");
+    {
+        const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
+        bool allOk = true; char msg[200];
+        for (int view = 0; view < 2; ++view)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+            setParam (p, "gen_on", 1.0f); setParam (p, "gen_build", 1.0f); setParam (p, "gen_source", 1.0f);   // pi
+            { juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 300; ++k) p.processBlock (b, m); }       // own clock runs (no host transport)
+            p.uiPage.store (1); p.uiView.store (view);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            if (auto* we = dynamic_cast<WTSynthEditor*> (ed.get())) we->updateNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            std::set<juce::uint32> seen;
+            for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) seen.insert (img.getPixelAt (x, y).getARGB() >> 3);
+            allOk &= seen.size() > 200;
+            std::snprintf (msg, sizeof msg, "melody page %s view: renders (%d colours), generator running on its own clock: %d", view ? "ring" : "band", (int) seen.size(), p.uiRunning.load() ? 1 : 0);
+            check (seen.size() > 200 && p.uiRunning.load(), msg);
+            if (dir != nullptr)
+            {
+                juce::File f (juce::String (dir) + (view ? "/melody_ring.png" : "/melody_band.png"));
+                f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+    }
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
@@ -206,6 +231,55 @@ int main()
         pk = 0.0f; for (float v : a) pk = std::max (pk, std::abs (v));
         check (pk > 0.01f && pk <= 1.0f, "generator on + transport running: sound, peak <= 1");
         check (a == b && a == c, "generator output bit-identical for block sizes 512 / 64 / 1000");
+    }
+    std::puts ("generator: own clock without host transport, follow the host, view state in the preset");
+    {
+        const double sr2 = 48000.0; const int total = 48000 * 6;
+        auto renderOwn = [&] (int blk, bool withHead, bool playing)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 4096); p.prepareToPlay (sr2, 4096);
+            setParam (p, "gen_on", 1.0f); setParam (p, "gen_build", 1.0f);
+            FakeHead head; head.bpm = 120.0; head.playing = playing; if (withHead) p.setPlayHead (&head);
+            std::vector<float> out; juce::AudioBuffer<float> b (2, 4096); juce::MidiBuffer m;
+            for (int pos = 0; pos < total; pos += blk)
+            {
+                const int n = std::min (blk, total - pos); juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); m.clear();
+                if (withHead && playing) head.ppq = (double) pos / (sr2 * 60.0 / head.bpm);
+                p.processBlock (view, m); out.insert (out.end(), view.getReadPointer (0), view.getReadPointer (0) + n);
+            }
+            p.setPlayHead (nullptr); return out;
+        };
+        auto peak = [] (const std::vector<float>& v) { float q = 0; for (float x : v) q = std::max (q, std::abs (x)); return q; };
+        const auto noHead = renderOwn (512, false, false), stopped = renderOwn (512, true, false), nh2 = renderOwn (64, false, false), nh3 = renderOwn (1000, false, false), host = renderOwn (512, true, true);
+        char m[200]; std::snprintf (m, sizeof m, "generator on, no transport: plays on its own clock (peak %.3f)", peak (noHead));
+        check (peak (noHead) > 0.01f && peak (noHead) <= 1.0f, m);
+        check (noHead == nh2 && noHead == nh3, "own clock: output bit-identical for block sizes 512 / 64 / 1000");
+        check (stopped == noHead, "host present but stopped: same as no host (own clock at the host tempo)");
+        check (peak (host) > 0.01f, "host playing: generator plays along (synchronised to the host position)");
+        {   // follow the host: when the host starts playing at a bar line, the own clock jumps to the host position
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); setParam (p, "gen_on", 1.0f);
+            FakeHead head; p.setPlayHead (&head); head.playing = false; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mm;
+            for (int k = 0; k < 60; ++k) p.processBlock (b, mm);
+            const double before = p.uiPpq.load(); head.playing = true; head.ppq = 64.0; p.processBlock (b, mm); const double after = p.uiPpq.load();
+            p.setPlayHead (nullptr);
+            std::snprintf (m, sizeof m, "own clock at %.2f beats, host starts at beat 64 -> generator position %.2f", before, after);
+            check (before > 1.0 && after > 64.0 && after < 65.0, m);
+        }
+        // preset state: page and view in the reserved Extra tree, generator parameters in the parameters
+        WTSynthProcessor p; p.prepareToPlay (sr2, 512);
+        setParam (p, "gen_root", 6.0f); setParam (p, "gen_scale", 3.0f); setParam (p, "gen_source", 4.0f); setParam (p, "gen_reading", 1.0f); setParam (p, "gen_offset", 77.0f); setParam (p, "gen_len", 0.4f); setParam (p, "gen_auto", 1.0f); setParam (p, "gen_rs", 4321.0f);
+        p.uiPage.store (1); p.uiView.store (1);
+        juce::MemoryBlock blob; p.getStateInformation (blob);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+        auto* gx = xml != nullptr && xml->getChildByName ("Extra") != nullptr ? xml->getChildByName ("Extra")->getChildByName ("Generator") : nullptr;
+        check (gx != nullptr && gx->getIntAttribute ("page") == 1 && gx->getIntAttribute ("view") == 1 && gx->getIntAttribute ("v") == 1, "saved state has Extra/Generator with page and view");
+        WTSynthProcessor q; q.setStateInformation (blob.getData(), (int) blob.getSize());
+        const auto gs = q.currentGenSettings();
+        check (q.uiPage.load() == 1 && q.uiView.load() == 1 && gs.root == 5 && gs.scale == 2 && gs.source == 4 && gs.reading == 1 && gs.offset == 77 && std::abs (gs.hold - 0.4f) < 1e-3f && gs.rs == 4321
+               && q.apvts.getRawParameterValue ("gen_auto")->load() > 0.5f, "generator state (key, scale, source, reading, offset, length, auto, seed, page, view) survives a state round trip");
+        WTSynthProcessor old; juce::XmlElement v2 ("STATE"); auto* e0 = v2.createNewChildElement ("PARAM"); e0->setAttribute ("id", "cutoff"); e0->setAttribute ("value", 500.0);
+        juce::MemoryBlock ob; juce::AudioProcessor::copyXmlToBinary (v2, ob); old.setStateInformation (ob.getData(), (int) ob.getSize());
+        check (old.uiPage.load() == 0 && old.currentGenSettings().root == -1 && old.currentGenSettings().source == 0, "older state without generator data: synth page, Auto key/scale, formula mode");
     }
     std::puts ("effects in the processor (stage 2) and state versioning");
     {

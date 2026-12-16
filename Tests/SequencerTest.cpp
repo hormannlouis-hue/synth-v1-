@@ -51,6 +51,44 @@ int main()
         // events in time order
         for (size_t i = 1; i < ref.size(); ++i) CHECK (std::get<0> (ref[i]) >= std::get<0> (ref[i - 1]), "unsorted");
     }
+    // automatic build-up: ramp over the position, identical for every block size; first loop (0..0.38) has no bass/melody, later loops do
+    {
+        GenSettings gs; gs.profile = 0; gs.rs = 5; gs.ts = 9;
+        auto runAuto = [&] (int block, bool rnd)
+        {
+            PatternExchange ex; ex.writeSlot() = makePattern (gs); ex.publish();
+            Sequencer seq; std::vector<Ev> evs; SeqEvent out[256];
+            const double sr = 48000.0, bpm = 120.0, spq = sr * 60.0 / bpm; long pos = 0, total = 48000 * 40; unsigned r = 99;
+            while (pos < total)
+            {
+                int n = block; if (rnd) { r = r * 1664525u + 1013904223u; n = 1 + (int) ((r >> 8) % 1500u); }
+                const int c = seq.process (ex, true, true, true, (double) pos / spq, bpm, sr, n, 0.0f, out, 256, true);
+                for (int i = 0; i < c; ++i) if (pos + out[i].sample < total) evs.emplace_back (pos + out[i].sample, out[i].data[0], out[i].data[1], out[i].data[2]);
+                pos += n;
+            }
+            return evs;
+        };
+        const auto ref = runAuto (512, false);
+        CHECK (runAuto (17, false) == ref && runAuto (1000, false) == ref && runAuto (1, true) == ref, "auto build-up: events identical for block sizes 17/1000 and random blocks");
+        const long loopSamples = 48000L * 60 / 120 * (long) (makePattern (gs).len / 4);     // one loop at 120 BPM
+        long firstNote = -1; for (auto& [t, st, d1, d2] : ref) { (void) d1; (void) d2; if (st == 0x90) { firstNote = t; break; } }
+        CHECK (firstNote >= 0 && firstNote > loopSamples, "auto build-up starts silent (first note at sample %ld, loop %ld samples; bass enters at 0.38 of the 4-loop ramp)", firstNote, loopSamples);
+        std::printf ("auto build-up: first note at %.2f s, ramp ends after 4 loops\n", (double) firstNote / 48000.0);
+        CHECK (std::abs (Sequencer::autoBuildAt (0.0, 64)) < 1e-6 && std::abs (Sequencer::autoBuildAt (16.0 * 4.0, 64) - 1.0f) < 1e-6 && Sequencer::autoBuildAt (16.0 * 5.0, 64) == 1.0f && Sequencer::autoBuildAt (16.0 * 6.0, 64) == 0.0f, "autoBuildAt: 0 at start, 1 after 4 loops, holds, wraps after 6 loops");
+    }
+    // key / scale / source change the notes, hold overrides the note length
+    {
+        GenSettings a; a.profile = 1; a.rs = 3; a.ts = 4; GenSettings b = a; b.root = (makePattern (a).root + 5) % 12;
+        const auto pa = makePattern (a), pb = makePattern (b);
+        bool diff = false; for (int i = 0; i < pa.len; ++i) diff |= pa.steps[i].pitch != pb.steps[i].pitch;
+        CHECK (diff && pb.root == b.root, "other key gives other pitches");
+        GenSettings c = a; c.source = 1; GenSettings d = a; d.source = 4;
+        CHECK (! generatorNumber (c).empty() && generatorNumber (c) != generatorNumber (d) && generatorNumber (a).empty(), "number sources differ; formula mode has no number");
+        GenSettings e = a; e.hold = 0.9f; double l0 = 0, l1 = 0; const auto pe = makePattern (e);
+        for (int i = 0; i < pa.len; ++i) { l0 += pa.steps[i].lenSteps; l1 += pe.steps[i].lenSteps; }
+        CHECK (l1 >= l0, "hold slider lengthens notes (sum %.1f -> %.1f steps)", l0, l1);
+        CHECK (makePattern (a).steps[0].pitch == makePattern (a).steps[0].pitch, "deterministic");
+    }
     // build-up gating: melody only at >= 0.55
     { PatternExchange ex; ex.writeSlot() = makePattern (0, 3, 99); ex.publish();
       CHECK (run (ex, 256, 48000 * 8, 120.0, 0.3f, false).empty(), "buildup 0.3 should be silent"); }

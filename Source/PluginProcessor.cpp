@@ -89,6 +89,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     };
     addEnv ("amp", "Amp",    0.005f, 0.3f, 0.7f, 0.2f);
     addEnv ("flt", "Filter", 0.001f, 0.4f, 0.2f, 0.3f);
+    // Melody generator, round 2 (appended): key, scale, note length, number source, reading, start digit, automatic build-up
+    {
+        StringArray roots { "Auto", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" };
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_root", 1 }, "Melody Key", roots, 0));
+        StringArray sc { "Auto" }; for (int i = 0; i < wts::numScales(); ++i) sc.add (String::fromUTF8 (wts::scaleName (i)));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_scale", 1 }, "Melody Scale", sc, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gen_len", 1 }, "Melody Note Length", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));   // 0 = profile default
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_source", 1 }, "Melody Source",
+                    StringArray { "Formel", String::fromUTF8 ("\xcf\x80"), "e", String::fromUTF8 ("\xe2\x88\x9a" "2"), "Fibonacci", "Primzahlen" }, 0));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_reading", 1 }, "Melody Reading", StringArray { "Ton", "Schritte" }, 0));
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_offset", 1 }, "Melody Start Digit", 0, 9999, 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "gen_auto", 1 }, "Buildup Automatic", false));
+    }
     return layout;
 }
 
@@ -116,6 +129,9 @@ WTSynthProcessor::WTSynthProcessor()
     pLfoSync = apvts.getRawParameterValue ("lfo_sync"); pLfoDepth = apvts.getRawParameterValue ("lfo_depth");
     pAccent = apvts.getRawParameterValue ("accent");
     pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
+    pGenRoot = apvts.getRawParameterValue ("gen_root"); pGenScale = apvts.getRawParameterValue ("gen_scale"); pGenLen = apvts.getRawParameterValue ("gen_len");
+    pGenSource = apvts.getRawParameterValue ("gen_source"); pGenReading = apvts.getRawParameterValue ("gen_reading"); pGenOffset = apvts.getRawParameterValue ("gen_offset");
+    pGenAuto = apvts.getRawParameterValue ("gen_auto");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
     startTimerHz (10);
@@ -154,12 +170,22 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     return p;
 }
 
+wts::GenSettings WTSynthProcessor::currentGenSettings() const
+{
+    wts::GenSettings g;
+    g.profile = (int) pGenProf->load(); g.rs = (int) pGenRs->load(); g.ts = (int) pGenTs->load();
+    g.root = (int) pGenRoot->load() - 1; g.scale = (int) pGenScale->load() - 1;
+    g.hold = pGenLen->load(); g.source = (int) pGenSource->load(); g.reading = (int) pGenReading->load(); g.offset = (int) pGenOffset->load();
+    return g;
+}
+
 void WTSynthProcessor::regenerateIfNeeded()
 {
-    const int prof = (int) pGenProf->load(), rs = (int) pGenRs->load(), ts = (int) pGenTs->load();
-    if (prof == genProf && rs == genRs && ts == genTs) return;
-    genProf = prof; genRs = rs; genTs = ts;
-    patternExchange.writeSlot() = wts::makePattern (prof, rs, ts);   // allocates: message thread only
+    const auto gs = currentGenSettings();
+    if (genValid && gs == genSettings) return;
+    genSettings = gs; genValid = true;
+    displayPattern = wts::makePattern (gs);                           // allocates: message thread only
+    patternExchange.writeSlot() = displayPattern;
     patternExchange.publish();
 }
 
@@ -194,13 +220,22 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     engine.setParams (readParams());
     if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
     wasPlaying = playing;
-    if (pGenOn->load() > 0.5f || sequencerActive)
+    const bool genOn = pGenOn->load() > 0.5f;
+    bool seqPlaying = playing && havePpq; double seqPpq = ppq;
+    const double dPpq = (double) n * bpm / (60.0 * getSampleRate());
+    if (seqPlaying) ownPpq = ppq + dPpq;                                  // the own clock follows the host while it plays ...
+    else if (genOn) { seqPlaying = true; seqPpq = ownPpq; ownPpq += dPpq; }   // ... and keeps running at the host tempo when it stops
+    else ownPpq = 0.0;
+    uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
+    const bool autoB = pGenAuto->load() > 0.5f;
+    uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
+    if (genOn || sequencerActive)
     {
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
         wts::SeqEvent ev[128];
-        const int ne = sequencer.process (patternExchange, pGenOn->load() > 0.5f, playing, havePpq, ppq, bpm, getSampleRate(), n,
-                                          pGenBuild->load(), ev, 128);
-        sequencerActive = pGenOn->load() > 0.5f || ne > 0;
+        const int ne = sequencer.process (patternExchange, genOn, seqPlaying, true, seqPpq, bpm, getSampleRate(), n,
+                                          pGenBuild->load(), ev, 128, autoB);
+        sequencerActive = genOn || ne > 0;
         if (ne > 0)
         {
             seqMidi.clear(); seqMidi.addEvents (midi, 0, -1, 0);
@@ -307,7 +342,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 
 void WTSynthProcessor::reset()
 {
-    sequencer.reset();
+    sequencer.reset(); ownPpq = 0.0;
     engine.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
 }
 
@@ -320,7 +355,11 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("wtsVersion", kStateVersion, nullptr);
-    if (! state.getChildWithName ("Extra").isValid()) state.appendChild (juce::ValueTree ("Extra"), nullptr);
+    {   // reserved Extra tree: view state of the generator page (the generator parameters themselves are APVTS parameters)
+        auto extra = state.getOrCreateChildWithName ("Extra", nullptr);
+        auto gen = extra.getOrCreateChildWithName ("Generator", nullptr);
+        gen.setProperty ("v", 1, nullptr); gen.setProperty ("page", uiPage.load(), nullptr); gen.setProperty ("view", uiView.load(), nullptr);
+    }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -335,6 +374,8 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
     (void) version;
     apvts.replaceState (tree);
+    const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
+    if (gen.isValid()) { uiPage.store ((int) gen.getProperty ("page", 0) != 0 ? 1 : 0); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }

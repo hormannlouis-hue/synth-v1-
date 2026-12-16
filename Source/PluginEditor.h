@@ -13,6 +13,7 @@ public:
     void resized() override;
 
     static constexpr int kLogicalW = 960, kLogicalH = 600;
+    void updateNow() { timerCallback(); }      // same as one timer tick (used by the offscreen tests)
 
 private:
     void timerCallback() override;

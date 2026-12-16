@@ -19,6 +19,10 @@ struct Assets
     Image trackS = ImageCache::getFromMemory (BinaryData::track_s2x_png, BinaryData::track_s2x_pngSize);
     Image bud    = ImageCache::getFromMemory (BinaryData::bud2x_png, BinaryData::bud2x_pngSize);
     Image flower = ImageCache::getFromMemory (BinaryData::flower2x_png, BinaryData::flower2x_pngSize);
+    Image bird[3] { ImageCache::getFromMemory (BinaryData::bird0_png, BinaryData::bird0_pngSize), ImageCache::getFromMemory (BinaryData::bird1_png, BinaryData::bird1_pngSize),
+                    ImageCache::getFromMemory (BinaryData::bird2_png, BinaryData::bird2_pngSize) };
+    Image play = ImageCache::getFromMemory (BinaryData::play_png, BinaryData::play_pngSize);
+    Image stop = ImageCache::getFromMemory (BinaryData::stop_png, BinaryData::stop_pngSize);
     Typeface::Ptr hand = Typeface::createSystemTypefaceFor (BinaryData::PatrickHandRegular_ttf, BinaryData::PatrickHandRegular_ttfSize);
 };
 
@@ -175,7 +179,7 @@ struct ProfileButton final : ParamWidget
 // Pencil-drawn die: click = new melody (both seeds re-rolled). Does not touch any sound parameter.
 struct DiceButton final : Component
 {
-    DiceButton (RangedAudioParameter& a, RangedAudioParameter& b) : pa (a), pb (b) {}
+    explicit DiceButton (std::function<void()> cb) : onRoll (std::move (cb)) {}
     void paint (Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat().reduced (5.0f);
@@ -186,16 +190,8 @@ struct DiceButton final : Component
         for (auto o : { Point<float> (-d, -d), Point<float> (d, -d), Point<float> (0, 0), Point<float> (-d, d), Point<float> (d, d) })
             g.fillEllipse (cx + o.x - 2.6f, cy + o.y - 2.6f, 5.2f, 5.2f);
     }
-    void mouseDown (const MouseEvent&) override
-    {
-        for (auto* prm : { &pa, &pb })
-        {
-            prm->beginChangeGesture();
-            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) rng.nextInt (100000)));
-            prm->endChangeGesture();
-        }
-    }
-    RangedAudioParameter &pa, &pb; Random rng;
+    void mouseDown (const MouseEvent&) override { onRoll(); }
+    std::function<void()> onRoll;
 };
 
 // ---------------------------------------------------------------- displays (drawn in code)
@@ -340,6 +336,279 @@ struct InfoButton final : Component
     const Assets& assets; std::function<void()> onClick;
 };
 
+// ---------------------------------------------------------------- melody page (whole editor surface, switched with the synth page)
+void setIntParam (RangedAudioParameter& prm, float plain)
+{
+    prm.beginChangeGesture(); prm.setValueNotifyingHost (prm.convertTo0to1 (plain)); prm.endChangeGesture();
+}
+
+// Pencil box with a caption, click runs a callback (page switch, band/ring switch).
+struct PencilButton final : Component
+{
+    PencilButton (const Assets& as, std::function<String()> txt, std::function<void()> cb, Colour c = kInk) : assets (as), text (std::move (txt)), onClick (std::move (cb)), ink (c) {}
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, ink, 1.4f, 5.0f);
+        g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
+        g.drawText (text(), getLocalBounds().reduced (6, 0), Justification::centred, true);
+    }
+    void mouseDown (const MouseEvent&) override { onClick(); repaint(); }
+    const Assets& assets; std::function<String()> text; std::function<void()> onClick; Colour ink;
+};
+
+// Start/Stop of the generator (parameter gen_on): play / stop picture from the browser tool.
+struct PlayButton final : ParamWidget
+{
+    using ParamWidget::ParamWidget;
+    void paint (Graphics& g) override
+    {
+        const bool on = norm > 0.5f;
+        g.setImageResamplingQuality (Graphics::highResamplingQuality);
+        g.drawImage (on ? assets.stop : assets.play, Rectangle<float> (0.0f, 0.0f, 56.0f, (float) getHeight()), RectanglePlacement::centred);
+        g.setFont (handFont (assets, 24.0f)); g.setColour (kInk);
+        g.drawText (on ? "Stopp" : "Start", Rectangle<int> (60, 0, getWidth() - 60, getHeight()), Justification::centredLeft, false);
+    }
+    void mouseDown (const MouseEvent&) override { attachment->setValueAsCompleteGesture (norm > 0.5f ? 0.0f : 1.0f); }
+};
+
+// Seed field: shows "caption number"; click = new random seed (1..9999), wheel = +-1. Only the melody changes, never the sound.
+struct SeedBox final : ParamWidget
+{
+    SeedBox (RangedAudioParameter& p, const Assets& a, String cap) : ParamWidget (p, a), caption (std::move (cap)) {}
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, kInk, 1.4f, 6.0f);
+        const float d = 12.0f, cx = (float) getWidth() - 22.0f, cy = (float) getHeight() * 0.5f;   // small die
+        g.setColour (kInk); g.drawRoundedRectangle (cx - d * 0.5f, cy - d * 0.5f, d, d, 2.0f, 1.2f);
+        for (auto o : { Point<float> (-3, -3), Point<float> (3, 3), Point<float> (0, 0) }) g.fillEllipse (cx + o.x - 1.2f, cy + o.y - 1.2f, 2.4f, 2.4f);
+        g.setFont (handFont (assets, 20.0f));
+        g.drawText (caption + "  " + String (roundToInt (param.convertFrom0to1 (norm))), getLocalBounds().reduced (10, 0).withTrimmedRight (26), Justification::centredLeft, false);
+    }
+    void mouseDown (const MouseEvent&) override { setIntParam (param, (float) (1 + rng.nextInt (9999))); }
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
+    {
+        const int v = roundToInt (param.convertFrom0to1 (norm)) + (w.deltaY > 0 ? 1 : -1);
+        setIntParam (param, (float) jlimit (1, 9999, v));
+    }
+    String caption; Random rng;
+};
+
+// The melody as birds on the sea: band (time on x, pitch on y) or ring (steps on a circle, pitch = radius). Click switches the view.
+struct MelodyPlot final : Component
+{
+    MelodyPlot (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a) {}
+    struct Ring { float x, y, r, gr, life, t; };
+    static Colour paperA (float a) { return Colour::fromFloatRGBA (0.98f, 0.965f, 0.90f, jlimit (0.0f, 1.0f, a)); }
+
+    void bird (Graphics& g, int f, float cx, float cy, float w, float al) const
+    {
+        const auto& im = assets.bird[f];
+        if (! im.isValid()) return;
+        const float h = w * (float) im.getHeight() / (float) im.getWidth();
+        g.setOpacity (al); g.drawImage (im, Rectangle<float> (cx - w * 0.5f, cy - h * 0.5f, w, h)); g.setOpacity (1.0f);
+    }
+    static Path wobble (float cx, float cy, float r, float ph)
+    {
+        Path p; const int n = 22;
+        for (int i = 0; i <= n; ++i)
+        {
+            const float a = MathConstants<float>::twoPi * (float) i / n, k = r * (1.0f + 0.07f * std::sin (a * 3.0f + ph) + 0.04f * std::sin (a * 5.0f + ph * 2.0f));
+            if (i == 0) p.startNewSubPath (cx + std::cos (a) * k, cy + std::sin (a) * k); else p.lineTo (cx + std::cos (a) * k, cy + std::sin (a) * k);
+        }
+        return p;
+    }
+    void mouseDown (const MouseEvent&) override { proc.uiView.store (1 - proc.uiView.load()); repaint(); }
+
+    void paint (Graphics& g) override
+    {
+        const auto& pat = proc.displayPatternRef();
+        const double nowS = Time::getMillisecondCounterHiRes() * 0.001; const float dt = (float) jlimit (0.0, 0.05, nowS - lastTime); lastTime = nowS;
+        const float W = (float) getWidth(), H = (float) getHeight();
+        const bool ring = proc.uiView.load() != 0, running = proc.uiRunning.load();
+        const double ppq = proc.uiPpq.load();
+        if (! pat.valid) return;
+        const int LEN = pat.len; const double beats = LEN * 0.25;
+        const double ph = running ? std::fmod (ppq, beats) : -1.0;          // position in the loop (beats)
+        // kick: one hand-drawn ring pulse per beat (picture only; the plugin has no drums), from build-up 0.2 on
+        if (running)
+        {
+            const long long beat = (long long) std::floor (ppq);
+            if (beat != lastBeat) { lastBeat = beat; if (proc.uiBuild.load() >= 0.2f) spawnKick (W, H, ring); }
+        }
+        else { lastBeat = -1; if (! rings.empty() && nowS - lastRingTime > 2.0) rings.clear(); }
+        int lo = 1000, hi = -1000;
+        for (int s = 0; s < LEN; ++s) if (pat.steps[s].on) { lo = jmin (lo, pat.steps[s].pitch); hi = jmax (hi, pat.steps[s].pitch); }
+        if (lo > hi) { lo = 48; hi = 60; }
+        lo -= 2; hi += 2;
+        g.setColour (paperA (0.0f));
+        int cur = -1;
+        if (! ring)
+        {
+            const float pad = W * 0.04f, top = H * 0.10f, bot = H * 0.90f, bw = W * 0.034f;
+            auto X = [&] (double b) { return pad + (W - 2 * pad) * (float) (b / beats); };
+            auto Y = [&] (int p) { return bot - (float) (p - lo) / (float) (hi - lo) * (bot - top); };
+            for (int s = 0; s < LEN; ++s)
+            {
+                const auto& e = pat.steps[s]; if (! e.on) continue;
+                if (ph >= 0 && s * 0.25 <= ph) cur = s;
+                const float x = X (s * 0.25), y = Y (e.pitch);
+                const float len = jmax (0.0f, X (e.lenSteps * 0.25) - X (0) - bw * 0.4f);
+                if (len > 1.0f) { g.setColour (paperA (0.30f)); g.drawLine (x + bw * 0.4f, y, x + bw * 0.4f + len, y, 2.2f); }
+                const auto& nx = pat.steps[(s + 1) % LEN];
+                if (e.slide && nx.on) { g.setColour (paperA (0.16f)); g.drawLine (x + bw * 0.4f, y, X ((s + 1) * 0.25), Y (nx.pitch), 1.0f); }
+            }
+            if (ph >= 0) { g.setColour (paperA (0.16f)); g.drawLine (X (ph), top - 6, X (ph), bot + 6, 1.2f); }
+            for (int s = 0; s < LEN; ++s)
+            {
+                const auto& e = pat.steps[s]; if (! e.on) continue;
+                const float bx = X (s * 0.25) + bw * 0.4f, by = Y (e.pitch); const bool big = (s == cur);
+                const int f = running ? (int) std::floor (nowS * 6.0 + s * 0.37) % 3 : 1;
+                if (big) glow (g, bx, by, bw * 1.6f);
+                bird (g, f, bx, by, (e.acc ? bw * 1.18f : bw) * (big ? 1.35f : 1.0f), e.acc ? 0.96f : 0.8f);
+            }
+        }
+        else
+        {
+            const float cx = W * 0.5f, cy = H * 0.52f, R = jmin (W * 0.46f, H * 0.46f), r0 = R * 0.42f, bw = jmax (22.0f, H * 0.075f);
+            auto A = [&] (double st) { return -MathConstants<float>::halfPi + MathConstants<float>::twoPi * (float) (st / LEN); };
+            auto Rr = [&] (int p) { return r0 + (R - r0) * (float) (p - lo) / (float) (hi - lo); };
+            g.setColour (paperA (0.14f)); g.drawEllipse (cx - r0, cy - r0, 2 * r0, 2 * r0, 1.0f); g.drawEllipse (cx - R, cy - R, 2 * R, 2 * R, 1.0f);
+            for (int b = 0; b < pat.bars; ++b) { const float a = A (b * 16); g.drawLine (cx + std::cos (a) * r0, cy + std::sin (a) * r0, cx + std::cos (a) * (R + 6), cy + std::sin (a) * (R + 6), 1.0f); }
+            for (int s = 0; s < LEN; ++s)
+            {
+                const auto& e = pat.steps[s]; if (! e.on) continue;
+                if (ph >= 0 && s * 0.25 <= ph) cur = s;
+                const float rr = Rr (e.pitch);
+                if (e.lenSteps > 0.3)
+                {
+                    Path arc; arc.addCentredArc (cx, cy, rr, rr, 0.0f, A (s) + MathConstants<float>::halfPi, A (s + e.lenSteps) + MathConstants<float>::halfPi, true);
+                    g.setColour (paperA (0.30f)); g.strokePath (arc, PathStrokeType (2.2f));
+                }
+                const auto& nx = pat.steps[(s + 1) % LEN];
+                if (e.slide && nx.on) { g.setColour (paperA (0.16f)); g.drawLine (cx + std::cos (A (s)) * rr, cy + std::sin (A (s)) * rr, cx + std::cos (A (s + 1)) * Rr (nx.pitch), cy + std::sin (A (s + 1)) * Rr (nx.pitch), 1.0f); }
+            }
+            if (ph >= 0)
+            {
+                const float ap = A (ph * 4.0);
+                g.setColour (paperA (0.2f)); g.drawLine (cx + std::cos (ap) * r0 * 0.6f, cy + std::sin (ap) * r0 * 0.6f, cx + std::cos (ap) * (R + 8), cy + std::sin (ap) * (R + 8), 1.2f);
+                g.setColour (paperA (0.5f)); g.setFont (handFont (assets, R * 0.5f));
+                g.drawText (String (1 + (int) (std::floor (ph / 4.0)) % jmax (1, pat.bars)), Rectangle<float> (cx - R * 0.4f, cy - R * 0.3f, R * 0.8f, R * 0.6f), Justification::centred, false);
+            }
+            for (int s = 0; s < LEN; ++s)
+            {
+                const auto& e = pat.steps[s]; if (! e.on) continue;
+                const float a2 = A (s), rr2 = Rr (e.pitch), bx = cx + std::cos (a2) * rr2, by = cy + std::sin (a2) * rr2; const bool big = (s == cur);
+                const int f = running ? (int) std::floor (nowS * 6.0 + s * 0.37) % 3 : 1;
+                if (big) glow (g, bx, by, bw * 1.6f);
+                bird (g, f, bx, by, (e.acc ? bw * 1.18f : bw) * (big ? 1.35f : 1.0f), e.acc ? 0.96f : 0.8f);
+            }
+        }
+        // kick rings
+        for (int i = (int) rings.size() - 1; i >= 0; --i)
+        {
+            auto& q = rings[(size_t) i]; q.t += dt / q.life;
+            if (q.t >= 1.0f) { rings.erase (rings.begin() + i); continue; }
+            const float k = q.t, al = k < 0.12f ? k / 0.12f : (k > 0.6f ? (1.0f - k) / 0.4f : 1.0f);
+            q.r += q.gr * dt * (1.0f - k * 0.6f);
+            g.setColour (paperA (al * 0.5f)); g.strokePath (wobble (q.x, q.y, q.r, q.x), PathStrokeType (1.6f));
+            g.setColour (paperA (al * 0.22f)); g.strokePath (wobble (q.x + 1.5f, q.y - 1.0f, q.r * 0.93f, q.x + 2.0f), PathStrokeType (1.0f));
+        }
+    }
+    static void glow (Graphics& g, float x, float y, float r)
+    {
+        g.setGradientFill (ColourGradient (paperA (0.55f), x, y, paperA (0.0f), x + r, y, true)); g.fillEllipse (x - r, y - r, 2 * r, 2 * r);
+    }
+    void spawnKick (float W, float H, bool ring)
+    {
+        const float Rb = jmin (W * 0.46f, H * 0.46f) * 0.45f;
+        lastRingTime = Time::getMillisecondCounterHiRes() * 0.001;
+        if (ring) rings.push_back ({ W * 0.5f, H * 0.52f, Rb, 45.0f, 1.1f, 0.0f });
+        else      rings.push_back ({ W * (0.12f + 0.76f * rng.nextFloat()), H * (0.9f + 0.1f * rng.nextFloat()), 6.0f, 90.0f, 1.1f, 0.0f });
+        if (rings.size() > 24) rings.erase (rings.begin());
+    }
+    WTSynthProcessor& proc; const Assets& assets;
+    std::vector<Ring> rings; long long lastBeat = -1; double lastTime = 0.0, lastRingTime = 0.0; Random rng;
+};
+
+struct MelodyPage final : Component
+{
+    MelodyPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
+    {
+        auto& s = p.apvts;
+        auto prm = [&] (const char* id) -> RangedAudioParameter& { return *s.getParameter (id); };
+        auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
+        plot = std::make_unique<MelodyPlot> (p, as); put (plot.get(), { 40, 54, 880, 238 });
+        playBtn = std::make_unique<PlayButton> (prm ("gen_on"), as); put (playBtn.get(), { 40, 304, 150, 56 });
+        profile = std::make_unique<ProfileButton> (prm ("gen_profile"), as); put (profile.get(), { 206, 312, 190, 40 });
+        dice = std::make_unique<DiceButton> ([this] { rollDice(); }); put (dice.get(), { 410, 308, 48, 48 });
+        seedA = std::make_unique<SeedBox> (prm ("gen_rs"), as, "Rhythmus"); put (seedA.get(), { 480, 312, 200, 40 });
+        seedB = std::make_unique<SeedBox> (prm ("gen_ts"), as, u8 ("T\xc3\xb6ne")); put (seedB.get(), { 696, 312, 200, 40 });
+        root = std::make_unique<ProfileButton> (prm ("gen_root"), as); put (root.get(), { 40, 394, 96, 38 });
+        scale = std::make_unique<ProfileButton> (prm ("gen_scale"), as); put (scale.get(), { 150, 394, 250, 38 });
+        source = std::make_unique<ProfileButton> (prm ("gen_source"), as); put (source.get(), { 420, 394, 150, 38 });
+        reading = std::make_unique<ProfileButton> (prm ("gen_reading"), as); put (reading.get(), { 584, 394, 120, 38 });
+        offset = std::make_unique<PebbleSlider> (prm ("gen_offset"), as, false); put (offset.get(), { 720, 399, 190, 28 });
+        len = std::make_unique<PebbleSlider> (prm ("gen_len"), as, false); put (len.get(), { 40, 470, 250, 28 });
+        build = std::make_unique<PebbleSlider> (prm ("gen_build"), as, false); put (build.get(), { 330, 470, 280, 28 });
+        autoBud = std::make_unique<BudToggle> (prm ("gen_auto"), as); put (autoBud.get(), { 640, 458, 52, 52 });
+        viewBtn = std::make_unique<PencilButton> (as, [this] { return u8 (proc.uiView.load() != 0 ? "Als Band zeigen" : "Als Ring zeigen"); },
+                                               [this] { proc.uiView.store (1 - proc.uiView.load()); });
+        put (viewBtn.get(), { 790, 462, 120, 40 });
+        back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, std::move (toSynth), kPaper);
+        put (back.get(), { 40, 552, 120, 40 });
+        setInterceptsMouseClicks (false, true);
+    }
+    void rollDice()
+    {
+        auto& s = proc.apvts;
+        if (proc.currentGenSettings().source > 0) setIntParam (*s.getParameter ("gen_offset"), (float) rng.nextInt (300));     // number mode: another stretch of the number
+        else { setIntParam (*s.getParameter ("gen_rs"), (float) (1 + rng.nextInt (9999))); setIntParam (*s.getParameter ("gen_ts"), (float) (1 + rng.nextInt (9999))); }
+    }
+    void tick()
+    {
+        const auto gs = proc.currentGenSettings();
+        if (! shownOnce || ! (gs == lastShown)) { shownOnce = true; lastShown = gs; number = String (wts::generatorNumber (gs)); }
+        repaint();
+    }
+    void paint (Graphics& g) override
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
+        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false); };
+        text ("Melodie", { 36, 4, 300, 50 }, 46.0f, kPaper);
+        text (u8 ("Eine Formel macht die Melodie. Start spielt auch ohne FL-Play (Host-Tempo) und l\xc3\xa4uft mit, wenn FL spielt."), { 300, 14, 620, 26 }, 16.0f, kPaper, Justification::centredRight);
+        const auto lab = [&] (const char* t, int x, int y, int w) { text (u8 (t), { x, y, w, 20 }, 15.0f, kInk); };
+        lab ("Profil", 206, 292, 190); lab ("Tonart", 40, 374, 96); lab ("Skala", 150, 374, 250); lab ("Zahlenquelle", 420, 374, 150); lab ("Lesart", 584, 374, 120);
+        const auto gs = proc.currentGenSettings();
+        const bool num = gs.source > 0;
+        text (u8 ("Ab Stelle ") + String (gs.offset), { 720, 372, 190, 22 }, 15.0f, num ? kInk : kInk.withAlpha (0.4f));
+        text (u8 ("L\xc3\xa4nge: ") + (gs.hold <= 0.0f ? String (u8 ("Profil")) : String (roundToInt (gs.hold * 100.0f)) + " %"), { 40, 446, 250, 22 }, 17.0f, kInk);
+        const float b = proc.uiBuild.load();
+        text (String (u8 ("Aufbau: ")) + (b >= 0.98f ? "Drop" : b < 0.08f ? "Intro" : String (roundToInt (b * 100.0f)) + " %"), { 330, 446, 280, 22 }, 17.0f, kInk);
+        text (u8 ("von selbst"), { 696, 470, 90, 22 }, 16.0f, kInk);
+        const auto& pat = proc.displayPatternRef();
+        if (pat.valid)
+        {
+            static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" };
+            text (String (u8 ("Gespielt: ")) + nn[pat.root % 12] + " " + String::fromUTF8 (wts::scaleName (pat.scaleIdx)) + ", " + String (pat.len) + " Schritte, " + String (pat.bars) + " Takte", { 40, 512, 560, 22 }, 16.0f, kInk);
+        }
+        if (num && number.isNotEmpty())
+        {
+            text (u8 ("Die Melodie-Zahl (") + String (gs.reading == 1 ? "Basis 16" : "Basis 32") + "):", { 40, 528, 300, 20 }, 15.0f, kInk);
+            g.setFont (handFont (assets, 14.0f)); g.setColour (kInk.withAlpha (0.85f));
+            g.drawFittedText (number, Rectangle<int> (200, 530, 720, 60), Justification::topLeft, 3, 1.0f);
+        }
+    }
+    WTSynthProcessor& proc; const Assets& assets;
+    std::unique_ptr<MelodyPlot> plot; std::unique_ptr<PlayButton> playBtn; std::unique_ptr<ProfileButton> profile, root, scale, source, reading;
+    std::unique_ptr<DiceButton> dice; std::unique_ptr<SeedBox> seedA, seedB; std::unique_ptr<PebbleSlider> offset, len, build; std::unique_ptr<BudToggle> autoBud;
+    std::unique_ptr<PencilButton> viewBtn, back;
+    wts::GenSettings lastShown; String number; Random rng; bool shownOnce = false;
+};
+
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component
 {
@@ -378,11 +647,8 @@ struct WTSynthEditor::Content final : Component
             }
         // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
         {
-            auto* on = buds.add (new BudToggle (prm ("gen_on"), assets)); addAndMakeVisible (on); on->setBounds (40, 546, 52, 52);
-            auto* pr = profileButtons.add (new ProfileButton (prm ("gen_profile"), assets)); addAndMakeVisible (pr); pr->setBounds (200, 552, 190, 38);
-            auto* dice = new DiceButton (prm ("gen_rs"), prm ("gen_ts")); dices.add (dice); addAndMakeVisible (dice); dice->setBounds (404, 550, 44, 44);
-            auto* bu = sliders.add (new PebbleSlider (prm ("gen_build"), assets, false)); addAndMakeVisible (bu); bu->setBounds (590, 558, 120, 24);
-            labels.push_back ({ "gen_build", "", { 590, 558, 120, 24 } });
+            toMelody = std::make_unique<PencilButton> (assets, [] { return u8 ("Melodie \xe2\x86\x92"); }, [this] { setPage (1); }, kPaper);
+            addAndMakeVisible (*toMelody); toMelody->setBounds (40, 552, 140, 40);
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
@@ -416,11 +682,29 @@ struct WTSynthEditor::Content final : Component
         about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 70, 840, 400);
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
+        melody = std::make_unique<MelodyPage> (p, assets, [this] { setPage (0); });
+        addChildComponent (*melody); melody->setBounds (0, 0, kLogicalW, kLogicalH);
         setInterceptsMouseClicks (false, true);
+        setPage (p.uiPage.load());
+    }
+
+    void setPage (int pg)
+    {
+        page = pg; proc.uiPage.store (pg);
+        for (auto* c : getChildren())
+            if (c != melody.get() && c != toMelody.get() && c != about.get()) c->setVisible (pg == 0);
+        toMelody->setVisible (pg == 0); melody->setVisible (pg == 1);
+        if (pg == 1) about->setVisible (false);
+        repaint();
+    }
+    void refresh()
+    {
+        if (page == 1) melody->tick(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
     }
 
     void tick()
     {
+        if (page == 1) return;
         for (auto* d : displays)
         {
             const float sig = d->signature();
@@ -430,6 +714,7 @@ struct WTSynthEditor::Content final : Component
 
     void paint (Graphics& g) override
     {
+        if (page == 1) return;                       // the melody page paints itself
         g.setFont (handFont (assets, 46.0f));
         g.setColour (kPaper);
         g.drawText ("WT Synth", 36, 4, 300, 50, Justification::centredLeft);
@@ -447,9 +732,6 @@ struct WTSynthEditor::Content final : Component
         text ("Unisono", { 530, 4, 56, 20 }, 15.0f, kPaper); text ("Verstimmung", { 580, 4, 80, 20 }, 15.0f, kPaper);
         text ("Breite", { 662, 4, 72, 20 }, 15.0f, kPaper); text ("Pitch-Drop", { 740, 4, 72, 20 }, 15.0f, kPaper); text ("Drop-Zeit", { 818, 4, 72, 20 }, 15.0f, kPaper);
         text ("Ton vor Verzerrung", { 150, 4, 150, 20 }, 15.0f, kPaper);
-        text ("Melodie", { 98, 556, 96, 30 }, 22.0f, kInk, Justification::centredLeft);
-        text ("Aufbau", { 470, 556, 110, 30 }, 22.0f, kInk, Justification::centredRight);
-        text (String (roundToInt (proc.apvts.getRawParameterValue ("gen_build")->load() * 100.0f)) + " %", { 714, 556, 56, 30 }, 18.0f, kInk, Justification::centredLeft);
         text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
         text ("Welle", { 40, 146, 280, 24 }, 20.0f, kPaper);
         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
@@ -503,6 +785,7 @@ struct WTSynthEditor::Content final : Component
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<PencilButton> toMelody; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor
@@ -543,5 +826,5 @@ void WTSynthEditor::paint (juce::Graphics& g)
 void WTSynthEditor::timerCallback()
 {
     content->tick();
-    content->repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+    content->refresh();
 }

@@ -8,15 +8,35 @@ namespace wts
 int numProfiles() { return (int) mel::profiles().size(); }
 const char* profileName (int i) { return mel::profiles()[(size_t) std::clamp (i, 0, numProfiles() - 1)].name.c_str(); }
 
-GenPattern makePattern (int profileIndex, int rs, int ts)
+int numScales() { return (int) mel::scales().size(); }
+const char* scaleName (int i) { return mel::scales()[(size_t) std::clamp (i, 0, numScales() - 1)].name.c_str(); }
+
+static const char* const kSourceIds[] = { "", "pi", "e", "w2", "fib", "prim" };
+
+GenPattern makePattern (const GenSettings& gs)
 {
-    const auto& P = mel::profiles()[(size_t) std::clamp (profileIndex, 0, numProfiles() - 1)];
-    const auto setup = mel::pickSetup (P.id, (int64_t) rs);
-    const auto p = mel::derive (P.id, (int64_t) rs, (int64_t) ts, setup.scale);
-    const int base = mel::baseOf (setup.root);
-    const auto pat = mel::build (p, base);
+    const int pi = std::clamp (gs.profile, 0, numProfiles() - 1);
+    const auto& P = mel::profiles()[(size_t) pi];
+    const auto setup = mel::pickSetup (P.id, (int64_t) gs.rs * 7 + (int64_t) gs.ts);     // as the browser tool: seed = rs*7 + ts
+    const int root = gs.root >= 0 ? gs.root % 12 : setup.root;
+    int scaleIdx = -1;
+    if (gs.scale >= 0 && gs.scale < numScales()) scaleIdx = gs.scale;
+    else for (int i = 0; i < numScales(); ++i) if (mel::scales()[(size_t) i].name == setup.scale) { scaleIdx = i; break; }
+    if (scaleIdx < 0) scaleIdx = 0;
+    const auto p = mel::derive (P.id, (int64_t) gs.rs, (int64_t) gs.ts, mel::scales()[(size_t) scaleIdx].name);
+    const int base = mel::baseOf (root);
+    auto pat = mel::build (p, base);
+    const int src = std::clamp (gs.source, 0, 5);
+    if (src > 0)
+    {
+        const std::string id = kSourceIds[src];
+        if (gs.reading == 1) pat = mel::fromSteps (p, pat, mel::stepsFromSource (p, pat, id, gs.offset), base);
+        else                 pat = mel::fromNumber (p, pat, mel::numberFromSource (p, pat, id, gs.offset), base);
+    }
+    const double hold = gs.hold > 0.0f ? (double) gs.hold : P.hold;
 
     GenPattern g;
+    g.root = root; g.scaleIdx = scaleIdx;
     g.len = std::min ((int) pat.size(), GenPattern::kMaxLen);
     g.bars = std::min (p.bars, GenPattern::kMaxBars);
     g.swingPct = mel::effSwing ((double) setup.swing, (double) setup.bpm); g.bpmHint = (double) setup.bpm;
@@ -26,12 +46,34 @@ GenPattern makePattern (int profileIndex, int rs, int ts)
     for (int s = 0; s < g.len; ++s)
     {
         auto& d = g.steps[s]; const auto& e = pat[(size_t) s];
-        d.on = e.on; d.acc = e.acc; d.slide = e.slide; d.pitch = e.pitch; d.gap = e.gap; d.on = e.on;
-        d.lenSteps = mel::noteSteps (e, p.gate, P.hold);
+        d.on = e.on; d.acc = e.acc; d.slide = e.slide; d.pitch = e.pitch; d.gap = e.gap;
+        d.lenSteps = mel::noteSteps (e, p.gate, hold);
         if (mel::stabPitches (p, base, s, st)) { d.stabN = (int) std::min<size_t> (4, st.size()); for (int i = 0; i < d.stabN; ++i) d.stab[i] = st[(size_t) i]; }
     }
     g.valid = true;
     return g;
+}
+
+GenPattern makePattern (int profileIndex, int rs, int ts) { GenSettings gs; gs.profile = profileIndex; gs.rs = rs; gs.ts = ts; return makePattern (gs); }
+
+std::string generatorNumber (const GenSettings& gs)
+{
+    const int src = std::clamp (gs.source, 0, 5);
+    if (src == 0) return {};
+    const auto& P = mel::profiles()[(size_t) std::clamp (gs.profile, 0, numProfiles() - 1)];
+    const auto setup = mel::pickSetup (P.id, (int64_t) gs.rs * 7 + (int64_t) gs.ts);
+    const int root = gs.root >= 0 ? gs.root % 12 : setup.root;
+    std::string scl = setup.scale;
+    if (gs.scale >= 0 && gs.scale < numScales()) scl = mel::scales()[(size_t) gs.scale].name;
+    const auto p = mel::derive (P.id, (int64_t) gs.rs, (int64_t) gs.ts, scl);
+    const auto pat = mel::build (p, mel::baseOf (root));
+    return (gs.reading == 1 ? mel::stepsFromSource (p, pat, kSourceIds[src], gs.offset) : mel::numberFromSource (p, pat, kSourceIds[src], gs.offset)).toString();
+}
+
+float Sequencer::autoBuildAt (double ppq, int len) noexcept
+{
+    const double cyc = (double) std::max (1, len) * 6.0, pos = std::fmod (std::max (0.0, ppq) * 4.0, cyc);
+    return (float) std::min (1.0, pos / ((double) std::max (1, len) * 4.0));
 }
 
 void Sequencer::addPending (Pending* pend, int& np, long long smp, int order, int status, int d1, int d2) noexcept
@@ -50,10 +92,9 @@ static long long toSample (double q, double spq) noexcept { return (long long) s
 
 // Collect events of `pat` whose absolute sample lies in [s0, s1). Everything is decided in the integer sample domain, so
 // the result cannot depend on how the host splits the stream into blocks.
-void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double spq, float buildup, Pending* pend, int& np) noexcept
+void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double spq, float buildup, bool autoBuild, Pending* pend, int& np) noexcept
 {
     const double loopQ = pat.len * 0.25, sw = std::max (50.0, std::min (pat.swingPct, 75.0)) / 100.0;
-    const bool bassOn = buildup >= 0.38f, melOn = buildup >= 0.55f, stabOn = buildup >= 0.75f;
     const double qa = (double) (s0 - 2) / spq, qb = (double) (s1 + 2) / spq;
     const long k0 = (long) std::floor (qa / loopQ), k1 = (long) std::floor (qb / loopQ);
     auto addNote = [&] (long long S, double lenQ, int note, int vel)
@@ -70,6 +111,8 @@ void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double 
             const double pos = (s & 1) ? ((double) (s - 1) * 0.25 + 0.5 * sw) : (double) s * 0.25;
             const long long S = toSample (lq + pos, spq);
             if (S < s0 || S >= s1) continue;
+            const float bu = autoBuild ? autoBuildAt (lq + pos, pat.len) : buildup;           // decided per step from its absolute position
+            const bool bassOn = bu >= 0.38f, melOn = bu >= 0.55f, stabOn = bu >= 0.75f;
             if (melOn && e.on)
             {
                 addPending (pend, np, S, 1, 0xB0, 74, e.acc ? 127 : 0);                         // accent (brightness) before the note
@@ -91,7 +134,7 @@ void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double 
 }
 
 int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sr,
-                        int n, float buildup, SeqEvent* out, int maxOut) noexcept
+                        int n, float buildup, SeqEvent* out, int maxOut, bool autoBuild) noexcept
 {
     Pending pend[kMaxPending]; int np = 0;
     const double spq = sr * 60.0 / std::max (1.0, bpm);
@@ -115,9 +158,9 @@ int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool ha
             {
                 const double loopQ = cur->len * 0.25;
                 const long long b = toSample ((std::floor ((double) s0 / spq / loopQ - 1.0e-9) + 1.0) * loopQ, spq);
-                if (b < s1) { if (b > a) { scan (*cur, a, b, spq, buildup, pend, np); a = b; } cur = ex.acquire(); }
+                if (b < s1) { if (b > a) { scan (*cur, a, b, spq, buildup, autoBuild, pend, np); a = b; } cur = ex.acquire(); }
             }
-            scan (*cur, a, s1, spq, buildup, pend, np);
+            scan (*cur, a, s1, spq, buildup, autoBuild, pend, np);
         }
         for (int i = 0; i < nActive;)
         {

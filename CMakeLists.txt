@@ -49,6 +49,8 @@ juce_add_plugin(WTSynth
 juce_add_binary_data(WTSynthAssets SOURCES
     docs/ui-assets/bg@2x.jpg docs/ui-assets/grain@2x.png docs/ui-assets/knob@2x.png docs/ui-assets/pebble@2x.png
     docs/ui-assets/track_l@2x.png docs/ui-assets/track_s@2x.png docs/ui-assets/bud@2x.png docs/ui-assets/flower@2x.png
+    docs/melody-generator/ui-reference/art/bird0.png docs/melody-generator/ui-reference/art/bird1.png docs/melody-generator/ui-reference/art/bird2.png
+    docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
 set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
@@ -87,7 +89,7 @@ if(WTSYNTH_BUILD_TESTS)
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
-    target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
+    target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
     target_include_directories(WTSynthMelodyTests PRIVATE Source)
     target_compile_definitions(WTSynthMelodyTests PRIVATE
         WTSYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs/melody-generator" WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"

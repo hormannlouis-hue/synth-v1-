@@ -37,6 +37,16 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody (saved in the Extra tree)
+    std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
+    std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
+    std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
+    std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
+    wts::GenSettings currentGenSettings() const;   // from the parameters
+    const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
+    wts::GenSettings displaySettings() const noexcept { return genSettings; }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override { regenerateIfNeeded(); }
@@ -72,7 +82,11 @@ private:
     bool sequencerActive = false;
     std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
     std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
-    int genProf = -1, genRs = -1, genTs = -1;      // message thread only: what the published pattern was made from
+    wts::GenSettings genSettings; bool genValid = false;   // message thread only: what the published pattern was made from
+    wts::GenPattern displayPattern;                        // message thread only: copy for the editor
+    double ownPpq = 0.0;                                   // own clock (audio thread), quarter notes
+    std::atomic<float>* pGenRoot = nullptr; std::atomic<float>* pGenScale = nullptr; std::atomic<float>* pGenLen = nullptr; std::atomic<float>* pGenSource = nullptr;
+    std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)

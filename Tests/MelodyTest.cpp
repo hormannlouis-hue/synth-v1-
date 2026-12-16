@@ -1,6 +1,7 @@
 // Port check: C++ melody core against docs/melody-generator/golden_vectors.json (given) and
 // Tests/melody_extra_golden.json (generated from core.js by Tools/gen_melody_extra.js). Floats to 1e-9.
 #include "MelodyCore.h"
+#include "Sequencer.h"
 #include <juce_core/juce_core.h>
 #include <cmath>
 #include <cstdio>
@@ -123,6 +124,42 @@ int main()
     {
         const auto& c = g["cases"][i];
         runCase (c, "golden", false);
+    }
+    // The same vectors through the plugin path (wts::makePattern / generatorNumber with explicit key and scale), not through the core API.
+    {
+        const int before = checks; int plugCases = 0;
+        for (int i = 0; i < g["cases"].size(); ++i)
+        {
+            const auto& c = g["cases"][i];
+            wts::GenSettings gs; gs.profile = -1;
+            for (int k = 0; k < wts::numProfiles(); ++k) if (wts::mel::profiles()[(size_t) k].id == S (c["profile"])) gs.profile = k;
+            gs.rs = (int) c["rs"]; gs.ts = (int) c["ts"]; gs.root = (int) c["root"];
+            gs.scale = -1; for (int k = 0; k < wts::numScales(); ++k) if (std::string (wts::scaleName (k)) == S (c["scale"])) gs.scale = k;
+            const juce::String id = "plugin " + juce::String (S (c["profile"])) + " rs " + juce::String (gs.rs) + " ts " + juce::String (gs.ts);
+            check (gs.profile >= 0 && gs.scale >= 0, id + ": profile and scale found");
+            const auto pat = wts::makePattern (gs);
+            bool ok = pat.valid && pat.len == (int) c["len"];
+            for (int st = 0; ok && st < pat.len; ++st)
+            {
+                const auto& w = c["steps"][st]; const auto& e = pat.steps[st];
+                ok &= e.on == (bool) w["on"] && e.pitch == (int) w["pitch"] && e.acc == (bool) w["acc"] && e.slide == (bool) w["slide"] && e.gap == (int) w["gap"];
+            }
+            check (ok, id + ": plugin pattern steps equal the golden steps");
+            bool okb = true; for (int b = 0; b < pat.bars; ++b) okb &= pat.bass[b] == (int) c["bass"][b];
+            check (okb && pat.root == (int) c["root"], id + ": bass line and key");
+            if (auto* obj = c["sources"].getDynamicObject())
+                for (auto& prop : obj->getProperties())
+                {
+                    const juce::String key = prop.name.toString();
+                    const std::string sid = key.upToFirstOccurrenceOf ("@", false, false).toStdString();
+                    wts::GenSettings q = gs; q.offset = key.fromFirstOccurrenceOf ("@", false, false).getIntValue();
+                    q.source = sid == "pi" ? 1 : sid == "e" ? 2 : sid == "w2" ? 3 : sid == "fib" ? 4 : 5;
+                    q.reading = 0; check (wts::generatorNumber (q) == S (prop.value["ton"]), id + ": number " + key + " ton");
+                    q.reading = 1; check (wts::generatorNumber (q) == S (prop.value["schritt"]), id + ": number " + key + " schritt");
+                }
+            ++plugCases;
+        }
+        std::printf ("  plugin path: %d golden cases, %d checks\n", plugCases, checks - before);
     }
     std::printf ("  cases %d, checks so far %d, failures %d\n", g["cases"].size(), checks, failures);
     for (int i = 0; i < g["effSwing"].size(); ++i)
