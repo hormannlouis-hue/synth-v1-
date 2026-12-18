@@ -451,10 +451,16 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
     apvts.replaceState (tree);
+    // replaceState only notifies parameters whose *tree* value changed; a host-side value that rounds to the same stored value (e.g. a bool
+    // set to 0.47 stores 0) is not touched. Set every parameter explicitly from the saved tree (or its default if absent).
     for (auto* prm : getParameters())
-        if (auto* pid = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm))
-            if (! tree.getChildWithProperty ("id", pid->paramID).isValid())
-                pid->setValueNotifyingHost (pid->getDefaultValue());
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            const auto c = tree.getChildWithProperty ("id", rp->paramID);
+            const float target = c.isValid() ? rp->convertTo0to1 ((float) (double) c.getProperty ("value", (double) rp->convertFrom0to1 (rp->getDefaultValue())))
+                                             : rp->getDefaultValue();
+            if (rp->getValue() != target) rp->setValueNotifyingHost (target);
+        }
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store ((int) gen.getProperty ("page", 0) != 0 ? 1 : 0); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
 }

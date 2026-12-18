@@ -588,6 +588,16 @@ int main()
         check (p.apvts.getRawParameterValue ("xover_dry")->load() < 0.5f && p.apvts.getRawParameterValue ("dist_bias")->load() == 0.0f
                && p.apvts.getRawParameterValue ("echo_duck")->load() == 0.0f && p.apvts.getRawParameterValue ("limiter")->load() > 0.5f,
                "state saved at the defaults restores the defaults (parameters absent from the saved tree are reset, not left as they were)");
+        // pluginval fuzz: host-side normalised values that round to the stored value (bool at 0.47 stores 0) must still be reset (failed on CI Linux)
+        for (const char* id : { "fund_remove", "xover_dry", "limiter" })
+        {
+            auto* prm = p.apvts.getParameter (id);
+            const float orig = prm->getValue();
+            juce::MemoryBlock st; p.getStateInformation (st);
+            prm->setValueNotifyingHost (0.47f);
+            p.setStateInformation (st.getData(), (int) st.getSize());
+            check (prm->getValue() == orig, (juce::String ("state restore exact for ") + id).toRawUTF8());
+        }
     }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
