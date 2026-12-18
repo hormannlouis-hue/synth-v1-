@@ -1,0 +1,113 @@
+cmake_minimum_required(VERSION 3.22)
+project(WTSynth VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Static MSVC runtime: no vcruntime DLL dependency on the user's machine.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Copying into C:\Program Files\Common Files\VST3 needs an elevated shell,
+# so it is opt-in:  cmake -B build -DWTSYNTH_COPY_AFTER_BUILD=ON
+option(WTSYNTH_COPY_AFTER_BUILD "Copy VST3 to the system VST3 folder after build" OFF)
+option(WTSYNTH_BUILD_TESTS "Build offline DSP tests" ON)
+
+# JUCE is pinned to 9.0.7. Use a local checkout in external/JUCE if present (offline builds),
+# otherwise fetch exactly that tag.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLists.txt")
+    add_subdirectory(external/JUCE)
+else()
+    include(FetchContent)
+    FetchContent_Declare(JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 9.0.7
+        GIT_SHALLOW ON)
+    FetchContent_MakeAvailable(JUCE)
+endif()
+
+set(WTSYNTH_VST3_COPY_ARGS "")
+if(WIN32)
+    set(WTSYNTH_VST3_COPY_ARGS VST3_COPY_DIR "C:/Program Files/Common Files/VST3")
+endif()
+
+juce_add_plugin(WTSynth
+    COMPANY_NAME "WTSynthDev"
+    PLUGIN_MANUFACTURER_CODE WtSd
+    PLUGIN_CODE Wts1
+    PRODUCT_NAME "WT Synth"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    FORMATS VST3 Standalone
+    VST3_CATEGORIES Instrument Synth
+    COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
+    ${WTSYNTH_VST3_COPY_ARGS})
+
+# Embedded UI assets: @2x images from docs/ui-assets and the handwriting font (OFL, see Assets/fonts/OFL.txt).
+juce_add_binary_data(WTSynthAssets SOURCES
+    docs/ui-assets/bg@2x.jpg docs/ui-assets/grain@2x.png docs/ui-assets/knob@2x.png docs/ui-assets/pebble@2x.png
+    docs/ui-assets/track_l@2x.png docs/ui-assets/track_s@2x.png docs/ui-assets/bud@2x.png docs/ui-assets/flower@2x.png
+    docs/melody-generator/ui-reference/art/bird0.png docs/melody-generator/ui-reference/art/bird1.png docs/melody-generator/ui-reference/art/bird2.png
+    docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
+    Assets/fonts/PatrickHand-Regular.ttf)
+
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp)
+# JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
+set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
+
+target_sources(WTSynth PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    ${WTSYNTH_DSP_SOURCES})
+target_include_directories(WTSynth PRIVATE Source)
+target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
+
+target_link_libraries(WTSynth
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        juce::juce_dsp
+        WTSynthAssets
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+if(WTSYNTH_BUILD_TESTS)
+    juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
+    target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
+    target_include_directories(WTSynthTests PRIVATE Source)
+    target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
+    target_link_libraries(WTSynthTests PRIVATE
+        juce::juce_audio_basics juce::juce_core juce::juce_dsp
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
+    target_include_directories(WTSynthHostTests PRIVATE Source)
+    target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+    # Messbank (Sound-Plan Paket 0): offline render + metrics, a tool (no pass/fail), not part of ctest.
+    add_executable(WTSynthMeasure Tests/MeasureBench.cpp)
+    target_include_directories(WTSynthMeasure PRIVATE Source)
+    target_link_libraries(WTSynthMeasure PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
+    # Wavetable generator command line (writes the 30 tables as WAV for inspection; plain C++, no JUCE).
+    add_executable(WTSynthWtGen Tools/WtGenCli.cpp Source/WtGen.cpp)
+    target_include_directories(WTSynthWtGen PRIVATE Source)
+    # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
+    juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
+    target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp)
+    target_include_directories(WTSynthMelodyTests PRIVATE Source)
+    target_compile_definitions(WTSynthMelodyTests PRIVATE
+        WTSYNTH_DOCS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/docs/melody-generator" WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests"
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(WTSynthMelodyTests PRIVATE juce::juce_core juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    # Sequencer: events in host tempo, identical for every block size (fake playhead), notes always released.
+    add_executable(WTSynthSeqTests Tests/SequencerTest.cpp Source/Sequencer.cpp Source/MelodyCore.cpp Source/MelodyData.cpp)
+    target_include_directories(WTSynthSeqTests PRIVATE Source)
+    enable_testing()
+    add_test(NAME sequencer COMMAND WTSynthSeqTests)
+    add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
+    add_test(NAME host_contract COMMAND WTSynthHostTests)
+    add_test(NAME offline_render COMMAND WTSynthTests)
+endif()

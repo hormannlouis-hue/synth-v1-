@@ -1,0 +1,56 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (MSVC, Release)
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: VST3 bundle contains moduleinfo.json
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3" -Recurse -Filter moduleinfo.json
+          if (-not $f) { Write-Error "moduleinfo.json missing in the .vst3 bundle"; exit 1 }
+          $f | ForEach-Object { $_.FullName }
+      - name: DSP tests (block-size invariance, aliasing, filter, voices)
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: pluginval (strictness 10)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
+          # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
+          $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
+          $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
+                 -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
+                 -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
+          Get-Content pv_out.txt, pv_err.txt
+          Write-Host "pluginval exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          # Guard against truncated output: the run must have reached the end.
+          if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
+          if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WT-Synth-VST3-windows
+          # parent folder, so the zip contains the "WT Synth.vst3" bundle folder itself
+          path: build/WTSynth_artefacts/Release/VST3
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+      - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
+      - run: ctest --test-dir build --output-on-failure
+      - run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pv.zip && chmod +x pluginval
+          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"

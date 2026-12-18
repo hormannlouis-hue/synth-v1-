@@ -1,0 +1,898 @@
+// Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
+#include "PluginProcessor.h"
+#include "WtGen.h"
+#include "Presets.h"
+#include "FactoryPresets.h"
+#include "Dice.h"
+#include "PluginEditor.h"
+#include <set>
+#include <cstdlib>
+#include <cstdio>
+#include <vector>
+
+static int failures = 0;
+static void check (bool ok, const char* what)
+{
+    std::printf ("  [%s] %s\n", ok ? "ok" : "FAIL", what);
+    if (! ok) ++failures;
+}
+
+static void setParam (WTSynthProcessor& p, const char* id, float plain)
+{
+    auto* prm = p.apvts.getParameter (id);
+    prm->setValueNotifyingHost (prm->convertTo0to1 (plain));
+}
+
+static void process (WTSynthProcessor& p, juce::AudioBuffer<float>& b, juce::MidiBuffer& m) { p.processBlock (b, m); }
+
+struct FakeHead : juce::AudioPlayHead
+{
+    double ppq = 0.0, bpm = 128.0; bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i; i.setBpm (bpm); i.setPpqPosition (ppq); i.setIsPlaying (playing); return i;
+    }
+};
+
+// Renders `total` samples with the melody generator in blocks of `blk`; returns the audio of channel 0.
+static std::vector<float> renderGen (int blk, int total, bool genOn)
+{
+    const double sr2 = 48000.0;
+    WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 4096); p.prepareToPlay (sr2, 4096);
+    setParam (p, "gen_on", genOn ? 1.0f : 0.0f); setParam (p, "gen_build", 1.0f);
+    FakeHead head; p.setPlayHead (&head);
+    std::vector<float> out; juce::AudioBuffer<float> b (2, 4096); juce::MidiBuffer m;
+    for (int pos = 0; pos < total; pos += blk)
+    {
+        const int n = std::min (blk, total - pos);
+        head.ppq = (double) pos / (sr2 * 60.0 / head.bpm);
+        juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); m.clear();
+        p.processBlock (view, m);
+        out.insert (out.end(), view.getReadPointer (0), view.getReadPointer (0) + n);
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+
+
+// ---- Round 2 helpers: render through the real processor, both channels ----
+struct Stereo { std::vector<float> l, r; };
+static Stereo renderNote (WTSynthProcessor& p, int note, int vel, double holdSec, double totalSec, int blk, double bpm = 140.0)
+{
+    const double sr2 = 48000.0;
+    FakeHead head; head.bpm = bpm; head.playing = false; p.setPlayHead (&head);
+    Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m;
+    const int total = (int) (totalSec * sr2), hold = (int) (holdSec * sr2);
+    for (int pos = 0; pos < total; pos += blk)
+    {
+        m.clear();
+        if (pos == 0) { const juce::uint8 on[3] = { 0x90, (juce::uint8) note, (juce::uint8) vel }; m.addEvent (on, 3, 0); }
+        if (hold >= pos && hold < pos + blk) { const juce::uint8 off[3] = { 0x80, (juce::uint8) note, 0 }; m.addEvent (off, 3, hold - pos); }
+        p.processBlock (b, m);
+        o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + blk);
+        o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + blk);
+    }
+    p.setPlayHead (nullptr); o.l.resize ((size_t) total); o.r.resize ((size_t) total); return o;
+}
+static double rmsOf (const std::vector<float>& x, int a, int b) { double s = 0; for (int i = a; i < b; ++i) s += (double) x[(size_t) i] * x[(size_t) i]; return std::sqrt (s / std::max (1, b - a)); }
+// power spectrum (Hann, 2^15) of x[from..from+32768), bins of 48000/32768 Hz
+static std::vector<double> powSpec (const std::vector<float>& x, int from)
+{
+    const int N = 32768; std::vector<float> d ((size_t) N * 2, 0.0f);
+    for (int i = 0; i < N; ++i) d[(size_t) i] = x[(size_t) (from + i)] * (0.5f - 0.5f * std::cos (6.2831853f * i / N));
+    juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (d.data());
+    std::vector<double> pw ((size_t) N / 2); for (int i = 0; i < N / 2; ++i) pw[(size_t) i] = (double) d[(size_t) i] * d[(size_t) i]; return pw;
+}
+static double bandPow (const std::vector<double>& pw, double f0, double f1)
+{ double s = 0; for (size_t i = 0; i < pw.size(); ++i) { const double f = (double) i * 48000.0 / 32768.0; if (f >= f0 && f < f1) s += pw[i]; } return s; }
+static double toDb (double v) { return 10.0 * std::log10 (v + 1e-30); }
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const double sr = 44100.0;
+
+    std::puts ("host contract");
+    {
+        WTSynthProcessor p;
+        check (p.getTailLengthSeconds() > 0.0, "getTailLengthSeconds() > 0 (FL Smart Disable / export tail)");
+        char m[96]; std::snprintf (m, sizeof m, "tail covers amp release (tail %.2f s, release default 0.2 s)", p.getTailLengthSeconds());
+        check (p.getTailLengthSeconds() >= 0.2 * 1.6, m);
+    }
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 120 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        float pk = 0; for (int i = 0; i < 512; ++i) pk = juce::jmax (pk, std::abs (b.getSample (0, i)));
+        m.clear(); process (p, b, m);
+        p.reset();                                    // FL: "reset plugins on transport"
+        m.clear(); process (p, b, m);
+        float after = 0; for (int i = 0; i < 512; ++i) after = juce::jmax (after, std::abs (b.getSample (0, i)));
+        char s[96]; std::snprintf (s, sizeof s, "reset() silences sounding voices (peak before %.3f, after %.6f)", pk, after);
+        check (pk > 0.001f && after == 0.0f, s);
+    }
+    {
+        WTSynthProcessor p; setParam (p, "master", -48.0f);
+        p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 127 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        float pk = 0; for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) pk = juce::jmax (pk, std::abs (b.getSample (c, i)));
+        char s[96]; std::snprintf (s, sizeof s, "master -48 dB is exactly 0.0f from sample 0 (peak %.6g)", pk);
+        check (pk == 0.0f, s);
+    }
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+        const juce::uint8 on[3] = { 0x90, 69, 100 }; m.addEvent (on, 3, 0);
+        process (p, b, m);
+        juce::AudioBuffer<float> zero (2, 0); juce::MidiBuffer off;
+        const juce::uint8 no[3] = { 0x80, 69, 0 }; off.addEvent (no, 3, 0);
+        process (p, zero, off);                        // 0-sample block carrying the note-off
+        float last = 0;
+        for (int blk = 0; blk < 200; ++blk) { juce::MidiBuffer e; process (p, b, e); }
+        for (int i = 0; i < 512; ++i) last = juce::jmax (last, std::abs (b.getSample (0, i)));
+        char s[96]; std::snprintf (s, sizeof s, "processBlock(0 samples) still handles note-off (level after 2.3 s: %.4f)", last);
+        check (last < 1.0e-4f, s);
+    }
+    {
+        // choice parameter: is the raw value ever non-integral (truncation hazard)?
+        WTSynthProcessor p; bool integral = true;
+        auto* raw = p.apvts.getRawParameterValue ("filter_mode");
+        auto* prm = p.apvts.getParameter ("filter_mode");
+        for (int i = 0; i <= 1000; ++i)
+        {
+            prm->setValueNotifyingHost ((float) i / 1000.0f);
+            const float v = raw->load(); integral &= (v == std::floor (v));
+        }
+        check (integral, "filter_mode raw value is always integral over 1001 automation values (cast is safe)");
+    }
+    {
+        // Own GUI (pencil style): a single editor, logical size 960x600, renders non-trivially at several scales.
+        WTSynthProcessor p;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        const bool own = dynamic_cast<WTSynthEditor*> (ed.get()) != nullptr;
+        int nested = 0;
+        for (auto* c : ed->getChildren()) if (dynamic_cast<juce::AudioProcessorEditor*> (c) != nullptr) ++nested;
+        char s[128]; std::snprintf (s, sizeof s, "editor is a single WTSynthEditor %dx%d (own=%d, nested editors=%d)", ed->getWidth(), ed->getHeight(), own ? 1 : 0, nested);
+        check (own && nested == 0 && ed->getWidth() == 960 && ed->getHeight() == 600, s);
+
+        const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
+        bool allOk = true;
+        for (int w : { 960, 640, 1920 })
+        {
+            ed->setSize (w, w * 5 / 8);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            int colours = 0; std::set<juce::uint32> seen;
+            for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) seen.insert (img.getPixelAt (x, y).getARGB() >> 3);
+            colours = (int) seen.size();
+            allOk &= img.getWidth() == w && colours > 200;
+            if (dir != nullptr)
+            {
+                juce::File f (juce::String (dir) + "/editor_" + juce::String (w) + ".png");
+                f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+        check (allOk, "editor renders at 640/960/1920 px width (not blank: > 200 distinct colours)");
+    }
+
+    std::puts ("melody page (whole editor surface)");
+    {
+        const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
+        bool allOk = true; char msg[200];
+        for (int view = 0; view < 2; ++view)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+            setParam (p, "gen_on", 1.0f); setParam (p, "gen_build", 1.0f); setParam (p, "gen_source", 1.0f);   // pi
+            { juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int k = 0; k < 300; ++k) p.processBlock (b, m); }       // own clock runs (no host transport)
+            p.uiPage.store (1); p.uiView.store (view);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            if (auto* we = dynamic_cast<WTSynthEditor*> (ed.get())) we->updateNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            std::set<juce::uint32> seen;
+            for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) seen.insert (img.getPixelAt (x, y).getARGB() >> 3);
+            allOk &= seen.size() > 200;
+            std::snprintf (msg, sizeof msg, "melody page %s view: renders (%d colours), generator running on its own clock: %d", view ? "ring" : "band", (int) seen.size(), p.uiRunning.load() ? 1 : 0);
+            check (seen.size() > 200 && p.uiRunning.load(), msg);
+            if (dir != nullptr)
+            {
+                juce::File f (juce::String (dir) + (view ? "/melody_ring.png" : "/melody_band.png"));
+                f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+    }
+    std::puts ("start presets as host programs");
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 96 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..96 in total), all with names");
+        bool ok = true;
+        for (int i = 0; i < p.getNumPrograms(); ++i)
+        {
+            p.setCurrentProgram (i);
+            ok &= p.getCurrentProgram() == i;
+            if (i < 3)
+            {
+                ok &= std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - wts::kPresets[i].cutoff) < 0.5f;
+                ok &= std::abs (p.apvts.getRawParameterValue ("drive")->load() - wts::kPresets[i].drive) < 1e-3f;
+                ok &= std::abs (p.apvts.getRawParameterValue ("amp_d")->load() - wts::kPresets[i].amp[1]) < 1e-2f;
+            }
+            p.syncWavetable();
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            const juce::uint8 on[3] = { 0x90, 36, 110 }; m.addEvent (on, 3, 0);
+            float pk = 0; double ss = 0; int cnt = 0;
+            for (int k = 0; k < 40; ++k) { p.processBlock (b, m); m.clear(); for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) { const float v = b.getSample (c, n); ok &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v)); if (k >= 4) { ss += (double) v * v; ++cnt; } } }
+            ok &= pk > 0.001f && pk <= 1.0f;
+            if (i < 3) std::printf ("  level preset %d (note 36, 0.05-0.46 s): rms %.4f (%.1f dBFS), peak %.3f\n", i, std::sqrt (ss / cnt), 20.0 * std::log10 (std::sqrt (ss / cnt) + 1e-12), pk);
+            const juce::uint8 off[3] = { 0x80, 36, 0 }; m.addEvent (off, 3, 0); p.processBlock (b, m); p.reset();
+        }
+        check (ok, "each program applies its values and renders finite audio in [-1,1]");
+    }
+
+    std::puts ("melody generator in the processor");
+    {
+        const int total = 48000 * 6;
+        auto off = renderGen (512, total, false), a = renderGen (512, total, true), b = renderGen (64, total, true), c = renderGen (1000, total, true);
+        float pk = 0.0f; for (float v : off) pk = std::max (pk, std::abs (v));
+        check (pk == 0.0f, "generator off: silence without MIDI (as before)");
+        pk = 0.0f; for (float v : a) pk = std::max (pk, std::abs (v));
+        check (pk > 0.01f && pk <= 1.0f, "generator on + transport running: sound, peak <= 1");
+        check (a == b && a == c, "generator output bit-identical for block sizes 512 / 64 / 1000");
+    }
+    std::puts ("generator: own clock without host transport, follow the host, view state in the preset");
+    {
+        const double sr2 = 48000.0; const int total = 48000 * 6;
+        auto renderOwn = [&] (int blk, bool withHead, bool playing)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 4096); p.prepareToPlay (sr2, 4096);
+            setParam (p, "gen_on", 1.0f); setParam (p, "gen_build", 1.0f);
+            FakeHead head; head.bpm = 120.0; head.playing = playing; if (withHead) p.setPlayHead (&head);
+            std::vector<float> out; juce::AudioBuffer<float> b (2, 4096); juce::MidiBuffer m;
+            for (int pos = 0; pos < total; pos += blk)
+            {
+                const int n = std::min (blk, total - pos); juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); m.clear();
+                if (withHead && playing) head.ppq = (double) pos / (sr2 * 60.0 / head.bpm);
+                p.processBlock (view, m); out.insert (out.end(), view.getReadPointer (0), view.getReadPointer (0) + n);
+            }
+            p.setPlayHead (nullptr); return out;
+        };
+        auto peak = [] (const std::vector<float>& v) { float q = 0; for (float x : v) q = std::max (q, std::abs (x)); return q; };
+        const auto noHead = renderOwn (512, false, false), stopped = renderOwn (512, true, false), nh2 = renderOwn (64, false, false), nh3 = renderOwn (1000, false, false), host = renderOwn (512, true, true);
+        char m[200]; std::snprintf (m, sizeof m, "generator on, no transport: plays on its own clock (peak %.3f)", peak (noHead));
+        check (peak (noHead) > 0.01f && peak (noHead) <= 1.0f, m);
+        check (noHead == nh2 && noHead == nh3, "own clock: output bit-identical for block sizes 512 / 64 / 1000");
+        check (stopped == noHead, "host present but stopped: same as no host (own clock at the host tempo)");
+        check (peak (host) > 0.01f, "host playing: generator plays along (synchronised to the host position)");
+        {   // follow the host: when the host starts playing at a bar line, the own clock jumps to the host position
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); setParam (p, "gen_on", 1.0f);
+            FakeHead head; p.setPlayHead (&head); head.playing = false; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mm;
+            for (int k = 0; k < 60; ++k) p.processBlock (b, mm);
+            const double before = p.uiPpq.load(); head.playing = true; head.ppq = 64.0; p.processBlock (b, mm); const double after = p.uiPpq.load();
+            p.setPlayHead (nullptr);
+            std::snprintf (m, sizeof m, "own clock at %.2f beats, host starts at beat 64 -> generator position %.2f", before, after);
+            check (before > 1.0 && after > 64.0 && after < 65.0, m);
+        }
+        // preset state: page and view in the reserved Extra tree, generator parameters in the parameters
+        WTSynthProcessor p; p.prepareToPlay (sr2, 512);
+        setParam (p, "gen_root", 6.0f); setParam (p, "gen_scale", 3.0f); setParam (p, "gen_source", 4.0f); setParam (p, "gen_reading", 1.0f); setParam (p, "gen_offset", 77.0f); setParam (p, "gen_len", 0.4f); setParam (p, "gen_auto", 1.0f); setParam (p, "gen_rs", 4321.0f);
+        p.uiPage.store (1); p.uiView.store (1);
+        juce::MemoryBlock blob; p.getStateInformation (blob);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+        auto* gx = xml != nullptr && xml->getChildByName ("Extra") != nullptr ? xml->getChildByName ("Extra")->getChildByName ("Generator") : nullptr;
+        check (gx != nullptr && gx->getIntAttribute ("page") == 1 && gx->getIntAttribute ("view") == 1 && gx->getIntAttribute ("v") == 1, "saved state has Extra/Generator with page and view");
+        WTSynthProcessor q; q.setStateInformation (blob.getData(), (int) blob.getSize());
+        const auto gs = q.currentGenSettings();
+        check (q.uiPage.load() == 1 && q.uiView.load() == 1 && gs.root == 5 && gs.scale == 2 && gs.source == 4 && gs.reading == 1 && gs.offset == 77 && std::abs (gs.hold - 0.4f) < 1e-3f && gs.rs == 4321
+               && q.apvts.getRawParameterValue ("gen_auto")->load() > 0.5f, "generator state (key, scale, source, reading, offset, length, auto, seed, page, view) survives a state round trip");
+        WTSynthProcessor old; juce::XmlElement v2 ("STATE"); auto* e0 = v2.createNewChildElement ("PARAM"); e0->setAttribute ("id", "cutoff"); e0->setAttribute ("value", 500.0);
+        juce::MemoryBlock ob; juce::AudioProcessor::copyXmlToBinary (v2, ob); old.setStateInformation (ob.getData(), (int) ob.getSize());
+        check (old.uiPage.load() == 0 && old.currentGenSettings().root == -1 && old.currentGenSettings().source == 0, "older state without generator data: synth page, Auto key/scale, formula mode");
+    }
+    std::puts ("effects in the processor (stage 2) and state versioning");
+    {
+        const double sr2 = 48000.0;
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512);
+            char m[120]; std::snprintf (m, sizeof m, "latency reported to the host: %d samples (oversampling filter of the distortion)", p.getLatencySamples());
+            check (p.getLatencySamples() > 0 && p.getLatencySamples() < 200, m);
+            const double tail0 = p.getTailLengthSeconds();
+            setParam (p, "echo_mix", 0.5f);
+            check (p.getTailLengthSeconds() > tail0 + 0.3, "tail grows with an active echo");
+        }
+        {   // sub oscillator routing in the processor: "Sauber" bypasses the distortion, delayed by the same latency
+            char m[260];
+            auto run = [&] (float drive, int driveMode, bool clean, int blk, juce::uint8 note = 36)
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, blk); p.prepareToPlay (sr2, blk);
+                setParam (p, "master", 0.0f); setParam (p, "cutoff", 20.0f); setParam (p, "resonance", 0.0f); setParam (p, "flt_env_amt", 0.0f);
+                setParam (p, "sub_level", 1.0f); setParam (p, "drive", drive); setParam (p, "drive_mode", (float) driveMode); setParam (p, "sub_bypass", clean ? 1.0f : 0.0f);
+                setParam (p, "amp_a", 0.001f); setParam (p, "amp_s", 1.0f);
+                std::vector<float> out; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer mb;
+                const juce::uint8 on[3] = { 0x90, note, 110 }; mb.addEvent (on, 3, 0);
+                for (int k = 0; (int) out.size() < 48000; ++k) { p.processBlock (b, mb); mb.clear(); for (int i = 0; i < blk; ++i) out.push_back (b.getSample (0, i)); }
+                out.resize (48000); return out;
+            };
+            auto gor = [&] (const std::vector<float>& x, double f)   // magnitude of one frequency over the last second-ish
+            {
+                double re = 0, im = 0; const int from = 8000, to = (int) x.size();
+                for (int i = from; i < to; ++i) { const double ph = 6.283185307179586 * f * i / sr2; re += x[(size_t) i] * std::cos (ph); im += x[(size_t) i] * std::sin (ph); }
+                return 2.0 * std::sqrt (re * re + im * im) / (to - from);
+            };
+            const double fs = 440.0 * std::pow (2.0, (36 - 69) / 12.0) * 0.5;
+            const auto d0m = run (0.0f, 2, false, 512, 72), d0c = run (0.0f, 2, true, 512, 72);   // 261 Hz sub: the 5 Hz DC blockers hardly shift its phase, a latency error of 38 samples would (74 degrees)
+            double md = 0, pkv = 0; for (size_t i = 0; i < d0m.size(); ++i) { md = std::max (md, (double) std::abs (d0m[i] - d0c[i])); pkv = std::max (pkv, (double) std::abs (d0m[i])); }
+            std::snprintf (m, sizeof m, "sub routing at drive 0: mixed vs clean differ by at most %.4f (signal peak %.3f): latency alignment", md, pkv);
+            check (pkv > 0.05 && md < 0.08 * pkv, m);   // expected residual ~4 % (two 5 Hz DC blockers act on the main path only); a 38-sample misalignment would give ~120 %
+            const auto hm = run (1.0f, 0, false, 512), hc = run (1.0f, 0, true, 512);
+            const double th = gor (hm, 3 * fs) / gor (hm, fs), tc = gor (hc, 3 * fs) / gor (hc, fs);
+            std::snprintf (m, sizeof m, "sub at drive 1 (soft): 3rd harmonic / fundamental %.3f through the distortion vs %.4f clean", th, tc);
+            check (th > 0.1 && tc < 0.02, m);
+            check (run (1.0f, 0, true, 512) == run (1.0f, 0, true, 64) && run (1.0f, 2, false, 480) == run (1.0f, 2, false, 17), "sub through the processor: bit-identical for different host block sizes (clean and distorted path)");
+        }
+        {   // tempo-synced echo: 3/16 at 140 BPM = 0.3214 s
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512);
+            setParam (p, "echo_mix", 1.0f); setParam (p, "echo_fb", 0.0f); setParam (p, "echo_lp", 16000.0f); setParam (p, "echo_hp", 20.0f);
+            setParam (p, "amp_a", 0.001f); setParam (p, "amp_r", 0.01f); setParam (p, "amp_s", 1.0f); setParam (p, "cutoff", 12000.0f); setParam (p, "drive", 0.0f);
+            FakeHead head; head.bpm = 140.0; p.setPlayHead (&head);
+            std::vector<float> out; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            for (int pos = 0; pos < (int) (sr2 * 1.0); pos += 512)
+            {
+                m.clear();
+                if (pos == 0) { const juce::uint8 on[3] = { 0x90, 57, 110 }; m.addEvent (on, 3, 0); }
+                if (pos == 512 * 18) { const juce::uint8 off[3] = { 0x80, 57, 0 }; m.addEvent (off, 3, 0); }       // ~0.19 s
+                p.processBlock (b, m);
+                out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+            }
+            p.setPlayHead (nullptr);
+            int onset = -1; for (int i = 0; i < (int) out.size(); ++i) if (std::abs (out[(size_t) i]) > 0.01f) { onset = i; break; }
+            int echo2 = -1; for (int i = 512 * 22; i < (int) out.size(); ++i) if (std::abs (out[(size_t) i]) > 0.01f) { echo2 = i; break; }
+            const double expect = 0.75 * 60.0 / 140.0 * sr2;
+            char msg[160]; std::snprintf (msg, sizeof msg, "3/16 at 140 BPM: echo starts %d samples after the dry note (want %.0f)", echo2 - onset, expect);
+            check (onset >= 0 && echo2 > 0 && std::abs ((echo2 - onset) - expect) < 120, msg);
+        }
+        {   // state: version 1 (no version, no new parameters) loads; round trip keeps values and writes version 2
+            WTSynthProcessor p; p.prepareToPlay (48000.0, 512);
+            juce::XmlElement old ("STATE"); auto* e = old.createNewChildElement ("PARAM"); e->setAttribute ("id", "cutoff"); e->setAttribute ("value", 777.0);
+            juce::MemoryBlock mb; juce::AudioProcessor::copyXmlToBinary (old, mb);
+            p.setStateInformation (mb.getData(), (int) mb.getSize());
+            check (std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "v1 state loads (cutoff restored)");
+            check (std::abs (p.apvts.getRawParameterValue ("echo_fb")->load() - 0.35f) < 1e-4f && p.apvts.getRawParameterValue ("unison")->load() == 0.0f, "v1 state: parameters added later keep their defaults");
+            juce::MemoryBlock out; p.getStateInformation (out);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (out.getData(), (int) out.getSize());
+            check (xml != nullptr && xml->getIntAttribute ("wtsVersion") == 2 && xml->getChildByName ("Extra") != nullptr, "saved state carries wtsVersion 2 and a reserved Extra tree");
+            WTSynthProcessor q; setParam (q, "unison", 3.0f); q.setStateInformation (out.getData(), (int) out.getSize());
+            check (q.apvts.getRawParameterValue ("unison")->load() == 0.0f && std::abs (q.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "round trip restores the saved values");
+            const char junk[] = "not a state"; q.setStateInformation (junk, (int) sizeof junk);
+            check (true, "garbage state does not crash");
+        }
+    }
+
+    std::puts ("round 2: stereo unison, 808, distortion, echo (measured through the processor)");
+    {
+        char m[300]; const double sr2 = 48000.0;
+        auto fat = [&] (int blk, int note, float spread, int unisonIdx = 6) {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, blk); p.prepareToPlay (sr2, blk);
+            p.setCurrentProgram (0); setParam (p, "spread", spread); setParam (p, "unison", (float) unisonIdx);
+            return renderNote (p, note, 110, 1.0, 1.3, blk);
+        };
+        // (1) mono compatibility of the stereo unison, per register
+        for (int note : { 36, 48, 60, 72 })
+        {
+            const auto st = fat (512, note, 0.85f), mo = fat (512, note, 0.0f);
+            std::vector<float> mid (st.l.size()), side (st.l.size());
+            for (size_t i = 0; i < mid.size(); ++i) { mid[i] = 0.5f * (st.l[i] + st.r[i]); side[i] = 0.5f * (st.l[i] - st.r[i]); }
+            const int a = 12000, b = 48000;
+            const double rl = rmsOf (st.l, a, b), rr = rmsOf (st.r, a, b), rm = rmsOf (mid, a, b), rs = rmsOf (side, a, b), r0 = rmsOf (mo.l, a, b);
+            const auto pm = powSpec (mid, 12000), ps = powSpec (side, 12000);
+            const double lowSide = toDb (bandPow (ps, 20, 120)) - toDb (bandPow (pm, 20, 120)), hiSide = toDb (bandPow (ps, 300, 8000)) - toDb (bandPow (pm, 300, 8000));
+            std::printf ("  [measured] Fat Saw note %d: rms L %.4f R %.4f, mono sum %.4f (mono-only voice %.4f), mono sum / mean(L,R) = %.2f; side/mid %.1f dB below 120 Hz, %.1f dB at 300-8000 Hz\n",
+                         note, rl, rr, rm, r0, rm / (0.5 * (rl + rr)), lowSide, hiSide);
+            std::snprintf (m, sizeof m, "Fat Saw note %d: L+R sum keeps >= 85 %% of the channel rms (no collapse), peak <= 1", note);
+            float pk = 0; for (size_t i = 0; i < st.l.size(); ++i) pk = std::max ({ pk, std::abs (st.l[i]), std::abs (st.r[i]) });
+            check (rm >= 0.85 * 0.5 * (rl + rr) && pk <= 1.0f && rs >= 0.0, m);
+            if (note == 36) check (lowSide < -25.0, "bass register (note 36): below 120 Hz the side signal is >= 25 dB under the mid signal (mono bass)");
+            // Round 2 asked for "clearly wide" (-14 dB); Louis then heard the Fat Saw as too wide, and the preset was narrowed on purpose (3 voices, 12 ct, width 0.6).
+            // The check now only demands that the high register is still not mono.
+            if (note == 72) check (hiSide > -26.0, "mid/high register (note 72): not mono (side at most 26 dB under the mid; was 14 dB before the preset was narrowed)");
+        }
+        // (2) block-size invariance of both channels (stereo unison, pitch envelope, tone, echo, sub clean)
+        {
+            const auto a = fat (512, 48, 0.85f), b = fat (17, 48, 0.85f), c = fat (1000, 48, 0.85f);
+            check (a.l == b.l && a.r == b.r && a.l == c.l && a.r == c.r, "Fat Saw (stereo): L and R bit-identical for block sizes 512 / 17 / 1000");
+            WTSynthProcessor p1, p2; for (auto* p : { &p1, &p2 }) { p->setPlayConfigDetails (0, 2, sr2, 512); p->prepareToPlay (sr2, 512); p->setCurrentProgram (2); }
+            const auto x = renderNote (p1, 36, 110, 0.6, 1.0, 512), y = renderNote (p2, 36, 110, 0.6, 1.0, 64);
+            check (x.l == y.l && x.r == y.r, "Sub 808 (legato, glide, pitch envelope): L and R bit-identical for block sizes 512 / 64");
+        }
+        // (3) 808: fundamental trace and spectrum
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (2);
+            const auto o = renderNote (p, 36, 110, 1.2, 2.0, 512);
+            // instantaneous frequency from the spacing of successive rising zero crossings (linear interpolation)
+            std::vector<double> tc, fc;
+            for (size_t i = 1; i < o.l.size() && tc.size() < 400; ++i)
+                if (o.l[i - 1] <= 0.0f && o.l[i] > 0.0f) tc.push_back (((double) i - 1.0 + (0.0 - o.l[i - 1]) / (double) (o.l[i] - o.l[i - 1])) / sr2);
+            for (size_t k = 1; k < tc.size(); ++k) fc.push_back (1.0 / (tc[k] - tc[k - 1]));
+            std::printf ("  [measured] Sub 808 note 36 (65.4 Hz) frequency trace (time of crossing s -> Hz):");
+            double fStart = 0.0, fEnd = 0.0; int ne = 0, shown = 0;
+            for (size_t k = 0; k < fc.size() && shown < 9; ++k) if (fc[k] < 1000.0) { if (shown == 0) fStart = fc[k]; std::printf (" %.3f->%.0f", tc[k + 1], fc[k]); ++shown; }   // the first crossings are start-up ripple (> 1 kHz), skipped
+            for (size_t k = 0; k < fc.size(); ++k) if (tc[k + 1] > 0.3 && tc[k + 1] < 1.0) { fEnd += fc[k]; ++ne; }
+            fEnd = ne > 0 ? fEnd / ne : 0.0;
+            std::printf ("\n  [measured] Sub 808: first usable period %.0f Hz, mean 0.3-1.0 s %.1f Hz\n", fStart, fEnd);
+            const double f0 = fStart;
+            const auto sp = powSpec (o.l, 14400);   // 0.3 s .. 0.98 s
+            const double lo = bandPow (sp, 20, 100), all = bandPow (sp, 20, 20000);
+            const double fracDb = toDb (lo / all);
+            std::printf ("  [measured] Sub 808 spectrum 0.3-0.98 s: energy below 100 Hz = %.1f %% of the total (%.2f dB), peak %.3f\n", 100.0 * lo / all, fracDb, [&] { float q = 0; for (float v : o.l) q = std::max (q, std::abs (v)); return q; }());
+            const auto spAttack = powSpec (o.l, 0);
+            std::printf ("  [measured] Sub 808 spectrum first 0.68 s: energy below 100 Hz = %.1f %%, above 500 Hz = %.3f %%\n", 100.0 * bandPow (spAttack, 20, 100) / bandPow (spAttack, 20, 20000), 100.0 * bandPow (spAttack, 500, 20000) / bandPow (spAttack, 20, 20000));
+            check (f0 > 100.0 && f0 < 200.0, "808: the pitch starts clearly above the fundamental (drop)");
+            check (fEnd > 55.0 && fEnd < 80.0, "808: after the drop the pitch settles on the fundamental (65 Hz)");
+            check (lo / all > 0.9, "808: more than 90 % of the energy lies below 100 Hz");
+        }
+        // (4) distortion before / after: old Fat Saw setting (Hard, drive .55, no tone) vs new (Soft, .30, tone 6 kHz), single saw voice
+        {
+            auto run = [&] (int mode, float drive, float tone) {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (0);
+                setParam (p, "unison", 0.0f); setParam (p, "spread", 0.0f); setParam (p, "sub_level", 0.0f); setParam (p, "cutoff", 5000.0f); setParam (p, "flt_env_amt", 0.0f);
+                setParam (p, "resonance", 0.1f); setParam (p, "drive_mode", (float) mode); setParam (p, "drive", drive); setParam (p, "tone", tone); setParam (p, "master", 0.0f);
+                return renderNote (p, 64, 110, 0.9, 1.0, 512).l;     // E4 = 329.6 Hz
+            };
+            const double f0 = 440.0 * std::pow (2.0, (64 - 69) / 12.0);
+            auto stats = [&] (const std::vector<float>& x, double& hiPct, double& worstInharm, double& oddDb)
+            {
+                const auto sp = powSpec (x, 9000); const double all = bandPow (sp, 20, 20000);
+                hiPct = 100.0 * bandPow (sp, 5000, 20000) / all;
+                double peak = 0; for (double v : sp) peak = std::max (peak, v);
+                worstInharm = -1e9;
+                for (size_t i = 5; i < sp.size(); ++i)
+                {
+                    const double f = (double) i * sr2 / 32768.0; const double k = f / f0; if (std::abs (k - std::round (k)) < 0.12 || f > 20000.0) continue;   // not within +-12 % of a harmonic
+                    worstInharm = std::max (worstInharm, toDb (sp[i] / peak));
+                }
+                oddDb = toDb (bandPow (sp, 3 * f0 - 30, 3 * f0 + 30) / bandPow (sp, f0 - 30, f0 + 30));
+            };
+            double h0, i0, o0, h1, i1, o1;
+            stats (run (1, 0.55f, 20000.0f), h0, i0, o0); stats (run (0, 0.30f, 6000.0f), h1, i1, o1);
+            std::printf ("  [measured] distortion before (Hard .55, no tone): %.2f %% of the energy above 5 kHz, worst non-harmonic bin %.1f dB re peak, 3rd/1st harmonic %.1f dB\n", h0, i0, o0);
+            std::printf ("  [measured] distortion after  (Soft .30, tone 6 kHz): %.2f %% of the energy above 5 kHz, worst non-harmonic bin %.1f dB re peak, 3rd/1st harmonic %.1f dB\n", h1, i1, o1);
+            check (h1 < h0 && i1 < i0 + 0.5, "softer setting: less energy above 5 kHz and no worse non-harmonic content than the old setting");
+        }
+        // (5) echo: repeats stay clearly below the direct signal, no build-up on played notes
+        {
+            auto echoRun = [&] (float mix, float fb, float lp, float hp, double& direct, double& rep, double& growth) {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr2, 512); p.prepareToPlay (sr2, 512); p.setCurrentProgram (1);
+                setParam (p, "echo_mix", mix); setParam (p, "echo_fb", fb); setParam (p, "echo_lp", lp); setParam (p, "echo_hp", hp);
+                // 8 notes, one per beat at 120 BPM, each held 0.3 s; peak per beat window
+                FakeHead head; head.bpm = 120.0; head.playing = false; p.setPlayHead (&head);
+                juce::AudioBuffer<float> b (2, 480); juce::MidiBuffer mb; std::vector<float> x;
+                for (int blk = 0; blk < 100 * 8; ++blk)
+                {
+                    mb.clear(); const int beatLen = 24000 / 480;           // 0.5 s = 50 blocks
+                    if (blk % 50 == 0 && blk < 400) { const juce::uint8 on[3] = { 0x90, 36, 110 }; mb.addEvent (on, 3, 0); }
+                    if (blk % 50 == 30 && blk < 400) { const juce::uint8 off[3] = { 0x80, 36, 0 }; mb.addEvent (off, 3, 0); }
+                    (void) beatLen; p.processBlock (b, mb); x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 480);
+                }
+                p.setPlayHead (nullptr);
+                auto pkIn = [&] (int a, int c) { float q = 0; for (int i = a; i < c; ++i) q = std::max (q, std::abs (x[(size_t) i])); return (double) q; };
+                direct = pkIn (0, 14400);                                    // first note, 0..0.3 s (held)
+                rep = pkIn (24000 * 8 + 0, (int) x.size()) ;                 // after the last note: tail only
+                double lastBeat = pkIn (24000 * 7, 24000 * 8); growth = lastBeat / pkIn (0, 24000);
+                rep = pkIn (24000 * 8, (int) x.size());
+            };
+            double d0, r0, g0, d1, r1, g1;
+            echoRun (0.35f, 0.45f, 4500.0f, 150.0f, d0, r0, g0); echoRun (0.18f, 0.35f, 2500.0f, 200.0f, d1, r1, g1);
+            std::printf ("  [measured] echo bass old (mix .35 fb .45 lp 4500 hp 150): direct peak %.3f, tail peak after the last note %.3f (%.2f x direct), last-beat peak / first-beat peak %.2f\n", d0, r0, r0 / d0, g0);
+            std::printf ("  [measured] echo bass new (mix .18 fb .35 lp 2500 hp 200): direct peak %.3f, tail peak after the last note %.3f (%.2f x direct), last-beat peak / first-beat peak %.2f\n", d1, r1, r1 / d1, g1);
+            check (r1 < 0.5 * d1 && r1 < r0 && g1 < 1.3, "echo (new values): tail well under the direct signal (< 0.5 x), lower than before, no build-up over 8 notes (last beat < 1.3 x first)");
+        }
+    }
+    std::puts ("paket 1: LR4 crossover, dry bass band, fundamental removal, sub phase, echo duck, limiter, unison level");
+    {
+        const double sr2 = 48000.0; char m[200];
+        {   // LR4: lo + hi is flat (allpass), within 0.05 dB (Neon criterion) at and around the crossover
+            double worst = 0.0;
+            for (double f : { 30.0, 60.0, 100.0, 120.0, 150.0, 200.0, 500.0, 2000.0 })
+            {
+                wts::Lr4 l; l.setFreq (150.0, sr2); double pin = 0, pout = 0;
+                for (int i = 0; i < 48000; ++i)
+                {
+                    const float x = (float) std::sin (6.283185307179586 * f * i / sr2); float lo, hi; l.process (x, lo, hi);
+                    if (i > 24000) { pin += (double) x * x; pout += (double) (lo + hi) * (lo + hi); }
+                }
+                worst = std::max (worst, std::abs (toDb (pout / pin)));
+            }
+            std::snprintf (m, sizeof m, "LR4 split: |lo + hi| flat within %.3f dB (30 Hz ... 2 kHz, crossover 150 Hz; criterion 0.05 dB)", worst); check (worst < 0.05, m);
+        }
+        auto fresh = [&] (std::unique_ptr<WTSynthProcessor>& p)
+        {
+            p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, sr2, 512); p->prepareToPlay (sr2, 512);
+            setParam (*p, "cutoff", 20000.0f); setParam (*p, "flt_env_amt", 0.0f); setParam (*p, "resonance", 0.0f); setParam (*p, "master", 0.0f); setParam (*p, "echo_mix", 0.0f);
+            setParam (*p, "wt_pos", 0.0f); setParam (*p, "limiter", 0.0f); setParam (*p, "amp_a", 0.001f); setParam (*p, "amp_s", 1.0f);
+        };
+        std::unique_ptr<WTSynthProcessor> p;
+        {   // dry bass band: a 43.65 Hz sine through full-drive distortion keeps its purity when the band below the crossover bypasses the shaper
+            double h3[2];
+            for (int dry = 0; dry < 2; ++dry)
+            {
+                fresh (p); setParam (*p, "drive", 1.0f); setParam (*p, "xover_dry", (float) dry);
+                const auto o = renderNote (*p, 29, 110, 1.2, 1.4, 512); const auto pw = powSpec (o.l, 14400);
+                h3[dry] = toDb (bandPow (pw, 3 * 43.65 * 0.97, 3 * 43.65 * 1.03) / bandPow (pw, 43.65 * 0.9, 43.65 * 1.1));
+            }
+            std::snprintf (m, sizeof m, "dry bass band: 3rd harmonic of a 43.65 Hz sine at drive 1: %.1f dB re fundamental (bypass off) vs %.1f dB (dry)", h3[0], h3[1]);
+            check (h3[0] > -25.0 && h3[1] < h3[0] - 15.0, m);
+        }
+        {   // the dry path is time-aligned with the oversampler latency: same level at and around the crossover with and without the split (drive 0)
+            double worst = 0;
+            for (int note : { 40, 50, 60 })
+            {
+                double r[2];
+                for (int dry = 0; dry < 2; ++dry)
+                { fresh (p); setParam (*p, "drive", 0.0f); setParam (*p, "xover_dry", (float) dry); const auto o = renderNote (*p, note, 110, 1.2, 1.4, 512); r[dry] = rmsOf (o.l, 14400, 48000); }
+                worst = std::max (worst, std::abs (20.0 * std::log10 (r[1] / r[0])));
+            }
+            std::snprintf (m, sizeof m, "dry split with drive 0: level difference to no split <= %.2f dB (notes 82, 147, 262 Hz)", worst); check (worst < 0.3, m);
+        }
+        {   // fundamental removal: sub-only render proves the sine frame goes silent; saw frame loses partial 1
+            fresh (p); setParam (*p, "fund_remove", 1.0f);
+            auto o = renderNote (*p, 36, 110, 1.0, 1.2, 512); double pk = 0; for (size_t i = 24000; i < o.l.size(); ++i) pk = std::max (pk, (double) std::abs (o.l[i]));   // after the 5 ms parameter glide from the default frame
+            std::printf ("  [measured] sine frame with fundamental removed: peak %.3g\n", pk); check (pk < 1.0e-5, "fundamental removal: the sine frame (partial 1 only) is silent");
+            double d[2];
+            for (int fr = 0; fr < 2; ++fr)
+            { fresh (p); setParam (*p, "wt_pos", 0.667f); setParam (*p, "fund_remove", (float) fr); const auto q = renderNote (*p, 36, 110, 1.2, 1.4, 512); const auto pw = powSpec (q.l, 14400);
+              d[fr] = toDb (bandPow (pw, 65.4 * 0.9, 65.4 * 1.1) / bandPow (pw, 2 * 65.4 * 0.95, 2 * 65.4 * 1.05)); }
+            std::snprintf (m, sizeof m, "fundamental removal on the saw frame: partial 1 is %.1f dB re partial 2 (off: %.1f dB)", d[1], d[0]);
+            check (d[0] > -3.0 && d[1] < -40.0, m);
+            // sub phase: the sub (alone) shifted by 90 degrees is uncorrelated with the unshifted one, equal phase is identical
+            std::vector<float> a, b, c;
+            for (int k = 0; k < 3; ++k)
+            { fresh (p); setParam (*p, "fund_remove", 1.0f); setParam (*p, "sub_level", 1.0f); setParam (*p, "sub_oct", 2.0f); setParam (*p, "sub_phase", k == 1 ? 90.0f : 0.0f);
+              auto q = renderNote (*p, 36, 110, 1.2, 1.4, 512); (k == 0 ? a : k == 1 ? b : c) = q.l; }
+            double sab = 0, saa = 0, sbb = 0, sac = 0, scc = 0;
+            for (int i = 12000; i < 36000; ++i) { sab += (double) a[(size_t) i] * b[(size_t) i]; saa += (double) a[(size_t) i] * a[(size_t) i]; sbb += (double) b[(size_t) i] * b[(size_t) i]; sac += (double) a[(size_t) i] * c[(size_t) i]; scc += (double) c[(size_t) i] * c[(size_t) i]; }
+            std::snprintf (m, sizeof m, "sub phase: correlation 0 deg vs 90 deg %.3f (expect ~0), 0 deg vs 0 deg %.3f", sab / std::sqrt (saa * sbb), sac / std::sqrt (saa * scc));
+            check (std::abs (sab / std::sqrt (saa * sbb)) < 0.1 && sac / std::sqrt (saa * scc) > 0.999, m);
+        }
+        {   // echo duck: wet part (with echo minus without) falls by about the set amount while a key is held
+            auto wetRms = [&] (float duck)
+            {
+                fresh (p); setParam (*p, "echo_mix", 0.6f); setParam (*p, "echo_sync", 0.0f); setParam (*p, "echo_time", 150.0f); setParam (*p, "echo_fb", 0.3f);
+                setParam (*p, "echo_hp", 20.0f); setParam (*p, "echo_lp", 20000.0f); setParam (*p, "echo_duck", duck); setParam (*p, "wt_pos", 0.667f);
+                const auto w = renderNote (*p, 48, 110, 1.4, 1.6, 512);
+                fresh (p); setParam (*p, "echo_mix", 0.0f); setParam (*p, "wt_pos", 0.667f);
+                const auto d = renderNote (*p, 48, 110, 1.4, 1.6, 512);
+                double s = 0; int n = 0; for (int i = 24000; i < 64000; ++i) { const double x = (double) w.l[(size_t) i] - d.l[(size_t) i]; s += x * x; ++n; } return std::sqrt (s / n);
+            };
+            const double w0 = wetRms (0.0f), w12 = wetRms (12.0f);
+            std::snprintf (m, sizeof m, "echo duck 12 dB: wet level while the key is held falls by %.1f dB", 20.0 * std::log10 (w0 / w12)); check (20.0 * std::log10 (w0 / w12) > 9.0, m);
+        }
+        {   // limiter: even with +12 dB master and full velocity the sample peak stays at or under -0.3 dB; block-size independence of all new features together
+            fresh (p); p->setCurrentProgram (0); setParam (*p, "master", 12.0f); setParam (*p, "limiter", 1.0f);
+            const auto o = renderNote (*p, 48, 127, 0.6, 1.0, 512); double pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max ({ pk, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) });
+            std::snprintf (m, sizeof m, "limiter: peak %.4f <= 0.9661 (-0.3 dB) at master +12 dB", pk); check (pk <= 0.96606, m);
+            std::vector<std::vector<float>> r;
+            for (int blk : { 17, 64, 512, 1000 })
+            {
+                fresh (p); p->setCurrentProgram (0); setParam (*p, "echo_mix", 0.25f); setParam (*p, "echo_duck", 9.0f); setParam (*p, "dist_aa", 1.0f); setParam (*p, "dist_bias", 0.4f); setParam (*p, "dist_fb", 0.3f);
+                setParam (*p, "limiter", 1.0f); setParam (*p, "sub_phase", 50.0f); setParam (*p, "xover_hz", 110.0f);
+                auto q = renderNote (*p, 36, 110, 0.6, 1.0, blk); r.push_back (q.l); r.push_back (q.r);
+            }
+            bool same = true; for (size_t k = 2; k < r.size(); ++k) if (r[k] != r[k % 2]) same = false;
+            check (same, "new features together (dry split, ADAA, bias, feedback, duck, limiter, sub phase, crossover): output identical at block sizes 17/64/512/1000");
+        }
+        {   // unison level: 1..7 voices within 0.8 dB (Plan criterion +-0.5 dB, here with a little room for the beating of the detuned voices)
+            double lo = 1e9, hi = -1e9;
+            for (int u = 0; u < 7; ++u)
+            { fresh (p); p->setCurrentProgram (0); setParam (*p, "unison", (float) u); setParam (*p, "echo_mix", 0.0f); setParam (*p, "limiter", 0.0f);
+              const auto o = renderNote (*p, 36, 110, 2.0, 2.0, 512); const double v = 20.0 * std::log10 (0.5 * (rmsOf (o.l, 24000, 72000) + rmsOf (o.r, 24000, 72000))); lo = std::min (lo, v); hi = std::max (hi, v); }
+            std::snprintf (m, sizeof m, "unison level: 1..7 voices differ by %.2f dB in rms (<= 0.8 dB)", hi - lo); check (hi - lo <= 0.8, m);
+        }
+    }
+    {   // state restore: a state saved at the defaults must bring back the defaults (found by pluginval strictness 10 on the new Paket 1 parameters)
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+        juce::MemoryBlock saved; p.getStateInformation (saved);
+        setParam (p, "xover_dry", 1.0f); setParam (p, "dist_bias", 0.7f); setParam (p, "echo_duck", 5.0f); setParam (p, "limiter", 0.0f);
+        p.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (p.apvts.getRawParameterValue ("xover_dry")->load() < 0.5f && p.apvts.getRawParameterValue ("dist_bias")->load() == 0.0f
+               && p.apvts.getRawParameterValue ("echo_duck")->load() == 0.0f && p.apvts.getRawParameterValue ("limiter")->load() > 0.5f,
+               "state saved at the defaults restores the defaults (parameters absent from the saved tree are reset, not left as they were)");
+        // pluginval fuzz: host-side normalised values that round to the stored value (bool at 0.47 stores 0) must still be reset (failed on CI Linux)
+        for (const char* id : { "fund_remove", "xover_dry", "limiter" })
+        {
+            auto* prm = p.apvts.getParameter (id);
+            const float orig = prm->getValue();
+            juce::MemoryBlock st; p.getStateInformation (st);
+            prm->setValueNotifyingHost (0.47f);
+            p.setStateInformation (st.getData(), (int) st.getSize());
+            check (prm->getValue() == orig, (juce::String ("state restore exact for ") + id).toRawUTF8());
+        }
+    }
+    {   // Paket 2: generated wavetables through the real processor
+        double lo = 1e9, hi = -1e9; bool fin = true; float pk = 0;
+        for (int ti = 0; ti <= wts::wtgen::kNumTables; ++ti)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            setParam (p, "wt_table", (float) ti); setParam (p, "wt_pos", 0.5f); setParam (p, "cutoff", 12000.0f); setParam (p, "limiter", 0.0f);
+            p.syncWavetable();
+            const auto o = renderNote (p, 48, 100, 0.8, 1.0, 512);
+            for (float v : o.l) { fin &= std::isfinite (v); pk = std::max (pk, std::abs (v)); }
+            const double r = 20.0 * std::log10 (rmsOf (o.l, 4800, 36000) + 1e-9);
+            lo = std::min (lo, r); hi = std::max (hi, r);
+        }
+        char m[200];
+        check (fin && pk <= 1.0f, "all 31 wavetables: finite, peak <= 1 through the processor");
+        std::snprintf (m, sizeof m, "loudness spread over all tables at note 48, wt_pos 0.5 (%.1f .. %.1f dBFS rms) <= 9 dB", lo, hi);
+        check (hi - lo <= 9.0, m);
+        // block invariance with a generated table, plus a table switch between blocks (no crash, finite)
+        auto run = [] (int blk)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "wt_table", 15.0f); p.syncWavetable(); setParam (p, "unison", 3.0f); setParam (p, "spread", 0.6f);
+            return renderNote (p, 40, 110, 0.5, 0.7, blk);
+        };
+        const auto a = run (512), b = run (64);
+        check (a.l == b.l && a.r == b.r, "generated table: bit-identical at block size 512 and 64");
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+        bool ok = true; juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer mb;
+        const juce::uint8 on[3] = { 0x90, 45, 100 }; mb.addEvent (on, 3, 0);
+        for (int i = 0; i < 40; ++i)
+        {
+            if (i % 4 == 0) { setParam (p, "wt_table", (float) (i % 31)); p.syncWavetable(); }
+            p.processBlock (buf, mb); mb.clear();
+            for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) ok &= std::isfinite (buf.getSample (c, n)) && std::abs (buf.getSample (c, n)) <= 1.0f;
+        }
+        check (ok, "switching the table every 4 blocks during a held note stays finite and <= 1");
+    }
+    {   // Paket 2: chorus / disperser above the crossover
+        auto rn = [&] (int note, int mode, float disp, int blk, float mix = 0.7f, float wtp = 0.667f)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "wt_pos", wtp); setParam (p, "cutoff", 12000.0f); setParam (p, "limiter", 0.0f); setParam (p, "unison", 0.0f); setParam (p, "spread", 0.0f);
+            setParam (p, "chorus_mode", (float) mode); setParam (p, "chorus_mix", mix); setParam (p, "disp_amt", disp);
+            return renderNote (p, note, 100, 1.5, 1.6, blk);
+        };
+        auto sideMid = [] (const Stereo& o, int a, int b)
+        {
+            std::vector<float> m ((size_t) (b - a)), sd ((size_t) (b - a));
+            for (int i = a; i < b; ++i) { m[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]); sd[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] - o.r[(size_t) i]); }
+            return 20.0 * std::log10 ((rmsOf (sd, 0, b - a) + 1e-12) / (rmsOf (m, 0, b - a) + 1e-12));
+        };
+        const auto plainHi = rn (72, 0, 0.0f, 512), chHi = rn (72, 3, 0.0f, 512), dpHi = rn (72, 0, 1.0f, 512), bothHi = rn (72, 1, 0.8f, 512);
+        const double s0 = sideMid (plainHi, 12000, 60000), sc = sideMid (chHi, 12000, 60000), sd = sideMid (dpHi, 12000, 60000);
+        char m[200];
+        std::snprintf (m, sizeof m, "above the crossover (note 72): side/mid plain %.1f dB, chorus I+II %.1f dB, disperser %.1f dB (both widen by > 15 dB)", s0, sc, sd);
+        check (s0 < -60.0 && sc > s0 + 15.0 && sd > s0 + 15.0, m);
+        const double monoPlain = rmsOf (plainHi.l, 12000, 60000);
+        std::vector<float> mono ((size_t) 48000); for (int i = 0; i < 48000; ++i) mono[(size_t) i] = 0.5f * (chHi.l[(size_t) (12000 + i)] + chHi.r[(size_t) (12000 + i)]);
+        const double monoCh = rmsOf (mono, 0, 48000);
+        std::snprintf (m, sizeof m, "chorus mono sum: %.1f dB re the dry signal (>= -4 dB)", 20.0 * std::log10 (monoCh / monoPlain));
+        check (20.0 * std::log10 (monoCh / monoPlain) > -4.0, m);
+        // below the crossover: untouched and mono (note 28 = 41 Hz)
+        const auto lowPlain = rn (28, 0, 0.0f, 512, 0.7f, 0.0f), lowFx = rn (28, 3, 1.0f, 512, 0.7f, 0.0f);      // sine frame: nothing above the crossover
+        const double dl = 20.0 * std::log10 ((rmsOf (lowFx.l, 12000, 60000) + 1e-12) / (rmsOf (lowPlain.l, 12000, 60000) + 1e-12));
+        std::snprintf (m, sizeof m, "bass sine below the crossover (note 28): level change %.2f dB (< 1.5), side/mid %.1f dB (< -35)", dl, sideMid (lowFx, 12000, 60000));
+        check (std::abs (dl) < 1.5 && sideMid (lowFx, 12000, 60000) < -35.0, m);
+        bool inv = true; float pk = 0;
+        const auto b512 = rn (60, 3, 0.6f, 512), b64 = rn (60, 3, 0.6f, 64), b1000 = rn (60, 3, 0.6f, 1000);
+        inv = (b512.l == b64.l && b512.r == b64.r && b512.l == b1000.l && b512.r == b1000.r);
+        for (float v : b512.l) pk = std::max (pk, std::abs (v));
+        check (inv, "chorus I+II with disperser: bit-identical at block sizes 512/64/1000");
+        check (pk <= 1.0f && std::isfinite (pk), "space stage output finite and <= 1");
+        (void) bothHi;
+    }
+    {   // Paket 3: modulation matrix through the processor (global effect targets are handed to the effects per sample)
+        auto rn = [&] (int blk, int src, int dst, float amt, bool withFx)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "unison", 3.0f); setParam (p, "spread", 0.5f); setParam (p, "limiter", 0.0f);
+            if (withFx) { setParam (p, "drive", 0.3f); setParam (p, "echo_mix", 0.0f); setParam (p, "echo_fb", 0.4f); setParam (p, "echo_duck", 6.0f); setParam (p, "echo_sync", 0.0f); setParam (p, "lfo_rate", 5.0f); setParam (p, "lfo_dest", 1.0f); setParam (p, "lfo_depth", 0.8f); }
+            setParam (p, "macro_grit", 0.8f); setParam (p, "lfo2_rate", 4.0f);
+            setParam (p, "m1_src", (float) src); setParam (p, "m1_dst", (float) dst); setParam (p, "m1_amt", amt);
+            return renderNote (p, 45, 100, 0.7, 1.0, blk);
+        };
+        char m[200];
+        const auto base = rn (512, 0, 0, 0.0f, true);
+        for (int dst : { 10, 11, 12, 7, 1 })
+        {
+            const auto a = rn (512, 9, dst, 0.8f, true), b = rn (64, 9, dst, 0.8f, true), c = rn (1000, 9, dst, 0.8f, true);
+            const auto a2 = rn (512, 4, dst, 0.8f, true), b2 = rn (64, 4, dst, 0.8f, true);
+            float pk = 0; for (float v : a.l) pk = std::max (pk, std::abs (v));
+            std::snprintf (m, sizeof m, "processor, matrix target %d (grit / lfo 2 as sources): bit-identical at block sizes 512/64/1000, differs from unmodulated, peak %.2f", dst, pk);
+            check (a.l == b.l && a.r == b.r && a.l == c.l && a.r == c.r && a2.l == b2.l && a2.r == b2.r && (a.l != base.l) && pk <= 1.0f && std::isfinite (pk), m);
+        }
+        const auto z = rn (512, 9, 10, 0.0f, true);
+        {
+            size_t firstDiff = z.l.size(), nDiff = 0;
+            for (size_t i = 0; i < z.l.size() && i < base.l.size(); ++i) if (z.l[i] != base.l[i] || z.r[i] != base.r[i]) { if (nDiff == 0) firstDiff = i; ++nDiff; }
+            std::snprintf (m, sizeof m, "processor: slot with amount 0 is bit-identical to no slot (sizes %zu/%zu, %zu differing samples, first at %zu)", z.l.size(), base.l.size(), nDiff, firstDiff);
+            check (z.l == base.l && z.r == base.r, m);
+        }
+    }
+    std::puts ("factory presets and sound dice (Paket 4)");
+    {
+        // ---- measurement: dry (no echo/chorus/disperser), notes C1/C2/C3, velocity 100, level window 0.05 .. 0.5 s
+        struct Meas { double rmsDb = -200, peakDb = -200, monoRatio = 1.0, lvlC[3] {}; bool perc = false; };
+        const int kNotes[3] = { 24, 36, 48 };
+        auto measure = [&] (int program, float masterOverride, bool useMaster)
+        {
+            Meas r; double sumDb = 0; r.peakDb = -200; r.monoRatio = 10.0;
+            for (int n = 0; n < 3; ++n)
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+                p.setCurrentProgram (program); p.syncWavetable();
+                r.perc = p.apvts.getRawParameterValue ("amp_s")->load() < 0.3f && p.apvts.getRawParameterValue ("amp_d")->load() < 0.6f;     // percussive: level is set by the peak (RMS over 0.05-0.5 s would only measure the tail)
+                setParam (p, "echo_mix", 0.0f); setParam (p, "chorus_mode", 0.0f); setParam (p, "disp_amt", 0.0f);
+                if (useMaster) setParam (p, "master", masterOverride);
+                const auto o = renderNote (p, kNotes[n], 100, 1.0, 1.4, 512);
+                float pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max (std::abs (o.l[i]), std::abs (o.r[i])));
+                const int a = 2400, b = 24000;
+                std::vector<float> mono ((size_t) (b - a));
+                for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
+                const double rl = rmsOf (o.l, a, b), rr = rmsOf (o.r, a, b), rm = rmsOf (mono, 0, b - a);
+                r.lvlC[n] = 20.0 * std::log10 (0.5 * (rl + rr) + 1e-9); sumDb += r.lvlC[n];
+                r.peakDb = std::max (r.peakDb, 20.0 * std::log10 (pk + 1e-9));
+                r.monoRatio = std::min (r.monoRatio, rm / (0.5 * (rl + rr) + 1e-12));
+            }
+            r.rmsDb = sumDb / 3.0; return r;
+        };
+        auto targetFor = [] (int cat) { return cat == 1 ? -14.0 : (cat == 7 ? -24.0 : -19.0); };
+        if (const char* calPath = std::getenv ("WTSYNTH_PRESET_CAL"))
+        {   // calibration run: find master per preset so that the mean RMS hits the category target and the peak stays <= -5.5 dBFS; writes "name master" lines
+            std::FILE* f = std::fopen (calPath, "w");
+            for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+            {
+                const int prog = 3 + k; float master = wts::kFactoryPresets[k].params != nullptr ? -6.0f : -6.0f;
+                for (int q = 0; q < wts::kFactoryPresets[k].count; ++q) if (std::string (wts::kFactoryPresets[k].params[q].id) == "master") master = wts::kFactoryPresets[k].params[q].v;
+                for (int it = 0; it < 4; ++it)
+                {
+                    const auto m = measure (prog, master, true);
+                    const double d = m.perc ? -7.0 - m.peakDb : std::min (targetFor (wts::kFactoryPresets[k].category) - m.rmsDb, -5.5 - m.peakDb);
+                    master = std::min (6.0f, std::max (-48.0f, master + (float) d));
+                    if (std::abs (d) < 0.05) break;
+                }
+                std::fprintf (f, "%s %.2f\n", wts::kFactoryPresets[k].name, master);
+            }
+            std::fclose (f); std::puts ("  calibration written");
+        }
+        char m[300];
+        int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName;
+        bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
+        std::set<std::string> seenNames;
+        int perCat[8] {};
+        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        {
+            const auto& fp = wts::kFactoryPresets[k];
+            ++perCat[fp.category];
+            namesOk &= seenNames.insert (fp.name).second;
+            const std::string nm = fp.name;
+            for (const char* bad : { "Moog", "303", "Juno", "Serum", "Vital", "Sylenth", "Massive" }) nobrand &= nm.find (bad) == std::string::npos;
+            static const char* const pre[8] = { "INIT", "808", "SAW", "RES", "ACD", "ECH", "SEQ", "PLK" };
+            const bool sub = nm.rfind ("SUB", 0) == 0;
+            namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
+            auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
+            if (val ("fund_remove", 0.0f) > 0.5f && val ("sub_level", 0.0f) < 0.6f) { rulesA = false; std::printf ("    rule (a) violated: %s\n", fp.name); }
+            if (! (val ("amp_d", 0.3f) >= 0.08f || val ("amp_s", 0.7f) >= 0.25f)) { rulesB = false; std::printf ("    rule (b) violated: %s\n", fp.name); }
+            if (val ("filter_mode", 0.0f) < 0.5f && val ("cutoff", 12000.0f) * std::exp2 (std::max (0.0f, val ("flt_env_amt", 3.0f))) < 250.0f) { rulesC = false; std::printf ("    rule (c) violated: %s\n", fp.name); }
+            if ((fp.category == 1 || fp.category == 3 || fp.category == 4) && val ("voice_mode", 0.0f) < 0.5f) { rulesE = false; std::printf ("    rule (e) violated: %s\n", fp.name); }
+            rulesF &= val ("limiter", 1.0f) > 0.5f;
+            const auto r = measure (3 + k, 0.0f, false);
+            finite &= std::isfinite (r.rmsDb) && std::isfinite (r.peakDb);
+            worstPeak = std::max (worstPeak, r.peakDb); worstMono = std::min (worstMono, r.monoRatio); if (! r.perc) minLevel = std::min (minLevel, -r.rmsDb);
+            if (r.perc) { percOk &= (r.peakDb <= -5.0 && r.peakDb >= -9.0); ++nPerc; }
+            else if (fp.category != 1 && fp.category != 7) { ++nHarm; const double dev = std::abs (r.rmsDb - targetFor (fp.category)); if (dev > worstDev) { worstDev = dev; worstName = nm; } }
+            if (r.peakDb > -5.0 || r.monoRatio < 0.85 || (r.rmsDb < -40.0 && ! r.perc))
+                std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
+            std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
+        }
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7]);
+        check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8, m);
+        check (namesOk && nobrand, "preset names unique, with the category prefix (INIT, 808/SUB, SAW, RES, ACD, ECH, SEQ, PLK), no brand names");
+        check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
+        std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
+        std::snprintf (m, sizeof m, "harmonic-rich presets (%d): mean RMS within +-1.5 dB of -19 dBFS (worst %.2f dB, %s)", nHarm, worstDev, worstName.c_str()); check (worstDev <= 1.5, m);
+        std::snprintf (m, sizeof m, "percussive presets (%d, decay < 0.6 s, sustain < 30 %%): level set by the peak, between -9 and -5 dBFS", nPerc); check (percOk, m);
+        std::snprintf (m, sizeof m, "mono sum >= 85 %% of the channel RMS for every preset at C1/C2/C3 (worst %.2f)", worstMono); check (worstMono >= 0.85, m);
+        std::snprintf (m, sizeof m, "every preset audible with the mod wheel at 0 (quietest mean RMS %.1f dBFS)", -minLevel); check (-minLevel > -40.0, m);
+        check (rulesA && rulesB && rulesC && rulesE && rulesF, "rules (a) fundamental, (b) decay or sustain, (c) cutoff + envelope >= 250 Hz, (e) 808/Reese/Acid mono or legato, (f) limiter on hold for all presets");
+        {   // determinism and block-size invariance of the processor for a sample of presets
+            bool inv = true;
+            for (int k = 0; k < wts::kNumFactoryPresets; k += 5)
+            {
+                auto run = [&] (int blk) { WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk); p.setCurrentProgram (3 + k); p.syncWavetable(); return renderNote (p, 36, 100, 0.4, 0.6, blk); };
+                const auto a = run (512), b = run (64);
+                inv &= (a.l == b.l && a.r == b.r);
+            }
+            check (inv, "every 5th factory preset: bit-identical at block sizes 512 and 64");
+        }
+        {   // applying a preset resets everything that it does not set (no leftovers from the previous preset), generator parameters untouched
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            setParam (p, "gen_profile", 3.0f); setParam (p, "gen_on", 1.0f);
+            p.setCurrentProgram (3 + 10); setParam (p, "ring_mix", 0.3f); setParam (p, "f2_type", 2.0f);
+            p.setCurrentProgram (3);            // INIT Saw: sets nearly nothing
+            check (p.apvts.getRawParameterValue ("ring_mix")->load() == 0.0f && p.apvts.getRawParameterValue ("f2_type")->load() == 0.0f && std::abs (p.apvts.getRawParameterValue ("sub_level")->load()) < 1e-6f
+                   && p.apvts.getRawParameterValue ("gen_profile")->load() == 3.0f && p.apvts.getRawParameterValue ("gen_on")->load() > 0.5f, "applying a preset resets parameters it does not set, generator parameters stay");
+        }
+        // ---- dice, pure logic
+        using namespace wts::dice;
+        {
+            Values base; for (int i = 0; i < kNumSpecs; ++i) base[(size_t) i] = 0.5f * (kSpecs[i].lo + kSpecs[i].hi);
+            bool inRange = true, lockOk = true, stepOk = true; Rng rng (42);
+            for (int it = 0; it < 3000; ++it)
+            {
+                const int locks = (int) (rng.next() % 16);
+                Values v = base, w = base;
+                mutate (v, locks, rng);
+                for (int i = 0; i < kNumSpecs; ++i)
+                {
+                    const Spec& s = kSpecs[i];
+                    inRange &= v[(size_t) i] >= s.lo - 1e-4f && v[(size_t) i] <= s.hi + 1e-4f;
+                    if (locked (s, locks)) lockOk &= (v[(size_t) i] == base[(size_t) i]);
+                    if (s.kind == kFloat || s.kind == kLogFloat) { const float lo = toLin (s, s.lo), hi = toLin (s, s.hi); stepOk &= std::abs (toLin (s, v[(size_t) i]) - toLin (s, base[(size_t) i])) <= s.weight * (hi - lo) * 1.0001f + 1e-5f; }
+                }
+                Values out; smart (out, base, base, locks, rng);
+                for (int i = 0; i < kNumSpecs; ++i) { inRange &= out[(size_t) i] >= kSpecs[i].lo - 1e-4f && out[(size_t) i] <= kSpecs[i].hi + 1e-4f; if (locked (kSpecs[i], locks)) lockOk &= out[(size_t) i] == base[(size_t) i]; }
+                (void) w;
+            }
+            check (inRange, "dice (mutate and smart): every value stays inside its safe range (3000 rolls)");
+            check (lockOk, "dice: locked groups (sub/mono, envelopes, fx/echo, sequencer) are never changed");
+            check (stepOk, "mutate: every float parameter moves by at most weight x range (weights 0.10 .. 0.25)");
+            bool wOk = true; for (const auto& s : kSpecs) wOk &= s.weight >= 0.10f && s.weight <= 0.25f; check (wOk, "mutate weights all within 0.10 .. 0.25");
+            bool rulesHold = true; Rng r2 (7);
+            for (int it = 0; it < 5000; ++it)
+            {
+                Values v; for (int i = 0; i < kNumSpecs; ++i) v[(size_t) i] = kSpecs[i].lo + r2.uni() * (kSpecs[i].hi - kSpecs[i].lo);
+                for (const char* id : { "fund_remove", "xover_dry" }) v[(size_t) indexOf (id)] = r2.uni() < 0.5f ? 0.0f : 1.0f;
+                const int cat = (int) (r2.next() % 9) - 1; const bool lp = r2.uni() < 0.7f;
+                validate (v, 0, cat, lp);
+                auto g = [&] (const char* id) { return v[(size_t) indexOf (id)]; };
+                if (g ("fund_remove") > 0.5f) rulesHold &= g ("sub_level") >= 0.6f - 1e-6f;
+                rulesHold &= (g ("amp_d") >= 0.08f - 1e-6f || g ("amp_s") >= 0.25f);
+                if (lp) rulesHold &= g ("cutoff") * std::exp2 (std::max (0.0f, g ("flt_env_amt"))) >= 250.0f - 0.01f;
+                if (cat == 1 || cat == 4) rulesHold &= g ("voice_mode") >= 2.0f; else if (cat == 3) rulesHold &= g ("voice_mode") >= 1.0f;
+            }
+            check (rulesHold, "validation rules (a), (b), (c), (e) hold after 5000 random value sets (rule (d) satisfied by construction: no pitch parameters, f: limiter forced on)");
+        }
+        // ---- dice through the processor: undo, locks, audio sanity
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            p.setCurrentProgram (3 + 20); p.diceSeed (5);
+            auto snapshot = [&] { std::vector<float> v; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) v.push_back (r->getValue()); return v; };
+            std::vector<std::vector<float>> states { snapshot() };
+            for (int i = 0; i < 7; ++i) { if (i % 2) p.diceSmart(); else p.diceMutate(); states.push_back (snapshot()); }
+            check (p.diceUndoDepth() == 5, "undo stack keeps the last 5 steps");
+            bool undoOk = true;
+            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); undoOk &= (snapshot() == states[(size_t) k]); }
+            check (undoOk && ! p.diceUndo(), "5 x undo restores the 5 previous states exactly, the 6th finds nothing");
+            p.setCurrentProgram (3 + 20);
+            p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);
+            const auto before = snapshot();
+            std::vector<juce::String> ids; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) ids.push_back (r->paramID);
+            bool lockHeld = true;
+            for (int i = 0; i < 20; ++i) { if (i % 2) p.diceMutate(); else p.diceSmart(); }
+            const auto after = snapshot();
+            for (size_t i = 0; i < ids.size(); ++i)
+            {
+                const int idx = wts::dice::indexOf (ids[i].toRawUTF8());
+                if (idx >= 0 && wts::dice::locked (wts::dice::kSpecs[idx], p.diceLocks()) && before[i] != after[i] && ids[i] != "master") lockHeld = false;
+            }
+            check (lockHeld, "processor: locked groups survive 20 rolls (mutate and smart) unchanged");
+            p.setDiceLocks (0);
+            bool audible = true, fin = true, limiterOn = true; float worst = 0;
+            for (int i = 0; i < 40; ++i)
+            {
+                p.setCurrentProgram (3 + (i * 7) % wts::kNumFactoryPresets); p.diceSeed (1000 + (uint32_t) i);
+                if (i % 2) p.diceSmart(); else p.diceMutate();
+                limiterOn &= p.apvts.getRawParameterValue ("limiter")->load() > 0.5f;
+                p.syncWavetable();
+                const auto o = renderNote (p, 36, 100, 0.5, 0.7, 512);
+                float pk = 0; for (size_t n = 0; n < o.l.size(); ++n) { fin &= std::isfinite (o.l[n]) && std::isfinite (o.r[n]); pk = std::max (pk, std::abs (o.l[n])); }
+                audible &= pk > 0.002f; worst = std::max (worst, pk);
+                p.reset();
+            }
+            std::snprintf (m, sizeof m, "40 dice rolls (alternating smart and mutate) from factory presets: finite, audible, limiter on, peak %.2f", worst);
+            check (fin && audible && limiterOn && worst <= 1.0f, m);
+        }
+    }
+    std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
+    return failures ? 1 : 0;
+}

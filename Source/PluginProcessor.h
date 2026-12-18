@@ -1,0 +1,128 @@
+#pragma once
+#include "Crossover.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "SynthEngine.h"
+#include "Space.h"
+#include "Sequencer.h"
+#include "Effects.h"
+#include "Dice.h"
+
+class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
+{
+public:
+    void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
+    void syncWavetable() { selectWavetable ((int) (pWtTable->load() + 0.5f)); }       // message thread: allocates, hands the pattern over lock-free
+    WTSynthProcessor();
+    ~WTSynthProcessor() override { stopTimer(); }
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override;
+    void reset() override;
+
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int) override;
+    const juce::String getProgramName (int) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody (saved in the Extra tree)
+    std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
+    std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
+    std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
+    std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
+    wts::GenSettings currentGenSettings() const;   // from the parameters
+    const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
+    wts::GenSettings displaySettings() const noexcept { return genSettings; }
+
+    // Paket 4: factory programs (after the three legacy ones), sound dice with locks and a 5-step undo (message thread only)
+    static constexpr int kLegacyPrograms = 3, kUndoDepth = 5;
+    int programCategory (int program) const;                 // index into wts::kPresetCategories, -1 = none
+    void diceMutate();                                       // small random steps (docs/Sound-Plan.md: weight 0.10 .. 0.25 of each range)
+    void diceSmart();                                        // archetype first, then weighted distributions around it
+    bool diceUndo();                                         // false when there is nothing to undo
+    int  diceUndoDepth() const noexcept { return undoCount; }
+    int  diceLocks() const noexcept { return diceLockMask.load(); }
+    void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 15); }
+    void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
+
+private:
+    void applyFactory (int index);
+    void pushUndo();
+    void readDiceValues (wts::dice::Values&) const;
+    void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
+    std::atomic<int> diceLockMask { 0 };
+    int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
+    std::array<std::vector<float>, kUndoDepth> undoStack;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void timerCallback() override { regenerateIfNeeded(); }
+    void regenerateIfNeeded();
+    wts::Params readParams() const noexcept;
+
+    wts::SynthEngine engine;
+    wts::Distortion distortion, distortionR; wts::Echo echo, echoR;   // L and R run the same chain (identical for mono signals)
+    wts::SampleDelay subDelay;                  // aligns the sub oscillator (bypassing the distortion) with the oversampler latency
+    std::vector<float> subBuf;                  // sized in prepareToPlay
+    bool wasPlaying = false;
+    std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
+    std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
+    std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;
+    double hostBpm = 120.0;
+    float echoTimeSeconds() const noexcept;
+    std::atomic<float>* pDriveMode = nullptr; std::atomic<float>* pEchoMix = nullptr; std::atomic<float>* pEchoSync = nullptr;
+    std::atomic<float>* pEchoTime = nullptr; std::atomic<float>* pEchoFb = nullptr; std::atomic<float>* pEchoLp = nullptr; std::atomic<float>* pEchoHp = nullptr;
+    juce::SmoothedValue<float> masterGain;
+    std::atomic<float>* pMaster = nullptr;
+    std::atomic<float>* pWtPos  = nullptr;
+    std::atomic<float>* pMode = nullptr;
+    std::atomic<float>* pCutoff = nullptr;
+    std::atomic<float>* pRes = nullptr;
+    std::atomic<float>* pEnvAmt = nullptr;
+    std::atomic<float>* pDrive = nullptr;
+    std::atomic<float>* pVoiceMode = nullptr; std::atomic<float>* pGlide = nullptr; std::atomic<float>* pUnison = nullptr; std::atomic<float>* pDetune = nullptr;
+    int currentProgram = 0;
+    // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
+    wts::PatternExchange patternExchange;
+    wts::Sequencer sequencer;
+    juce::MidiBuffer seqMidi;
+    bool sequencerActive = false;
+    std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
+    std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
+    wts::GenSettings genSettings; bool genValid = false;   // message thread only: what the published pattern was made from
+    wts::GenPattern displayPattern;                        // message thread only: copy for the editor
+    double ownPpq = 0.0;                                   // own clock (audio thread), quarter notes
+    std::atomic<float>* pGenRoot = nullptr; std::atomic<float>* pGenScale = nullptr; std::atomic<float>* pGenLen = nullptr; std::atomic<float>* pGenSource = nullptr;
+    std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
+    std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
+    std::atomic<float>* pDistAa = nullptr; std::atomic<float>* pDistBias = nullptr; std::atomic<float>* pDistFb = nullptr; std::atomic<float>* pDistComp = nullptr;
+    std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr; std::atomic<float>* pWtTable = nullptr;
+    std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
+    int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
+    static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
+    std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf;
+    // Paket 3 modulation
+    std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
+    std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;
+    wts::Space space;
+    wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
+    std::atomic<float>* pAmp[4] {};
+    std::atomic<float>* pFlt[4] {};
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)
+};

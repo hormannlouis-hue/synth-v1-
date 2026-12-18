@@ -1,0 +1,728 @@
+#include "PluginProcessor.h"
+#include "FactoryPresets.h"
+#include "Presets.h"
+#include "PluginEditor.h"
+#include "Effects.h"
+#include "WtGen.h"
+
+// Stepped bipolar parameters round-trip through the step grid and can come back as +-1e-7 instead of exactly 0 (platform dependent); a neutral setting must stay neutral.
+static inline float snapZero (float v) noexcept { return std::abs (v) < 1.0e-4f ? 0.0f : v; }
+
+juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "master", 1 }, "Master",
+                NormalisableRange<float> (-48.0f, 6.0f, 0.01f, 2.5f), -6.0f,
+                AudioParameterFloatAttributes().withLabel ("dB")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "wt_pos", 1 }, "WT Position",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.667f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "filter_mode", 1 }, "Filter Mode",
+                StringArray { "Lowpass", "Highpass", "Bandpass" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "cutoff", 1 }, "Cutoff",
+                NormalisableRange<float> (20.0f, 20000.0f, 0.01f, 0.3f), 12000.0f,
+                AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "resonance", 1 }, "Resonance",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.2f));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "flt_env_amt", 1 }, "Filter Env Amount",
+                NormalisableRange<float> (-7.0f, 7.0f, 0.01f), 3.0f, AudioParameterFloatAttributes().withLabel ("oct")));
+
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drive", 1 }, "Drive",
+                NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+
+    // Melody generator (off by default: without it the plugin behaves exactly as before)
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "gen_on", 1 }, "Melody On", false));
+    {
+        StringArray names; for (int i = 0; i < wts::numProfiles(); ++i) names.add (String::fromUTF8 (wts::profileName (i)));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_profile", 1 }, "Melody Profile", names, 0));
+    }
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gen_build", 1 }, "Buildup", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.6f));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_rs", 1 }, "Melody Seed A", 0, 99999, 1));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_ts", 1 }, "Melody Seed B", 0, 99999, 1));
+
+    // Effects (stage 2): distortion mode (amount is the `drive` parameter) and echo
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "drive_mode", 1 }, "Distortion Mode", StringArray { "Soft", "Hard", "Fold" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_mix", 1 }, "Echo Mix", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "echo_sync", 1 }, "Echo Sync",
+                StringArray { "Free", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4" }, 3));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_time", 1 }, "Echo Time",
+                NormalisableRange<float> (10.0f, 1500.0f, 0.1f, 0.5f), 300.0f, AudioParameterFloatAttributes().withLabel ("ms")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_fb", 1 }, "Echo Feedback", NormalisableRange<float> (0.0f, 0.95f, 0.0001f), 0.35f));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_lp", 1 }, "Echo Low-pass",
+                NormalisableRange<float> (500.0f, 16000.0f, 1.0f, 0.4f), 5000.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_hp", 1 }, "Echo High-pass",
+                NormalisableRange<float> (20.0f, 2000.0f, 1.0f, 0.4f), 100.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+
+    // Voices (stage 1c)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "voice_mode", 1 }, "Voice Mode", StringArray { "Poly", "Mono", "Legato" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "glide", 1 }, "Glide",
+                NormalisableRange<float> (0.0f, 2.0f, 0.001f, 0.4f), 0.0f, AudioParameterFloatAttributes().withLabel ("s")));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "unison", 1 }, "Unison", StringArray { "1", "2", "3", "4", "5", "6", "7" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detune", 1 }, "Unison Detune",
+                NormalisableRange<float> (0.0f, 100.0f, 0.01f), 12.0f, AudioParameterFloatAttributes().withLabel ("ct")));
+
+    // Sub oscillator and LFO (stage 1+: sub first, then LFO)
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sub_level", 1 }, "Sub Level", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_wave", 1 }, "Sub Wave", StringArray { "Sinus", "Rechteck" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_oct", 1 }, "Sub Octave", StringArray { "-1", "-2", "0" }, 0));   // "0" appended later: sub at the played pitch (808)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sub_bypass", 1 }, "Sub Distortion Routing", StringArray { "Verzerrt", "Sauber" }, 0));   // Sauber = sub bypasses the distortion
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_dest", 1 }, "LFO Destination", StringArray { "Aus", "Cutoff", "Pitch", "Welle" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_shape", 1 }, "LFO Shape", StringArray { "Sinus", "Dreieck", "Rechteck", String::fromUTF8 ("S\xc3\xa4ge") }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_rate", 1 }, "LFO Rate",
+                NormalisableRange<float> (0.05f, 20.0f, 0.001f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_sync", 1 }, "LFO Sync",
+                StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte" }, 0));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_depth", 1 }, "LFO Depth", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+
+    // Added later (only appended): stereo unison width, pitch envelope (808 drop), tone low-pass in front of the distortion
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "spread", 1 }, "Unison Stereo Spread", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pitch_env_amt", 1 }, "Pitch Envelope Amount",
+                NormalisableRange<float> (0.0f, 36.0f, 0.01f), 0.0f, AudioParameterFloatAttributes().withLabel ("st")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pitch_env_ms", 1 }, "Pitch Envelope Time",
+                NormalisableRange<float> (5.0f, 500.0f, 0.1f, 0.4f), 60.0f, AudioParameterFloatAttributes().withLabel ("ms")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "tone", 1 }, "Tone (before distortion)",
+                NormalisableRange<float> (200.0f, 20000.0f, 1.0f, 0.3f), 20000.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "accent", 1 }, "Accent Filter", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
+    auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
+    {
+        const String id (pre), nm (name);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_a", 1 }, nm + " Attack",  timeRange(), a, AudioParameterFloatAttributes().withLabel ("s")));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_d", 1 }, nm + " Decay",   timeRange(), d, AudioParameterFloatAttributes().withLabel ("s")));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_s", 1 }, nm + " Sustain", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), s));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_r", 1 }, nm + " Release", timeRange(), r, AudioParameterFloatAttributes().withLabel ("s")));
+    };
+    addEnv ("amp", "Amp",    0.005f, 0.3f, 0.7f, 0.2f);
+    addEnv ("flt", "Filter", 0.001f, 0.4f, 0.2f, 0.3f);
+    // Melody generator, round 2 (appended): key, scale, note length, number source, reading, start digit, automatic build-up
+    {
+        StringArray roots { "Auto", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" };
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_root", 1 }, "Melody Key", roots, 0));
+        StringArray sc { "Auto" }; for (int i = 0; i < wts::numScales(); ++i) sc.add (String::fromUTF8 (wts::scaleName (i)));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_scale", 1 }, "Melody Scale", sc, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "gen_len", 1 }, "Melody Note Length", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));   // 0 = profile default
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_source", 1 }, "Melody Source",
+                    StringArray { "Formel", String::fromUTF8 ("\xcf\x80"), "e", String::fromUTF8 ("\xe2\x88\x9a" "2"), "Fibonacci", "Primzahlen" }, 0));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_reading", 1 }, "Melody Reading", StringArray { "Ton", "Schritte" }, 0));
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_offset", 1 }, "Melody Start Digit", 0, 9999, 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "gen_auto", 1 }, "Buildup Automatic", false));
+        // Sound-Plan Paket 1 (appended; IDs never renamed). All new switches/knobs are listening decisions, see docs/Hoer-Checkliste.md.
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "xover_hz", 1 }, "Mono Below (LR4)", NormalisableRange<float> (60.0f, 300.0f, 1.0f, 0.6f), 150.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "xover_dry", 1 }, "Bass Band Dry (past distortion)", false));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sub_phase", 1 }, "Sub Phase", NormalisableRange<float> (0.0f, 360.0f, 1.0f), 0.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "fund_remove", 1 }, "Remove Fundamental", false));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "dist_aa", 1 }, "Distortion Antialiasing", StringArray { "Oversampling", "ADAA" }, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dist_bias", 1 }, "Distortion Asymmetry", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dist_fb", 1 }, "Distortion Feedback", NormalisableRange<float> (0.0f, 0.8f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dist_comp", 1 }, "Distortion Auto-Gain", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_duck", 1 }, "Echo Duck (dB)", NormalisableRange<float> (0.0f, 12.0f, 0.1f), 0.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "limiter", 1 }, "Output Limiter (-0.3 dB)", true));
+        {   // Paket 2 oscillator extras (appended; defaults = off)
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc_warp", 1 }, "Phase Warp", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_depth", 1 }, "PM Depth", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "pm_ratio", 1 }, "PM Ratio", StringArray { "1:1", "2:1", "3:2" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sync_ratio", 1 }, "Hard Sync Ratio", NormalisableRange<float> (1.0f, 4.0f, 0.001f), 1.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ring_mix", 1 }, "Ring Mod", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ring_ratio", 1 }, "Ring Ratio", StringArray { "0.5", "1.5", "2", "3" }, 1));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "click_level", 1 }, "Noise Click", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "click_ms", 1 }, "Click Time (ms)", NormalisableRange<float> (5.0f, 25.0f, 0.1f), 12.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "click_color", 1 }, "Click Colour", StringArray { "White", "Pink" }, 0));
+        }
+        {   // Paket 2 unison character (appended; defaults = off)
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "uni_shape", 1 }, "Unison Shape", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterBool> (ParameterID { "uni_rand_phase", 1 }, "Unison Random Phase", false));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "uni_wt_spread", 1 }, "Unison WT Spread", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drift_cents", 1 }, "Pitch Drift (ct)", NormalisableRange<float> (0.0f, 6.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "var_amt", 1 }, "Voice Variance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        }
+        {   // Paket 2 second filter (appended; Off = no change to the sound)
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "f2_type", 1 }, "Filter 2", StringArray { "Off", "Ladder 4-pole", "Sallen-Key 2-pole" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_cutoff", 1 }, "Filter 2 Cutoff", NormalisableRange<float> (20.0f, 20000.0f, 0.0f, 0.3f), 1200.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_res", 1 }, "Filter 2 Resonance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.3f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_drive", 1 }, "Filter 2 Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_env", 1 }, "Filter 2 Env (oct)", NormalisableRange<float> (-4.0f, 4.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_key", 1 }, "Filter 2 Key Track", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_accmem", 1 }, "Accent Memory", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        }
+        {   // Paket 2 space stage (appended; off = bit-identical to before)
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chorus_mode", 1 }, "Chorus", StringArray { "Off", "I", "II", "I+II" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "chorus_mix", 1 }, "Chorus Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "disp_amt", 1 }, "Stereo Disperser", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        }
+        {   // Paket 3 modulation matrix (appended; neutral = bit-identical)
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "mod_vel_cut", 1 }, "Velocity > Cutoff", NormalisableRange<float> (-4.0f, 4.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "mod_key_cut", 1 }, "Key > Cutoff", NormalisableRange<float> (-4.0f, 4.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "mod_env_pitch", 1 }, "Mod Env > Pitch", NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "mod_lfo1_cut", 1 }, "LFO 1 > Cutoff", NormalisableRange<float> (-4.0f, 4.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "menv_a", 1 }, "Mod Env Attack", NormalisableRange<float> (0.5f, 2000.0f, 0.1f, 0.35f), 2.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "menv_d", 1 }, "Mod Env Decay", NormalisableRange<float> (5.0f, 5000.0f, 0.1f, 0.35f), 200.0f));
+            layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo1_retrig", 1 }, "LFO 1 Key Retrigger", false));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo2_rate", 1 }, "LFO 2 Rate", NormalisableRange<float> (0.05f, 20.0f, 0.01f, 0.4f), 1.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo2_shape", 1 }, "LFO 2 Shape", StringArray { "Smooth Random", "Sample & Hold" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_grit", 1 }, "Macro Grit", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_motion", 1 }, "Macro Motion", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            const StringArray srcNames { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion" };
+            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate" };
+            for (int k = 1; k <= wts::kNumModSlots; ++k)
+            {
+                const String n (k);
+                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_src", 1 }, "Mod " + n + " Source", srcNames, 0));
+                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_dst", 1 }, "Mod " + n + " Target", dstNames, 0));
+                layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "m" + n + "_amt", 1 }, "Mod " + n + " Amount", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_via", 1 }, "Mod " + n + " Via", srcNames, 0));
+            }
+        }
+        {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
+            StringArray names { "Classic" };
+            for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "wt_table", 1 }, "Wavetable", names, 0));
+        }
+    }
+    return layout;
+}
+
+WTSynthProcessor::WTSynthProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "STATE", createLayout())
+{
+    pMaster = apvts.getRawParameterValue ("master");
+    pWtPos  = apvts.getRawParameterValue ("wt_pos");
+    pMode   = apvts.getRawParameterValue ("filter_mode");
+    pCutoff = apvts.getRawParameterValue ("cutoff");
+    pRes    = apvts.getRawParameterValue ("resonance");
+    pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
+    pDrive  = apvts.getRawParameterValue ("drive");
+    pVoiceMode = apvts.getRawParameterValue ("voice_mode"); pGlide = apvts.getRawParameterValue ("glide");
+    pUnison = apvts.getRawParameterValue ("unison"); pDetune = apvts.getRawParameterValue ("detune");
+    pSpread = apvts.getRawParameterValue ("spread"); pPitchAmt = apvts.getRawParameterValue ("pitch_env_amt");
+    pPitchMs = apvts.getRawParameterValue ("pitch_env_ms"); pTone = apvts.getRawParameterValue ("tone");
+    pDriveMode = apvts.getRawParameterValue ("drive_mode"); pEchoMix = apvts.getRawParameterValue ("echo_mix");
+    pEchoSync = apvts.getRawParameterValue ("echo_sync"); pEchoTime = apvts.getRawParameterValue ("echo_time");
+    pEchoFb = apvts.getRawParameterValue ("echo_fb"); pEchoLp = apvts.getRawParameterValue ("echo_lp"); pEchoHp = apvts.getRawParameterValue ("echo_hp");
+    pSubLevel = apvts.getRawParameterValue ("sub_level"); pSubWave = apvts.getRawParameterValue ("sub_wave");
+    pSubOct = apvts.getRawParameterValue ("sub_oct"); pSubBypass = apvts.getRawParameterValue ("sub_bypass");
+    pLfoDest = apvts.getRawParameterValue ("lfo_dest"); pLfoShape = apvts.getRawParameterValue ("lfo_shape"); pLfoRate = apvts.getRawParameterValue ("lfo_rate");
+    pLfoSync = apvts.getRawParameterValue ("lfo_sync"); pLfoDepth = apvts.getRawParameterValue ("lfo_depth");
+    pAccent = apvts.getRawParameterValue ("accent");
+    pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
+    pGenRoot = apvts.getRawParameterValue ("gen_root"); pGenScale = apvts.getRawParameterValue ("gen_scale"); pGenLen = apvts.getRawParameterValue ("gen_len");
+    pGenSource = apvts.getRawParameterValue ("gen_source"); pGenReading = apvts.getRawParameterValue ("gen_reading"); pGenOffset = apvts.getRawParameterValue ("gen_offset");
+    pGenAuto = apvts.getRawParameterValue ("gen_auto");
+    pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
+    pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
+    pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck");
+    pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table");
+    pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
+    pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
+    pClick = apvts.getRawParameterValue ("click_level"); pClickMs = apvts.getRawParameterValue ("click_ms"); pClickCol = apvts.getRawParameterValue ("click_color");
+    pUniShape = apvts.getRawParameterValue ("uni_shape"); pUniRand = apvts.getRawParameterValue ("uni_rand_phase"); pUniWt = apvts.getRawParameterValue ("uni_wt_spread");
+    pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
+    pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
+    pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
+    pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
+    pModVelCut = apvts.getRawParameterValue ("mod_vel_cut"); pModKeyCut = apvts.getRawParameterValue ("mod_key_cut"); pModEnvPitch = apvts.getRawParameterValue ("mod_env_pitch"); pModLfo1Cut = apvts.getRawParameterValue ("mod_lfo1_cut");
+    pMenvA = apvts.getRawParameterValue ("menv_a"); pMenvD = apvts.getRawParameterValue ("menv_d"); pLfo1Retrig = apvts.getRawParameterValue ("lfo1_retrig");
+    pLfo2Rate = apvts.getRawParameterValue ("lfo2_rate"); pLfo2Shape = apvts.getRawParameterValue ("lfo2_shape"); pMacroGrit = apvts.getRawParameterValue ("macro_grit"); pMacroMotion = apvts.getRawParameterValue ("macro_motion");
+    for (int k = 0; k < wts::kNumModSlots; ++k)
+    {
+        const juce::String n (k + 1);
+        pSlot[k][0] = apvts.getRawParameterValue ("m" + n + "_src"); pSlot[k][1] = apvts.getRawParameterValue ("m" + n + "_dst");
+        pSlot[k][2] = apvts.getRawParameterValue ("m" + n + "_amt"); pSlot[k][3] = apvts.getRawParameterValue ("m" + n + "_via");
+    }
+    pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
+    regenerateIfNeeded();
+    startTimerHz (10);
+    const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+    for (int i = 0; i < 4; ++i)
+    {
+        pAmp[i] = apvts.getRawParameterValue (juce::String ("amp") + sfx[i]);
+        pFlt[i] = apvts.getRawParameterValue (juce::String ("flt") + sfx[i]);
+    }
+}
+
+bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+        && l.getMainInputChannelSet().isDisabled();
+}
+
+wts::Params WTSynthProcessor::readParams() const noexcept
+{
+    wts::Params p;
+    p.wtPos        = pWtPos->load();
+    p.filterMode   = (int) pMode->load();
+    p.cutoffHz     = pCutoff->load();
+    p.resonance    = pRes->load();
+    p.filterEnvOct = pEnvAmt->load();
+    p.drive        = 0.0f;                         // the distortion lives behind the engine now (oversampled, see Effects.h)
+    p.voiceMode    = (int) pVoiceMode->load(); p.glideSec = pGlide->load();
+    p.unison       = 1 + (int) pUnison->load(); p.detuneCents = pDetune->load();
+    p.subLevel = pSubLevel->load(); p.subWave = (int) pSubWave->load(); p.subOctDown = (int) pSubOct->load() < 2 ? 1 + (int) pSubOct->load() : 0; p.subBypass = pSubBypass->load() > 0.5f;
+    p.stereoSpread = pSpread->load(); p.pitchEnvSemis = pPitchAmt->load(); p.pitchEnvMs = pPitchMs->load();
+    p.lfoDest = (int) pLfoDest->load(); p.lfoShape = (int) pLfoShape->load(); p.lfoDepth = pLfoDepth->load();
+    p.accentAmt = pAccent->load();
+    p.xoverHz = pXoverHz->load(); p.subPhase = pSubPhase->load() / 360.0f; p.fundRemove = pFundRem->load() > 0.5f;
+    p.warpAmt = pWarp->load(); p.pmDepth = pPmDepth->load(); p.pmRatio = (int) pPmRatio->load(); p.syncRatio = pSync->load();
+    p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f;
+    p.uniShape = pUniShape->load(); p.uniRandPhase = pUniRand->load() > 0.5f; p.uniWtSpread = pUniWt->load(); p.driftCents = pDrift->load(); p.varAmt = pVar->load();
+    p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
+    p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
+    p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
+    p.lfo2Hz = pLfo2Rate->load(); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
+    for (int k = 0; k < wts::kNumModSlots; ++k)
+        p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
+    p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
+    p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
+    p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
+    return p;
+}
+
+wts::GenSettings WTSynthProcessor::currentGenSettings() const
+{
+    wts::GenSettings g;
+    g.profile = (int) pGenProf->load(); g.rs = (int) pGenRs->load(); g.ts = (int) pGenTs->load();
+    g.root = (int) pGenRoot->load() - 1; g.scale = (int) pGenScale->load() - 1;
+    g.hold = pGenLen->load(); g.source = (int) pGenSource->load(); g.reading = (int) pGenReading->load(); g.offset = (int) pGenOffset->load();
+    return g;
+}
+
+void WTSynthProcessor::selectWavetable (int index)
+{
+    index = std::max (0, std::min (index, wts::wtgen::kNumTables));
+    if (index == wtBuilt) return;
+    auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
+    if (index == 0) spare.buildClassic();
+    else
+    {
+        std::vector<float> frames;
+        wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames);
+        spare.buildFromFrames (frames.data(), wts::wtgen::kFrames);
+    }
+    engine.publishSpareWavetables();
+    wtBuilt = index;
+}
+
+void WTSynthProcessor::regenerateIfNeeded()
+{
+    syncWavetable();
+    const auto gs = currentGenSettings();
+    if (genValid && gs == genSettings) return;
+    genSettings = gs; genValid = true;
+    displayPattern = wts::makePattern (gs);                           // allocates: message thread only
+    patternExchange.writeSlot() = displayPattern;
+    patternExchange.publish();
+}
+
+void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
+{
+    syncWavetable();
+    subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
+    gateBuf.assign (subBuf.size(), 0.0f); duckBuf.assign (subBuf.size(), 1.0f); lowL.assign (subBuf.size(), 0.0f); lowR.assign (subBuf.size(), 0.0f);
+    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f);
+    xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
+    xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
+    seqMidi.ensureSize (8192);          // no allocation in processBlock
+    space.prepare (sr);
+    distortion.prepare (sr); echo.prepare (sr); distortionR.prepare (sr); echoR.prepare (sr);
+    setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
+    subDelay.setDelay ((int) std::ceil (distortion.latencySamples()));
+    lowDelayL.setDelay ((int) std::ceil (distortion.latencySamples())); lowDelayR.setDelay ((int) std::ceil (distortion.latencySamples()));
+    sequencer.reset();
+    engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
+    engine.prepare (sr);
+    masterGain.reset (sr, 0.02);
+    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
+}
+
+void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();            // never trust samplesPerBlock
+    buffer.clear();                                   // all channels, whole block
+
+    bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            playing = pos->getIsPlaying(); bpm = pos->getBpm().orFallback (120.0);
+            if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
+        }
+    hostBpm = bpm > 1.0 ? bpm : 120.0;
+    engine.setParams (readParams());
+    if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
+    wasPlaying = playing;
+    const bool genOn = pGenOn->load() > 0.5f;
+    bool seqPlaying = playing && havePpq; double seqPpq = ppq;
+    const double dPpq = (double) n * bpm / (60.0 * getSampleRate());
+    if (seqPlaying) ownPpq = ppq + dPpq;                                  // the own clock follows the host while it plays ...
+    else if (genOn) { seqPlaying = true; seqPpq = ownPpq; ownPpq += dPpq; }   // ... and keeps running at the host tempo when it stops
+    else ownPpq = 0.0;
+    uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
+    const bool autoB = pGenAuto->load() > 0.5f;
+    uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
+    if (genOn || sequencerActive)
+    {
+        // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
+        wts::SeqEvent ev[128];
+        const int ne = sequencer.process (patternExchange, genOn, seqPlaying, true, seqPpq, bpm, getSampleRate(), n,
+                                          pGenBuild->load(), ev, 128, autoB);
+        sequencerActive = genOn || ne > 0;
+        if (ne > 0)
+        {
+            seqMidi.clear(); seqMidi.addEvents (midi, 0, -1, 0);
+            for (int i = 0; i < ne; ++i)
+                seqMidi.addEvent (juce::MidiMessage (ev[i].data[0], ev[i].data[1], ev[i].data[2]), ev[i].sample);
+            midi.swapWith (seqMidi);
+        }
+    }
+    const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false };
+    engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
+    if (n <= 0) return;
+    {   // effects on the (mono) engine signal, then copied to the other channels
+        float* ch0 = buffer.getWritePointer (0);
+        float* ch1 = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+        const float drv = pDrive->load(); const int dm = (int) pDriveMode->load(); const float toneHz = pTone->load();
+        const int aa = (int) pDistAa->load(); const float dBias = pDistBias->load(), dFb = pDistFb->load(), dComp = pDistComp->load();
+        distortion.setTone (toneHz); distortion.setCharacter (aa, dBias, dFb, dComp);
+        distortionR.setTone (toneHz); distortionR.setCharacter (aa, dBias, dFb, dComp);
+        // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
+        const bool dry = haveSub && pXoverDry->load() > 0.5f;
+        if (dry && ! xoWasOn) { xoL.reset(); xoR.reset(); lowDelayL.reset(); lowDelayR.reset(); }
+        xoWasOn = dry;
+        if (dry)
+        {
+            const float tgtHz = pXoverHz->load();
+            for (int i = 0; i < n; ++i)
+            {
+                if (xoCount == 0) { xoverCur += (tgtHz - xoverCur) * xoCoef; xoL.setFreq (xoverCur, getSampleRate()); xoR.setFreq (xoverCur, getSampleRate()); }
+                xoCount = (xoCount + 1) & 15;
+                float lo, hi;
+                xoL.process (ch0[i], lo, hi); ch0[i] = hi; lowL[(size_t) i] = lo;
+                if (ch1 != nullptr) { xoR.process (ch1[i], lo, hi); ch1[i] = hi; lowR[(size_t) i] = lo; }
+            }
+        }
+        const float* dMod = haveSub ? modDriveBuf.data() : nullptr, *mMod = haveSub ? modMixBuf.data() : nullptr, *fMod = haveSub ? modFbBuf.data() : nullptr;
+        distortion.process (ch0, n, drv, dm, 0, dMod);
+        if (ch1 != nullptr) distortionR.process (ch1, n, drv, dm, 0, dMod);
+        if (dry)
+        {
+            lowDelayL.process (lowL.data(), n); for (int i = 0; i < n; ++i) ch0[i] += lowL[(size_t) i];
+            if (ch1 != nullptr) { lowDelayR.process (lowR.data(), n); for (int i = 0; i < n; ++i) ch1[i] += lowR[(size_t) i]; }
+        }
+        if (haveSub && pSubBypass->load() > 0.5f)       // sub past the distortion, delayed by the same latency so it stays in phase
+        {
+            subDelay.process (subBuf.data(), n);
+            for (int i = 0; i < n; ++i) ch0[i] += subBuf[(size_t) i];
+            if (ch1 != nullptr) for (int i = 0; i < n; ++i) ch1[i] += subBuf[(size_t) i];
+        }
+        wts::EchoParams ep;
+        ep.mix = pEchoMix->load(); ep.feedback = pEchoFb->load(); ep.lpHz = pEchoLp->load(); ep.hpHz = pEchoHp->load();
+        ep.timeSec = echoTimeSeconds();
+        echo.setParams (ep);
+        const float* duckP = nullptr;
+        if (haveSub && pEchoDuck->load() > 0.05f && (ep.mix > 0.0f || fxm.echoUsed))       // wet ducking while a key is held (per sample, from the engine's gate flag)
+        {
+            const float lin = juce::Decibels::decibelsToGain (-pEchoDuck->load()), ca = (float) (1.0 - std::exp (-1.0 / (0.008 * getSampleRate()))), cr = (float) (1.0 - std::exp (-1.0 / (0.25 * getSampleRate())));
+            for (int i = 0; i < n; ++i) { const float t = gateBuf[(size_t) i] > 0.5f ? lin : 1.0f; duckCur += (t - duckCur) * (t < duckCur ? ca : cr); duckBuf[(size_t) i] = duckCur; }
+            duckP = duckBuf.data();
+        }
+        else duckCur = 1.0f;
+        echo.process (ch0, n, duckP, mMod, fMod);
+        for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
+        if (ch1 != nullptr)
+        {
+            echoR.setParams (ep); echoR.process (ch1, n, duckP, mMod, fMod);
+            for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
+        }
+        {   // space stage (chorus / disperser above the crossover), then the soft ceiling again (the allpass chain can overshoot)
+            space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load());
+            if (space.isActive ((int) pChorusMode->load(), pDisp->load()))
+            {
+                for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
+                if (ch1 != nullptr) for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
+            }
+            if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
+        }
+    }
+
+    masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
+    masterGain.applyGain (buffer, n);
+    if (pLimiter->load() > 0.5f)       // safety ceiling -0.3 dB (sample peak; the bench reports the true peak): linear below 0.8 * ceiling, smooth knee above
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            for (int i = 0; i < n; ++i) d[i] = kLimiterCeil * wts::SynthEngine::softClip (d[i] * (1.0f / kLimiterCeil));
+        }
+}
+
+juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
+{
+    return new WTSynthEditor (*this);
+}
+
+float WTSynthProcessor::echoTimeSeconds() const noexcept
+{
+    const int sync = (int) pEchoSync->load();
+    const float beats = (sync > 0 && sync < wts::kNumEchoSyncs) ? wts::kEchoBeats[sync] : 0.0f;
+    const float s = beats > 0.0f ? beats * 60.0f / (float) hostBpm : pEchoTime->load() * 0.001f;
+    return std::min (s, (float) (wts::Echo::kMaxSeconds - 0.1));
+}
+
+double WTSynthProcessor::getTailLengthSeconds() const
+{
+    // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
+    double tail = (double) pAmp[3]->load() * 1.7 + 0.5;
+    const float mix = pEchoMix->load(), fb = std::min (pEchoFb->load(), 0.95f);
+    if (mix > 0.001f)    // echo repeats until they fall below -60 dB: time * ln(0.001)/ln(fb), capped at 12 s
+    {
+        const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
+        tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
+    }
+    return tail;
+}
+
+int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }
+
+const juce::String WTSynthProcessor::getProgramName (int i)
+{
+    if (i >= 0 && i < kLegacyPrograms) return juce::String (wts::kPresets[i].name);
+    if (i >= kLegacyPrograms && i < kLegacyPrograms + wts::kNumFactoryPresets) return juce::String (wts::kFactoryPresets[i - kLegacyPrograms].name);
+    return juce::String();
+}
+
+void WTSynthProcessor::setCurrentProgram (int i)
+{
+    if (i < 0 || i >= getNumPrograms()) return;
+    currentProgram = i;
+    diceCategory = programCategory (i);
+    if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
+    const auto& p = wts::kPresets[i];
+    auto set = [this] (const char* id, float v)
+    {
+        if (auto* prm = apvts.getParameter (id))
+        {
+            prm->beginChangeGesture();                                   // host sees one clean gesture per parameter
+            prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            prm->endChangeGesture();
+        }
+    };
+    set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
+    set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
+    set ("lfo_dest", 0.0f);                                                          // presets start without LFO
+    set ("voice_mode", (float) p.voiceMode); set ("glide", p.glide);
+    set ("sub_level", p.subLevel); set ("sub_wave", (float) p.subWave); set ("sub_oct", (float) p.subOct); set ("sub_bypass", (float) p.subBypass);
+    set ("spread", p.spread); set ("pitch_env_amt", p.pitchAmt); set ("pitch_env_ms", p.pitchMs); set ("tone", p.tone);
+    set ("drive_mode", (float) p.distMode); set ("unison", (float) p.unison); set ("detune", p.detune);
+    set ("echo_mix", p.echoMix); set ("echo_sync", (float) p.echoSync); set ("echo_fb", p.echoFb); set ("echo_lp", p.echoLp); set ("echo_hp", p.echoHp);
+    // Paket 1 character params: back to neutral, then the per-preset values (listening decisions, all unheard)
+    set ("xover_hz", 150.0f); set ("xover_dry", 0.0f); set ("sub_phase", 0.0f); set ("fund_remove", 0.0f); set ("dist_aa", 0.0f);
+    set ("wt_table", 0.0f);
+    set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
+    set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
+    set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);
+    set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
+    set ("mod_vel_cut", 0.0f); set ("mod_key_cut", 0.0f); set ("mod_env_pitch", 0.0f); set ("mod_lfo1_cut", 0.0f); set ("menv_a", 2.0f); set ("menv_d", 200.0f);
+    set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
+    for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
+    set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
+    set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
+    if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion
+    if (i == 2) { set ("dist_bias", 0.5f); set ("dist_comp", 0.75f); }                                  // 808: sub runs through the soft clip (2nd/3rd harmonic), level kept by auto-gain
+    if (i == 1) { set ("echo_duck", 8.0f); set ("echo_hp", 250.0f); }                                   // Echo Bass: feedback HP >= 250 Hz, wet ducked 8 dB while a key is held
+    const char* sfx[4] = { "_a", "_d", "_s", "_r" };
+    for (int k = 0; k < 4; ++k)
+    {
+        set ((juce::String ("amp") + sfx[k]).toRawUTF8(), p.amp[k]);
+        set ((juce::String ("flt") + sfx[k]).toRawUTF8(), p.flt[k]);
+    }
+}
+
+void WTSynthProcessor::reset()
+{
+    sequencer.reset(); ownPpq = 0.0;
+    engine.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
+}
+
+// State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
+// (generator state etc. can go there later without breaking old sessions). Missing parameters in older states simply keep their
+// defaults; unknown future versions are loaded as far as their parameters match.
+static constexpr int kStateVersion = 2;
+
+void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("wtsVersion", kStateVersion, nullptr);
+    // JUCE only stores parameters that differ from their default: write every parameter explicitly so that restoring never depends on the
+    // current value of an absent one (pluginval "Plugin state restoration").
+    for (auto* prm : getParameters())
+        if (auto* pid = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            if (! state.getChildWithProperty ("id", pid->paramID).isValid())
+            {
+                juce::ValueTree c ("PARAM");
+                c.setProperty ("id", pid->paramID, nullptr);
+                c.setProperty ("value", pid->convertFrom0to1 (pid->getValue()), nullptr);
+                state.appendChild (c, nullptr);
+            }
+    {   // reserved Extra tree: view state of the generator page (the generator parameters themselves are APVTS parameters)
+        auto extra = state.getOrCreateChildWithName ("Extra", nullptr);
+        auto gen = extra.getOrCreateChildWithName ("Generator", nullptr);
+        gen.setProperty ("v", 1, nullptr); gen.setProperty ("page", uiPage.load(), nullptr); gen.setProperty ("view", uiView.load(), nullptr);
+        extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("locks", diceLockMask.load(), nullptr);
+    }
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+void WTSynthProcessor::setStateInformation (const void* data, int size)
+{
+    auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
+    auto tree = juce::ValueTree::fromXml (*xml);
+    if (! tree.isValid()) return;
+    const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
+    // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
+    (void) version;
+    // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
+    // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
+    apvts.replaceState (tree);
+    // replaceState only notifies parameters whose *tree* value changed; a host-side value that rounds to the same stored value (e.g. a bool
+    // set to 0.47 stores 0) is not touched. Set every parameter explicitly from the saved tree (or its default if absent).
+    for (auto* prm : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            const auto c = tree.getChildWithProperty ("id", rp->paramID);
+            const float target = c.isValid() ? rp->convertTo0to1 ((float) (double) c.getProperty ("value", (double) rp->convertFrom0to1 (rp->getDefaultValue())))
+                                             : rp->getDefaultValue();
+            if (rp->getValue() != target) rp->setValueNotifyingHost (target);
+        }
+    syncWavetable();
+    const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 2, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 15);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
+
+
+// ------------------------------------------------------------------------------------------------ Paket 4: factory presets and sound dice
+int WTSynthProcessor::programCategory (int program) const
+{
+    static const int legacy[kLegacyPrograms] = { 2, 5, 1 };       // Fat Saw Bass (Saw/Dirty), Echo Bass (Echo/Dub), Sub 808 (808/Sub)
+    if (program >= 0 && program < kLegacyPrograms) return legacy[program];
+    if (program >= kLegacyPrograms && program < kLegacyPrograms + wts::kNumFactoryPresets) return wts::kFactoryPresets[program - kLegacyPrograms].category;
+    return -1;
+}
+
+void WTSynthProcessor::applyFactory (int index)
+{
+    const auto& fp = wts::kFactoryPresets[index];
+    juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_")) { prms.add (prm); norm.push_back (prm->getDefaultValue()); }     // everything but the generator goes back to its default
+    for (int k = 0; k < fp.count; ++k)
+        for (int j = 0; j < prms.size(); ++j)
+            if (prms[j]->paramID == fp.params[k].id) { norm[(size_t) j] = prms[j]->convertTo0to1 (fp.params[k].v); break; }
+    for (int j = 0; j < prms.size(); ++j)
+        if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f)
+        {
+            prms[j]->beginChangeGesture(); prms[j]->setValueNotifyingHost (norm[(size_t) j]); prms[j]->endChangeGesture();
+        }
+}
+
+void WTSynthProcessor::pushUndo()
+{
+    auto& snap = undoStack[(size_t) undoHead];
+    snap.clear();
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_")) snap.push_back (prm->getValue());
+    undoHead = (undoHead + 1) % kUndoDepth; undoCount = std::min (kUndoDepth, undoCount + 1);
+}
+
+bool WTSynthProcessor::diceUndo()
+{
+    if (undoCount == 0) return false;
+    undoHead = (undoHead + kUndoDepth - 1) % kUndoDepth; --undoCount;
+    const auto& snap = undoStack[(size_t) undoHead];
+    size_t k = 0;
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_") && k < snap.size())
+            {
+                const float v = snap[k++];
+                if (std::abs (prm->getValue() - v) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v); prm->endChangeGesture(); }
+            }
+    return true;
+}
+
+void WTSynthProcessor::readDiceValues (wts::dice::Values& v) const
+{
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+        if (auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id)) v[(size_t) i] = prm->convertFrom0to1 (prm->getValue());
+}
+
+void WTSynthProcessor::writeDiceValues (const wts::dice::Values& v, const wts::dice::Values*)
+{
+    auto put = [] (juce::RangedAudioParameter& prm, float plain)
+    {
+        const float n = prm.convertTo0to1 (plain);
+        if (std::abs (prm.getValue() - n) > 1.0e-7f) { prm.beginChangeGesture(); prm.setValueNotifyingHost (n); prm.endChangeGesture(); }
+    };
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+        if (auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id))
+        {
+            const auto& sp = wts::dice::kSpecs[i];
+            put (*prm, sp.kind == wts::dice::kChoice || sp.kind == wts::dice::kBool ? std::round (v[(size_t) i]) : v[(size_t) i]);
+        }
+    if (auto* lim = apvts.getParameter ("limiter")) put (*lim, 1.0f);                                    // rule (f): output limiter on
+}
+
+void WTSynthProcessor::diceMutate()
+{
+    pushUndo();
+    wts::dice::Values v; readDiceValues (v);
+    wts::dice::Rng rng (diceRngCounter++);
+    wts::dice::mutate (v, diceLockMask.load(), rng);
+    wts::dice::validate (v, diceLockMask.load(), diceCategory, pMode == nullptr || pMode->load() < 0.5f);
+    writeDiceValues (v, nullptr);
+}
+
+void WTSynthProcessor::diceSmart()
+{
+    pushUndo();
+    wts::dice::Rng rng (diceRngCounter++);
+    // archetype first: weighted choice of a sound family, then one of its factory presets as the centre of the distributions
+    static const int cats[] = { 1, 2, 3, 4, 5, 7 }; static const int w[] = { 15, 25, 15, 15, 10, 10 };
+    int pick = rng.below (90), cat = cats[0];
+    for (int k = 0; k < 6; ++k) { if (pick < w[k]) { cat = cats[k]; break; } pick -= w[k]; }
+    std::vector<int> pool; for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category == cat) pool.push_back (i);
+    const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
+    wts::dice::Values centre, cur, out; readDiceValues (cur);
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+    {
+        auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id);
+        centre[(size_t) i] = prm != nullptr ? prm->convertFrom0to1 (prm->getDefaultValue()) : 0.0f;
+        for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, wts::dice::kSpecs[i].id) == 0) centre[(size_t) i] = fp.params[k].v;
+    }
+    wts::dice::smart (out, cur, centre, diceLockMask.load(), rng);
+    diceCategory = cat;
+    wts::dice::validate (out, diceLockMask.load(), cat, true);
+    // level of the archetype preset (the dice itself does not re-level), and 2..3 matrix routes from a table of musical pairs (the wheel only ever opens)
+    auto put = [this] (const char* id, float plain)
+    {
+        if (auto* prm = apvts.getParameter (id)) { const float n = prm->convertTo0to1 (plain); if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); } }
+    };
+    writeDiceValues (out, nullptr);
+    for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
+    static const float routes[][3] = { { 4, 7, 0.3f }, { 2, 2, 0.3f }, { 5, 7, 0.3f }, { 9, 10, 0.5f }, { 10, 2, 0.3f }, { 8, 7, 0.4f }, { 4, 2, 0.25f }, { 3, 3, 0.25f } };
+    const int nr = 2 + rng.below (2);
+    for (int k = 1; k <= wts::kNumModSlots; ++k)
+    {
+        const juce::String n (k);
+        const bool on = k <= nr; const auto& r = routes[rng.below (8)];
+        put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? r[1] : 0.0f);
+        put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), 0.0f);
+    }
+}
