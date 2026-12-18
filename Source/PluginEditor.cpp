@@ -618,7 +618,7 @@ struct SoundPage final : Component
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
         smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 7, proc.programCategory (proc.getCurrentProgram())); repaint(); });
-        undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
+        undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbc" "ck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
         put (mutateBtn.get(), { 40, 352, 260, 44 }); put (smartBtn.get(), { 320, 352, 260, 44 }); put (undoBtn.get(), { 600, 352, 160, 44 });
         static const char* lockNames[4] = { "Sub / Mono", "H\xc3\xbcllkurven", "FX / Echo", "Sequenzer-Regler" };
         for (int i = 0; i < 4; ++i)
@@ -671,7 +671,7 @@ struct SoundPage final : Component
         }
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
-        text (u8 ("Mutate: kleine Schritte um den aktuellen Klang. Smart Dice: erst eine Klangfamilie, dann Werte um sie herum. Der Pegel wird nicht nachgeregelt; 5 Schritte zur\xc3\xbcck."), { 40, 506, 880, 40 }, 16.0f, kInk);
+        text (u8 ("Mutate: kleine Schritte um den aktuellen Klang. Smart Dice: erst eine Klangfamilie, dann Werte um sie herum. Der Pegel wird nicht nachgeregelt; 5 Schritte zur\xc3\xbc" "ck."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
     WTSynthProcessor& proc; const Assets& assets; int cat = 0;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, locks[4], back;
