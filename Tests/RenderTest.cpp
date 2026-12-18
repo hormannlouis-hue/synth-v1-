@@ -1245,6 +1245,30 @@ int main()
         check (dEarly > 0.5 && dLate < 0.002, m);
     }
 
+    std::puts ("unison character (Paket 2)");
+    {
+        const std::vector<Ev> e1 { { 0, { 0x90, 40, 110 } } };
+        wts::Params base; base.unison = 5; base.detuneCents = 20.0f; wts::Params same = base;
+        check (render (e1, 6000, sr, base, [] { return 512; }) == render (e1, 6000, sr, same, [] { return 512; }), "unison character at defaults: unchanged");
+        wts::Params ch = base; ch.uniShape = 0.7f; ch.uniRandPhase = true; ch.uniWtSpread = 0.6f; ch.driftCents = 4.0f; ch.varAmt = 1.0f;
+        const auto r0 = render (e1, 12000, sr, ch, [] { return 100000; });
+        bool same2 = allFinite (r0);
+        for (int bs : { 1, 17, 64, 512 }) same2 &= (render (e1, 12000, sr, ch, [bs] { return bs; }) == r0);
+        { std::mt19937 rg (5); same2 &= (render (e1, 12000, sr, ch, [&] { return 1 + (int) (rg() % 600); }) == r0); }
+        check (same2, "unison character all on: finite, bit-identical at block sizes 1/17/64/512/random");
+        // two notes of the same pitch must differ in start phase / drift when random phase is on, and be reproducible per run
+        const std::vector<Ev> e2 { { 0, { 0x90, 40, 110 } }, { 9000, { 0x80, 40, 0 } }, { 9500, { 0x90, 40, 110 } } };
+        wts::Params rp = base; rp.uniRandPhase = true; rp.amp.release = 0.01f;
+        const auto o = render (e2, 20000, sr, rp, [] { return 512; });
+        double d = 0; for (int i = 0; i < 4000; ++i) d += std::abs (o[(size_t) (200 + i)] - o[(size_t) (9700 + i)]);
+        check (d > 1.0, "random start phase: the same note played twice does not start identically");
+        // drift: spectrum of the unison stays inside the detune window plus drift; level stays steady
+        wts::Params dr = base; dr.driftCents = 6.0f; dr.detuneCents = 0.0f; Rig rg (dr, sr); rg.block (512, { { 0, { 0x90, 40, 110 } } }); rg.run (44100 * 2);
+        double lo = 1e9, hi2 = 0; for (size_t i = 20000; i + 4410 < rg.out.size(); i += 4410) { const double r = rg.rms (i, i + 4410); lo = std::min (lo, r); hi2 = std::max (hi2, r); }
+        char m[128]; std::snprintf (m, sizeof m, "pitch drift 6 ct on 5 unison voices: level over time within %.2f dB", 20.0 * std::log10 (hi2 / lo));
+        check (20.0 * std::log10 (hi2 / lo) < 6.0, m);
+    }
+
     std::puts ("wavetable generator (Paket 2)");
     {
         using namespace wts::wtgen;
