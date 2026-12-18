@@ -700,7 +700,12 @@ int main()
             check (a.l == b.l && a.r == b.r && a.l == c.l && a.r == c.r && a2.l == b2.l && a2.r == b2.r && (a.l != base.l) && pk <= 1.0f && std::isfinite (pk), m);
         }
         const auto z = rn (512, 9, 10, 0.0f, true);
-        check (z.l == base.l && z.r == base.r, "processor: slot with amount 0 is bit-identical to no slot");
+        {
+            size_t firstDiff = z.l.size(), nDiff = 0;
+            for (size_t i = 0; i < z.l.size() && i < base.l.size(); ++i) if (z.l[i] != base.l[i] || z.r[i] != base.r[i]) { if (nDiff == 0) firstDiff = i; ++nDiff; }
+            std::snprintf (m, sizeof m, "processor: slot with amount 0 is bit-identical to no slot (sizes %zu/%zu, %zu differing samples, first at %zu)", z.l.size(), base.l.size(), nDiff, firstDiff);
+            check (z.l == base.l && z.r == base.r, m);
+        }
     }
     std::puts ("factory presets and sound dice (Paket 4)");
     {
