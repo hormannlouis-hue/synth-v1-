@@ -1388,6 +1388,141 @@ int main()
         check (std::abs (sp[1]) < 1e-3 && std::abs (sp[2]) > 1e-2, "no-fundamental copy has partial 1 removed (partial 2 intact)");
     }
 
+    std::puts ("modulation matrix (Paket 3)");
+    {
+        char m[200];
+        auto slotP = [] (int src, int dst, float depth, int via = 0) { wts::Params q; q.wtPos = 0.5f; q.cutoffHz = 2500.0f; q.amp.sustain = 1.0f; q.amp.release = 0.05f; q.unison = 3; q.detuneCents = 12.0f; q.stereoSpread = 0.5f;
+                                                                          q.subLevel = 0.3f; q.warpAmt = 0.2f; q.pmDepth = 0.2f; q.pmRatio = 0; q.f2Type = 1; q.f2Hz = 2000.0f; q.clickLevel = 0.2f;
+                                                                          q.slots[0] = { src, dst, via, depth }; return q; };
+        const std::vector<Ev> evs { { 0, { 0x90, 40, 70 } }, { 1500, { 0xB0, 1, 100 } }, { 3000, { 0x90, 55, 120 } }, { 6000, { 0x80, 40, 0 } }, { 8000, { 0x80, 55, 0 } }, { 9000, { 0x90, 64, 30 } } };
+        const int T = 14000;
+        // neutral: a routed slot with depth 0, or an unused source/target pair, changes nothing (bit-identical)
+        const auto base = render (evs, T, sr, slotP (0, 0, 0.0f), [] { return 512; });
+        bool neutral = (render (evs, T, sr, slotP (3, 7, 0.0f), [] { return 512; }) == base) && (render (evs, T, sr, slotP (0, 7, 1.0f), [] { return 512; }) == base) && (render (evs, T, sr, slotP (3, 0, 1.0f), [] { return 512; }) == base);
+        check (neutral, "slot with depth 0 / source off / target off: output bit-identical to the unmodulated render");
+        static const char* tn[] { "", "pitch", "wt position", "warp/pm", "unison detune", "sub level", "click level", "cutoff", "resonance", "pre-drive", "dist drive", "echo send", "lfo1 rate" };
+        static const char* sn[] { "", "filter env", "mod env", "lfo 1", "lfo 2", "velocity", "key", "random", "mod wheel", "grit", "motion" };
+        for (int dst = 1; dst <= 9; ++dst)
+        {
+            bool inv = true, fin = true, differs = false;
+            for (int src = 1; src <= 10; ++src)
+            {
+                auto q = slotP (src, dst, 0.8f); q.lfo1Retrig = (src % 2 == 0); q.macroGrit = 0.7f; q.macroMotion = 0.6f; q.lfo2Hz = 3.0f; q.lfoHz = 5.0f; q.menvDecayMs = 150.0f; q.filterEnvOct = 2.0f;
+                const auto r0 = render (evs, T, sr, q, [] { return 100000; });
+                fin &= allFinite (r0);
+                differs |= (r0 != base);
+                for (int bs : { 1, 17, 64, 512 }) inv &= (render (evs, T, sr, q, [bs] { return bs; }) == r0);
+                std::mt19937 rr (7 + src + dst * 31); inv &= (render (evs, T, sr, q, [&] { return 1 + (int) (rr() % 600); }) == r0);
+            }
+            std::snprintf (m, sizeof m, "target %s with all 10 sources: finite, bounded, bit-identical at block sizes 1/17/64/512/random%s", tn[dst], differs ? "" : " [NO EFFECT]");
+            check (inv && fin && differs, m);
+        }
+        // direction checks
+        auto zc = [&] (const std::vector<float>& o, size_t a, size_t b) { int c = 0; for (size_t i = a + 1; i < b; ++i) c += (o[i - 1] < 0.0f && o[i] >= 0.0f); return c * sr / (double) (b - a); };
+        auto bright = [&] (const std::vector<float>& o, size_t a, size_t b) { double d2 = 0, s2 = 1e-20; for (size_t i = a + 1; i < b; ++i) { const double d = (double) o[i] - o[i - 1]; d2 += d * d; s2 += (double) o[i] * o[i]; } return 10.0 * std::log10 (d2 / s2 + 1e-20); };
+        {   // mod envelope -> pitch: sine at C3 (130.8 Hz), +12 semitones at the start, falling back to the note
+            wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.amp.sustain = 1.0f; q.modEnvPitch = 12.0f; q.menvAttackMs = 0.5f; q.menvDecayMs = 300.0f;
+            const auto o = render ({ { 0, { 0x90, 48, 100 } } }, 30000, sr, q, [] { return 512; });
+            const double f0 = zc (o, 300, 1500), f1 = zc (o, 24000, 30000);
+            std::snprintf (m, sizeof m, "mod env > pitch +12 st: %.0f Hz early, %.0f Hz late (note 130.8 Hz)", f0, f1);
+            check (f0 > 160.0 && std::abs (f1 - 130.8) < 8.0, m);   // zero-crossing count over 1200 samples: resolution about +-37 Hz
+        }
+        {   // velocity > cutoff, key > cutoff, mod wheel (CC1) > cutoff via a slot
+            wts::Params q; q.wtPos = 0.667f; q.cutoffHz = 700.0f; q.amp.sustain = 1.0f; q.filterEnvOct = 0.0f; q.modVelCut = 3.0f;
+            const auto lo = render ({ { 0, { 0x90, 48, 20 } } }, 9000, sr, q, [] { return 512; }), hi = render ({ { 0, { 0x90, 48, 127 } } }, 9000, sr, q, [] { return 512; });
+            std::snprintf (m, sizeof m, "velocity > cutoff +3 oct: brightness %.1f dB (v20) vs %.1f dB (v127)", bright (lo, 3000, 9000), bright (hi, 3000, 9000));
+            check (bright (hi, 3000, 9000) > bright (lo, 3000, 9000) + 3.0, m);
+            wts::Params k = q; k.modVelCut = 0.0f; k.modKeyCut = 3.0f;
+            const auto kl = render ({ { 0, { 0x90, 24, 100 } } }, 9000, sr, k, [] { return 512; }), kh = render ({ { 0, { 0x90, 72, 100 } } }, 9000, sr, k, [] { return 512; });
+            wts::Params k0 = k; k0.modKeyCut = 0.0f;
+            const auto kl0 = render ({ { 0, { 0x90, 24, 100 } } }, 9000, sr, k0, [] { return 512; }), kh0 = render ({ { 0, { 0x90, 72, 100 } } }, 9000, sr, k0, [] { return 512; });
+            std::snprintf (m, sizeof m, "key > cutoff +3 oct: low key %+.1f dB, high key %+.1f dB brightness change", bright (kl, 3000, 9000) - bright (kl0, 3000, 9000), bright (kh, 3000, 9000) - bright (kh0, 3000, 9000));
+            check (bright (kh, 3000, 9000) - bright (kh0, 3000, 9000) > bright (kl, 3000, 9000) - bright (kl0, 3000, 9000) + 1.0, m);
+            wts::Params w = q; w.modVelCut = 0.0f; w.slots[0] = { 8, 7, 0, 0.75f };
+            const auto w0 = render ({ { 0, { 0x90, 48, 100 } } }, 9000, sr, w, [] { return 512; }), w1 = render ({ { 0, { 0x90, 48, 100 } }, { 100, { 0xB0, 1, 127 } } }, 9000, sr, w, [] { return 512; });
+            std::snprintf (m, sizeof m, "mod wheel (CC1) > cutoff: brightness %.1f dB (wheel 0) vs %.1f dB (wheel 127)", bright (w0, 3000, 9000), bright (w1, 3000, 9000));
+            check (bright (w1, 3000, 9000) > bright (w0, 3000, 9000) + 3.0, m);
+            std::vector<Ev> wev { { 0, { 0x90, 48, 100 } }, { 50, { 0xB0, 1, 127 } } };
+            wts::Params wq = w; bool ok = true; const auto wr = render (wev, 9000, sr, wq, [] { return 100000; });
+            for (int bs : { 1, 17, 64, 512 }) ok &= (render (wev, 9000, sr, wq, [bs] { return bs; }) == wr);
+            check (ok, "mod wheel automation mid-note: bit-identical at block sizes 1/17/64/512");
+        }
+        {   // LFO 1 retrigger: two notes at different times start their LFO at the same phase (identical modulation shape) only with retrigger
+            wts::Params q; q.wtPos = 0.667f; q.cutoffHz = 600.0f; q.amp.sustain = 1.0f; q.lfoHz = 4.0f; q.lfoShape = 0; q.modLfo1Cut = 3.0f; q.lfo1Retrig = true; q.amp.release = 0.01f;
+            const auto a = render ({ { 0, { 0x90, 48, 100 } }, { 8000, { 0x80, 48, 0 } }, { 9100, { 0x90, 48, 100 } } }, 20000, sr, q, [] { return 512; });
+            double d = 0; for (int i = 2000; i < 6000; ++i) d = std::max (d, (double) std::abs (a[(size_t) i] - a[(size_t) (i + 9100)]));
+            q.lfo1Retrig = false;
+            const auto b = render ({ { 0, { 0x90, 48, 100 } }, { 8000, { 0x80, 48, 0 } }, { 9100, { 0x90, 48, 100 } } }, 20000, sr, q, [] { return 512; });
+            double d2 = 0; for (int i = 2000; i < 6000; ++i) d2 = std::max (d2, (double) std::abs (b[(size_t) i] - b[(size_t) (i + 9100)]));
+            std::snprintf (m, sizeof m, "LFO 1 key retrigger: repeated note identical to the first (max diff %.4f) with retrigger, %.4f free-running", d, d2);
+            check (d < 0.02 && d2 > 0.05, m);
+        }
+        {   // random per note: different notes of the same pitch get different values; LFO 2 moves
+            wts::Params q = slotP (7, 7, 1.0f); q.cutoffHz = 700.0f; q.unison = 1;
+            std::vector<Ev> e2; for (int i = 0; i < 4; ++i) { e2.push_back ({ i * 3000, { 0x90, 48, 100 } }); e2.push_back ({ i * 3000 + 2500, { 0x80, 48, 0 } }); }
+            const auto r = render (e2, 12000, sr, q, [] { return 512; });
+            double br[4]; for (int i = 0; i < 4; ++i) br[i] = bright (r, (size_t) (i * 3000 + 1000), (size_t) (i * 3000 + 2500));
+            const double spread = *std::max_element (br, br + 4) - *std::min_element (br, br + 4);
+            std::snprintf (m, sizeof m, "random per note > cutoff: brightness differs between four equal notes (spread %.1f dB)", spread);
+            check (spread > 2.0, m);
+            auto q2 = slotP (4, 7, 1.0f); q2.lfo2Hz = 6.0f; q2.cutoffHz = 700.0f; q2.unison = 1;
+            const auto l2 = render ({ { 0, { 0x90, 48, 100 } } }, 40000, sr, q2, [] { return 512; });
+            double mn = 1e9, mx = -1e9; for (int i = 0; i < 6; ++i) { const double b = bright (l2, (size_t) (3000 + i * 6000), (size_t) (8000 + i * 6000)); mn = std::min (mn, b); mx = std::max (mx, b); }
+            std::snprintf (m, sizeof m, "LFO 2 (smooth random) > cutoff: brightness varies over time (%.1f dB range)", mx - mn);
+            check (mx - mn > 2.0, m);
+        }
+        {   // global targets: engine hands per-sample buffers to the effects; they must be block-size independent and respond to the slot
+            auto run = [&] (int bs, int dst, int src, float depth, std::vector<float>& d, std::vector<float>& em, std::vector<float>& ef)
+            {
+                wts::SynthEngine eng; auto q = slotP (src, dst, depth); q.macroGrit = 0.8f; q.lfo2Hz = 5.0f; eng.setParams (q); eng.prepare (sr);
+                const int total = 9000; juce::AudioBuffer<float> buf (2, total); juce::MidiBuffer mb; std::vector<float> a ((size_t) total), b ((size_t) total), c ((size_t) total);
+                int done = 0;
+                while (done < total)
+                {
+                    const int n = std::min (bs, total - done); buf.clear(); mb.clear();
+                    for (auto& e : evs) if (e.t >= done && e.t < done + n) mb.addEvent (e.b, 3, e.t - done);
+                    wts::SynthEngine::FxModOut fx { a.data() + done, b.data() + done, c.data() + done, false };
+                    eng.setParams (q); eng.render (buf, mb, 0, n, nullptr, nullptr, &fx); done += n;
+                }
+                d = a; em = b; ef = c;
+            };
+            bool ok = true, resp = true;
+            for (int src : { 3, 4, 5, 9 })
+            {
+                std::vector<float> d0, m0, f0, d1, m1, f1;
+                run (512, 10, src, 0.6f, d0, m0, f0);
+                for (int bs : { 1, 17, 100 }) { run (bs, 10, src, 0.6f, d1, m1, f1); ok &= (d0 == d1) && (m0 == m1) && (f0 == f1); }
+                float mxv = 0; for (float x : d0) mxv = std::max (mxv, std::abs (x)); resp &= mxv > 0.01f;
+                run (512, 11, src, 0.6f, d0, m0, f0);
+                for (int bs : { 1, 17, 100 }) { run (bs, 11, src, 0.6f, d1, m1, f1); ok &= (d0 == d1) && (m0 == m1) && (f0 == f1); }
+                float mxm = 0, mxf = 0; for (size_t i = 0; i < m0.size(); ++i) { mxm = std::max (mxm, std::abs (m0[i])); mxf = std::max (mxf, std::abs (f0[i])); } resp &= mxm > 0.01f && std::abs (mxf - 0.5f * mxm) < 0.3f * mxm + 1e-6f;
+            }
+            check (ok, "distortion-drive / echo-send targets: per-sample engine buffers bit-identical at block sizes 1/17/100/512");
+            check (resp, "distortion-drive / echo-send targets respond (non-zero buffers; feedback = half the send modulation)");
+        }
+        {   // LFO 1 rate target: block invariance + the rate really changes
+            auto q = slotP (8, 12, 1.0f); q.lfoDest = 1; q.lfoDepth = 1.0f; q.lfoHz = 2.0f;
+            const std::vector<Ev> we { { 0, { 0x90, 48, 100 } }, { 40, { 0xB0, 1, 127 } } };
+            const auto r0 = render (we, 30000, sr, q, [] { return 100000; }); bool ok = allFinite (r0);
+            for (int bs : { 1, 17, 64, 512 }) ok &= (render (we, 30000, sr, q, [bs] { return bs; }) == r0);
+            auto q0 = q; q0.slots[0] = {};
+            check (ok && render (we, 30000, sr, q0, [] { return 512; }) != r0, "LFO 1 rate target (mod wheel): finite, bit-identical at block sizes 1/17/64/512, changes the output");
+        }
+        {   // stress: every slot random, extreme values, stolen voices, mono: finite and bounded
+            std::mt19937 rg (99); bool fin = true;
+            for (int it = 0; it < 24; ++it)
+            {
+                wts::Params q; q.unison = 1 + (int) (rg() % 7); q.stereoSpread = (rg() % 2) ? 0.7f : 0.0f; q.voiceMode = (int) (rg() % 3); q.glideSec = 0.03f; q.f2Type = (int) (rg() % 3); q.subLevel = 0.5f; q.resonance = 0.9f;
+                q.macroGrit = 1.0f; q.macroMotion = 1.0f; q.lfo2Hz = 20.0f; q.lfoHz = 20.0f; q.lfo1Retrig = rg() % 2; q.menvAttackMs = 0.5f; q.menvDecayMs = 5.0f; q.modVelCut = 4.0f; q.modKeyCut = -4.0f; q.modEnvPitch = 24.0f; q.modLfo1Cut = 4.0f;
+                for (auto& sl : q.slots) sl = { (int) (rg() % 11), (int) (rg() % 13), (int) (rg() % 11), (float) ((int) (rg() % 21) - 10) / 10.0f };
+                std::vector<Ev> e3; for (int i = 0; i < 14; ++i) e3.push_back ({ i * 400, { 0x90, (juce::uint8) (24 + rg() % 70), (juce::uint8) (1 + rg() % 127) } });
+                e3.push_back ({ 3000, { 0xB0, 1, 127 } });
+                fin &= allFinite (render (e3, 9000, sr, q, [] { return 480; }));
+            }
+            check (fin, "24 random full matrix patches (extreme depths, unison, mono/legato, voice stealing): finite and bounded");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

@@ -673,6 +673,29 @@ int main()
         check (pk <= 1.0f && std::isfinite (pk), "space stage output finite and <= 1");
         (void) bothHi;
     }
+    {   // Paket 3: modulation matrix through the processor (global effect targets are handed to the effects per sample)
+        auto rn = [&] (int blk, int src, int dst, float amt, bool withFx)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "unison", 3.0f); setParam (p, "spread", 0.5f); setParam (p, "limiter", 0.0f);
+            if (withFx) { setParam (p, "drive", 0.3f); setParam (p, "echo_mix", 0.0f); setParam (p, "echo_fb", 0.4f); setParam (p, "echo_duck", 6.0f); setParam (p, "echo_sync", 0.0f); setParam (p, "lfo_rate", 5.0f); setParam (p, "lfo_dest", 1.0f); setParam (p, "lfo_depth", 0.8f); }
+            setParam (p, "macro_grit", 0.8f); setParam (p, "lfo2_rate", 4.0f);
+            setParam (p, "m1_src", (float) src); setParam (p, "m1_dst", (float) dst); setParam (p, "m1_amt", amt);
+            return renderNote (p, 45, 100, 0.7, 1.0, blk);
+        };
+        char m[200];
+        const auto base = rn (512, 0, 0, 0.0f, true);
+        for (int dst : { 10, 11, 12, 7, 1 })
+        {
+            const auto a = rn (512, 9, dst, 0.8f, true), b = rn (64, 9, dst, 0.8f, true), c = rn (1000, 9, dst, 0.8f, true);
+            const auto a2 = rn (512, 4, dst, 0.8f, true), b2 = rn (64, 4, dst, 0.8f, true);
+            float pk = 0; for (float v : a.l) pk = std::max (pk, std::abs (v));
+            std::snprintf (m, sizeof m, "processor, matrix target %d (grit / lfo 2 as sources): bit-identical at block sizes 512/64/1000, differs from unmodulated, peak %.2f", dst, pk);
+            check (a.l == b.l && a.r == b.r && a.l == c.l && a.r == c.r && a2.l == b2.l && a2.r == b2.r && (a.l != base.l) && pk <= 1.0f && std::isfinite (pk), m);
+        }
+        const auto z = rn (512, 9, 10, 0.0f, true);
+        check (z.l == base.l && z.r == base.r, "processor: slot with amount 0 is bit-identical to no slot");
+    }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

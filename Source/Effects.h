@@ -70,7 +70,8 @@ public:
 
     // Soft/Hard run at 2x, Fold (aliases badly) at 4x. force: 0 = automatic by mode, 1 = no oversampling, 2 = 2x, 4 = 4x
     // (1/2/4 only for the aliasing comparison in the tests; forced paths other than the automatic one are not latency-compensated).
-    void process (float* x, int n, float drive, int mode, int force = 0) noexcept
+    // driveMod (optional, per sample): added to the drive (clamped 0..1), the matrix target "distortion drive"
+    void process (float* x, int n, float drive, int mode, int force = 0, const float* driveMod = nullptr) noexcept
     {
         const int factor = force != 0 ? force : ((mode == 2 && aaMode == 0) ? 4 : 2);
         const bool fold = factor == 4;
@@ -90,7 +91,7 @@ public:
             float g[kMaxBlock], w[kMaxBlock], gc[kMaxBlock];
             for (int i = 0; i < m; ++i)
             {
-                driveCur += (drive - driveCur) * driveCoef;
+                driveCur += ((driveMod != nullptr ? std::min (1.0f, std::max (0.0f, drive + driveMod[i])) : drive) - driveCur) * driveCoef;
                 g[i] = 1.0f + 9.0f * driveCur; gc[i] = compAmt > 0.0f ? std::pow (g[i], -0.5f * compAmt) : 1.0f;
                 const float t = std::min (1.0f, driveCur / 0.03f);
                 w[i] = t * t * (3.0f - 2.0f * t);                          // wet amount, smoothstep: 0 below drive ~0
@@ -131,7 +132,7 @@ public:
                 const double in = (double) x[i], y = in - dcX + dcR * dcY;
                 dcX = in; dcY = y; x[i] = (float) y;
             }
-            x += m; n -= m;
+            x += m; n -= m; if (driveMod != nullptr) driveMod += m;
         }
     }
 
@@ -208,12 +209,13 @@ public:
     }
 
     // duck (optional, per sample, 0..1): gain on the wet signal only (wet ducking while a note is active)
-    void process (float* x, int n, const float* duck = nullptr) noexcept
+    // mixMod / fbMod (optional, per sample): added to the echo send and the feedback at each grid update (matrix target "echo send")
+    void process (float* x, int n, const float* duck = nullptr, const float* mixMod = nullptr, const float* fbMod = nullptr) noexcept
     {
         const float maxDelay = (float) (kMaxSeconds * sr) - 4.0f;
         for (int i = 0; i < n; ++i)
         {
-            if (counter == 0) gridUpdate();
+            if (counter == 0) gridUpdate (mixMod != nullptr ? mixMod[i] : 0.0f, fbMod != nullptr ? fbMod[i] : 0.0f);
             counter = (counter + 1) % kGrid;
             const float tgt = std::min (std::max (target.timeSec * (float) sr, 4.0f), maxDelay);
             timeCur += (tgt - timeCur) * timeCoef;
@@ -231,11 +233,12 @@ public:
     }
 
 private:
-    void gridUpdate() noexcept
+    void gridUpdate (float mixAdd, float fbAdd) noexcept
     {
         const float c = 1.0f - std::exp (-(float) kGrid / (0.01f * (float) sr));    // ~10 ms parameter smoothing
-        mixCur += (target.mix - mixCur) * c; if (target.mix == 0.0f && mixCur < 1.0e-6f) mixCur = 0.0f;
-        fbCur += (std::min (target.feedback, 0.95f) - fbCur) * c;
+        const float tMix = std::max (0.0f, target.mix + mixAdd);
+        mixCur += (tMix - mixCur) * c; if (tMix == 0.0f && mixCur < 1.0e-6f) mixCur = 0.0f;
+        fbCur += (std::max (0.0f, std::min (target.feedback + fbAdd, 0.95f)) - fbCur) * c;
         lpCur += (target.lpHz - lpCur) * c; hpCur += (target.hpHz - hpCur) * c;
         updateCoefs();
     }

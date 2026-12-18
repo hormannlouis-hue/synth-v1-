@@ -97,7 +97,10 @@ private:
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
-    std::vector<float> gateBuf, duckBuf, lowL, lowR;
+    std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf;
+    // Paket 3 modulation
+    std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
+    std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;
     wts::Space space;
     wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     std::atomic<float>* pAmp[4] {};

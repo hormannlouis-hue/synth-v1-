@@ -55,6 +55,12 @@ Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play,
   (d) Unisono-Charakter: `Unison Shape` (asymmetrisch, nichtlinear, Mitte lauter), `Unison Random Phase`, `Unison WT Spread`, `Pitch Drift (ct)` 2…6, `Voice Variance`: lebendiger oder nur verstimmt? Welche Drift-Stärke?
   (e) Zweites Filter `Filter 2` Ladder 4-pol gegen Sallen-Key 2-pol (Cutoff, Resonanz, `Filter 2 Drive`, `Filter 2 Env`, `Filter 2 Key Track`): welches gibt mehr Handschrift? `Accent Memory` mit der Melodie-Seite (Akzente hintereinander): werden Wiederholungen bissiger?
   (f) `Chorus` I / II / I+II und `Stereo Disperser`: Breite oben ohne dass der Bass wegkippt? Mixer-Mono-Schalter: Pegelverlust (gemessen Chorus: −2,4 dB Mono-Summe)?
+- [ ] **13. Paket 3 (Modulation) – nur in der Host-Parameterliste (Slots `Mod 1…8 Source/Target/Amount/Via`, feste Regler `Velocity > Cutoff`, `Key > Cutoff`, `Mod Env > Pitch`, `LFO 1 > Cutoff`, `Mod Env Attack/Decay`, `LFO 1 Key Retrigger`, `LFO 2 Rate/Shape`, `Macro Grit`, `Macro Motion`), noch nicht im Editor; ungehört.**
+  (a) Fest verdrahtet: `Velocity > Cutoff` +1…+2 Okt.: reagiert der Bass musikalisch auf Anschlagstärke? `Key > Cutoff`: bleiben tiefe und hohe Noten gleich hell? `Mod Env > Pitch` +12 mit Decay 60…150 ms: Punch oder „Boing“? (gemessen: +12 Halbtöne zu Beginn, fällt auf die Note zurück)
+  (b) Slots: *Mod Env → Pitch/WT Position/Cutoff*, *LFO 1 → WT Position/Warp/PM* (mit `LFO 1 Key Retrigger` an/aus: gleicher Anfang bei jeder Note oder freilaufend?), *LFO 2* (Smooth Random / Sample & Hold) → Cutoff oder WT Position: lebendig oder unruhig? `Via` (z. B. Mod Wheel als Via einer LFO-Strecke): taugt das Bedienkonzept?
+  (c) Globale Ziele: `Dist Drive` und `Echo Send` per Macro/Mod-Rad/LFO 2: kein Zippern/Knacken beim Fahren (Quelle und Ziel bei laufender Note umschalten: die Strecke blendet in ca. 5 ms ein, das alte Ziel fällt abrupt weg)? `LFO 1 Rate` per Mod-Rad: sauber?
+  (d) Makros `Grit` und `Motion` (haben ab Werk **keine** Verdrahtung, sie sind Quellen für die Slots; Paket 4 belegt sie in den Presets): reicht das, oder soll jedes Makro eine feste Mehrfach-Zuordnung bekommen?
+  (e) Mod-Rad (CC1) in FL: kommt es an (ungeprüft)? Steht „Mod Wheel“ als Quelle sofort zur Verfügung?
 
 Notizen:
 
@@ -72,3 +78,4 @@ Notizen:
 | 10 | |
 | 11 | |
 | 12 | |
+| 13 | |

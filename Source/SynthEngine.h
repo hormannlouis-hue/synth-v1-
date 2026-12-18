@@ -12,6 +12,12 @@
 
 namespace wts
 {
+// Paket 3 modulation matrix. Sources: 0 off, 1 filter env, 2 mod env (AD), 3 LFO 1, 4 LFO 2, 5 velocity, 6 key (-1..1 over C1..C5), 7 random per note (-1..1),
+// 8 mod wheel, 9 macro Grit, 10 macro Motion. Targets: 0 off, 1 pitch (12 semitones per unit), 2 wavetable position (0.5), 3 warp+PM depth (1), 4 unison detune (50 ct),
+// 5 sub level (1), 6 click level (1), 7 cutoff (4 oct), 8 resonance (1), 9 pre-drive of filter 2 (1), 10 distortion drive (1), 11 echo send + feedback (1 / 0.5), 12 LFO 1 rate (2 oct).
+struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
+inline constexpr int kNumModSlots = 8, kNumModSources = 11, kNumModTargets = 13;
+
 struct Params
 {
     float wtPos = 0.667f;      // 0..1 morph across frames
@@ -63,6 +69,17 @@ struct Params
     float f2EnvOct = 0.0f;     // octaves added by the filter envelope (bipolar)
     float f2Key = 0.0f;        // 0..1 key tracking (1 = cutoff follows the note 1:1 around C3)
     float f2AccMem = 0.0f;     // 0..1 accent memory: repeated accents open the cutoff further (leaky integrator, ~250 ms)
+    // Paket 3 modulation (all neutral = bit-identical to before)
+    ModSlot slots[kNumModSlots];
+    float modVelCut = 0.0f;    // fixed connections: velocity -> cutoff (octaves at velocity 1)
+    float modKeyCut = 0.0f;    // key -> cutoff (octaves per 2 octaves above/below C3.. at +-1)
+    float modEnvPitch = 0.0f;  // mod envelope -> pitch (semitones)
+    float modLfo1Cut = 0.0f;   // LFO 1 -> cutoff (octaves)
+    float menvAttackMs = 2.0f, menvDecayMs = 200.0f;   // mod envelope (AD)
+    bool  lfo1Retrig = false;  // LFO 1 restarts per note (own phase per voice) instead of free-running globally
+    float lfo2Hz = 1.0f;       // LFO 2 (global, free): smooth random or sample & hold
+    int   lfo2Shape = 0;       // 0 smooth random, 1 sample & hold
+    float macroGrit = 0.0f, macroMotion = 0.0f;   // 0..1 macro knobs (sources 9 and 10)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -129,6 +146,9 @@ public:
         driveCur = target.drive;
         nHeld = 0; detuneCur = target.detuneCents; accMemCur = 0.0f;
         sustainPedal = false;
+        modWheel = wheelSm = gritCur = motionCur = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0;
+        lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
+        fxDrive = fxEchoMix = fxEchoFb = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
         dcX = dcY = dcXr = dcYr = 0.0; spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = target.xoverHz;
     }
 
@@ -138,8 +158,13 @@ public:
 
     // subOut: optional buffer of >= num samples. With params.subBypass the sub oscillators are written there instead of into `out`
     // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
-    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr) noexcept
+    // Per-sample additive modulation of the global effects (constant within a 16-sample tick, so block-size independent): the processor adds
+    // drive[i] to the distortion drive and echoMix[i] / echoFb[i] to the echo send and feedback. echoUsed is set when any echo value was non-zero.
+    struct FxModOut { float* drive = nullptr; float* echoMix = nullptr; float* echoFb = nullptr; bool echoUsed = false; };
+
+    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr, FxModOut* fx = nullptr) noexcept
     {
+        fxOut = fx; if (fx != nullptr) fx->echoUsed = false;
         if (num <= 0 || out.getNumChannels() == 0)
         {
             // Hosts may send MIDI with numSamples == 0 (transport stop, FL "reset"): never drop it.
@@ -157,11 +182,11 @@ public:
         for (const auto meta : midi)
         {
             const int t = juce::jlimit (0, num, meta.samplePosition);
-            if (t > pos) { if (gateOut != nullptr) fillGate (gateOut + pos, t - pos); renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos); pos = t; }
+            if (t > pos) { if (gateOut != nullptr) fillGate (gateOut + pos, t - pos); renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos, pos); pos = t; }
             handleMidi (meta.data, meta.numBytes);
         }
         if (num > pos && gateOut != nullptr) fillGate (gateOut + pos, num - pos);
-        if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos);
+        if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos, pos);
 
         for (int i = 0; i < num; ++i) left[i] = softClip (left[i]);   // output can never exceed +-1
         if (right != nullptr) for (int i = 0; i < num; ++i) right[i] = softClip (right[i]);
@@ -187,6 +212,8 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -216,17 +243,103 @@ private:
 
     static float midiToHz (float note) noexcept { return 440.0f * std::exp2 ((note - 69.0f) / 12.0f); }
 
+    // --- Paket 3 modulation matrix (everything evaluated on the 16-sample grid or at note-on: block-size independent) ---------
+    static float lfoShapeValue (int shape, float p) noexcept
+    {
+        switch (shape)
+        {
+            case 1:  return p < 0.25f ? 4.0f * p : (p < 0.75f ? 2.0f - 4.0f * p : 4.0f * p - 4.0f);
+            case 2:  return p < 0.5f ? 1.0f : -1.0f;
+            case 3:  return 1.0f - 2.0f * p;
+            default: return std::sin (6.28318530718f * p);
+        }
+    }
+    float randBipolar (uint32_t& st) noexcept { st = st * 1664525u + 1013904223u; return (float) (st >> 8) * (2.0f / 16777216.0f) - 1.0f; }
+
+    float srcValue (int s, const Voice* v) const noexcept
+    {
+        switch (s)
+        {
+            case 1:  return v != nullptr ? v->fltEnv.value() : 0.0f;
+            case 2:  return v != nullptr ? v->menv : 0.0f;
+            case 3:  return (v != nullptr && target.lfo1Retrig) ? v->lfoSm : lfoSm;
+            case 4:  return lfo2Out;
+            case 5:  return v != nullptr ? v->velocity : 0.0f;
+            case 6:  return v != nullptr ? v->keyVal : 0.0f;
+            case 7:  return v != nullptr ? v->rnd : 0.0f;
+            case 8:  return wheelSm;
+            case 9:  return gritCur;
+            case 10: return motionCur;
+            default: return 0.0f;
+        }
+    }
+    float viaScale (int s, const Voice* v) const noexcept
+    {
+        if (s <= 0) return 1.0f;
+        const float x = srcValue (s, v);
+        return (s == 3 || s == 4 || s == 6 || s == 7) ? 0.5f + 0.5f * x : x;      // bipolar sources scale as 0..1
+    }
+    void accumulate (const Voice* v, float* acc) const noexcept
+    {
+        for (int t = 0; t < kNumModTargets; ++t) acc[t] = 0.0f;
+        for (int k = 0; k < kNumModSlots; ++k)
+        {
+            const ModSlot& sl = target.slots[k];
+            if (sl.src <= 0 || sl.src >= kNumModSources || sl.dst <= 0 || sl.dst >= kNumModTargets || slotDepth[k] == 0.0f) continue;
+            acc[sl.dst] += slotDepth[k] * srcValue (sl.src, v) * viaScale (sl.via, v);
+        }
+    }
+    void evalVoiceMod (Voice& v) const noexcept
+    {
+        float acc[kNumModTargets];
+        accumulate (&v, acc);
+        const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
+        v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
+    }
+    void advanceVoiceMod (Voice& v) noexcept
+    {
+        v.modPrev = v.mod;
+        if (! v.menvDecay) { v.menv += (float) kControlPeriod / ((float) sr * std::max (0.0005f, target.menvAttackMs * 0.001f)); if (v.menv >= 1.0f) { v.menv = 1.0f; v.menvDecay = true; } }
+        else v.menv *= menvDecayCoef;
+        if (target.lfo1Retrig)
+        {
+            v.lfoPh += lfo1Inc; v.lfoPh -= std::floor (v.lfoPh);
+            v.lfoSm += (lfoShapeValue (target.lfoShape, v.lfoPh) - v.lfoSm) * smoothCoef;
+        }
+        evalVoiceMod (v);
+    }
+    const Voice* newestVoice() const noexcept
+    {
+        const Voice* r = nullptr;
+        for (auto& v : voices) if (v.active && ! v.pending && (r == nullptr || v.age > r->age)) r = &v;
+        return r;
+    }
+    double unisonRatio (int u, float cents) const noexcept
+    {
+        const float pos = uPos[u];
+        if (target.uniShape > 1.0e-4f)
+        {
+            const float sh = target.uniShape, ap = std::abs (pos);
+            const float eff = cents * (1.0f + sh * (cents / 100.0f - 1.0f));          // fine at small values, same maximum (100 ct)
+            const float pp = (pos < 0.0f ? -1.0f : 1.0f) * std::pow (ap, 1.0f + sh) * (pos > 0.0f ? 1.0f + 0.25f * sh : 1.0f - 0.25f * sh);
+            return (double) std::exp2 (pp * eff / 1200.0f);
+        }
+        return (double) std::exp2 (pos * cents / 1200.0f);
+    }
+
     void setFilter (Voice& v) noexcept
     {
-        const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value() + (double) v.varOct;
-        v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
-        v.filterR.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
+        const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value() + (double) v.varOct + (double) v.mod.cut;
+        v.resEff = std::min (1.0f, std::max (0.0f, resCur + v.mod.res));
+        v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (v.resEff), sr);
+        v.filterR.setCoefficients (std::exp2 (oct), resonanceToDamping (v.resEff), sr);
         if (target.f2Type != v.f2Type) { v.f2.reset(); v.f2R.reset(); v.f2Type = target.f2Type; }
         if (v.f2Type != 0)
         {
             const double o2 = (double) std::log2 (std::max (target.f2Hz, 10.0f)) + (double) target.f2EnvOct * (double) v.fltEnv.value()
                               + (double) target.f2Key * ((double) (v.pitchGl - 48.0f) / 12.0) + (double) (accMemCur * target.f2AccMem * 3.0f);
-            v.f2.setCoefficients (std::exp2 (o2), target.f2Res, target.f2Drive, sr); v.f2R.setCoefficients (std::exp2 (o2), target.f2Res, target.f2Drive, sr);
+            const float f2d = std::min (1.0f, std::max (0.0f, target.f2Drive + v.mod.pre));
+            v.f2.setCoefficients (std::exp2 (o2), target.f2Res, f2d, sr); v.f2R.setCoefficients (std::exp2 (o2), target.f2Res, f2d, sr);
         }
     }
 
@@ -240,6 +353,10 @@ private:
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
+        v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
+        if (target.lfo1Retrig) { v.lfoPh = 0.0f; v.lfoSm = 0.0f; }
+        v.rnd = randBipolar (noteRng); v.keyVal = std::min (1.0f, std::max (-1.0f, ((float) note - 48.0f) / 24.0f));
+        evalVoiceMod (v); v.modPrev = v.mod;
         setFilter (v);
     }
 
@@ -248,7 +365,7 @@ private:
     void beginPending (Voice& v) noexcept
     {
         resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
-        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset();
+        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
@@ -271,7 +388,7 @@ private:
             beginNote (v, note, vel, ! wasSounding);
             if (wasSounding && target.glideSec > 0.0005f) { v.pitchGl = oldPitch; v.pitchCur = v.pitchPrev = oldPitch + v.penv; }   // glide from where we are
         }
-        else { v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; }        // legato: envelopes keep running
+        else { v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = std::min (1.0f, std::max (-1.0f, ((float) note - 48.0f) / 24.0f)); }        // legato: envelopes keep running
     }
 
     void monoNoteOn (int note, float vel) noexcept
@@ -368,7 +485,8 @@ private:
         else if (type == 0xB0 && n >= 3)
         {
             if (d[1] == 64)  setSustainPedal (d[2] >= 64);
-            else if (d[1] == 121) { pitchBend = 0.0f; setSustainPedal (false); }          // reset all controllers
+            else if (d[1] == 1) modWheel = (float) d[2] / 127.0f;
+            else if (d[1] == 121) { pitchBend = 0.0f; modWheel = 0.0f; setSustainPedal (false); }          // reset all controllers
             else if (d[1] == 120 || d[1] == 123)                                           // all sound / all notes off
             {
                 nHeld = 0;
@@ -385,12 +503,17 @@ private:
     // 1 while at least one key is held (a voice with its gate on); constant between MIDI events. Used for the echo wet ducking.
     void fillGate (float* g, int n) const noexcept { float v = 0.0f; for (auto& x : voices) if (x.active && x.gate) v = 1.0f; for (int i = 0; i < n; ++i) g[i] = v; }
 
-    void renderChunk (float* dst, float* dstR, float* sub, int n) noexcept
+    void renderChunk (float* dst, float* dstR, float* sub, int n, int off) noexcept
     {
         while (n > 0)
         {
             if (countdown == 0) startTick();
             const int m = juce::jmin (n, countdown);
+            if (fxOut != nullptr)
+            {
+                for (int i = 0; i < m; ++i) { fxOut->drive[off + i] = fxDrive; fxOut->echoMix[off + i] = fxEchoMix; fxOut->echoFb[off + i] = fxEchoFb; }
+                if (fxEchoMix != 0.0f) fxOut->echoUsed = true;
+            }
             for (auto& v : voices) renderVoice (v, dst, dstR, sub, m, kControlPeriod - countdown);
             if constexpr (kDcBlock)
                 for (int i = 0; i < m; ++i)
@@ -412,7 +535,7 @@ private:
                     sideLr.process (sd, lo, y);                       // LR4 high-pass on the side signal
                     dst[i] = mid + y; dstR[i] = mid - y;
                 }
-            dst += m; if (dstR != nullptr) dstR += m; if (sub != nullptr) sub += m; n -= m; countdown -= m;
+            dst += m; if (dstR != nullptr) dstR += m; if (sub != nullptr) sub += m; n -= m; off += m; countdown -= m;
             if (countdown == 0) endTick();
         }
     }
@@ -420,9 +543,32 @@ private:
     void startTick() noexcept
     {
         xoverCur += (target.xoverHz - xoverCur) * smoothCoef; sideLr.setFreq (xoverCur, sr);   // crossover frequency glides on the control grid
+        // Paket 3: smoothed matrix inputs, LFO 2, then the global targets (from the previous tick's sources; the newest voice supplies the per-note sources)
+        {
+            wheelSm += (modWheel - wheelSm) * smoothCoef; gritCur += (target.macroGrit - gritCur) * smoothCoef; motionCur += (target.macroMotion - motionCur) * smoothCoef;
+            const float fx[4] { target.modVelCut, target.modKeyCut, target.modEnvPitch, target.modLfo1Cut };
+            for (int k = 0; k < 4; ++k) fixCur[k] += (fx[k] - fixCur[k]) * smoothCoef;
+            for (int k = 0; k < kNumModSlots; ++k)
+            {
+                const ModSlot& sl = target.slots[k];
+                const int key = sl.src | (sl.dst << 8) | (sl.via << 16);
+                if (key != slotKey[k]) { slotKey[k] = key; slotDepth[k] = 0.0f; }          // re-routed slot fades in instead of jumping
+                slotDepth[k] += (sl.depth - slotDepth[k]) * smoothCoef;
+            }
+            lfo2Phase += (double) target.lfo2Hz * kControlPeriod / sr;
+            if (lfo2Phase >= 1.0) { lfo2Phase -= std::floor (lfo2Phase); lfo2A = lfo2B; lfo2B = randBipolar (lfo2Rng); }
+            if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
+            else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
+            float acc[kNumModTargets];
+            accumulate (newestVoice(), acc);
+            fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
+            lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
+            lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
+            menvDecayCoef = (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, target.menvDecayMs * 0.001f) * sr));
+        }
         // LFO (global, on the control grid; each destination's amount is smoothed so switching the destination does not click)
         {
-            lfoPhase += (double) target.lfoHz * kControlPeriod / sr; lfoPhase -= std::floor (lfoPhase);
+            lfoPhase += (double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr; lfoPhase -= std::floor (lfoPhase);
             const float p = (float) lfoPhase;
             float L;
             switch (target.lfoShape)
@@ -473,16 +619,9 @@ private:
         for (int u = 0; u < unisonCur; ++u)
         {
             const float pos = unisonCur > 1 ? 2.0f * (float) u / (float) (unisonCur - 1) - 1.0f : 0.0f;
-            if (target.uniShape > 1.0e-4f)
-            {
-                const float sh = target.uniShape, ap = std::abs (pos);
-                const float eff = detuneCur * (1.0f + sh * (detuneCur / 100.0f - 1.0f));          // fine at small values, same maximum (100 ct)
-                const float pp = (pos < 0.0f ? -1.0f : 1.0f) * std::pow (ap, 1.0f + sh) * (pos > 0.0f ? 1.0f + 0.25f * sh : 1.0f - 0.25f * sh);
-                uRatio[u] = (double) std::exp2 (pp * eff / 1200.0f);
-                uW[u] = 1.0f + 0.6f * sh * (1.0f - ap);
-            }
-            else { uRatio[u] = (double) std::exp2 (pos * detuneCur / 1200.0f); uW[u] = 1.0f; }
             uPos[u] = pos;
+            uRatio[u] = unisonRatio (u, detuneCur);
+            uW[u] = target.uniShape > 1.0e-4f ? 1.0f + 0.6f * target.uniShape * (1.0f - std::abs (pos)) : 1.0f;
         }
         if (target.uniShape > 1.0e-4f && unisonCur > 1) { float s2 = 0; for (int u = 0; u < unisonCur; ++u) s2 += uW[u] * uW[u]; const float k = std::sqrt ((float) unisonCur / s2); for (int u = 0; u < unisonCur; ++u) uW[u] *= k; }
         if (unisonCur == 1) uW[0] = 1.0f;
@@ -491,7 +630,8 @@ private:
         {
             v.pitchPrev = v.pitchCur; v.driftT += (double) kControlPeriod / sr;
             v.pitchGl = (target.voiceMode == 0 || glideTick >= 1.0f) ? (float) v.note : v.pitchGl + ((float) v.note - v.pitchGl) * glideTick;
-            v.pitchCur = v.pitchGl + v.penv;
+            if (v.active) advanceVoiceMod (v);
+            v.pitchCur = v.pitchGl + v.penv + v.mod.pitch;
             v.penv *= penvDecay;
         }
         ampCoef = AdsrCoefs::make (target.amp, sr);
@@ -536,7 +676,8 @@ private:
         const double pmRatioV = target.pmRatio == 1 ? 2.0 : (target.pmRatio == 2 ? 1.5 : 1.0);
         static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
         const double ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
-        double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
+        double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
+        float warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
         bool warpOn = false, pmOn = false, syncOn = false, ringOn = false; double slope = 1.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
@@ -547,9 +688,15 @@ private:
             incA = incrementFor (v, v.pitchPrev, bendPrev); incB = incrementFor (v, v.pitchCur, bendCur);
             incStep = (incB - incA) / (double) kControlPeriod;
             // warp / PM / sync stretch the phase: the table must be band-limited for the steepest slope (no oversampling needed this way)
-            warpOn = warpCur > 1.0e-4f; pmOn = pmCur > 1.0e-4f; syncOn = syncCur > 1.0001f; ringOn = ringCur > 1.0e-4f;
-            const double warpW = 0.5 - 0.45 * (double) warpCur;
-            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncCur : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmCur * pmRatioV : 1.0);
+            warpE = std::min (1.0f, std::max (0.0f, warpCur + v.mod.warp)); pmE = std::min (1.0f, std::max (0.0f, pmCur + v.mod.warp));   // Paket 3: matrix target "warp + PM"
+            wtMA = v.modPrev.wt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
+            clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
+            const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
+            subOn = subL > 1.0e-5f; subLvl = subL * kVoiceGain * 0.9f;
+            resGain = (kResComp > 0.0f && M != Svf::Bandpass) ? (float) std::pow (resonanceToDamping (v.resEff) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
+            warpOn = warpE > 1.0e-4f; pmOn = pmE > 1.0e-4f; syncOn = syncCur > 1.0001f; ringOn = ringCur > 1.0e-4f;
+            const double warpW = 0.5 - 0.45 * (double) warpE;
+            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncCur : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmE * pmRatioV : 1.0);
             for (int u = 0; u < U; ++u)
             {
                 double dm = 1.0;
@@ -561,16 +708,13 @@ private:
                     dm = std::exp2 (c * (a + b) / 1200.0);
                 }
                 driftMul[u] = dm;
+                uRat[u] = U > 1 ? (v.mod.detune != 0.0f ? unisonRatio (u, std::min (100.0f, std::max (0.0f, detuneCur + v.mod.detune))) : uRatio[u]) : 1.0;
                 wtOff[u] = target.uniWtSpread > 1.0e-4f ? 0.15f * target.uniWtSpread * uPos[u] : 0.0f;
-                const double ib = incB * (U > 1 ? uRatio[u] : 1.0) * dm; mip[u] = wavetables.mipFor (ib * slope); mute[u] = ib >= 0.5;
+                const double ib = incB * uRat[u] * dm; mip[u] = wavetables.mipFor (ib * slope); mute[u] = ib >= 0.5;
             }
         };
         setupTick();
-        const float resGain = (kResComp > 0.0f && M != Svf::Bandpass)
-            ? (float) std::pow (resonanceToDamping (resCur) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
-        const bool subOn = subLevelCur > 1.0e-5f;
         const double subRatio = target.subOctDown >= 2 ? 0.25 : (target.subOctDown == 1 ? 0.5 : 1.0);
-        const float subLvl = subLevelCur * kVoiceGain * 0.9f;
         const float subW = std::min (1.0f, std::max (0.0f, subWaveCur));
         const bool nf = target.fundRemove;
         const int clickSamples = std::max (1, (int) (0.001 * (double) std::max (5.0f, std::min (25.0f, target.clickMs)) * sr));   // burst length = clickMs; it decays by 60 dB over that time
@@ -578,6 +722,7 @@ private:
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
+            const float wtM = wtMA + wtMStep * (float) (tickPos + i);
             const float amp = v.ampEnv.next (ampCoef, fastCoef);
             v.fltEnv.next (fltCoef, fastCoef);
             if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
@@ -592,16 +737,16 @@ private:
             {
                 const double sp = syncOn ? v.sph[u] - std::floor (v.sph[u]) : p;
                 double rp = sp;
-                if (warpOn) { const double w = 0.5 - 0.45 * (double) warpCur; rp = rp < w ? 0.5 * rp / w : 0.5 + 0.5 * (rp - w) / (1.0 - w); }
-                if (pmOn)   { rp += 0.5 * (double) pmCur * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
-                float val = wavetables.readMorphMip (rp, wt + wtOff[u], mip[u], nf);
+                if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; rp = rp < w ? 0.5 * rp / w : 0.5 + 0.5 * (rp - w) / (1.0 - w); }
+                if (pmOn)   { rp += 0.5 * (double) pmE * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
+                float val = wavetables.readMorphMip (rp, wt + wtOff[u] + wtM, mip[u], nf);
                 if (ringOn) { const float rm = (float) std::sin (6.283185307179586 * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
                 if (syncOn)
                 {
                     if (p + dI >= 1.0)                                    // wrap ahead: slave restarts; step = (value after) - (value without reset)
                     {
                         const double pNew = p + dI - 1.0;
-                        auto at = [&] (double q) { q -= std::floor (q); if (warpOn) { const double w = 0.5 - 0.45 * (double) warpCur; q = q < w ? 0.5 * q / w : 0.5 + 0.5 * (q - w) / (1.0 - w); } return wavetables.readMorphMip (q, wt + wtOff[u], mip[u], nf); };
+                        auto at = [&] (double q) { q -= std::floor (q); if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; q = q < w ? 0.5 * q / w : 0.5 + 0.5 * (q - w) / (1.0 - w); } return wavetables.readMorphMip (q, wt + wtOff[u] + wtM, mip[u], nf); };
                         v.sdel[u] = at (pNew * (double) syncCur) - at (v.sph[u] + dI * (double) syncCur);
                         val += 0.5f * v.sdel[u] * polyBlep (p, dI);
                     }
@@ -616,12 +761,12 @@ private:
                 if (ringOn) { v.rph[u] += dI * ringRatioV; v.rph[u] -= std::floor (v.rph[u]); }
             };
             float osc = 0.0f;
-            if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * (U > 1 ? uRatio[0] : 1.0) * driftMul[0], osc); else osc = wavetables.readMorphMip (v.phase, wt + wtOff[0], mip[0], nf); }
+            if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * uRat[0] * driftMul[0], osc); else osc = wavetables.readMorphMip (v.phase, wt + wtOff[0] + wtM, mip[0], nf); }
             float oscR = 0.0f;
             osc *= uW[0];
             if (stereo) { oscR = osc * gR[0]; osc *= gL[0]; }
             {
-                const double d0 = inc * (U > 1 ? uRatio[0] : 1.0) * driftMul[0]; const double pOld = v.phase;
+                const double d0 = inc * uRat[0] * driftMul[0]; const double pOld = v.phase;
                 v.phase += d0; v.phase -= std::floor (v.phase);   // stays in [0,1) even for inc >= 1
                 if (extras) advanceExtras (0, d0, v.phase < pOld, v.phase);
             }
@@ -633,11 +778,11 @@ private:
                     if (! mute[u])
                     {
                         float o;
-                        if (extras) readExtras (u, ph, inc * uRatio[u] * driftMul[u], o); else o = wavetables.readMorphMip (ph, wt + wtOff[u], mip[u], nf);
+                        if (extras) readExtras (u, ph, inc * uRat[u] * driftMul[u], o); else o = wavetables.readMorphMip (ph, wt + wtOff[u] + wtM, mip[u], nf);
                         o *= uW[u];
                         if (stereo) { osc += o * gL[u]; oscR += o * gR[u]; } else osc += o;
                     }
-                    { const double du = inc * uRatio[u] * driftMul[u]; const double pOld = ph; ph += du; ph -= std::floor (ph); if (extras) advanceExtras (u, du, ph < pOld, ph); }
+                    { const double du = inc * uRat[u] * driftMul[u]; const double pOld = ph; ph += du; ph -= std::floor (ph); if (extras) advanceExtras (u, du, ph < pOld, ph); }
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
@@ -646,12 +791,12 @@ private:
             const auto f2t = (Filter2::Type) v.f2Type;
             const float fl = (f2t == Filter2::Off ? v.filter.template process<M> (osc) : v.f2.process (f2t, v.filter.template process<M> (osc))) * vg;                                      // OSC -> FILTER -> VCA
             dst[i] += fl;
-            if (clickCur > 1.0e-4f && v.clickAge < clickSamples)       // note-on noise burst, after the filter, shaped by the velocity only
+            if (clickV > 1.0e-4f && v.clickAge < clickSamples)       // note-on noise burst, after the filter, shaped by the velocity only
             {
                 v.clickRng = v.clickRng * 1664525u + 1013904223u;
                 float nz = (float) (int32_t) v.clickRng * (1.0f / 2147483648.0f);
                 if (target.clickPink) { v.pk0 = 0.99765f * v.pk0 + nz * 0.0990460f; v.pk1 = 0.96300f * v.pk1 + nz * 0.2965164f; v.pk2 = 0.57000f * v.pk2 + nz * 1.0526913f; nz = 0.25f * (v.pk0 + v.pk1 + v.pk2 + nz * 0.1848f); }
-                const float cx = nz * clickCur * kVoiceGain * v.velSmooth * std::exp (-6.9078f * (float) v.clickAge / (float) clickSamples);
+                const float cx = nz * clickV * kVoiceGain * v.velSmooth * std::exp (-6.9078f * (float) v.clickAge / (float) clickSamples);
                 dst[i] += cx; if (dstR != nullptr) dstR[i] += cx;
                 ++v.clickAge;
             }
@@ -695,6 +840,12 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
+    // Paket 3 state
+    float modWheel = 0.0f, wheelSm = 0.0f, gritCur = 0.0f, motionCur = 0.0f, fixCur[4] {}, slotDepth[kNumModSlots] {};
+    int slotKey[kNumModSlots] {};
+    double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;
+    float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f;
+    FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, accMemCur = 0.0f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
