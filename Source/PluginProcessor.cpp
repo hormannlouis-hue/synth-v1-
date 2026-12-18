@@ -5,6 +5,9 @@
 #include "Effects.h"
 #include "WtGen.h"
 
+// Stepped bipolar parameters round-trip through the step grid and can come back as +-1e-7 instead of exactly 0 (platform dependent); a neutral setting must stay neutral.
+static inline float snapZero (float v) noexcept { return std::abs (v) < 1.0e-4f ? 0.0f : v; }
+
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
     using namespace juce;
@@ -263,11 +266,11 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f;
     p.uniShape = pUniShape->load(); p.uniRandPhase = pUniRand->load() > 0.5f; p.uniWtSpread = pUniWt->load(); p.driftCents = pDrift->load(); p.varAmt = pVar->load();
     p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
-    p.modVelCut = pModVelCut->load(); p.modKeyCut = pModKeyCut->load(); p.modEnvPitch = pModEnvPitch->load(); p.modLfo1Cut = pModLfo1Cut->load();
+    p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
     p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
     p.lfo2Hz = pLfo2Rate->load(); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
-        p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), pSlot[k][2]->load() };
+        p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
