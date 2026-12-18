@@ -87,6 +87,10 @@ if(WTSYNTH_BUILD_TESTS)
     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+    # Messbank (Sound-Plan Paket 0): offline render + metrics, a tool (no pass/fail), not part of ctest.
+    add_executable(WTSynthMeasure Tests/MeasureBench.cpp)
+    target_include_directories(WTSynthMeasure PRIVATE Source)
+    target_link_libraries(WTSynthMeasure PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
     target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
