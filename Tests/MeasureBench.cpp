@@ -14,6 +14,7 @@
 #include <algorithm>
 
 static constexpr double kSr = 48000.0;
+static constexpr double kPi = 3.14159265358979323846;
 
 static void setParam (WTSynthProcessor& p, const char* id, float plain)
 {
@@ -92,8 +93,8 @@ static double truePeak (const std::vector<float>& x)
         for (int ph = 0; ph < 3; ++ph) for (int k = 0; k < 16; ++k)
         {
             const double t = (double) (k - 7) - (ph + 1) * 0.25;           // Abstand der Stuetzstelle k vom Zielpunkt
-            const double s = std::abs (t) < 1e-9 ? 1.0 : std::sin (M_PI * t) / (M_PI * t);
-            w[ph][k] = s * (0.5 + 0.5 * std::cos (M_PI * t / 8.5));
+            const double s = std::abs (t) < 1e-9 ? 1.0 : std::sin (kPi * t) / (kPi * t);
+            w[ph][k] = s * (0.5 + 0.5 * std::cos (kPi * t / 8.5));
         }
         init = true;
     }
@@ -111,7 +112,7 @@ struct Lp4
     double b0[2], b1[2], b2[2], a1[2], a2[2], z1[2] {}, z2[2] {};
     explicit Lp4 (double fc)
     {
-        const double q[2] = { 0.5411961, 1.3065630 }, w = 2.0 * M_PI * fc / kSr;
+        const double q[2] = { 0.5411961, 1.3065630 }, w = 2.0 * kPi * fc / kSr;
         for (int i = 0; i < 2; ++i)
         {
             const double al = std::sin (w) / (2.0 * q[i]), c = std::cos (w), a0 = 1.0 + al;
