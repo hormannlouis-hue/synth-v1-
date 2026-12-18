@@ -8,6 +8,8 @@
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
+    void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
+    void syncWavetable() { selectWavetable ((int) (pWtTable->load() + 0.5f)); }       // message thread: allocates, hands the pattern over lock-free
     WTSynthProcessor();
     ~WTSynthProcessor() override { stopTimer(); }
 
@@ -51,7 +53,7 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override { regenerateIfNeeded(); }
-    void regenerateIfNeeded();       // message thread: allocates, hands the pattern over lock-free
+    void regenerateIfNeeded();
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
@@ -90,7 +92,8 @@ private:
     std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
     std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
     std::atomic<float>* pDistAa = nullptr; std::atomic<float>* pDistBias = nullptr; std::atomic<float>* pDistFb = nullptr; std::atomic<float>* pDistComp = nullptr;
-    std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr;
+    std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr; std::atomic<float>* pWtTable = nullptr;
+    int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, duckBuf, lowL, lowR;
     wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;

@@ -1,4 +1,5 @@
 #include "Wavetable.h"
+#include "Fft.h"
 #include <cmath>
 #include <algorithm>
 
@@ -19,7 +20,7 @@ namespace
     }
 }
 
-WavetableSet::WavetableSet()
+WavetableSet::WavetableSet (bool buildClassicNow)
 {
     {   // two levels per octave; levels that would repeat the previous harmonic count are skipped
         int n = 0, last = 0;
@@ -30,7 +31,12 @@ WavetableSet::WavetableSet()
             maxHarmonics[(size_t) n++] = last = h;
         }
     }
+    if (buildClassicNow) buildClassic(); else numFrames = 0;
+}
 
+void WavetableSet::buildClassic()
+{
+    numFrames = kNumFrames;
     data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
     dataNF.assign (data.size(), 0.0f);
 
@@ -70,5 +76,41 @@ WavetableSet::WavetableSet()
             }
         }
     }
+}
+}
+
+namespace wts
+{
+void WavetableSet::buildFromFrames (const float* frames, int nFrames)
+{
+    nFrames = std::max (2, std::min (nFrames, kMaxFrames));
+    const double pi = 3.14159265358979323846;
+    data.assign ((size_t) nFrames * kNumLevels * kFrameSize, 0.0f);
+    dataNF.assign (data.size(), 0.0f);
+    std::vector<std::complex<double>> spec ((size_t) kFrameSize), tmp ((size_t) kFrameSize);
+    for (int f = 0; f < nFrames; ++f)
+    {
+        for (int n = 0; n < kFrameSize; ++n) spec[(size_t) n] = { (double) frames[(size_t) f * kFrameSize + (size_t) n], 0.0 };
+        fft (spec, false);
+        for (int l = 0; l < kNumLevels; ++l)
+        {
+            const int H = std::min (maxHarmonics[(size_t) l], kFrameSize / 2 - 1);        // Nyquist bin never used
+            for (int nf = 0; nf < 2; ++nf)
+            {
+                std::fill (tmp.begin(), tmp.end(), std::complex<double> (0.0, 0.0));      // DC and Nyquist bins stay zero
+                for (int h = (nf ? 2 : 1); h <= H; ++h)
+                {
+                    const double x = (double) h / (double) (H + 1);                        // Lanczos sigma
+                    const double sg = std::sin (pi * x) / (pi * x);
+                    tmp[(size_t) h] = spec[(size_t) h] * sg;
+                    tmp[(size_t) (kFrameSize - h)] = std::conj (tmp[(size_t) h]);
+                }
+                fft (tmp, true);
+                float* t = (nf ? dataNF.data() : data.data()) + (size_t) ((f * kNumLevels + l) * kFrameSize);
+                for (int n = 0; n < kFrameSize; ++n) t[n] = (float) (tmp[(size_t) n].real() / (double) kFrameSize);
+            }
+        }
+    }
+    numFrames = nFrames;
 }
 }

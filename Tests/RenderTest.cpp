@@ -7,6 +7,8 @@
 #include "Presets.h"
 #include "Effects.h"
 #include "DynSmooth.h"
+#include "WtGen.h"
+#include "Fft.h"
 #include <algorithm>
 #include <random>
 #include <string>
@@ -1181,6 +1183,79 @@ int main()
         check (finite && pk <= 1.3f, "tables finite, peak <= 1.3");
         check (std::abs (ws.table (0, 0)[512] - 1.0f) < 1e-4f && std::abs (ws.table (0, 0)[0]) < 1e-4f, "sine frame exact");
         check (ws.levelForIncrement (0.0001) == 0 && ws.maxHarmonics[(size_t) ws.levelForIncrement (0.45)] == 1, "level selection range");
+    }
+
+
+    std::puts ("wavetable generator (Paket 2)");
+    {
+        using namespace wts::wtgen;
+        bool det = true, fin = true, rmsOk = true, noDc = true;
+        double worstJump = 0.0, worstRmsSpread = 0.0, worstHigh = -300.0;
+        int worstJumpIdx = -1;
+        for (int ti = 0; ti < kNumTables; ++ti)
+        {
+            std::vector<float> a, b; generate (ti, kDefaultSeed, a); generate (ti, kDefaultSeed, b);
+            det &= (a == b);
+            double rmin = 1e9, rmax = 0;
+            for (int f = 0; f < kFrames; ++f)
+            {
+                double s2 = 0, dc = 0, pk = 0;
+                for (int n = 0; n < kFrameLen; ++n) { const double v = a[(size_t) f * kFrameLen + (size_t) n]; fin &= std::isfinite (v); s2 += v * v; dc += v; pk = std::max (pk, std::abs (v)); }
+                const double rms = std::sqrt (s2 / kFrameLen);
+                rmin = std::min (rmin, rms); rmax = std::max (rmax, rms);
+                noDc &= std::abs (dc / kFrameLen) < 1e-5; rmsOk &= pk <= 0.9801;
+                if (f > 0)    // neighbouring frames: relative change (should be a gentle sweep)
+                {
+                    double d2 = 0; for (int n = 0; n < kFrameLen; ++n) { const double d = a[(size_t) f * kFrameLen + (size_t) n] - a[(size_t) (f - 1) * kFrameLen + (size_t) n]; d2 += d * d; }
+                    const double j = std::sqrt (d2 / kFrameLen) / std::max (rms, 1e-9);
+                    if (j > worstJump) { worstJump = j; worstJumpIdx = ti; }
+                }
+                // spectrum above harmonic 1023 cannot exist (frame length); check energy >= 900th harmonic stays tiny (sigma window)
+                std::vector<std::complex<double>> sp ((size_t) kFrameLen);
+                for (int n = 0; n < kFrameLen; ++n) sp[(size_t) n] = { (double) a[(size_t) f * kFrameLen + (size_t) n], 0.0 };
+                wts::fft (sp, false);
+                double hi = 0, all = 0; for (int h = 1; h < 1024; ++h) { const double m = std::norm (sp[(size_t) h]); all += m; if (h > 900) hi += m; }
+                worstHigh = std::max (worstHigh, all > 0 ? 10.0 * std::log10 (hi / all + 1e-30) : -300.0);
+            }
+            worstRmsSpread = std::max (worstRmsSpread, 20.0 * std::log10 (rmax / std::max (rmin, 1e-9)));
+        }
+        char m[200];
+        check (det, "generator is deterministic (same index and seed, identical frames)");
+        check (fin && noDc, "all frames finite and DC-free");
+        check (rmsOk, "peak <= 0.98 in every frame");
+        std::snprintf (m, sizeof m, "frame RMS spread within a table <= 9 dB (worst %.2f dB; the 0.98 peak guard lowers peaky frames: bright tilt, narrow pulses)", worstRmsSpread);
+        check (worstRmsSpread <= 9.0, m);
+        std::printf ("  [info] largest neighbour-frame change %.2f x RMS (table %d), energy above harmonic 900: %.1f dB\n", worstJump, worstJumpIdx, worstHigh);
+        std::vector<float> seedA, seedB; generate (20, kDefaultSeed, seedA); generate (20, kDefaultSeed + 1, seedB);
+        check (seedA != seedB, "a different seed gives a different morph table");
+
+        // mip build: all levels finite, level 0 close to the base frame, higher levels band-limited, fundamental-free copy has no partial 1
+        wts::WavetableSet ws (false);
+        std::vector<float> fr; generate (14, kDefaultSeed, fr);
+        ws.buildFromFrames (fr.data(), kFrames);
+        check (ws.numFrames == kFrames, "generated set has 32 frames");
+        double e0 = 0, ref = 0; bool mipFin = true, bandOk = true;
+        for (int n = 0; n < kFrameLen; ++n) { const double d = ws.table (10, 0)[n] - fr[(size_t) 10 * kFrameLen + (size_t) n]; e0 += d * d; ref += (double) fr[(size_t) 10 * kFrameLen + (size_t) n] * fr[(size_t) 10 * kFrameLen + (size_t) n]; }
+        for (int f = 0; f < kFrames; ++f)
+            for (int l = 0; l < wts::WavetableSet::kNumLevels; ++l)
+            {
+                std::vector<std::complex<double>> sp ((size_t) kFrameLen);
+                for (int n = 0; n < kFrameLen; ++n) { const float v = ws.table (f, l)[n]; mipFin &= std::isfinite (v); sp[(size_t) n] = { (double) v, 0.0 }; }
+                if (f != 12) continue;
+                wts::fft (sp, false);
+                const int H = ws.maxHarmonics[(size_t) l]; double inb = 0, out = 0;
+                for (int h = 1; h < 1024; ++h) { const double mm = std::norm (sp[(size_t) h]); (h <= H ? inb : out) += mm; }
+                bandOk &= (out <= inb * 1e-9 + 1e-20);
+            }
+        std::snprintf (m, sizeof m, "mip level 0 reproduces the base frame (error %.1f dB re frame)", 10.0 * std::log10 (e0 / ref + 1e-30));
+        check (e0 / ref < 1e-3, m);
+        check (mipFin, "all mip levels finite");
+        check (bandOk, "every mip level contains no harmonics above its limit");
+        // fundamental removal copy
+        std::vector<std::complex<double>> sp ((size_t) kFrameLen);
+        for (int n = 0; n < kFrameLen; ++n) sp[(size_t) n] = { (double) ws.table (12, 0, true)[n], 0.0 };
+        wts::fft (sp, false);
+        check (std::abs (sp[1]) < 1e-3 && std::abs (sp[2]) > 1e-2, "no-fundamental copy has partial 1 removed (partial 2 intact)");
     }
 
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);

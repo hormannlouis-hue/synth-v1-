@@ -2,6 +2,7 @@
 #include "Presets.h"
 #include "PluginEditor.h"
 #include "Effects.h"
+#include "WtGen.h"
 
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
@@ -112,6 +113,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dist_comp", 1 }, "Distortion Auto-Gain", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_duck", 1 }, "Echo Duck (dB)", NormalisableRange<float> (0.0f, 12.0f, 0.1f), 0.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "limiter", 1 }, "Output Limiter (-0.3 dB)", true));
+        {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
+            StringArray names { "Classic" };
+            for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "wt_table", 1 }, "Wavetable", names, 0));
+        }
     }
     return layout;
 }
@@ -146,7 +152,7 @@ WTSynthProcessor::WTSynthProcessor()
     pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck");
-    pLimiter = apvts.getRawParameterValue ("limiter");
+    pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
     startTimerHz (10);
@@ -195,8 +201,25 @@ wts::GenSettings WTSynthProcessor::currentGenSettings() const
     return g;
 }
 
+void WTSynthProcessor::selectWavetable (int index)
+{
+    index = std::max (0, std::min (index, wts::wtgen::kNumTables));
+    if (index == wtBuilt) return;
+    auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
+    if (index == 0) spare.buildClassic();
+    else
+    {
+        std::vector<float> frames;
+        wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames);
+        spare.buildFromFrames (frames.data(), wts::wtgen::kFrames);
+    }
+    engine.publishSpareWavetables();
+    wtBuilt = index;
+}
+
 void WTSynthProcessor::regenerateIfNeeded()
 {
+    syncWavetable();
     const auto gs = currentGenSettings();
     if (genValid && gs == genSettings) return;
     genSettings = gs; genValid = true;
@@ -207,6 +230,7 @@ void WTSynthProcessor::regenerateIfNeeded()
 
 void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+    syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     gateBuf.assign (subBuf.size(), 0.0f); duckBuf.assign (subBuf.size(), 1.0f); lowL.assign (subBuf.size(), 0.0f); lowR.assign (subBuf.size(), 0.0f);
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
@@ -392,6 +416,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("echo_mix", p.echoMix); set ("echo_sync", (float) p.echoSync); set ("echo_fb", p.echoFb); set ("echo_lp", p.echoLp); set ("echo_hp", p.echoHp);
     // Paket 1 character params: back to neutral, then the per-preset values (listening decisions, all unheard)
     set ("xover_hz", 150.0f); set ("xover_dry", 0.0f); set ("sub_phase", 0.0f); set ("fund_remove", 0.0f); set ("dist_aa", 0.0f);
+    set ("wt_table", 0.0f);
     set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
     if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion
     if (i == 2) { set ("dist_bias", 0.5f); set ("dist_comp", 0.75f); }                                  // 808: sub runs through the soft clip (2nd/3rd harmonic), level kept by auto-gain
@@ -461,6 +486,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
                                              : rp->getDefaultValue();
             if (rp->getValue() != target) rp->setValueNotifyingHost (target);
         }
+    syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store ((int) gen.getProperty ("page", 0) != 0 ? 1 : 0); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
 }

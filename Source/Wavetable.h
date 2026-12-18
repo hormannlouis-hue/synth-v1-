@@ -17,10 +17,17 @@ class WavetableSet
 public:
     static constexpr int kFrameSize = 2048;           // samples per frame
     static constexpr int kMask      = kFrameSize - 1;
-    static constexpr int kNumFrames = 4;               // sine, triangle, saw, square
+    static constexpr int kNumFrames = 4;               // classic set: sine, triangle, saw, square
+    static constexpr int kMaxFrames = 64;              // generated sets: up to 64 frames
     static constexpr int kNumLevels = 19;              // 1024 harmonics ... 1
 
-    WavetableSet();
+    explicit WavetableSet (bool buildClassicNow = true);     // false: empty (numFrames 0) until buildFromFrames
+    void buildClassic();
+    // Generated table: `nFrames` single-cycle frames of kFrameSize samples (already normalised, DC-free). Mip levels are made per frame by
+    // FFT truncation with a Lanczos sigma window; the level-0 frame is the reference, no per-level renormalisation (same factor for all
+    // levels). Allocates: message thread only, never on a set that the audio thread is reading.
+    void buildFromFrames (const float* frames, int nFrames);
+    int numFrames = kNumFrames;
 
     // Smallest level whose highest harmonic * increment stays <= 0.5 (Nyquist).
     int levelForIncrement (double cyclesPerSample) const noexcept
@@ -71,9 +78,9 @@ public:
     inline float readMorph (double phase, float pos, int level, bool nf = false) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;   // clamp to [0,1]; NaN -> 0 (no out-of-range frame index)
-        const float fp = pos * (float) (kNumFrames - 1);
+        const float fp = pos * (float) (numFrames - 1);
         int f0 = (int) fp;
-        if (f0 > kNumFrames - 2) f0 = kNumFrames - 2;
+        if (f0 > numFrames - 2) f0 = numFrames - 2;
         const float fr = fp - (float) f0;
         const float a = read (table (f0, level, nf), phase);
         const float b = read (table (f0 + 1, level, nf), phase);

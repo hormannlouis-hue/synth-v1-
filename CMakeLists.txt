@@ -53,7 +53,7 @@ juce_add_binary_data(WTSynthAssets SOURCES
     docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
-set(WTSYNTH_DSP_SOURCES Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 
@@ -91,6 +91,9 @@ if(WTSYNTH_BUILD_TESTS)
     add_executable(WTSynthMeasure Tests/MeasureBench.cpp)
     target_include_directories(WTSynthMeasure PRIVATE Source)
     target_link_libraries(WTSynthMeasure PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_dsp juce::juce_recommended_config_flags)
+    # Wavetable generator command line (writes the 30 tables as WAV for inspection; plain C++, no JUCE).
+    add_executable(WTSynthWtGen Tools/WtGenCli.cpp Source/WtGen.cpp)
+    target_include_directories(WTSynthWtGen PRIVATE Source)
     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
     target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp)

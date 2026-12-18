@@ -1,5 +1,6 @@
 // Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
 #include "PluginProcessor.h"
+#include "WtGen.h"
 #include "Presets.h"
 #include "PluginEditor.h"
 #include <set>
@@ -598,6 +599,42 @@ int main()
             p.setStateInformation (st.getData(), (int) st.getSize());
             check (prm->getValue() == orig, (juce::String ("state restore exact for ") + id).toRawUTF8());
         }
+    }
+    {   // Paket 2: generated wavetables through the real processor
+        double lo = 1e9, hi = -1e9; bool fin = true; float pk = 0;
+        for (int ti = 0; ti <= wts::wtgen::kNumTables; ++ti)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            setParam (p, "wt_table", (float) ti); setParam (p, "wt_pos", 0.5f); setParam (p, "cutoff", 12000.0f); setParam (p, "limiter", 0.0f);
+            p.syncWavetable();
+            const auto o = renderNote (p, 48, 100, 0.8, 1.0, 512);
+            for (float v : o.l) { fin &= std::isfinite (v); pk = std::max (pk, std::abs (v)); }
+            const double r = 20.0 * std::log10 (rmsOf (o.l, 4800, 36000) + 1e-9);
+            lo = std::min (lo, r); hi = std::max (hi, r);
+        }
+        char m[200];
+        check (fin && pk <= 1.0f, "all 31 wavetables: finite, peak <= 1 through the processor");
+        std::snprintf (m, sizeof m, "loudness spread over all tables at note 48, wt_pos 0.5 (%.1f .. %.1f dBFS rms) <= 9 dB", lo, hi);
+        check (hi - lo <= 9.0, m);
+        // block invariance with a generated table, plus a table switch between blocks (no crash, finite)
+        auto run = [] (int blk)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "wt_table", 15.0f); p.syncWavetable(); setParam (p, "unison", 3.0f); setParam (p, "spread", 0.6f);
+            return renderNote (p, 40, 110, 0.5, 0.7, blk);
+        };
+        const auto a = run (512), b = run (64);
+        check (a.l == b.l && a.r == b.r, "generated table: bit-identical at block size 512 and 64");
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+        bool ok = true; juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer mb;
+        const juce::uint8 on[3] = { 0x90, 45, 100 }; mb.addEvent (on, 3, 0);
+        for (int i = 0; i < 40; ++i)
+        {
+            if (i % 4 == 0) { setParam (p, "wt_table", (float) (i % 31)); p.syncWavetable(); }
+            p.processBlock (buf, mb); mb.clear();
+            for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) ok &= std::isfinite (buf.getSample (c, n)) && std::abs (buf.getSample (c, n)) <= 1.0f;
+        }
+        check (ok, "switching the table every 4 blocks during a held note stays finite and <= 1");
     }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;

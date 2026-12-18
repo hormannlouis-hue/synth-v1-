@@ -6,6 +6,7 @@
 #include "Crossover.h"
 #include "DynSmooth.h"
 #include <array>
+#include <atomic>
 #include <cmath>
 
 namespace wts
@@ -461,6 +462,7 @@ private:
         // Phase increment ramps linearly over the control tick (previous -> current pitch/bend): no pitch stairs, and still a pure
         // function of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
         const int U = unisonCur;
+        const WavetableSet& wavetables = activeWavetables();
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
@@ -531,7 +533,22 @@ private:
         }
     }
 
-    WavetableSet wavetables;
+    // Two wavetable sets: the audio thread reads the active one; a table change is built into the spare one on the message thread
+    // (never in the audio thread) and published by flipping the index. Index 0 starts as the classic set.
+    WavetableSet wtSets[2] { WavetableSet (true), WavetableSet (false) };
+    struct ActiveIdx   // copyable atomic (engines are copied by value in the tests)
+    {
+        std::atomic<int> v { 0 };
+        ActiveIdx() = default;
+        ActiveIdx (const ActiveIdx& o) : v (o.v.load()) {}
+        ActiveIdx& operator= (const ActiveIdx& o) { v.store (o.v.load()); return *this; }
+    };
+    ActiveIdx wtActiveIdx;
+public:
+    const WavetableSet& activeWavetables() const noexcept { return wtSets[wtActiveIdx.v.load (std::memory_order_acquire)]; }
+    WavetableSet& spareWavetables() noexcept { return wtSets[1 - wtActiveIdx.v.load (std::memory_order_acquire)]; }
+    void publishSpareWavetables() noexcept { wtActiveIdx.v.store (1 - wtActiveIdx.v.load (std::memory_order_relaxed), std::memory_order_release); }
+private:
     Params target;
     AdsrCoefs ampCoef, fltCoef;
     std::array<Voice, kNumVoices> voices;
