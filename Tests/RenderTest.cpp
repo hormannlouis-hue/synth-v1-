@@ -1269,6 +1269,53 @@ int main()
         check (20.0 * std::log10 (hi2 / lo) < 6.0, m);
     }
 
+    std::puts ("second filter (Paket 2)");
+    {
+        // slope: gain of a sine at 4x the cutoff, res 0
+        auto gainDb = [&] (wts::Filter2::Type t, double hz, double res, double fx, double drive = 0.0)
+        {
+            wts::Filter2 f; f.setCoefficients (hz, res, drive, 48000.0); double ph = 0, a = 0;
+            for (int n = 0; n < 96000; ++n) { const double x = 0.02 * std::sin (ph); ph += 6.283185307179586 * fx / 48000.0; const float y = f.process (t, (float) x); if (n > 80000) a = std::max (a, (double) std::abs (y)); }
+            return 20.0 * std::log10 (a / 0.02 + 1e-12);
+        };
+        const double l4 = gainDb (wts::Filter2::Ladder, 1000, 0.0, 4000), s4 = gainDb (wts::Filter2::SallenKey, 1000, 0.0, 4000);
+        char m[160]; std::snprintf (m, sizeof m, "gain at 4x cutoff: ladder %.1f dB (two octaves above: about -48 dB for 24 dB/oct, -24 dB for 12 dB/oct), Sallen-Key %.1f dB", l4, s4);
+        check (l4 < -40.0 && l4 > -58.0 && s4 < -18.0 && s4 > -30.0, m);
+        const double lr0 = gainDb (wts::Filter2::Ladder, 1000, 0.0, 120), lr9 = gainDb (wts::Filter2::Ladder, 1000, 0.9, 120), sr0 = gainDb (wts::Filter2::SallenKey, 1000, 0.0, 120), sr9 = gainDb (wts::Filter2::SallenKey, 1000, 0.9, 120);
+        std::snprintf (m, sizeof m, "passband level with resonance 0.9 vs 0: ladder %+.1f dB (loses level), Sallen-Key %+.1f dB (keeps it)", lr9 - lr0, sr9 - sr0);
+        check (lr9 - lr0 < -6.0 && std::abs (sr9 - sr0) < 2.0, m);
+        // bounded and finite at extremes, noise input, all cutoffs
+        bool ok = true; std::mt19937 rg (9);
+        for (auto t : { wts::Filter2::Ladder, wts::Filter2::SallenKey })
+            for (double hz : { 20.0, 500.0, 5000.0, 20000.0 }) for (double res : { 0.0, 0.7, 1.0 }) for (double dr : { 0.0, 1.0 })
+            {
+                wts::Filter2 f; f.setCoefficients (hz, res, dr, 48000.0);
+                for (int n = 0; n < 20000; ++n) { const float y = f.process (t, ((float) (rg() % 20001) / 10000.0f - 1.0f)); ok &= std::isfinite (y) && std::abs (y) < 3.0f; }
+            }
+        check (ok, "both filters finite and bounded (< 3) with noise input at all cutoffs, resonances 0..1 and drive 0..1");
+        // through the engine: bounded, block invariant, accent memory raises brightness for repeated accents
+        wts::Params fp; fp.f2Type = 1; fp.f2Hz = 400.0f; fp.f2Res = 0.8f; fp.f2Drive = 0.5f; fp.f2EnvOct = 2.0f; fp.f2Key = 0.5f; fp.unison = 3; fp.stereoSpread = 0.6f; fp.detuneCents = 15.0f;
+        const std::vector<Ev> e1 { { 0, { 0x90, 40, 110 } }, { 3000, { 0x80, 40, 0 } }, { 5000, { 0x90, 52, 90 } } };
+        const auto r0 = render (e1, 12000, sr, fp, [] { return 100000; });
+        bool inv = allFinite (r0);
+        for (int bs : { 1, 17, 64, 512 }) inv &= (render (e1, 12000, sr, fp, [bs] { return bs; }) == r0);
+        { std::mt19937 q (3); inv &= (render (e1, 12000, sr, fp, [&] { return 1 + (int) (q() % 600); }) == r0); }
+        check (inv, "filter 2 in the voice (ladder, unison 3, stereo): finite and bit-identical at block sizes 1/17/64/512/random");
+        fp.f2Type = 2; check (allFinite (render (e1, 12000, sr, fp, [] { return 512; })), "filter 2 Sallen-Key in the voice: finite");
+        wts::Params am; am.f2Type = 1; am.f2Hz = 150.0f; am.f2Res = 0.2f; am.f2AccMem = 1.0f; am.cutoffHz = 20000.0f; am.amp.release = 0.02f; am.amp.sustain = 1.0f;
+        auto energy = [&] (float amt, int notes)
+        {
+            wts::Params q = am; q.f2AccMem = amt;
+            std::vector<Ev> ev; for (int i = 0; i < notes; ++i) { ev.push_back ({ i * 5000, { 0x90, 52, 120 } }); ev.push_back ({ i * 5000 + 4000, { 0x80, 52, 0 } }); }
+            const auto o = render (ev, notes * 5000, sr, q, [] { return 512; });
+            double s2 = 0; for (size_t i = (size_t) (notes - 1) * 5000 + 1; i < (size_t) (notes - 1) * 5000 + 4000; ++i) { const double d = (double) o[i] - o[i - 1]; s2 += d * d; }   // first difference: weights the upper partials (brightness)
+            return 10.0 * std::log10 (s2 / 4000.0 + 1e-20);
+        };
+        const double e0 = energy (0.0f, 4), e0s = energy (0.0f, 1), e1b = energy (1.0f, 4), e1s = energy (1.0f, 1);
+        std::snprintf (m, sizeof m, "accent memory: 4th accent in a row %.1f dB brighter/louder than the 1st (without memory: %.1f dB)", e1b - e1s, e0 - e0s);
+        check (e1b - e1s > 1.0 && std::abs (e0 - e0s) < 0.3, m);
+    }
+
     std::puts ("wavetable generator (Paket 2)");
     {
         using namespace wts::wtgen;

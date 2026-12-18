@@ -5,6 +5,7 @@
 #include "Adsr.h"
 #include "Crossover.h"
 #include "DynSmooth.h"
+#include "Filter2.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -54,6 +55,14 @@ struct Params
     float uniWtSpread = 0.0f;  // 0..1: wavetable position offset per oscillator (+-0.15 at 1)
     float driftCents = 0.0f;   // 0..6: slow independent pitch drift per oscillator (cents)
     float varAmt = 0.0f;       // 0..1: per-note cutoff variance (+-0.15 octave)
+    // Paket 2 second filter (after the SVF; Off = bit-identical to before)
+    int   f2Type = 0;          // 0 off, 1 ladder (4-pole), 2 Sallen-Key (2-pole)
+    float f2Hz = 1200.0f;      // cutoff
+    float f2Res = 0.3f;        // 0..1
+    float f2Drive = 0.0f;      // 0..1 pre-filter drive
+    float f2EnvOct = 0.0f;     // octaves added by the filter envelope (bipolar)
+    float f2Key = 0.0f;        // 0..1 key tracking (1 = cutoff follows the note 1:1 around C3)
+    float f2AccMem = 0.0f;     // 0..1 accent memory: repeated accents open the cutoff further (leaky integrator, ~250 ms)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -100,6 +109,7 @@ public:
         dcR = 1.0 - 6.283185307179586 * kDcHz / sr;
         xoverCur = target.xoverHz; sideLr.setFreq (xoverCur, sr);
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
+        accMemDecay = (float) std::exp (-(double) kControlPeriod / (0.25 * sr));
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         reset();
     }
@@ -117,7 +127,7 @@ public:
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
-        nHeld = 0; detuneCur = target.detuneCents;
+        nHeld = 0; detuneCur = target.detuneCents; accMemCur = 0.0f;
         sustainPedal = false;
         dcX = dcY = dcXr = dcYr = 0.0; spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = target.xoverHz;
     }
@@ -176,6 +186,7 @@ private:
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
+        Filter2 f2, f2R; int f2Type = 0;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -210,6 +221,13 @@ private:
         const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value() + (double) v.varOct;
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
         v.filterR.setCoefficients (std::exp2 (oct), resonanceToDamping (resCur), sr);
+        if (target.f2Type != v.f2Type) { v.f2.reset(); v.f2R.reset(); v.f2Type = target.f2Type; }
+        if (v.f2Type != 0)
+        {
+            const double o2 = (double) std::log2 (std::max (target.f2Hz, 10.0f)) + (double) target.f2EnvOct * (double) v.fltEnv.value()
+                              + (double) target.f2Key * ((double) (v.pitchGl - 48.0f) / 12.0) + (double) (accMemCur * target.f2AccMem * 3.0f);
+            v.f2.setCoefficients (std::exp2 (o2), target.f2Res, target.f2Drive, sr); v.f2R.setCoefficients (std::exp2 (o2), target.f2Res, target.f2Drive, sr);
+        }
     }
 
     // --- note allocation -------------------------------------------------------------
@@ -217,8 +235,9 @@ private:
     {
         v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
+        if (v.accent > 0.5f) accMemCur += 0.45f * (1.0f - accMemCur);        // accent memory charges with every accented note
         v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv;
-        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -229,7 +248,7 @@ private:
     void beginPending (Voice& v) noexcept
     {
         resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
-        v.filter.reset(); v.filterR.reset(); v.stereoOn = false; v.fltEnv.reset();
+        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
@@ -441,6 +460,7 @@ private:
         bendCur        = bendSm + lfoPit;
         driveCur      += (target.drive - driveCur) * smoothCoef;
         detuneCur     += (target.detuneCents - detuneCur) * smoothCoef;
+        accMemCur     *= accMemDecay;
         unisonCur = std::max (1, std::min (target.unison, kMaxUnison));
         spreadCur += (target.stereoSpread - spreadCur) * smoothCoef;
         penvDecay = (float) std::exp (-(double) kControlPeriod / ((double) std::max (0.002f, target.pitchEnvMs * 0.001f) * sr));
@@ -522,7 +542,7 @@ private:
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
         {
-            if (stereo && ! v.stereoOn) { v.filterR = v.filter; v.stereoOn = true; }
+            if (stereo && ! v.stereoOn) { v.filterR = v.filter; v.f2R = v.f2; v.stereoOn = true; }
             else if (! stereo) v.stereoOn = false;
             incA = incrementFor (v, v.pitchPrev, bendPrev); incB = incrementFor (v, v.pitchCur, bendCur);
             incStep = (incB - incA) / (double) kControlPeriod;
@@ -623,7 +643,8 @@ private:
             }
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             const float vg = amp * v.velSmooth * kVoiceGain * resGain;
-            const float fl = v.filter.template process<M> (osc) * vg;                                      // OSC -> FILTER -> VCA
+            const auto f2t = (Filter2::Type) v.f2Type;
+            const float fl = (f2t == Filter2::Off ? v.filter.template process<M> (osc) : v.f2.process (f2t, v.filter.template process<M> (osc))) * vg;                                      // OSC -> FILTER -> VCA
             dst[i] += fl;
             if (clickCur > 1.0e-4f && v.clickAge < clickSamples)       // note-on noise burst, after the filter, shaped by the velocity only
             {
@@ -634,7 +655,7 @@ private:
                 dst[i] += cx; if (dstR != nullptr) dstR[i] += cx;
                 ++v.clickAge;
             }
-            if (dstR != nullptr) dstR[i] += stereo ? v.filterR.template process<M> (oscR) * vg : fl;
+            if (dstR != nullptr) dstR[i] += stereo ? (f2t == Filter2::Off ? v.filterR.template process<M> (oscR) : v.f2R.process (f2t, v.filterR.template process<M> (oscR))) * vg : fl;
             if (subOn)                                                  // sub: after the filter, own level, mono, shaped by the amp envelope only
             {
                 const double dt = std::min (0.45, inc * subRatio);
@@ -674,7 +695,7 @@ private:
     unsigned ageCounter = 0;
     bool sustainPedal = false;
     double sr = 44100.0;
-    float warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
+    float accMemDecay = 0.99f, accMemCur = 0.0f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
     struct Held { int note; float vel; };

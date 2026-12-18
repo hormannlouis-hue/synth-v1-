@@ -131,6 +131,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "drift_cents", 1 }, "Pitch Drift (ct)", NormalisableRange<float> (0.0f, 6.0f, 0.01f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "var_amt", 1 }, "Voice Variance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         }
+        {   // Paket 2 second filter (appended; Off = no change to the sound)
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "f2_type", 1 }, "Filter 2", StringArray { "Off", "Ladder 4-pole", "Sallen-Key 2-pole" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_cutoff", 1 }, "Filter 2 Cutoff", NormalisableRange<float> (20.0f, 20000.0f, 0.0f, 0.3f), 1200.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_res", 1 }, "Filter 2 Resonance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.3f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_drive", 1 }, "Filter 2 Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_env", 1 }, "Filter 2 Env (oct)", NormalisableRange<float> (-4.0f, 4.0f, 0.01f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_key", 1 }, "Filter 2 Key Track", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_accmem", 1 }, "Accent Memory", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
             StringArray names { "Classic" };
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
@@ -176,6 +185,8 @@ WTSynthProcessor::WTSynthProcessor()
     pClick = apvts.getRawParameterValue ("click_level"); pClickMs = apvts.getRawParameterValue ("click_ms"); pClickCol = apvts.getRawParameterValue ("click_color");
     pUniShape = apvts.getRawParameterValue ("uni_shape"); pUniRand = apvts.getRawParameterValue ("uni_rand_phase"); pUniWt = apvts.getRawParameterValue ("uni_wt_spread");
     pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
+    pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
+    pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
     startTimerHz (10);
@@ -212,6 +223,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.warpAmt = pWarp->load(); p.pmDepth = pPmDepth->load(); p.pmRatio = (int) pPmRatio->load(); p.syncRatio = pSync->load();
     p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f;
     p.uniShape = pUniShape->load(); p.uniRandPhase = pUniRand->load() > 0.5f; p.uniWtSpread = pUniWt->load(); p.driftCents = pDrift->load(); p.varAmt = pVar->load();
+    p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
@@ -445,6 +457,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("wt_table", 0.0f);
     set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
     set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
+    set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
     set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
     if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion
