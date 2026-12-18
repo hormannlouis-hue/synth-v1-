@@ -113,6 +113,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "dist_comp", 1 }, "Distortion Auto-Gain", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_duck", 1 }, "Echo Duck (dB)", NormalisableRange<float> (0.0f, 12.0f, 0.1f), 0.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "limiter", 1 }, "Output Limiter (-0.3 dB)", true));
+        {   // Paket 2 oscillator extras (appended; defaults = off)
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc_warp", 1 }, "Phase Warp", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_depth", 1 }, "PM Depth", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "pm_ratio", 1 }, "PM Ratio", StringArray { "1:1", "2:1", "3:2" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sync_ratio", 1 }, "Hard Sync Ratio", NormalisableRange<float> (1.0f, 4.0f, 0.001f), 1.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ring_mix", 1 }, "Ring Mod", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ring_ratio", 1 }, "Ring Ratio", StringArray { "0.5", "1.5", "2", "3" }, 1));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "click_level", 1 }, "Noise Click", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "click_ms", 1 }, "Click Time (ms)", NormalisableRange<float> (5.0f, 25.0f, 0.1f), 12.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "click_color", 1 }, "Click Colour", StringArray { "White", "Pink" }, 0));
+        }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
             StringArray names { "Classic" };
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
@@ -153,6 +164,9 @@ WTSynthProcessor::WTSynthProcessor()
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck");
     pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table");
+    pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
+    pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
+    pClick = apvts.getRawParameterValue ("click_level"); pClickMs = apvts.getRawParameterValue ("click_ms"); pClickCol = apvts.getRawParameterValue ("click_color");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
     startTimerHz (10);
@@ -186,6 +200,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfoDest = (int) pLfoDest->load(); p.lfoShape = (int) pLfoShape->load(); p.lfoDepth = pLfoDepth->load();
     p.accentAmt = pAccent->load();
     p.xoverHz = pXoverHz->load(); p.subPhase = pSubPhase->load() / 360.0f; p.fundRemove = pFundRem->load() > 0.5f;
+    p.warpAmt = pWarp->load(); p.pmDepth = pPmDepth->load(); p.pmRatio = (int) pPmRatio->load(); p.syncRatio = pSync->load();
+    p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f;
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
@@ -417,6 +433,8 @@ void WTSynthProcessor::setCurrentProgram (int i)
     // Paket 1 character params: back to neutral, then the per-preset values (listening decisions, all unheard)
     set ("xover_hz", 150.0f); set ("xover_dry", 0.0f); set ("sub_phase", 0.0f); set ("fund_remove", 0.0f); set ("dist_aa", 0.0f);
     set ("wt_table", 0.0f);
+    set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
+    set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
     set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
     if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion
     if (i == 2) { set ("dist_bias", 0.5f); set ("dist_comp", 0.75f); }                                  // 808: sub runs through the soft clip (2nd/3rd harmonic), level kept by auto-gain

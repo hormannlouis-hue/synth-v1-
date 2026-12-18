@@ -1186,6 +1186,65 @@ int main()
     }
 
 
+    std::puts ("oscillator extras (Paket 2): warp, PM, sync, ring, click");
+    {
+        auto alias = [&] (wts::Params sp, int note, bool half)
+        {
+            sp.wtPos = 2.0f / 3.0f; sp.cutoffHz = 20000.0f;
+            const int N = 32768;
+            const auto o = render ({ { 0, { 0x90, (juce::uint8) note, 127 } } }, N + 8192, sr, sp, [] { return 480; });
+            std::vector<float> fd ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            for (int i = 0; i < N; ++i) fd[(size_t) i] = o[(size_t) (8192 + i)];
+            w.multiplyWithWindowingTable (fd.data(), (size_t) N);
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
+            const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0), binHz = sr / N;
+            std::vector<char> nearB ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) for (int hh = 0; hh <= (half ? 1 : 0); ++hh) { const int c = (int) std::lround ((k - 0.5 * hh) * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) nearB[(size_t) j] = 1; }   // half: partials of a 2-cycle period (sync x1.5) sit on multiples of f0/2
+            double top = 0, rest = 0;
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (nearB[(size_t) j]) top = std::max (top, pw); else rest = std::max (rest, pw); }
+            return 10.0 * std::log10 (rest / top + 1e-30);
+        };
+        struct Case { const char* name; wts::Params p; double limit; bool half = false; };
+        std::vector<Case> cases;
+        { wts::Params q; q.warpAmt = 1.0f; cases.push_back ({ "phase warp 1.0", q, -38.0 }); }
+        { wts::Params q; q.pmDepth = 1.0f; q.pmRatio = 0; cases.push_back ({ "PM 1:1 depth 1", q, -80.0 }); }
+        { wts::Params q; q.pmDepth = 0.6f; q.pmRatio = 1; cases.push_back ({ "PM 2:1 depth 0.6", q, -60.0 }); }
+        { wts::Params q; q.syncRatio = 2.0f; cases.push_back ({ "hard sync x2", q, -80.0 }); }
+        { wts::Params q; q.syncRatio = 1.5f; cases.push_back ({ "hard sync x1.5", q, -44.0, true }); }
+        { wts::Params q; q.syncRatio = 3.0f; cases.push_back ({ "hard sync x3", q, -80.0 }); }
+        { wts::Params q; q.ringMix = 1.0f; q.ringRatio = 2; cases.push_back ({ "ring mod x2", q, -80.0 }); }
+        for (auto& c : cases)
+        {
+            double worst = -300;
+            std::string per;
+            for (int note : { 36, 48, 60, 72, 84 }) { const double a = alias (c.p, note, c.half); if (note <= 60) worst = std::max (worst, a); per += " " + std::to_string ((int) std::lround (a)); }
+            std::printf ("  [info] %s per note 36/48/60/72/84 (dB):%s\n", c.name, per.c_str());
+            char m[160]; std::snprintf (m, sizeof m, "%s: worst inharmonic bin %.1f dB re strongest partial, notes 36..60 (< %.0f; C5 and above: info line, no 2x oversampling)", c.name, worst, c.limit);
+            check (worst < c.limit, m);
+        }
+        wts::Params base; wts::Params off = base;                      // defaults of every extra: bit-identical to the plain oscillator
+        const std::vector<Ev> e1 { { 0, { 0x90, 50, 100 } } };
+        check (render (e1, 4000, sr, off, [] { return 512; }) == render (e1, 4000, sr, base, [] { return 512; }), "extras at their defaults: unchanged output");
+        // block invariance with everything on (unison too), random blocks
+        wts::Params all; all.unison = 5; all.detuneCents = 20.0f; all.warpAmt = 0.5f; all.pmDepth = 0.4f; all.pmRatio = 2; all.syncRatio = 1.7f; all.ringMix = 0.5f; all.ringRatio = 1;
+        all.clickLevel = 0.5f; all.clickMs = 15.0f; all.clickPink = true;
+        const std::vector<Ev> e2 { { 10, { 0x90, 45, 110 } }, { 2500, { 0x90, 52, 100 } }, { 6000, { 0x80, 45, 0 } } };
+        const auto r0 = render (e2, 9000, sr, all, [] { return 100000; });
+        bool same = allFinite (r0);
+        for (int bs : { 1, 17, 64, 512 }) same &= (render (e2, 9000, sr, all, [bs] { return bs; }) == r0);
+        { std::mt19937 rg (77); same &= (render (e2, 9000, sr, all, [&] { return 1 + (int) (rg() % 600); }) == r0); }
+        check (same, "all extras on with unison 5: finite and bit-identical at block sizes 1/17/64/512/random");
+        // click: only the first clickMs differ, afterwards the output is unchanged
+        wts::Params ck; ck.clickLevel = 1.0f; ck.clickMs = 10.0f; wts::Params nc;
+        const auto a = render (e1, 8000, sr, ck, [] { return 512; }), b = render (e1, 8000, sr, nc, [] { return 512; });
+        double dEarly = 0, dLate = 0;
+        for (int i = 0; i < 400; ++i) dEarly += std::abs (a[(size_t) i] - b[(size_t) i]);
+        for (int i = 600; i < 8000; ++i) dLate = std::max (dLate, (double) std::abs (a[(size_t) i] - b[(size_t) i]));   // max: only the DC blocker's tail of the burst may remain
+        char m[128]; std::snprintf (m, sizeof m, "noise click: differs within the burst (%.2f), after 10 ms only the DC-blocker tail remains (max %.5f, < 0.002)", dEarly, dLate);
+        check (dEarly > 0.5 && dLate < 0.002, m);
+    }
+
     std::puts ("wavetable generator (Paket 2)");
     {
         using namespace wts::wtgen;
