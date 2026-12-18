@@ -79,3 +79,6 @@ Notizen:
 | 11 | |
 | 12 | |
 | 13 | |
+| 14 | |
+
+14. **Paket 4, Presets und Würfel (ungehört).** a) Klingen die 86 Presets in ihrer Familie plausibel und gleich laut (±1,5 dB laut Messung)? b) Mutate: kleine Schritte angenehm? c) Smart Dice: brauchbare Treffer, Sperren wie erwartet? d) Pegelsprünge zwischen Presets?

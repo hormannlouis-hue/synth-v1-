@@ -2,6 +2,8 @@
 #include "PluginProcessor.h"
 #include "WtGen.h"
 #include "Presets.h"
+#include "FactoryPresets.h"
+#include "Dice.h"
 #include "PluginEditor.h"
 #include <set>
 #include <cstdlib>
@@ -203,21 +205,25 @@ int main()
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 && p.getProgramName (0).isNotEmpty() && p.getProgramName (2).isNotEmpty(), "3 programs with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 96 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..96 in total), all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
             p.setCurrentProgram (i);
             ok &= p.getCurrentProgram() == i;
-            ok &= std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - wts::kPresets[i].cutoff) < 0.5f;
-            ok &= std::abs (p.apvts.getRawParameterValue ("drive")->load() - wts::kPresets[i].drive) < 1e-3f;
-            ok &= std::abs (p.apvts.getRawParameterValue ("amp_d")->load() - wts::kPresets[i].amp[1]) < 1e-2f;
+            if (i < 3)
+            {
+                ok &= std::abs (p.apvts.getRawParameterValue ("cutoff")->load() - wts::kPresets[i].cutoff) < 0.5f;
+                ok &= std::abs (p.apvts.getRawParameterValue ("drive")->load() - wts::kPresets[i].drive) < 1e-3f;
+                ok &= std::abs (p.apvts.getRawParameterValue ("amp_d")->load() - wts::kPresets[i].amp[1]) < 1e-2f;
+            }
+            p.syncWavetable();
             juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
             const juce::uint8 on[3] = { 0x90, 36, 110 }; m.addEvent (on, 3, 0);
             float pk = 0; double ss = 0; int cnt = 0;
             for (int k = 0; k < 40; ++k) { p.processBlock (b, m); m.clear(); for (int c = 0; c < 2; ++c) for (int n = 0; n < 512; ++n) { const float v = b.getSample (c, n); ok &= std::isfinite (v); pk = juce::jmax (pk, std::abs (v)); if (k >= 4) { ss += (double) v * v; ++cnt; } } }
             ok &= pk > 0.001f && pk <= 1.0f;
-            std::printf ("  level preset %d (note 36, 0.05-0.46 s): rms %.4f (%.1f dBFS), peak %.3f\n", i, std::sqrt (ss / cnt), 20.0 * std::log10 (std::sqrt (ss / cnt) + 1e-12), pk);
+            if (i < 3) std::printf ("  level preset %d (note 36, 0.05-0.46 s): rms %.4f (%.1f dBFS), peak %.3f\n", i, std::sqrt (ss / cnt), 20.0 * std::log10 (std::sqrt (ss / cnt) + 1e-12), pk);
             const juce::uint8 off[3] = { 0x80, 36, 0 }; m.addEvent (off, 3, 0); p.processBlock (b, m); p.reset();
         }
         check (ok, "each program applies its values and renders finite audio in [-1,1]");
@@ -695,6 +701,192 @@ int main()
         }
         const auto z = rn (512, 9, 10, 0.0f, true);
         check (z.l == base.l && z.r == base.r, "processor: slot with amount 0 is bit-identical to no slot");
+    }
+    std::puts ("factory presets and sound dice (Paket 4)");
+    {
+        // ---- measurement: dry (no echo/chorus/disperser), notes C1/C2/C3, velocity 100, level window 0.05 .. 0.5 s
+        struct Meas { double rmsDb = -200, peakDb = -200, monoRatio = 1.0, lvlC[3] {}; bool perc = false; };
+        const int kNotes[3] = { 24, 36, 48 };
+        auto measure = [&] (int program, float masterOverride, bool useMaster)
+        {
+            Meas r; double sumDb = 0; r.peakDb = -200; r.monoRatio = 10.0;
+            for (int n = 0; n < 3; ++n)
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+                p.setCurrentProgram (program); p.syncWavetable();
+                r.perc = p.apvts.getRawParameterValue ("amp_s")->load() < 0.3f && p.apvts.getRawParameterValue ("amp_d")->load() < 0.6f;     // percussive: level is set by the peak (RMS over 0.05-0.5 s would only measure the tail)
+                setParam (p, "echo_mix", 0.0f); setParam (p, "chorus_mode", 0.0f); setParam (p, "disp_amt", 0.0f);
+                if (useMaster) setParam (p, "master", masterOverride);
+                const auto o = renderNote (p, kNotes[n], 100, 1.0, 1.4, 512);
+                float pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max (std::abs (o.l[i]), std::abs (o.r[i])));
+                const int a = 2400, b = 24000;
+                std::vector<float> mono ((size_t) (b - a));
+                for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
+                const double rl = rmsOf (o.l, a, b), rr = rmsOf (o.r, a, b), rm = rmsOf (mono, 0, b - a);
+                r.lvlC[n] = 20.0 * std::log10 (0.5 * (rl + rr) + 1e-9); sumDb += r.lvlC[n];
+                r.peakDb = std::max (r.peakDb, 20.0 * std::log10 (pk + 1e-9));
+                r.monoRatio = std::min (r.monoRatio, rm / (0.5 * (rl + rr) + 1e-12));
+            }
+            r.rmsDb = sumDb / 3.0; return r;
+        };
+        auto targetFor = [] (int cat) { return cat == 1 ? -14.0 : (cat == 7 ? -24.0 : -19.0); };
+        if (const char* calPath = std::getenv ("WTSYNTH_PRESET_CAL"))
+        {   // calibration run: find master per preset so that the mean RMS hits the category target and the peak stays <= -5.5 dBFS; writes "name master" lines
+            std::FILE* f = std::fopen (calPath, "w");
+            for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+            {
+                const int prog = 3 + k; float master = wts::kFactoryPresets[k].params != nullptr ? -6.0f : -6.0f;
+                for (int q = 0; q < wts::kFactoryPresets[k].count; ++q) if (std::string (wts::kFactoryPresets[k].params[q].id) == "master") master = wts::kFactoryPresets[k].params[q].v;
+                for (int it = 0; it < 4; ++it)
+                {
+                    const auto m = measure (prog, master, true);
+                    const double d = m.perc ? -7.0 - m.peakDb : std::min (targetFor (wts::kFactoryPresets[k].category) - m.rmsDb, -5.5 - m.peakDb);
+                    master = std::min (6.0f, std::max (-48.0f, master + (float) d));
+                    if (std::abs (d) < 0.05) break;
+                }
+                std::fprintf (f, "%s %.2f\n", wts::kFactoryPresets[k].name, master);
+            }
+            std::fclose (f); std::puts ("  calibration written");
+        }
+        char m[300];
+        int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName;
+        bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
+        std::set<std::string> seenNames;
+        int perCat[8] {};
+        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        {
+            const auto& fp = wts::kFactoryPresets[k];
+            ++perCat[fp.category];
+            namesOk &= seenNames.insert (fp.name).second;
+            const std::string nm = fp.name;
+            for (const char* bad : { "Moog", "303", "Juno", "Serum", "Vital", "Sylenth", "Massive" }) nobrand &= nm.find (bad) == std::string::npos;
+            static const char* const pre[8] = { "INIT", "808", "SAW", "RES", "ACD", "ECH", "SEQ", "PLK" };
+            const bool sub = nm.rfind ("SUB", 0) == 0;
+            namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
+            auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
+            if (val ("fund_remove", 0.0f) > 0.5f && val ("sub_level", 0.0f) < 0.6f) { rulesA = false; std::printf ("    rule (a) violated: %s\n", fp.name); }
+            if (! (val ("amp_d", 0.3f) >= 0.08f || val ("amp_s", 0.7f) >= 0.25f)) { rulesB = false; std::printf ("    rule (b) violated: %s\n", fp.name); }
+            if (val ("filter_mode", 0.0f) < 0.5f && val ("cutoff", 12000.0f) * std::exp2 (std::max (0.0f, val ("flt_env_amt", 3.0f))) < 250.0f) { rulesC = false; std::printf ("    rule (c) violated: %s\n", fp.name); }
+            if ((fp.category == 1 || fp.category == 3 || fp.category == 4) && val ("voice_mode", 0.0f) < 0.5f) { rulesE = false; std::printf ("    rule (e) violated: %s\n", fp.name); }
+            rulesF &= val ("limiter", 1.0f) > 0.5f;
+            const auto r = measure (3 + k, 0.0f, false);
+            finite &= std::isfinite (r.rmsDb) && std::isfinite (r.peakDb);
+            worstPeak = std::max (worstPeak, r.peakDb); worstMono = std::min (worstMono, r.monoRatio); if (! r.perc) minLevel = std::min (minLevel, -r.rmsDb);
+            if (r.perc) { percOk &= (r.peakDb <= -5.0 && r.peakDb >= -9.0); ++nPerc; }
+            else if (fp.category != 1 && fp.category != 7) { ++nHarm; const double dev = std::abs (r.rmsDb - targetFor (fp.category)); if (dev > worstDev) { worstDev = dev; worstName = nm; } }
+            if (r.peakDb > -5.0 || r.monoRatio < 0.85 || (r.rmsDb < -40.0 && ! r.perc))
+                std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
+            std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
+        }
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7]);
+        check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8, m);
+        check (namesOk && nobrand, "preset names unique, with the category prefix (INIT, 808/SUB, SAW, RES, ACD, ECH, SEQ, PLK), no brand names");
+        check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
+        std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
+        std::snprintf (m, sizeof m, "harmonic-rich presets (%d): mean RMS within +-1.5 dB of -19 dBFS (worst %.2f dB, %s)", nHarm, worstDev, worstName.c_str()); check (worstDev <= 1.5, m);
+        std::snprintf (m, sizeof m, "percussive presets (%d, decay < 0.6 s, sustain < 30 %%): level set by the peak, between -9 and -5 dBFS", nPerc); check (percOk, m);
+        std::snprintf (m, sizeof m, "mono sum >= 85 %% of the channel RMS for every preset at C1/C2/C3 (worst %.2f)", worstMono); check (worstMono >= 0.85, m);
+        std::snprintf (m, sizeof m, "every preset audible with the mod wheel at 0 (quietest mean RMS %.1f dBFS)", -minLevel); check (-minLevel > -40.0, m);
+        check (rulesA && rulesB && rulesC && rulesE && rulesF, "rules (a) fundamental, (b) decay or sustain, (c) cutoff + envelope >= 250 Hz, (e) 808/Reese/Acid mono or legato, (f) limiter on hold for all presets");
+        {   // determinism and block-size invariance of the processor for a sample of presets
+            bool inv = true;
+            for (int k = 0; k < wts::kNumFactoryPresets; k += 5)
+            {
+                auto run = [&] (int blk) { WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk); p.setCurrentProgram (3 + k); p.syncWavetable(); return renderNote (p, 36, 100, 0.4, 0.6, blk); };
+                const auto a = run (512), b = run (64);
+                inv &= (a.l == b.l && a.r == b.r);
+            }
+            check (inv, "every 5th factory preset: bit-identical at block sizes 512 and 64");
+        }
+        {   // applying a preset resets everything that it does not set (no leftovers from the previous preset), generator parameters untouched
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            setParam (p, "gen_profile", 3.0f); setParam (p, "gen_on", 1.0f);
+            p.setCurrentProgram (3 + 10); setParam (p, "ring_mix", 0.3f); setParam (p, "f2_type", 2.0f);
+            p.setCurrentProgram (3);            // INIT Saw: sets nearly nothing
+            check (p.apvts.getRawParameterValue ("ring_mix")->load() == 0.0f && p.apvts.getRawParameterValue ("f2_type")->load() == 0.0f && std::abs (p.apvts.getRawParameterValue ("sub_level")->load()) < 1e-6f
+                   && p.apvts.getRawParameterValue ("gen_profile")->load() == 3.0f && p.apvts.getRawParameterValue ("gen_on")->load() > 0.5f, "applying a preset resets parameters it does not set, generator parameters stay");
+        }
+        // ---- dice, pure logic
+        using namespace wts::dice;
+        {
+            Values base; for (int i = 0; i < kNumSpecs; ++i) base[(size_t) i] = 0.5f * (kSpecs[i].lo + kSpecs[i].hi);
+            bool inRange = true, lockOk = true, stepOk = true; Rng rng (42);
+            for (int it = 0; it < 3000; ++it)
+            {
+                const int locks = (int) (rng.next() % 16);
+                Values v = base, w = base;
+                mutate (v, locks, rng);
+                for (int i = 0; i < kNumSpecs; ++i)
+                {
+                    const Spec& s = kSpecs[i];
+                    inRange &= v[(size_t) i] >= s.lo - 1e-4f && v[(size_t) i] <= s.hi + 1e-4f;
+                    if (locked (s, locks)) lockOk &= (v[(size_t) i] == base[(size_t) i]);
+                    if (s.kind == kFloat || s.kind == kLogFloat) { const float lo = toLin (s, s.lo), hi = toLin (s, s.hi); stepOk &= std::abs (toLin (s, v[(size_t) i]) - toLin (s, base[(size_t) i])) <= s.weight * (hi - lo) * 1.0001f + 1e-5f; }
+                }
+                Values out; smart (out, base, base, locks, rng);
+                for (int i = 0; i < kNumSpecs; ++i) { inRange &= out[(size_t) i] >= kSpecs[i].lo - 1e-4f && out[(size_t) i] <= kSpecs[i].hi + 1e-4f; if (locked (kSpecs[i], locks)) lockOk &= out[(size_t) i] == base[(size_t) i]; }
+                (void) w;
+            }
+            check (inRange, "dice (mutate and smart): every value stays inside its safe range (3000 rolls)");
+            check (lockOk, "dice: locked groups (sub/mono, envelopes, fx/echo, sequencer) are never changed");
+            check (stepOk, "mutate: every float parameter moves by at most weight x range (weights 0.10 .. 0.25)");
+            bool wOk = true; for (const auto& s : kSpecs) wOk &= s.weight >= 0.10f && s.weight <= 0.25f; check (wOk, "mutate weights all within 0.10 .. 0.25");
+            bool rulesHold = true; Rng r2 (7);
+            for (int it = 0; it < 5000; ++it)
+            {
+                Values v; for (int i = 0; i < kNumSpecs; ++i) v[(size_t) i] = kSpecs[i].lo + r2.uni() * (kSpecs[i].hi - kSpecs[i].lo);
+                for (const char* id : { "fund_remove", "xover_dry" }) v[(size_t) indexOf (id)] = r2.uni() < 0.5f ? 0.0f : 1.0f;
+                const int cat = (int) (r2.next() % 9) - 1; const bool lp = r2.uni() < 0.7f;
+                validate (v, 0, cat, lp);
+                auto g = [&] (const char* id) { return v[(size_t) indexOf (id)]; };
+                if (g ("fund_remove") > 0.5f) rulesHold &= g ("sub_level") >= 0.6f - 1e-6f;
+                rulesHold &= (g ("amp_d") >= 0.08f - 1e-6f || g ("amp_s") >= 0.25f);
+                if (lp) rulesHold &= g ("cutoff") * std::exp2 (std::max (0.0f, g ("flt_env_amt"))) >= 250.0f - 0.01f;
+                if (cat == 1 || cat == 4) rulesHold &= g ("voice_mode") >= 2.0f; else if (cat == 3) rulesHold &= g ("voice_mode") >= 1.0f;
+            }
+            check (rulesHold, "validation rules (a), (b), (c), (e) hold after 5000 random value sets (rule (d) satisfied by construction: no pitch parameters, f: limiter forced on)");
+        }
+        // ---- dice through the processor: undo, locks, audio sanity
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
+            p.setCurrentProgram (3 + 20); p.diceSeed (5);
+            auto snapshot = [&] { std::vector<float> v; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) v.push_back (r->getValue()); return v; };
+            std::vector<std::vector<float>> states { snapshot() };
+            for (int i = 0; i < 7; ++i) { if (i % 2) p.diceSmart(); else p.diceMutate(); states.push_back (snapshot()); }
+            check (p.diceUndoDepth() == 5, "undo stack keeps the last 5 steps");
+            bool undoOk = true;
+            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); undoOk &= (snapshot() == states[(size_t) k]); }
+            check (undoOk && ! p.diceUndo(), "5 x undo restores the 5 previous states exactly, the 6th finds nothing");
+            p.setCurrentProgram (3 + 20);
+            p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);
+            const auto before = snapshot();
+            std::vector<juce::String> ids; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) ids.push_back (r->paramID);
+            bool lockHeld = true;
+            for (int i = 0; i < 20; ++i) { if (i % 2) p.diceMutate(); else p.diceSmart(); }
+            const auto after = snapshot();
+            for (size_t i = 0; i < ids.size(); ++i)
+            {
+                const int idx = wts::dice::indexOf (ids[i].toRawUTF8());
+                if (idx >= 0 && wts::dice::locked (wts::dice::kSpecs[idx], p.diceLocks()) && before[i] != after[i] && ids[i] != "master") lockHeld = false;
+            }
+            check (lockHeld, "processor: locked groups survive 20 rolls (mutate and smart) unchanged");
+            p.setDiceLocks (0);
+            bool audible = true, fin = true, limiterOn = true; float worst = 0;
+            for (int i = 0; i < 40; ++i)
+            {
+                p.setCurrentProgram (3 + (i * 7) % wts::kNumFactoryPresets); p.diceSeed (1000 + (uint32_t) i);
+                if (i % 2) p.diceSmart(); else p.diceMutate();
+                limiterOn &= p.apvts.getRawParameterValue ("limiter")->load() > 0.5f;
+                p.syncWavetable();
+                const auto o = renderNote (p, 36, 100, 0.5, 0.7, 512);
+                float pk = 0; for (size_t n = 0; n < o.l.size(); ++n) { fin &= std::isfinite (o.l[n]) && std::isfinite (o.r[n]); pk = std::max (pk, std::abs (o.l[n])); }
+                audible &= pk > 0.002f; worst = std::max (worst, pk);
+                p.reset();
+            }
+            std::snprintf (m, sizeof m, "40 dice rolls (alternating smart and mutate) from factory presets: finite, audible, limiter on, peak %.2f", worst);
+            check (fin && audible && limiterOn && worst <= 1.0f, m);
+        }
     }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;

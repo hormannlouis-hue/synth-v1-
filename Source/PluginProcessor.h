@@ -5,6 +5,7 @@
 #include "Space.h"
 #include "Sequencer.h"
 #include "Effects.h"
+#include "Dice.h"
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
@@ -51,7 +52,25 @@ public:
     const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
     wts::GenSettings displaySettings() const noexcept { return genSettings; }
 
+    // Paket 4: factory programs (after the three legacy ones), sound dice with locks and a 5-step undo (message thread only)
+    static constexpr int kLegacyPrograms = 3, kUndoDepth = 5;
+    int programCategory (int program) const;                 // index into wts::kPresetCategories, -1 = none
+    void diceMutate();                                       // small random steps (docs/Sound-Plan.md: weight 0.10 .. 0.25 of each range)
+    void diceSmart();                                        // archetype first, then weighted distributions around it
+    bool diceUndo();                                         // false when there is nothing to undo
+    int  diceUndoDepth() const noexcept { return undoCount; }
+    int  diceLocks() const noexcept { return diceLockMask.load(); }
+    void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 15); }
+    void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
+
 private:
+    void applyFactory (int index);
+    void pushUndo();
+    void readDiceValues (wts::dice::Values&) const;
+    void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
+    std::atomic<int> diceLockMask { 0 };
+    int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
+    std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override { regenerateIfNeeded(); }
     void regenerateIfNeeded();

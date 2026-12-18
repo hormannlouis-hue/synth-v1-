@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "FactoryPresets.h"
 #include "Presets.h"
 #include "PluginEditor.h"
 #include "Effects.h"
@@ -478,17 +479,21 @@ double WTSynthProcessor::getTailLengthSeconds() const
     return tail;
 }
 
-int WTSynthProcessor::getNumPrograms() { return wts::kNumPresets; }
+int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }
 
 const juce::String WTSynthProcessor::getProgramName (int i)
 {
-    return i >= 0 && i < wts::kNumPresets ? juce::String (wts::kPresets[i].name) : juce::String();
+    if (i >= 0 && i < kLegacyPrograms) return juce::String (wts::kPresets[i].name);
+    if (i >= kLegacyPrograms && i < kLegacyPrograms + wts::kNumFactoryPresets) return juce::String (wts::kFactoryPresets[i - kLegacyPrograms].name);
+    return juce::String();
 }
 
 void WTSynthProcessor::setCurrentProgram (int i)
 {
-    if (i < 0 || i >= wts::kNumPresets) return;
+    if (i < 0 || i >= getNumPrograms()) return;
     currentProgram = i;
+    diceCategory = programCategory (i);
+    if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
     {
@@ -560,6 +565,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         auto extra = state.getOrCreateChildWithName ("Extra", nullptr);
         auto gen = extra.getOrCreateChildWithName ("Generator", nullptr);
         gen.setProperty ("v", 1, nullptr); gen.setProperty ("page", uiPage.load(), nullptr); gen.setProperty ("view", uiView.load(), nullptr);
+        extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("locks", diceLockMask.load(), nullptr);
     }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
@@ -589,7 +595,131 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store ((int) gen.getProperty ("page", 0) != 0 ? 1 : 0); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 2, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 15);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
+
+
+// ------------------------------------------------------------------------------------------------ Paket 4: factory presets and sound dice
+int WTSynthProcessor::programCategory (int program) const
+{
+    static const int legacy[kLegacyPrograms] = { 2, 5, 1 };       // Fat Saw Bass (Saw/Dirty), Echo Bass (Echo/Dub), Sub 808 (808/Sub)
+    if (program >= 0 && program < kLegacyPrograms) return legacy[program];
+    if (program >= kLegacyPrograms && program < kLegacyPrograms + wts::kNumFactoryPresets) return wts::kFactoryPresets[program - kLegacyPrograms].category;
+    return -1;
+}
+
+void WTSynthProcessor::applyFactory (int index)
+{
+    const auto& fp = wts::kFactoryPresets[index];
+    juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_")) { prms.add (prm); norm.push_back (prm->getDefaultValue()); }     // everything but the generator goes back to its default
+    for (int k = 0; k < fp.count; ++k)
+        for (int j = 0; j < prms.size(); ++j)
+            if (prms[j]->paramID == fp.params[k].id) { norm[(size_t) j] = prms[j]->convertTo0to1 (fp.params[k].v); break; }
+    for (int j = 0; j < prms.size(); ++j)
+        if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f)
+        {
+            prms[j]->beginChangeGesture(); prms[j]->setValueNotifyingHost (norm[(size_t) j]); prms[j]->endChangeGesture();
+        }
+}
+
+void WTSynthProcessor::pushUndo()
+{
+    auto& snap = undoStack[(size_t) undoHead];
+    snap.clear();
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_")) snap.push_back (prm->getValue());
+    undoHead = (undoHead + 1) % kUndoDepth; undoCount = std::min (kUndoDepth, undoCount + 1);
+}
+
+bool WTSynthProcessor::diceUndo()
+{
+    if (undoCount == 0) return false;
+    undoHead = (undoHead + kUndoDepth - 1) % kUndoDepth; --undoCount;
+    const auto& snap = undoStack[(size_t) undoHead];
+    size_t k = 0;
+    for (auto* base : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
+            if (! prm->paramID.startsWith ("gen_") && k < snap.size())
+            {
+                const float v = snap[k++];
+                if (std::abs (prm->getValue() - v) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v); prm->endChangeGesture(); }
+            }
+    return true;
+}
+
+void WTSynthProcessor::readDiceValues (wts::dice::Values& v) const
+{
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+        if (auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id)) v[(size_t) i] = prm->convertFrom0to1 (prm->getValue());
+}
+
+void WTSynthProcessor::writeDiceValues (const wts::dice::Values& v, const wts::dice::Values*)
+{
+    auto put = [] (juce::RangedAudioParameter& prm, float plain)
+    {
+        const float n = prm.convertTo0to1 (plain);
+        if (std::abs (prm.getValue() - n) > 1.0e-7f) { prm.beginChangeGesture(); prm.setValueNotifyingHost (n); prm.endChangeGesture(); }
+    };
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+        if (auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id))
+        {
+            const auto& sp = wts::dice::kSpecs[i];
+            put (*prm, sp.kind == wts::dice::kChoice || sp.kind == wts::dice::kBool ? std::round (v[(size_t) i]) : v[(size_t) i]);
+        }
+    if (auto* lim = apvts.getParameter ("limiter")) put (*lim, 1.0f);                                    // rule (f): output limiter on
+}
+
+void WTSynthProcessor::diceMutate()
+{
+    pushUndo();
+    wts::dice::Values v; readDiceValues (v);
+    wts::dice::Rng rng (diceRngCounter++);
+    wts::dice::mutate (v, diceLockMask.load(), rng);
+    wts::dice::validate (v, diceLockMask.load(), diceCategory, pMode == nullptr || pMode->load() < 0.5f);
+    writeDiceValues (v, nullptr);
+}
+
+void WTSynthProcessor::diceSmart()
+{
+    pushUndo();
+    wts::dice::Rng rng (diceRngCounter++);
+    // archetype first: weighted choice of a sound family, then one of its factory presets as the centre of the distributions
+    static const int cats[] = { 1, 2, 3, 4, 5, 7 }; static const int w[] = { 15, 25, 15, 15, 10, 10 };
+    int pick = rng.below (90), cat = cats[0];
+    for (int k = 0; k < 6; ++k) { if (pick < w[k]) { cat = cats[k]; break; } pick -= w[k]; }
+    std::vector<int> pool; for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category == cat) pool.push_back (i);
+    const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
+    wts::dice::Values centre, cur, out; readDiceValues (cur);
+    for (int i = 0; i < wts::dice::kNumSpecs; ++i)
+    {
+        auto* prm = apvts.getParameter (wts::dice::kSpecs[i].id);
+        centre[(size_t) i] = prm != nullptr ? prm->convertFrom0to1 (prm->getDefaultValue()) : 0.0f;
+        for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, wts::dice::kSpecs[i].id) == 0) centre[(size_t) i] = fp.params[k].v;
+    }
+    wts::dice::smart (out, cur, centre, diceLockMask.load(), rng);
+    diceCategory = cat;
+    wts::dice::validate (out, diceLockMask.load(), cat, true);
+    // level of the archetype preset (the dice itself does not re-level), and 2..3 matrix routes from a table of musical pairs (the wheel only ever opens)
+    auto put = [this] (const char* id, float plain)
+    {
+        if (auto* prm = apvts.getParameter (id)) { const float n = prm->convertTo0to1 (plain); if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); } }
+    };
+    writeDiceValues (out, nullptr);
+    for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
+    static const float routes[][3] = { { 4, 7, 0.3f }, { 2, 2, 0.3f }, { 5, 7, 0.3f }, { 9, 10, 0.5f }, { 10, 2, 0.3f }, { 8, 7, 0.4f }, { 4, 2, 0.25f }, { 3, 3, 0.25f } };
+    const int nr = 2 + rng.below (2);
+    for (int k = 1; k <= wts::kNumModSlots; ++k)
+    {
+        const juce::String n (k);
+        const bool on = k <= nr; const auto& r = routes[rng.below (8)];
+        put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? r[1] : 0.0f);
+        put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), 0.0f);
+    }
+}

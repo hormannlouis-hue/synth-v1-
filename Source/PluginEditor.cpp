@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "FactoryPresets.h"
 #include "BinaryData.h"
 #include "Wavetable.h"
 #include "SvfFilter.h"
@@ -609,6 +610,73 @@ struct MelodyPage final : Component
     wts::GenSettings lastShown; String number; Random rng; bool shownOnce = false;
 };
 
+// ---------------------------------------------------------------- sound page: factory presets by category, dice, locks, undo
+struct SoundPage final : Component
+{
+    SoundPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
+    {
+        auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
+        mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
+        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 7, proc.programCategory (proc.getCurrentProgram())); repaint(); });
+        undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
+        put (mutateBtn.get(), { 40, 352, 260, 44 }); put (smartBtn.get(), { 320, 352, 260, 44 }); put (undoBtn.get(), { 600, 352, 160, 44 });
+        static const char* lockNames[4] = { "Sub / Mono", "H\xc3\xbcllkurven", "FX / Echo", "Sequenzer-Regler" };
+        for (int i = 0; i < 4; ++i)
+        {
+            locks[i] = std::make_unique<PencilButton> (as, [this, i] { return String (u8 (lockNames[i])) + (proc.diceLocks() & (1 << i) ? ": gesperrt" : ": frei"); },
+                                                       [this, i] { proc.setDiceLocks (proc.diceLocks() ^ (1 << i)); repaint(); });
+            put (locks[i].get(), { 40 + i * 225, 452, 215, 40 });
+        }
+        back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, std::move (toSynth), kPaper);
+        put (back.get(), { 40, 552, 120, 40 });
+        setInterceptsMouseClicks (true, true);
+    }
+    void syncCategory() { const int c = proc.programCategory (proc.getCurrentProgram()); if (c >= 0) cat = c; }
+    std::vector<int> programsOf (int c) const
+    {
+        std::vector<int> v;
+        for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
+        return v;
+    }
+    Rectangle<int> tabRect (int i) const { return { 40 + i * 110, 62, 106, 34 }; }
+    Rectangle<int> cellRect (int k) const { return { 40 + (k % 4) * 222, 110 + (k / 4) * 40, 214, 34 }; }
+    void mouseDown (const MouseEvent& e) override
+    {
+        for (int i = 0; i < 8; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
+        const auto progs = programsOf (cat);
+        for (size_t k = 0; k < progs.size(); ++k)
+            if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
+    }
+    void paint (Graphics& g) override
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
+        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
+        text ("Kl\xc3\xa4nge", { 36, 4, 300, 50 }, 46.0f, kPaper);
+        text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto r = tabRect (i).toFloat().reduced (2.0f);
+            if (i == cat) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
+            std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+            pencilLine (g, box, kPaper, 1.3f, 3.0f + (float) i);
+            text (String (wts::kPresetCategories[i]), tabRect (i), 17.0f, kPaper, Justification::centred);
+        }
+        const auto progs = programsOf (cat);
+        for (size_t k = 0; k < progs.size(); ++k)
+        {
+            const auto r = cellRect ((int) k);
+            const bool cur = progs[k] == proc.getCurrentProgram();
+            if (cur) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
+            text (proc.getProgramName (progs[k]), r.reduced (8, 0), 19.0f, kPaper);
+        }
+        text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
+        text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
+        text (u8 ("Mutate: kleine Schritte um den aktuellen Klang. Smart Dice: erst eine Klangfamilie, dann Werte um sie herum. Der Pegel wird nicht nachgeregelt; 5 Schritte zur\xc3\xbcck."), { 40, 506, 880, 40 }, 16.0f, kInk);
+    }
+    WTSynthProcessor& proc; const Assets& assets; int cat = 0;
+    std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, locks[4], back;
+};
+
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component
 {
@@ -649,6 +717,8 @@ struct WTSynthEditor::Content final : Component
         {
             toMelody = std::make_unique<PencilButton> (assets, [] { return u8 ("Melodie \xe2\x86\x92"); }, [this] { setPage (1); }, kPaper);
             addAndMakeVisible (*toMelody); toMelody->setBounds (40, 552, 140, 40);
+            toSound = std::make_unique<PencilButton> (assets, [] { return u8 ("Kl\xc3\xa4nge \xe2\x86\x92"); }, [this] { setPage (2); }, kPaper);
+            addAndMakeVisible (*toSound); toSound->setBounds (190, 552, 140, 40);
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
@@ -684,6 +754,8 @@ struct WTSynthEditor::Content final : Component
         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
         melody = std::make_unique<MelodyPage> (p, assets, [this] { setPage (0); });
         addChildComponent (*melody); melody->setBounds (0, 0, kLogicalW, kLogicalH);
+        sound = std::make_unique<SoundPage> (p, assets, [this] { setPage (0); });
+        addChildComponent (*sound); sound->setBounds (0, 0, kLogicalW, kLogicalH);
         setInterceptsMouseClicks (false, true);
         setPage (p.uiPage.load());
     }
@@ -692,19 +764,20 @@ struct WTSynthEditor::Content final : Component
     {
         page = pg; proc.uiPage.store (pg);
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get()) c->setVisible (pg == 0);
-        toMelody->setVisible (pg == 0); melody->setVisible (pg == 1);
-        if (pg == 1) about->setVisible (false);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get()) c->setVisible (pg == 0);
+        toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
+        if (pg == 2) sound->syncCategory();
+        if (pg != 0) about->setVisible (false);
         repaint();
     }
     void refresh()
     {
-        if (page == 1) melody->tick(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
     }
 
     void tick()
     {
-        if (page == 1) return;
+        if (page != 0) return;
         for (auto* d : displays)
         {
             const float sig = d->signature();
@@ -714,7 +787,7 @@ struct WTSynthEditor::Content final : Component
 
     void paint (Graphics& g) override
     {
-        if (page == 1) return;                       // the melody page paints itself
+        if (page != 0) return;                       // the melody and sound pages paint themselves
         g.setFont (handFont (assets, 46.0f));
         g.setColour (kPaper);
         g.drawText ("WT Synth", 36, 4, 300, 50, Justification::centredLeft);
@@ -785,7 +858,7 @@ struct WTSynthEditor::Content final : Component
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<PencilButton> toMelody; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<PencilButton> toMelody, toSound; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor
