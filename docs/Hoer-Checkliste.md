@@ -47,7 +47,14 @@ Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play,
   (d) `Distortion Antialiasing` Oversampling / ADAA (besonders Modus Fold): hörbar anders (Höhen weicher bei ADAA)? `Distortion Asymmetry` (gerade Obertöne, wärmer?), `Distortion Feedback` (Fold-Klang vokalischer, schrill?), `Distortion Auto-Gain` 0 / 75 / 100 %: bei welchem Wert lässt sich Drive hoch/runter regeln, ohne dass es nur lauter/leiser klingt?
   (e) *Echo Bass*: `Echo Duck` 0 / 8 / 12 dB (Echo weicht, solange eine Taste gehalten wird) und Feedback-Hochpass 250 Hz (Preset): stört das Echo den Bass jetzt weniger, fehlt ihm die Tiefe nicht?
   (f) `Output Limiter`: bei voll aufgedrehtem Master und voller Velocity hörbar zerrend oder unauffällig?
-  (g) *Sub 808*: noch unverändert (Paket 1 hat den Decay noch nicht angefasst, siehe Messung: Pegel −49 dB nach 1 s).
+  (g) *Sub 808* (jetzt: Decay 2,4 s, Sub durch den Soft-Clip, Drive 0,6, Asymmetrie 0,5, Auto-Gain 75 %): trägt es lang genug, klingt es noch „Boing“ oder jetzt satt? Messung: Pegel −1/−3/−9/−21/−33/−47 dB bei 0,1/0,25/0,5/1,0/1,5/2,0 s, H2/H3 −23/−34 dB; der Pitch-Drop selbst ist unverändert.
+- [ ] **12. Paket 2 (Klangcharakter) – alle neuen Regler nur in der Host-Parameterliste, noch nicht im Editor; alles ungehört.**
+  (a) `Wavetable` 1…30 (eigener Generator) mit `WT Position` durchfahren: klingen die Tabellen eigenständig (Tilt, Formant, Pulse, Fold, PM, Comb, Morph, Grit), gibt es harte Sprünge beim Durchfahren, ist die Lautstärke zwischen den Tabellen vergleichbar (gemessen: Spanne 8,5 dB bei Note 48, Position 0,5)?
+  (b) `Phase Warp`, `PM Depth` mit `PM Ratio` 1:1 / 2:1 / 3:2, `Hard Sync Ratio`, `Ring Mod` mit `Ring Ratio`: brauchbar im Bass (C1–C3)? Aliasing hörbar bei hohen Noten (gemessen: ab C5 bei Extremwerten −29…−48 dB, siehe CLAUDE.md §17; kein 2x-Oversampling gebaut)?
+  (c) `Noise Click` 0,2…0,6, `Click Time` 5…25 ms, Weiß/Rosa: gibt es dem 808 / dem Pluck einen Anschlag, ohne zu rauschen?
+  (d) Unisono-Charakter: `Unison Shape` (asymmetrisch, nichtlinear, Mitte lauter), `Unison Random Phase`, `Unison WT Spread`, `Pitch Drift (ct)` 2…6, `Voice Variance`: lebendiger oder nur verstimmt? Welche Drift-Stärke?
+  (e) Zweites Filter `Filter 2` Ladder 4-pol gegen Sallen-Key 2-pol (Cutoff, Resonanz, `Filter 2 Drive`, `Filter 2 Env`, `Filter 2 Key Track`): welches gibt mehr Handschrift? `Accent Memory` mit der Melodie-Seite (Akzente hintereinander): werden Wiederholungen bissiger?
+  (f) `Chorus` I / II / I+II und `Stereo Disperser`: Breite oben ohne dass der Bass wegkippt? Mixer-Mono-Schalter: Pegelverlust (gemessen Chorus: −2,4 dB Mono-Summe)?
 
 Notizen:
 
@@ -64,3 +71,4 @@ Notizen:
 | 9 | |
 | 10 | |
 | 11 | |
+| 12 | |

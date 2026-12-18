@@ -1,0 +1,94 @@
+#pragma once
+// Stereo "space" stage (Paket 2): allpass disperser and chorus, both only above the crossover (LR4 split, the band below stays untouched
+// and mono). Own implementations. Chorus: two short modulated delays per channel with opposite LFO phases (Juno-style principle:
+// slow triangle LFO, wet mixed with dry). Disperser: cascade of first-order allpasses with different corner frequencies on L and R
+// (decorrelates the channels without a delay, hence no Haas effect).
+#include "Crossover.h"
+#include <vector>
+#include <cmath>
+#include <algorithm>
+
+namespace wts
+{
+class Space
+{
+public:
+    void prepare (double sampleRate)
+    {
+        sr = sampleRate;
+        size = (size_t) (0.03 * sr) + 8; for (auto& b : buf) b.assign (size, 0.0f);
+        reset();
+    }
+    void reset() noexcept
+    {
+        for (auto& b : buf) std::fill (b.begin(), b.end(), 0.0f);
+        wpos = 0; lfoPh = 0.0; count = 0; hzCur = hzTarget;
+        xl.reset(); xr.reset(); xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr);
+        for (auto& z : apL) z = 0.0; for (auto& z : apR) z = 0.0;
+    }
+    bool isActive (int mode, float disp) const noexcept { return mode != 0 || disp > 1.0e-3f; }
+
+    // l/r: in place; r may be nullptr (mono host: only the left chain runs). mode: 0 off, 1 I, 2 II, 3 I+II.
+    void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz) noexcept
+    {
+        hzTarget = xoverHz;
+        if (! isActive (mode, disp)) { wasActive = false; return; }
+        if (! wasActive) { reset(); wasActive = true; }
+        const double rate1 = mode == 1 ? 0.513 : (mode == 2 ? 0.863 : 9.75);               // Hz
+        const double depthMs = mode == 3 ? 0.5 : 1.75, centreMs = 3.5;
+        const double dInc = rate1 / sr;
+        const float cm = std::min (1.0f, std::max (0.0f, mix));
+        const double a[6] { fc (250.0), fc (600.0), fc (1400.0), fc (3200.0), fc (6500.0), fc (11000.0) };
+        const double b[6] { fc (330.0), fc (800.0), fc (1900.0), fc (4300.0), fc (8200.0), fc (13000.0) };
+        for (int i = 0; i < n; ++i)
+        {
+            if (count == 0) { hzCur += (hzTarget - hzCur) * 0.05f; xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr); }
+            count = (count + 1) & 15;
+            float lo, hiL, hiR = 0.0f, loR = 0.0f;
+            xl.process (l[i], lo, hiL);
+            if (r != nullptr) xr.process (r[i], loR, hiR);
+            float hl = hiL, hr = hiR;
+            if (disp > 1.0e-3f)                                                          // dispersion: allpass chain, wet = disp
+            {
+                double xl2 = hiL, xr2 = hiR;
+                for (int k = 0; k < 6; ++k)
+                {
+                    { const double y = a[k] * xl2 + apL[k]; apL[k] = xl2 - a[k] * y; xl2 = y; }
+                    if (r != nullptr) { const double y = b[k] * xr2 + apR[k]; apR[k] = xr2 - b[k] * y; xr2 = y; }
+                }
+                hl = hiL + disp * ((float) xl2 - hiL); hr = r != nullptr ? hiR + disp * ((float) xr2 - hiR) : 0.0f;
+            }
+            if (mode != 0)
+            {
+                buf[0][wpos] = hl; if (r != nullptr) buf[1][wpos] = hr;
+                const double ph = lfoPh;
+                const double tl = tri (ph), tr = tri (ph + 0.5);
+                const float wl = readDelay (0, (centreMs + depthMs * tl) * 0.001 * sr), wr = r != nullptr ? readDelay (1, (centreMs + depthMs * tr) * 0.001 * sr) : 0.0f;
+                hl = hl * (1.0f - 0.5f * cm) + wl * (0.5f * cm); hr = hr * (1.0f - 0.5f * cm) + wr * (0.5f * cm);
+                lfoPh += dInc; lfoPh -= std::floor (lfoPh);
+                if (++wpos >= size) wpos = 0;
+            }
+            l[i] = lo + hl;
+            if (r != nullptr) r[i] = loR + hr;
+        }
+    }
+
+private:
+    double fc (double hz) const noexcept { const double t = std::tan (3.14159265358979 * std::min (hz, 0.45 * sr) / sr); return (t - 1.0) / (t + 1.0); }
+    static double tri (double p) noexcept { p -= std::floor (p); return p < 0.5 ? 4.0 * p - 1.0 : 3.0 - 4.0 * p; }
+    float readDelay (int ch, double delaySamples) const noexcept
+    {
+        double rp = (double) wpos - delaySamples; while (rp < 0.0) rp += (double) size;
+        const size_t i1 = (size_t) rp % size; const float f = (float) (rp - std::floor (rp));
+        const auto& b = buf[ch];
+        const float p0 = b[(i1 + size - 1) % size], p1 = b[i1], p2 = b[(i1 + 1) % size], p3 = b[(i1 + 2) % size];
+        const float c1 = 0.5f * (p2 - p0), c2 = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3, c3 = 0.5f * (p3 - p0) + 1.5f * (p1 - p2);
+        return ((c3 * f + c2) * f + c1) * f + p1;
+    }
+    std::vector<float> buf[2];
+    size_t size = 0, wpos = 0;
+    double sr = 44100.0, lfoPh = 0.0, apL[6] {}, apR[6] {};
+    float hzCur = 150.0f, hzTarget = 150.0f; int count = 0; bool wasActive = false;
+    Lr4 xl, xr;
+};
+}

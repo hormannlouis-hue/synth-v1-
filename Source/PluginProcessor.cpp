@@ -140,6 +140,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_key", 1 }, "Filter 2 Key Track", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_accmem", 1 }, "Accent Memory", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         }
+        {   // Paket 2 space stage (appended; off = bit-identical to before)
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chorus_mode", 1 }, "Chorus", StringArray { "Off", "I", "II", "I+II" }, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "chorus_mix", 1 }, "Chorus Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "disp_amt", 1 }, "Stereo Disperser", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
             StringArray names { "Classic" };
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
@@ -187,6 +192,7 @@ WTSynthProcessor::WTSynthProcessor()
     pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
     pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
     pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
+    pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
     pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
     regenerateIfNeeded();
     startTimerHz (10);
@@ -274,6 +280,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
     xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
     seqMidi.ensureSize (8192);          // no allocation in processBlock
+    space.prepare (sr);
     distortion.prepare (sr); echo.prepare (sr); distortionR.prepare (sr); echoR.prepare (sr);
     setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
     subDelay.setDelay ((int) std::ceil (distortion.latencySamples()));
@@ -383,7 +390,15 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             echoR.setParams (ep); echoR.process (ch1, n, duckP);
             for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
-            for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
+        }
+        {   // space stage (chorus / disperser above the crossover), then the soft ceiling again (the allpass chain can overshoot)
+            space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load());
+            if (space.isActive ((int) pChorusMode->load(), pDisp->load()))
+            {
+                for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
+                if (ch1 != nullptr) for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
+            }
+            if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
         }
     }
 
@@ -458,6 +473,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
     set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
     set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);
+    set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
     set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
     if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion

@@ -636,6 +636,43 @@ int main()
         }
         check (ok, "switching the table every 4 blocks during a held note stays finite and <= 1");
     }
+    {   // Paket 2: chorus / disperser above the crossover
+        auto rn = [&] (int note, int mode, float disp, int blk, float mix = 0.7f, float wtp = 0.667f)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, blk); p.prepareToPlay (48000.0, blk);
+            setParam (p, "wt_pos", wtp); setParam (p, "cutoff", 12000.0f); setParam (p, "limiter", 0.0f); setParam (p, "unison", 0.0f); setParam (p, "spread", 0.0f);
+            setParam (p, "chorus_mode", (float) mode); setParam (p, "chorus_mix", mix); setParam (p, "disp_amt", disp);
+            return renderNote (p, note, 100, 1.5, 1.6, blk);
+        };
+        auto sideMid = [] (const Stereo& o, int a, int b)
+        {
+            std::vector<float> m ((size_t) (b - a)), sd ((size_t) (b - a));
+            for (int i = a; i < b; ++i) { m[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]); sd[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] - o.r[(size_t) i]); }
+            return 20.0 * std::log10 ((rmsOf (sd, 0, b - a) + 1e-12) / (rmsOf (m, 0, b - a) + 1e-12));
+        };
+        const auto plainHi = rn (72, 0, 0.0f, 512), chHi = rn (72, 3, 0.0f, 512), dpHi = rn (72, 0, 1.0f, 512), bothHi = rn (72, 1, 0.8f, 512);
+        const double s0 = sideMid (plainHi, 12000, 60000), sc = sideMid (chHi, 12000, 60000), sd = sideMid (dpHi, 12000, 60000);
+        char m[200];
+        std::snprintf (m, sizeof m, "above the crossover (note 72): side/mid plain %.1f dB, chorus I+II %.1f dB, disperser %.1f dB (both widen by > 15 dB)", s0, sc, sd);
+        check (s0 < -60.0 && sc > s0 + 15.0 && sd > s0 + 15.0, m);
+        const double monoPlain = rmsOf (plainHi.l, 12000, 60000);
+        std::vector<float> mono ((size_t) 48000); for (int i = 0; i < 48000; ++i) mono[(size_t) i] = 0.5f * (chHi.l[(size_t) (12000 + i)] + chHi.r[(size_t) (12000 + i)]);
+        const double monoCh = rmsOf (mono, 0, 48000);
+        std::snprintf (m, sizeof m, "chorus mono sum: %.1f dB re the dry signal (>= -4 dB)", 20.0 * std::log10 (monoCh / monoPlain));
+        check (20.0 * std::log10 (monoCh / monoPlain) > -4.0, m);
+        // below the crossover: untouched and mono (note 28 = 41 Hz)
+        const auto lowPlain = rn (28, 0, 0.0f, 512, 0.7f, 0.0f), lowFx = rn (28, 3, 1.0f, 512, 0.7f, 0.0f);      // sine frame: nothing above the crossover
+        const double dl = 20.0 * std::log10 ((rmsOf (lowFx.l, 12000, 60000) + 1e-12) / (rmsOf (lowPlain.l, 12000, 60000) + 1e-12));
+        std::snprintf (m, sizeof m, "bass sine below the crossover (note 28): level change %.2f dB (< 1.5), side/mid %.1f dB (< -35)", dl, sideMid (lowFx, 12000, 60000));
+        check (std::abs (dl) < 1.5 && sideMid (lowFx, 12000, 60000) < -35.0, m);
+        bool inv = true; float pk = 0;
+        const auto b512 = rn (60, 3, 0.6f, 512), b64 = rn (60, 3, 0.6f, 64), b1000 = rn (60, 3, 0.6f, 1000);
+        inv = (b512.l == b64.l && b512.r == b64.r && b512.l == b1000.l && b512.r == b1000.r);
+        for (float v : b512.l) pk = std::max (pk, std::abs (v));
+        check (inv, "chorus I+II with disperser: bit-identical at block sizes 512/64/1000");
+        check (pk <= 1.0f && std::isfinite (pk), "space stage output finite and <= 1");
+        (void) bothHi;
+    }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

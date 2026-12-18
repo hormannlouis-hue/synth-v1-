@@ -2,6 +2,7 @@
 #include "Crossover.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
+#include "Space.h"
 #include "Sequencer.h"
 #include "Effects.h"
 
@@ -93,10 +94,11 @@ private:
     std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
     std::atomic<float>* pDistAa = nullptr; std::atomic<float>* pDistBias = nullptr; std::atomic<float>* pDistFb = nullptr; std::atomic<float>* pDistComp = nullptr;
     std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr; std::atomic<float>* pWtTable = nullptr;
-    std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr;
+    std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, duckBuf, lowL, lowR;
+    wts::Space space;
     wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};

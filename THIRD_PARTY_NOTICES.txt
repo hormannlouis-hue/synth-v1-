@@ -7,7 +7,8 @@ Stand: dieses Repository, Branch claude/wt-synth-mvp-1765790000. Keine Rechtsber
 1. Uebernommener fremder Quellcode
 ----------------------------------
 KEINER. Oszillator (Wavetable, Mips, eigene PolyBLEP-Parabel fuer den Rechteck-Sub), Filter (TPT-SVF), Huellkurven, Verzerrung,
-Echo, Melodie-Generator (C++-Port der eigenen core.js des Projekts) und Sequenzer sind eigene Umsetzungen. Aus GPL/AGPL-Projekten
+Echo, FFT (Radix-2, Source/Fft.h), Wavetable-Generator (Source/WtGen.cpp, alle 30 Tabellen aus eigenen Formeln, Seed, keine fremden Tabellen),
+ADAA/LR4/Dynamic Smoothing, zweites Filter (Ladder/Sallen-Key), Chorus/Disperser, Melodie-Generator (C++-Port der eigenen core.js des Projekts) und Sequenzer sind eigene Umsetzungen. Aus GPL/AGPL-Projekten
 (Vital, Surge, Dexed, Odin 2, Helm u. a.) wurde kein Code uebernommen, aus Neons Analyse (docs/Neon_...pdf) und aus dem Buch/Errata
 von hollance (synth-plugin-book) ebenfalls keiner; es wurden nur Verfahren in eigenen Worten umgesetzt.
 FigBug/Gin wird NICHT verwendet. Sollte spaeter fremder Code uebernommen werden, muss er hier mit Quelle, Commit-Hash,
