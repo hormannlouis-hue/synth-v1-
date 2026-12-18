@@ -32,6 +32,7 @@ WavetableSet::WavetableSet()
     }
 
     data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
+    dataNF.assign (data.size(), 0.0f);
 
     // One sine cycle, indexed by (h * n) & mask: exact, no per-sample trig in the inner loop.
     std::vector<double> sine ((size_t) kFrameSize);
@@ -44,13 +45,16 @@ WavetableSet::WavetableSet()
         for (int l = 0; l < kNumLevels; ++l)
         {
             float* t = data.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
-            std::vector<double> acc ((size_t) kFrameSize, 0.0);
+            std::vector<double> acc ((size_t) kFrameSize, 0.0), accNF ((size_t) kFrameSize, 0.0);
             for (int h = 1; h <= maxHarmonics[(size_t) l]; ++h)
             {
                 const double a = harmonicAmp (f, h);
                 if (a == 0.0) continue;
                 for (int n = 0; n < kFrameSize; ++n)
-                    acc[(size_t) n] += a * sine[(size_t) ((h * n) & kMask)];
+                {
+                    const double v = a * sine[(size_t) ((h * n) & kMask)];
+                    acc[(size_t) n] += v; if (h > 1) accNF[(size_t) n] += v;
+                }
             }
             if (l == 0)   // normalise every frame by its full-bandwidth peak; same factor for all levels
             {
@@ -58,8 +62,12 @@ WavetableSet::WavetableSet()
                 for (double v : acc) peak = std::max (peak, std::abs (v));
                 norm = peak > 0.0 ? 1.0 / peak : 1.0;
             }
+            float* tn = dataNF.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
             for (int n = 0; n < kFrameSize; ++n)
+            {
                 t[n] = (float) (acc[(size_t) n] * norm);
+                tn[n] = (float) (accNF[(size_t) n] * norm);       // same normalisation factor (taken from the full table), as in the report
+            }
         }
     }
 }

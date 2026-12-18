@@ -1,4 +1,5 @@
 #pragma once
+#include "Crossover.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
 #include "Sequencer.h"
@@ -87,6 +88,12 @@ private:
     double ownPpq = 0.0;                                   // own clock (audio thread), quarter notes
     std::atomic<float>* pGenRoot = nullptr; std::atomic<float>* pGenScale = nullptr; std::atomic<float>* pGenLen = nullptr; std::atomic<float>* pGenSource = nullptr;
     std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
+    std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
+    std::atomic<float>* pDistAa = nullptr; std::atomic<float>* pDistBias = nullptr; std::atomic<float>* pDistFb = nullptr; std::atomic<float>* pDistComp = nullptr;
+    std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr;
+    static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
+    std::vector<float> gateBuf, duckBuf, lowL, lowR;
+    wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)

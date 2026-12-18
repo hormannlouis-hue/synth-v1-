@@ -6,6 +6,7 @@
 #include "Adsr.h"
 #include "Presets.h"
 #include "Effects.h"
+#include "DynSmooth.h"
 #include <algorithm>
 #include <random>
 #include <string>
@@ -1046,6 +1047,76 @@ int main()
             std::snprintf (m, sizeof m, "distortion mode %d, 5 kHz sine, drive 1: worst inharmonic bin %.1f dB with 2x oversampling, %.1f dB with 4x, %.1f dB without", mode, a, c4, b);
             check (a < b - 6.0 && std::isfinite (a) && std::isfinite (c4), m);
             if (mode == 2) { std::snprintf (m, sizeof m, "fold at 4x (%.1f dB) is at least 6 dB cleaner than at 2x (%.1f dB)", c4, a); check (c4 < a - 6.0, m); }
+        }
+        // Paket 1: first-order ADAA (own implementation) at 2x vs plain 2x and vs 4x (Fold); same 5 kHz sine, drive 1
+        auto aliasAdaa = [&] (int mode, int aa, float bias, float fb)
+        {
+            const int N = 32768; wts::Distortion d; d.prepare (sr); d.setCharacter (aa, bias, fb, 0.0f);
+            std::vector<float> x ((size_t) (N + 4096));
+            const double f0 = 5000.0 * 0.999;
+            for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.9 * std::sin (6.283185307179586 * f0 * (double) i / sr));
+            for (size_t i = 0; i < x.size(); i += 400) d.process (x.data() + i, (int) std::min<size_t> (400, x.size() - i), 1.0f, mode, 0);
+            std::vector<float> fd ((size_t) N * 2, 0.0f);
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            for (int i = 0; i < N; ++i) fd[(size_t) i] = x[(size_t) (4096 + i)];
+            w.multiplyWithWindowingTable (fd.data(), (size_t) N);
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (fd.data());
+            const double binHz = sr / N; std::vector<char> isNearBin ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) isNearBin[(size_t) j] = 1; }
+            double fund = 0, rest = 0;
+            for (int j = 1; j < N / 2; ++j) { const double pw = (double) fd[(size_t) j] * fd[(size_t) j]; if (isNearBin[(size_t) j]) { if (std::abs (j * binHz - f0) < 3 * binHz) fund += pw; } else rest = std::max (rest, pw); }
+            return 10.0 * std::log10 (rest / fund + 1e-30);
+        };
+        for (int mode : { 0, 2 })
+        {
+            const double plain2 = aliasOf (2, mode), adaa2 = aliasAdaa (mode, 1, 0.0f, 0.0f), os4 = aliasOf (4, mode);
+            std::snprintf (m, sizeof m, "ADAA mode %d (5 kHz, drive 1): worst inharmonic bin %.1f dB with ADAA at 2x, %.1f dB plain 2x, %.1f dB plain 4x", mode, adaa2, plain2, os4);
+            check (adaa2 < plain2 - 6.0 && std::isfinite (adaa2), m);
+        }
+        {   // bias / feedback stay finite and bounded; bias creates even harmonics without a DC offset at the output
+            bool ok = true;
+            for (int mode : { 0, 2 }) for (int aa : { 0, 1 })
+            {
+                wts::Distortion d; d.prepare (sr); d.setCharacter (aa, 1.0f, 0.8f, 1.0f); std::vector<float> x (24000);
+                for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (1.5 * std::sin (0.07 * (double) i));
+                d.process (x.data(), (int) x.size(), 1.0f, mode);
+                for (float v : x) if (! std::isfinite (v) || std::abs (v) > 4.0f) ok = false;
+            }
+            check (ok, "distortion with bias 1, feedback 0.8, auto-gain 1: finite and bounded in all modes, with and without ADAA");
+            wts::Distortion d; d.prepare (sr); d.setCharacter (0, 0.8f, 0.0f, 0.0f); std::vector<float> x (48000);
+            for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.5 * std::sin (6.283185307179586 * 100.0 * (double) i / sr));
+            d.process (x.data(), (int) x.size(), 0.8f, 0);
+            double mean = 0, h2 = 0, h1 = 0; const int a0 = 24000, nn = 24000;
+            for (int i = a0; i < a0 + nn; ++i) { mean += x[(size_t) i]; h1 += x[(size_t) i] * std::sin (6.283185307179586 * 100.0 * i / sr); h2 += x[(size_t) i] * std::sin (2 * 6.283185307179586 * 100.0 * i / sr); }
+            std::snprintf (m, sizeof m, "asymmetry: 100 Hz sine, bias 0.8: 2nd harmonic %.1f dB re fundamental (symmetric would be ~ -inf), mean %.4f", 20.0 * std::log10 (std::abs (h2) / (std::abs (h1) + 1e-30) + 1e-30), mean / nn);
+            check (std::abs (h2) > 0.02 * std::abs (h1) && std::abs (mean / nn) < 0.01, m);
+        }
+        {   // Paket 1: Cytomic dynamic smoothing vs the fixed 12 ms one-pole, on the 16-sample grid (3000 ticks/s at 48 kHz)
+            const double tick = sr / 16.0; wts::DynSmooth ds; ds.setup (wts::SynthEngine::kDynBaseHz, wts::SynthEngine::kDynSens, tick);
+            const double fixedCoef = 1.0 - std::exp (-16.0 / (0.012 * sr)); double fx = 0.0; ds.setState (0.0);
+            double tDyn = -1, tFix = -1; const int nt = (int) (0.2 * tick);
+            for (int i = 0; i < nt; ++i)
+            {
+                const double a = ds.next (5.0); fx += (5.0 - fx) * fixedCoef;     // 5-octave jump
+                if (tDyn < 0 && a >= 4.5) tDyn = i / tick; if (tFix < 0 && fx >= 4.5) tFix = i / tick;
+            }
+            std::snprintf (m, sizeof m, "dynamic smoothing: 5-octave jump reaches 90 %% after %.1f ms (fixed 12 ms one-pole: %.1f ms)", tDyn * 1000.0, tFix * 1000.0);
+            check (tDyn > 0 && tDyn <= 0.040, m);
+            // 7-bit CC staircase over 4 octaves, 127 steps of 4.7 ms: ripple = largest deviation of the per-tick change from the ideal constant slope
+            wts::DynSmooth d2; d2.setup (wts::SynthEngine::kDynBaseHz, wts::SynthEngine::kDynSens, tick); d2.setState (0.0); double f2 = 0.0, rd = 0.0, rf = 0.0, pa = 0.0, pf = 0.0;
+            const int stepTicks = (int) std::lround (0.0047 * tick), total = stepTicks * 127; const double slope = 4.0 / (double) total;
+            for (int i = 0; i < total; ++i)
+            {
+                const double in = 4.0 * (double) (i / stepTicks) / 127.0;
+                const double a = d2.next (in); f2 += (in - f2) * fixedCoef;
+                if (i > total / 4) { rd = std::max (rd, std::abs ((a - pa) - slope)); rf = std::max (rf, std::abs ((f2 - pf) - slope)); }
+                pa = a; pf = f2;
+            }
+            std::snprintf (m, sizeof m, "dynamic smoothing: CC staircase ripple (per-tick change vs ideal slope) %.5f oct/tick (fixed one-pole: %.5f)", rd, rf);
+            check (rd < 0.5 * rf, m);
+            wts::DynSmooth d3; d3.setup (wts::SynthEngine::kDynBaseHz, wts::SynthEngine::kDynSens, tick); d3.setState (2.0); double o = 0;
+            for (int i = 0; i < 6000; ++i) o = d3.next (2.0);
+            check (o == 2.0, "dynamic smoothing: a constant input stays exactly constant (perfect smoothing at rest)");
         }
         // bypass at drive 0 stays finite and bounded; modes bounded at drive 1 even for hot input
         {

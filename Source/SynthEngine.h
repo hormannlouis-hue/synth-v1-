@@ -3,6 +3,8 @@
 #include "Wavetable.h"
 #include "SvfFilter.h"
 #include "Adsr.h"
+#include "Crossover.h"
+#include "DynSmooth.h"
 #include <array>
 #include <cmath>
 
@@ -31,6 +33,9 @@ struct Params
     float stereoSpread = 0.0f; // 0..1: unison oscillators panned evenly (constant power); 0 = mono path, bit-identical to before
     float pitchEnvSemis = 0.0f; // pitch envelope: starts this many semitones above the note and decays exponentially to it (808 drop)
     float pitchEnvMs = 60.0f;   // time constant of that decay
+    float xoverHz = 150.0f;    // mono below this: the side signal passes an LR4 high-pass at this frequency (replaces the old 200 Hz one-pole pair)
+    float subPhase = 0.0f;     // 0..1: start phase of the sub oscillator at note-on (0..360 degrees)
+    bool  fundRemove = false;  // main oscillator without partial 1 (the sub then carries the fundamental)
     float accentAmt = 0.0f;    // 0..1 (default off: otherwise every hard-played key would open the filter): notes played with velocity >= kAccentVel open the cutoff by accentAmt * 3 octaves (accent filter, 303 style)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
@@ -44,7 +49,6 @@ public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 8;
     static constexpr int kMaxUnison = 7;
-    static constexpr double kSideHpHz = 200.0;   // side signal below this is removed (two one-pole stages): the low end stays mono
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
@@ -52,7 +56,9 @@ public:
     static constexpr float kResComp = 0.5f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
     static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
     static constexpr double kDcHz = 5.0;
-    static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms
+    static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms (fixed one-pole, used when kDynSmooth is false)
+    static constexpr bool   kDynSmooth = true;        // Paket 1: Cytomic dynamic smoothing for the cutoff (log2 domain) instead of the fixed one-pole
+    static constexpr double kDynBaseHz = 4.0, kDynSens = 0.2;
 
     // Linear below 0.8, smooth knee up to a hard ceiling of 1.0 (tames resonance peaks).
     static float softClip (float x) noexcept
@@ -75,7 +81,7 @@ public:
         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
         cutoffCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (kCutoffSmoothSec * sr)));
         dcR = 1.0 - 6.283185307179586 * kDcHz / sr;
-        sideA = (float) (1.0 / (1.0 + 6.283185307179586 * kSideHpHz / sr));
+        xoverCur = target.xoverHz; sideLr.setFreq (xoverCur, sr);
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         reset();
@@ -87,7 +93,7 @@ public:
         ageCounter = 0;
         countdown = 0;
         wtCur = wtBase = wtNext = target.wtPos;
-        cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f));
+        cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f)); cutDyn.setup (kDynBaseHz, kDynSens, sr / (double) kControlPeriod); cutDyn.setState ((double) cutoffLog2Cur);
         resCur = target.resonance;
         pitchBend = bendSm = bendCur = bendPrev = 0.0f;
         lfoPhase = 0.0; lfoSm = 0.0f; lfoAmtCut = lfoAmtPit = lfoAmtWt = 0.0f; lfoCutOct = 0.0f; lfoWtPrev = 0.0f; subLevelCur = target.subLevel; subWaveCur = (float) target.subWave;
@@ -95,7 +101,7 @@ public:
         driveCur = target.drive;
         nHeld = 0; detuneCur = target.detuneCents;
         sustainPedal = false;
-        dcX = dcY = dcXr = dcYr = 0.0; spreadCur = target.stereoSpread; sideX[0] = sideX[1] = sideY[0] = sideY[1] = 0.0f;
+        dcX = dcY = dcXr = dcYr = 0.0; spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = target.xoverHz;
     }
 
     void setParams (const Params& p) noexcept { target = p; }
@@ -104,7 +110,7 @@ public:
 
     // subOut: optional buffer of >= num samples. With params.subBypass the sub oscillators are written there instead of into `out`
     // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
-    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr) noexcept
+    void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr) noexcept
     {
         if (num <= 0 || out.getNumChannels() == 0)
         {
@@ -123,9 +129,10 @@ public:
         for (const auto meta : midi)
         {
             const int t = juce::jlimit (0, num, meta.samplePosition);
-            if (t > pos) { renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos); pos = t; }
+            if (t > pos) { if (gateOut != nullptr) fillGate (gateOut + pos, t - pos); renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos); pos = t; }
             handleMidi (meta.data, meta.numBytes);
         }
+        if (num > pos && gateOut != nullptr) fillGate (gateOut + pos, num - pos);
         if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos);
 
         for (int i = 0; i < num; ++i) left[i] = softClip (left[i]);   // output can never exceed +-1
@@ -174,7 +181,7 @@ private:
         v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv;
-        if (fresh) { v.accentCur = v.accent; v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.filterR.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; v.phase = 0.0; v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1); v.filter.reset(); v.filterR.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn(); v.fltEnv.gateOn();
         setFilter (v);
@@ -184,7 +191,7 @@ private:
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
     {
-        v.phase = 0.0; v.subPhase = 0.0; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1);
+        v.phase = 0.0; v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = 0.2137 * (u + 1);
         v.filter.reset(); v.filterR.reset(); v.stereoOn = false; v.fltEnv.reset();
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
@@ -319,6 +326,9 @@ private:
         }
     }
 
+    // 1 while at least one key is held (a voice with its gate on); constant between MIDI events. Used for the echo wet ducking.
+    void fillGate (float* g, int n) const noexcept { float v = 0.0f; for (auto& x : voices) if (x.active && x.gate) v = 1.0f; for (int i = 0; i < n; ++i) g[i] = v; }
+
     void renderChunk (float* dst, float* dstR, float* sub, int n) noexcept
     {
         while (n > 0)
@@ -342,8 +352,8 @@ private:
                 for (int i = 0; i < m; ++i)                           // (L == R gives side == 0 exactly: the mono path stays bit-identical)
                 {
                     const float mid = 0.5f * (dst[i] + dstR[i]), sd = 0.5f * (dst[i] - dstR[i]);
-                    float y = sd;
-                    for (int st = 0; st < 2; ++st) { const float o = sideA * (sideY[st] + y - sideX[st]); sideX[st] = y; sideY[st] = o; y = o; }
+                    float lo, y;
+                    sideLr.process (sd, lo, y);                       // LR4 high-pass on the side signal
                     dst[i] = mid + y; dstR[i] = mid - y;
                 }
             dst += m; if (dstR != nullptr) dstR += m; if (sub != nullptr) sub += m; n -= m; countdown -= m;
@@ -353,6 +363,7 @@ private:
 
     void startTick() noexcept
     {
+        xoverCur += (target.xoverHz - xoverCur) * smoothCoef; sideLr.setFreq (xoverCur, sr);   // crossover frequency glides on the control grid
         // LFO (global, on the control grid; each destination's amount is smoothed so switching the destination does not click)
         {
             lfoPhase += (double) target.lfoHz * kControlPeriod / sr; lfoPhase -= std::floor (lfoPhase);
@@ -381,7 +392,8 @@ private:
         wtEnd  = std::min (1.0f, std::max (0.0f, wtNext + lfoWtNow));
         wtStep = (wtEnd - wtBase) / (float) kControlPeriod;
         lfoWtPrev = lfoWtNow;
-        cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * cutoffCoef;
+        if constexpr (kDynSmooth) cutoffLog2Cur = (float) cutDyn.next ((double) std::log2 (std::max (target.cutoffHz, 10.0f)));
+        else cutoffLog2Cur += (std::log2 (std::max (target.cutoffHz, 10.0f)) - cutoffLog2Cur) * cutoffCoef;
         resCur        += (target.resonance - resCur) * smoothCoef;
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
         bendPrev       = bendCur;
@@ -466,6 +478,7 @@ private:
         const double subRatio = target.subOctDown >= 2 ? 0.25 : (target.subOctDown == 1 ? 0.5 : 1.0);
         const float subLvl = subLevelCur * kVoiceGain * 0.9f;
         const float subW = std::min (1.0f, std::max (0.0f, subWaveCur));
+        const bool nf = target.fundRemove;
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         for (int i = 0; i < m; ++i)
         {
@@ -478,7 +491,7 @@ private:
                 setupTick();
             }
             const double inc = incA + incStep * (double) (tickPos + i);
-            float osc = mute[0] ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip[0]);
+            float osc = mute[0] ? 0.0f : wavetables.readMorphMip (v.phase, wt, mip[0], nf);
             float oscR = 0.0f;
             if (stereo) { oscR = osc * gR[0]; osc *= gL[0]; }
             v.phase += inc * (U > 1 ? uRatio[0] : 1.0); v.phase -= std::floor (v.phase);   // stays in [0,1) even for inc >= 1
@@ -489,7 +502,7 @@ private:
                     double& ph = v.uphase[u - 1];
                     if (! mute[u])
                     {
-                        const float o = wavetables.readMorphMip (ph, wt, mip[u]);
+                        const float o = wavetables.readMorphMip (ph, wt, mip[u], nf);
                         if (stereo) { osc += o * gL[u]; oscR += o * gR[u]; } else osc += o;
                     }
                     ph += inc * uRatio[u]; ph -= std::floor (ph);
@@ -530,7 +543,7 @@ private:
     struct Held { int note; float vel; };
     Held held[kMaxHeld] {}; int nHeld = 0;
     int unisonCur = 1; double uRatio[kMaxUnison] { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 }; float detuneCur = 0.0f;
-    float spreadCur = 0.0f, penvDecay = 1.0f, gL[kMaxUnison] {}, gR[kMaxUnison] {}, sideA = 0.9f, sideX[2] {}, sideY[2] {};
+    float spreadCur = 0.0f, penvDecay = 1.0f, gL[kMaxUnison] {}, gR[kMaxUnison] {}, xoverCur = 150.0f; Lr4 sideLr; DynSmooth cutDyn;
     double dcXr = 0.0, dcYr = 0.0;
     double dcR = 0.999, dcX = 0.0, dcY = 0.0, lfoPhase = 0.0;
     int countdown = 0;

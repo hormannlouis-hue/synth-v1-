@@ -47,9 +47,10 @@ public:
         return { L, (float) (1.0 - s) };                                      // output = w * level L + (1-w) * level L+1
     }
 
-    const float* table (int frame, int level) const noexcept
+    // noFund: second copy of every table with partial 1 (the fundamental) removed (Reese-style "fundamental removal"; the sub supplies it)
+    const float* table (int frame, int level, bool noFund = false) const noexcept
     {
-        return data.data() + (size_t) ((frame * kNumLevels + level) * kFrameSize);
+        return (noFund ? dataNF.data() : data.data()) + (size_t) ((frame * kNumLevels + level) * kFrameSize);
     }
 
     // 4-point Catmull-Rom read, phase in [0,1).
@@ -67,30 +68,30 @@ public:
     }
 
     // Morph position 0..1 across all frames; two table reads + crossfade.
-    inline float readMorph (double phase, float pos, int level) const noexcept
+    inline float readMorph (double phase, float pos, int level, bool nf = false) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;   // clamp to [0,1]; NaN -> 0 (no out-of-range frame index)
         const float fp = pos * (float) (kNumFrames - 1);
         int f0 = (int) fp;
         if (f0 > kNumFrames - 2) f0 = kNumFrames - 2;
         const float fr = fp - (float) f0;
-        const float a = read (table (f0, level), phase);
-        const float b = read (table (f0 + 1, level), phase);
+        const float a = read (table (f0, level, nf), phase);
+        const float b = read (table (f0 + 1, level, nf), phase);
         return a + (b - a) * fr;
     }
 
     // Same as readMorph, with a smooth crossfade between the two mip levels `m.level` and `m.level + 1`.
-    inline float readMorphMip (double phase, float pos, Mip m) const noexcept
+    inline float readMorphMip (double phase, float pos, Mip m, bool nf = false) const noexcept
     {
-        const float a = readMorph (phase, pos, m.level);
+        const float a = readMorph (phase, pos, m.level, nf);
         if (m.w >= 1.0f) return a;
-        const float b = readMorph (phase, pos, m.level + 1);
+        const float b = readMorph (phase, pos, m.level + 1, nf);
         return b + (a - b) * m.w;
     }
 
     std::array<int, kNumLevels> maxHarmonics {};
 
 private:
-    std::vector<float> data;
+    std::vector<float> data, dataNF;
 };
 }

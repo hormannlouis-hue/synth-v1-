@@ -40,6 +40,14 @@ Taste anschlagen = Ton, loslassen = Ende, keine hängenden Noten bei Stopp/Play,
 
 - [ ] **9. Runde 2 (Klang).** *Fat Saw Bass*: breiter? Mixer-Mono-Schalter in FL einmal an: bricht der Bass ein (gemessen: Mono-Summe 92–96 % des Kanalpegels, unter 120 Hz Seite −27,5 dB)? *Sub 808*: Punch statt „Boing“ (Pitch-Drop 12 Halbtöne/40 ms, Regler „Pitch-Drop“/„Drop-Zeit“ oben)? *Verzerrung*: kratzt es noch (Soft 0,30, Regler „Ton vor Verzerrung“)? *Echo Bass*: Echo klar unter dem Direktsignal, kein Aufbau?
 - [ ] **10. Melodie-Seite.** Band/Ring per Klick auf die Fläche, Tonart/Skala wählen, Zahlenquelle π/e/√2/Fibonacci/Primzahlen mit Lesart Ton/Schritte, Würfel (ändert nur die Melodie), „von selbst“ (Aufbau-Automatik), Preset speichern und neu laden (Seite/Ansicht/Einstellungen bleiben?).
+- [ ] **11. Paket 1 (Fundament, Verzerrung, Ausgang) – alle Punkte sind Hörentscheidungen, die neuen Regler stehen vorerst nur in der Parameterliste des Hosts (FL: „Plugin-Einstellungen“ bzw. Automation), noch nicht im Editor.**
+  (a) *Fat Saw Bass* (jetzt: 3 Stimmen, 12 ct, Breite 0,6, Grundton aus dem Haupt-Oszillator entfernt, sauberer Sinus-Sub auf Spielton Pegel 0,6, Bassband < 150 Hz trocken am Verzerrer vorbei, Auto-Gain 75 %): weniger weich, weniger breit als vorher? Mixer-Mono-Schalter: bricht nichts ein?
+  (b) `Mono Below (LR4)` 100 / 150 / 200 Hz: bei welchem Wert klingt der Bass fest, ohne dass die Mitten schmal werden? `Bass Band Dry` an/aus: klingt der Bass an/aus druckvoller?
+  (c) `Remove Fundamental` an/aus bei Fat Saw: trägt der Sub allein die Tiefe sauberer als Sub + Oszillator-Grundton? `Sub Phase` 0…360°: bei einem Wert dicker (Auslöschung/Addition mit dem Oszillator, falls Grundton an)?
+  (d) `Distortion Antialiasing` Oversampling / ADAA (besonders Modus Fold): hörbar anders (Höhen weicher bei ADAA)? `Distortion Asymmetry` (gerade Obertöne, wärmer?), `Distortion Feedback` (Fold-Klang vokalischer, schrill?), `Distortion Auto-Gain` 0 / 75 / 100 %: bei welchem Wert lässt sich Drive hoch/runter regeln, ohne dass es nur lauter/leiser klingt?
+  (e) *Echo Bass*: `Echo Duck` 0 / 8 / 12 dB (Echo weicht, solange eine Taste gehalten wird) und Feedback-Hochpass 250 Hz (Preset): stört das Echo den Bass jetzt weniger, fehlt ihm die Tiefe nicht?
+  (f) `Output Limiter`: bei voll aufgedrehtem Master und voller Velocity hörbar zerrend oder unauffällig?
+  (g) *Sub 808*: noch unverändert (Paket 1 hat den Decay noch nicht angefasst, siehe Messung: Pegel −49 dB nach 1 s).
 
 Notizen:
 
@@ -55,3 +63,4 @@ Notizen:
 | 8 | |
 | 9 | |
 | 10 | |
+| 11 | |

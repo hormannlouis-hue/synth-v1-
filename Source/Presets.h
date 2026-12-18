@@ -20,18 +20,18 @@ struct Preset
 inline constexpr Preset kPresets[] = {
     // Vorbild "Fat Saw TE" (GMS): Saege, Tiefpass, Verzerrung. Runde 2: Unisono 7 (22 Cent) mit Stereo-Spreizung (unter ~150 Hz mono),
     // weiche Verzerrung (Soft, weniger Drive) mit Tone-Tiefpass davor, sauberer Sinus-Sub (-1 Okt.) am Verzerrer vorbei.
-    { "Fat Saw Bass",  -6.1f, 0.667f, 0, 320.0f, 0.45f,  3.5f, 0.30f, { 0.003f, 0.30f, 0.80f, 0.15f }, { 0.001f, 0.25f, 0.15f, 0.20f },
-      0, 6, 22.0f,   0.0f, 3, 0.35f, 5000.0f, 100.0f,
-      0, 0.0f,   0.45f, 0, 0, 1,   0.85f, 0.0f, 60.0f, 6000.0f },
+    { "Fat Saw Bass",  -2.3f, 0.667f, 0, 320.0f, 0.45f,  3.5f, 0.30f, { 0.003f, 0.30f, 0.80f, 0.15f }, { 0.001f, 0.25f, 0.15f, 0.20f },
+      0, 2, 12.0f,   0.0f, 3, 0.35f, 5000.0f, 100.0f,
+      0, 0.0f,   0.60f, 0, 2, 1,   0.60f, 0.0f, 60.0f, 6000.0f },
     // Vorbild "Cosmic Seans LS" (GMS): Bass mit Echo. Runde 2: Echo klar unter dem Direktsignal (Mix 0,18, Rueckkopplung 0,35, Hoehen stark gedaempft).
     { "Echo Bass",     -6.2f, 0.55f,  0, 520.0f, 0.35f,  2.5f, 0.20f, { 0.005f, 0.50f, 0.60f, 0.40f }, { 0.002f, 0.35f, 0.30f, 0.30f },
       0, 1, 7.0f,   0.18f, 3, 0.35f, 2500.0f, 200.0f,
       0, 0.0f,   0.0f, 0, 0, 1,   0.0f, 0.0f, 60.0f, 20000.0f },
     // 808: Sub-Sinus auf der Grundfrequenz hoch, Wavetable (Sinus) leise/dunkel (Tiefpass 120 Hz), Legato + Glide, Pitch-Huellkurve (12 Halbtoene, 40 ms),
     // lange Release, saubere Sub-Umgehung der Verzerrung.
-    { "Sub 808",       -6.0f, 0.0f,   0, 120.0f, 0.00f,  0.0f, 0.15f, { 0.002f, 1.20f, 0.00f, 0.60f }, { 0.001f, 0.30f, 0.50f, 0.20f },
+    { "Sub 808",       -6.0f, 0.0f,   0, 120.0f, 0.00f,  0.0f, 0.60f, { 0.002f, 2.40f, 0.00f, 0.60f }, { 0.001f, 0.30f, 0.50f, 0.20f },
       0, 0, 0.0f,   0.0f, 3, 0.35f, 5000.0f, 100.0f,
-      2, 0.06f,  0.90f, 0, 2, 1,   0.0f, 12.0f, 40.0f, 20000.0f },
+      2, 0.06f,  0.90f, 0, 2, 0,   0.0f, 12.0f, 40.0f, 20000.0f },
 };
 inline constexpr int kNumPresets = (int) (sizeof (kPresets) / sizeof (kPresets[0]));
 }

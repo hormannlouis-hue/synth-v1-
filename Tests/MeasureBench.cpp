@@ -374,6 +374,20 @@ int main (int argc, char** argv)
         const auto x = aliasSweep (a.prog, a.u1, fast); std::fprintf (stderr, "alias %s\n", a.n);
         md += std::string ("| ") + a.n + " | " + f1 (x.worstDb) + " | " + std::to_string (x.worstNote) + " | " + f0s (x.worstHz) + " |\n";
     }
+    // Pegel-Konstanz Unisono 1..7 (Fat Saw, C2, gleiche Einstellungen, nur Stimmenzahl): RMS 0,5-1,5 s, Stereo-Leistung
+    {
+        md += "\n| Unisono-Stimmen (Fat Saw, C2) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | max−min dB |\n|---|---|---|---|---|---|---|---|---|\n| RMS dBFS | ";
+        double lo = 1e9, hi = -1e9;
+        for (int u = 0; u < 7; ++u)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1024); p->prepareToPlay (kSr, 1024);
+            p->setCurrentProgram (0); setParam (*p, "unison", (float) u); setParam (*p, "echo_mix", 0.0f);
+            const auto o = renderNote (*p, 36, 110, 2.0, 2.0, 512);
+            const double rl = rmsOf (o.l, (int) (0.5 * kSr), (int) (1.5 * kSr)), rr = rmsOf (o.r, (int) (0.5 * kSr), (int) (1.5 * kSr)), v = db20 (std::sqrt (0.5 * (rl * rl + rr * rr)));
+            lo = std::min (lo, v); hi = std::max (hi, v); md += f1 (v) + " | ";
+        }
+        md += f1 (hi - lo) + " |\n";
+    }
     std::puts (md.c_str());
     if (mdPath.isNotEmpty()) juce::File (mdPath).replaceWithText (juce::String (md));
     return 0;
