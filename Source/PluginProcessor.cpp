@@ -183,6 +183,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "vel_amp", 1 }, "Velocity > Amp", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo2_voice", 1 }, "LFO 2 Per Voice", false));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "side_mono_hz", 1 }, "Side Mono Below (Hz, 0 = off)", NormalisableRange<float> (0.0f, 400.0f, 1.0f), 150.0f));   // roadmap 1c: decoupled from xover_hz   // roadmap step 1a, appended
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_mix", 1 }, "Reverb Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));   // roadmap step 2, appended
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_time", 1 }, "Reverb Time RT60 (s)", NormalisableRange<float> (0.3f, 12.0f, 0.01f, 0.4f), 2.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_damp", 1 }, "Reverb Damping", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.4f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_pre", 1 }, "Reverb Pre-Delay (ms)", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 15.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_low", 1 }, "Reverb Low Cut (Hz)", NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.4f), 200.0f));
     }
     return layout;
 }
@@ -225,6 +230,7 @@ WTSynthProcessor::WTSynthProcessor()
     pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
     pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
     pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
+    pRevMix = apvts.getRawParameterValue ("reverb_mix"); pRevTime = apvts.getRawParameterValue ("reverb_time"); pRevDamp = apvts.getRawParameterValue ("reverb_damp"); pRevPre = apvts.getRawParameterValue ("reverb_pre"); pRevLow = apvts.getRawParameterValue ("reverb_low");
     pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
     pModVelCut = apvts.getRawParameterValue ("mod_vel_cut"); pModKeyCut = apvts.getRawParameterValue ("mod_key_cut"); pModEnvPitch = apvts.getRawParameterValue ("mod_env_pitch"); pModLfo1Cut = apvts.getRawParameterValue ("mod_lfo1_cut");
     pMenvA = apvts.getRawParameterValue ("menv_a"); pMenvD = apvts.getRawParameterValue ("menv_d"); pLfo1Retrig = apvts.getRawParameterValue ("lfo1_retrig");
@@ -342,7 +348,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
     xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
     seqMidi.ensureSize (8192);          // no allocation in processBlock
-    space.prepare (sr);
+    space.prepare (sr); reverb.prepare (sr);
     distortion.prepare (sr); echo.prepare (sr); distortionR.prepare (sr); echoR.prepare (sr);
     setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
     subDelay.setDelay ((int) std::ceil (distortion.latencySamples()));
@@ -452,6 +458,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (ch1 != nullptr) { echoR.setParams (ep); echoR.process (ch1, n, duckP, mMod, fMod, tMod); }
         {   // space stage (chorus / disperser above the crossover). No soft clip in front of the master gain any more (roadmap 1e): one safety limiter behind it.
             space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load(), sMod);
+            reverb.process (ch0, ch1, n, pRevMix->load(), pRevTime->load(), pRevDamp->load(), pRevPre->load(), pRevLow->load());
             if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
         }
     }
@@ -495,6 +502,7 @@ double WTSynthProcessor::getTailLengthSeconds() const
         const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
         tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
     }
+    if (pRevMix->load() > 0.0f) tail += std::min (12.0, (double) pRevTime->load() * 1.2);
     return tail;
 }
 
@@ -537,6 +545,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
     set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
     set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);
+    set ("reverb_mix", 0.0f); set ("reverb_time", 2.0f); set ("reverb_damp", 0.4f); set ("reverb_pre", 15.0f); set ("reverb_low", 200.0f);
     set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
     set ("mod_vel_cut", 0.0f); set ("mod_key_cut", 0.0f); set ("mod_env_pitch", 0.0f); set ("mod_lfo1_cut", 0.0f); set ("menv_a", 2.0f); set ("menv_d", 200.0f);
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
@@ -557,7 +566,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset(); ownPpq = 0.0;
-    engine.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
+    engine.reset(); reverb.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"

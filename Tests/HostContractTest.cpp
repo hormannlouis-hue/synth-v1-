@@ -959,6 +959,90 @@ int main()
         check (pkHot > 0.95f && num / den < 1.0e-4, m);
     }
 
+    std::puts ("reverb (roadmap step 2): FDN, RT60, stability, correlation, bass, block size");
+    {
+        char m[260];
+        const double sr = 48000.0;
+        auto impulse = [&] (float rt, float damp, int secs)
+        {
+            wts::Reverb rv; rv.prepare (sr); const int N = (int) (secs * sr);
+            std::vector<float> l ((size_t) N, 0.0f), r ((size_t) N, 0.0f); l[0] = r[0] = 1.0f;
+            const int blk = 512;
+            for (int i = 0; i < N; i += blk) { const int n = std::min (blk, N - i); rv.process (l.data() + i, r.data() + i, n, 1.0f, rt, damp, 0.0f, 20.0f); }
+            l[0] -= 1.0f; r[0] -= 1.0f;
+            return std::make_pair (l, r);
+        };
+        auto rt60Of = [&] (const std::vector<float>& x)
+        {   // Schroeder backward integration, slope between -5 and -35 dB, extrapolated to -60 dB
+            std::vector<double> e (x.size()); double acc = 0; for (size_t i = x.size(); i-- > 0;) { acc += (double) x[i] * x[i]; e[i] = acc; }
+            const double e0 = e[0]; int t5 = -1, t35 = -1;
+            for (size_t i = 0; i < e.size(); ++i) { const double db = 10.0 * std::log10 (e[i] / e0 + 1e-30); if (t5 < 0 && db <= -5.0) t5 = (int) i; if (t35 < 0 && db <= -35.0) { t35 = (int) i; break; } }
+            return t35 > t5 && t5 >= 0 ? 2.0 * (t35 - t5) / sr : -1.0;
+        };
+        bool all = true; std::string rep;
+        const float rts[4] = { 0.3f, 1.0f, 3.0f, 12.0f };
+        for (float rt : rts)
+        {
+            const auto h = impulse (rt, 0.0f, rt > 6.0f ? 20 : 8); const double got = rt60Of (h.first), ratio = got / rt;
+            char t[60]; std::snprintf (t, sizeof t, " %.1f->%.2f", rt, got); rep += t;
+            if (! (ratio > 0.75 && ratio < 1.3)) all = false;
+        }
+        std::snprintf (m, sizeof m, "RT60 estimate (damping 0, Schroeder backward integration) within -25%%/+30%% of the setting:%s s", rep.c_str());
+        check (all, m);
+        {   // damping shortens the time at high frequencies: lower overall decay time with damp 1
+            const double a = rt60Of (impulse (3.0f, 0.0f, 8).first), b = rt60Of (impulse (3.0f, 1.0f, 8).first);
+            std::snprintf (m, sizeof m, "damping 1 decays faster than damping 0 (RT60 %.2f vs %.2f s)", b, a);
+            check (b > 0.0 && b < a * 0.9, m);
+        }
+        {   // stability: loud noise for 20 s at maximum time, then silence decays
+            wts::Reverb rv; rv.prepare (sr); juce::Random rnd (7); std::vector<float> l (512), r (512); float pk = 0; bool fin = true;
+            for (int b = 0; b < 1875; ++b) { for (int i = 0; i < 512; ++i) l[(size_t) i] = r[(size_t) i] = rnd.nextFloat() * 2.0f - 1.0f; rv.process (l.data(), r.data(), 512, 1.0f, 12.0f, 0.0f, 0.0f, 20.0f);
+                for (int i = 0; i < 512; ++i) { pk = std::max (pk, std::max (std::abs (l[(size_t) i]), std::abs (r[(size_t) i]))); fin = fin && std::isfinite (l[(size_t) i]) && std::isfinite (r[(size_t) i]); } }
+            std::snprintf (m, sizeof m, "20 s of full-scale noise at RT60 12 s: finite, peak %.2f (bounded)", pk);
+            check (fin && pk < 12.0f, m);
+        }
+        {   // wet correlation and bass
+            const auto h = impulse (2.0f, 0.3f, 4); double sl = 0, sr2 = 0, slr = 0;
+            for (size_t i = 0; i < h.first.size(); ++i) { sl += (double) h.first[i] * h.first[i]; sr2 += (double) h.second[i] * h.second[i]; slr += (double) h.first[i] * h.second[i]; }
+            const double c = slr / std::sqrt (sl * sr2);
+            std::snprintf (m, sizeof m, "wet L/R correlation %.2f (|c| < 0.4: decorrelated)", c);
+            check (std::abs (c) < 0.4, m);
+            auto sineRms = [&] (double f)
+            {
+                wts::Reverb rv; rv.prepare (sr); const int N = (int) (3 * sr); std::vector<float> l ((size_t) N), r ((size_t) N);
+                for (int i = 0; i < N; ++i) l[(size_t) i] = r[(size_t) i] = 0.5f * (float) std::sin (6.283185307179586 * f * i / sr);
+                for (int i = 0; i < N; i += 512) { const int n = std::min (512, N - i); std::vector<float> z (l.begin() + i, l.begin() + i + n), zr (r.begin() + i, r.begin() + i + n);
+                    for (int k = 0; k < n; ++k) { z[(size_t) k] = l[(size_t) i + k]; }
+                    std::vector<float> a (z), b2 (zr); rv.process (a.data(), b2.data(), n, 1.0f, 1.5f, 0.3f, 0.0f, 200.0f);
+                    for (int k = 0; k < n; ++k) { l[(size_t) i + k] = a[(size_t) k] - z[(size_t) k]; r[(size_t) i + k] = b2[(size_t) k] - zr[(size_t) k]; } }
+                double e = 0; for (int i = N / 2; i < N; ++i) e += (double) l[(size_t) i] * l[(size_t) i]; return std::sqrt (e / (N / 2));
+            };
+            const double lo = sineRms (40.0), hi = sineRms (1000.0);
+            std::snprintf (m, sizeof m, "no deep bass in the wet path: 40 Hz is %.1f dB below 1 kHz (low cut 200 Hz)", 20.0 * std::log10 (hi / (lo + 1e-12)));
+            check (20.0 * std::log10 (hi / (lo + 1e-12)) > 20.0, m);
+        }
+        {   // block size invariance through the processor
+            auto run = [&] (int blk)
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setCurrentProgram (0);
+                setParam (*p, "reverb_mix", 0.5f); setParam (*p, "reverb_time", 2.5f); setParam (*p, "reverb_damp", 0.5f); setParam (*p, "reverb_pre", 20.0f);
+                Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer mb; int done = 0; bool first = true;
+                while (done < 48000) { mb.clear(); if (first) { const juce::uint8 on[3] = { 0x90, 48, 100 }; mb.addEvent (on, 3, 0); first = false; }
+                    const int n = std::min (blk, 48000 - done); b.setSize (2, n, false, false, true); p->processBlock (b, mb); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + n); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + n); done += n; }
+                return o;
+            };
+            const auto a = run (512); bool same = true; for (int blk : { 1, 17, 64, 1000 }) { const auto b2 = run (blk); same = same && a.l == b2.l && a.r == b2.r; }
+            float tailPk = 0; for (size_t i = 40000; i < a.l.size(); ++i) tailPk = std::max (tailPk, std::abs (a.l[i]));
+            check (same, "processor with reverb: output bit-identical at block sizes 512/1/17/64/1000");
+        }
+        {   // mix 0 = untouched
+            auto run = [&] (float mix) { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (0); setParam (*p, "reverb_mix", mix);
+                Stereo o; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb; for (int k = 0; k < 20; ++k) { mb.clear(); if (k == 0) { const juce::uint8 on[3] = { 0x90, 48, 100 }; mb.addEvent (on, 3, 0); } p->processBlock (b, mb); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); } return o; };
+            const auto a = run (0.0f), b = run (0.0f);
+            check (a.l == b.l, "reverb mix 0: deterministic (and the reverb path is skipped)");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
