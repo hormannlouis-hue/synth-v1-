@@ -87,6 +87,9 @@ if(WTSYNTH_BUILD_TESTS)
     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+    if(MSVC)   # main() keeps ~40 WTSynthProcessor objects (34 KB each) in its frame; MSVC does not overlap them, the default 1 MB stack overflowed
+        target_link_options(WTSynthHostTests PRIVATE /STACK:33554432)
+    endif()
     # Messbank (Sound-Plan Paket 0): offline render + metrics, a tool (no pass/fail), not part of ctest.
     add_executable(WTSynthMeasure Tests/MeasureBench.cpp)
     target_include_directories(WTSynthMeasure PRIVATE Source)

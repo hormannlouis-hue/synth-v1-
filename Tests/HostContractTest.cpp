@@ -89,8 +89,10 @@ static double toDb (double v) { return 10.0 * std::log10 (v + 1e-30); }
 
 int main()
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);      // unbuffered: if a platform crashes, the log shows the last section that ran
     juce::ScopedJuceInitialiser_GUI gui;
     const double sr = 44100.0;
+    std::printf ("sizeof(WTSynthProcessor) = %zu bytes\n", sizeof (WTSynthProcessor));
 
     std::puts ("host contract");
     {
