@@ -933,6 +933,32 @@ int main()
             check (fin && audible && limiterOn && worst <= 1.0f, m);
         }
     }
+    std::puts ("master stage (roadmap 1e): no soft clip in front of the master gain");
+    {
+        char m[220];
+        auto chord = [&] (float masterDb, bool limiter)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+            p->setCurrentProgram (0);
+            setParam (*p, "master", masterDb); setParam (*p, "limiter", limiter ? 1.0f : 0.0f); setParam (*p, "unison", 6.0f); setParam (*p, "drive", 0.0f); setParam (*p, "dist_comp", 0.0f);
+            setParam (*p, "cutoff", 12000.0f); setParam (*p, "flt_env_amt", 0.0f); setParam (*p, "amp_s", 1.0f); setParam (*p, "sub_level", 1.0f); setParam (*p, "sub_bypass", 0.0f); setParam (*p, "xover_dry", 0.0f);
+            Stereo o; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb;
+            for (int blk = 0; blk < 40; ++blk)
+            {
+                mb.clear();
+                if (blk == 0) for (int k = 0; k < 12; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (36 + 3 * k), 127 }; mb.addEvent (on, 3, k); }
+                p->processBlock (b, mb);
+                o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + 512);
+            }
+            return o;
+        };
+        const auto hot = chord (0.0f, false), quiet = chord (-12.0f, true);
+        float pkHot = 0; for (float v : hot.l) pkHot = std::max (pkHot, std::abs (v));
+        double num = 0, den = 0; for (size_t i = 10000; i < hot.l.size(); ++i) { const double e = quiet.l[i] - 0.25118864 * hot.l[i]; num += e * e; den += (double) hot.l[i] * hot.l[i] * 0.0631; }
+        std::snprintf (m, sizeof m, "loud twelve-note chord (hot sum peak %.2f): master -12 dB output = hot output x 0.251, error %.1f dB re signal (no compression before the master)", pkHot, 10.0 * std::log10 (num / den + 1e-30));
+        check (pkHot > 0.95f && num / den < 1.0e-4, m);
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

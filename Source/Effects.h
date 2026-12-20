@@ -210,14 +210,14 @@ public:
 
     // duck (optional, per sample, 0..1): gain on the wet signal only (wet ducking while a note is active)
     // mixMod / fbMod (optional, per sample): added to the echo send and the feedback at each grid update (matrix target "echo send")
-    void process (float* x, int n, const float* duck = nullptr, const float* mixMod = nullptr, const float* fbMod = nullptr) noexcept
+    void process (float* x, int n, const float* duck = nullptr, const float* mixMod = nullptr, const float* fbMod = nullptr, const float* timeMod = nullptr) noexcept
     {
         const float maxDelay = (float) (kMaxSeconds * sr) - 4.0f;
         for (int i = 0; i < n; ++i)
         {
             if (counter == 0) gridUpdate (mixMod != nullptr ? mixMod[i] : 0.0f, fbMod != nullptr ? fbMod[i] : 0.0f);
             counter = (counter + 1) % kGrid;
-            const float tgt = std::min (std::max (target.timeSec * (float) sr, 4.0f), maxDelay);
+            const float tgt = std::min (std::max (target.timeSec * (timeMod != nullptr && timeMod[i] != 0.0f ? std::exp2 (timeMod[i]) : 1.0f) * (float) sr, 4.0f), maxDelay);   // timeMod in octaves (matrix target "echo time")
             timeCur += (tgt - timeCur) * timeCoef;
             const float d = readCubic (timeCur);
             // feedback path: low-pass, then high-pass, then a soft limit so it can never run away
@@ -258,7 +258,7 @@ private:
 // Tempo-sync divisions in beats (quarter notes); index 0 = free time.
 inline constexpr float kEchoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f };
 // LFO tempo sync: length of one LFO cycle in quarter notes (index 0 = free running in Hz)
-inline constexpr float kLfoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f };
+inline constexpr float kLfoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
 inline constexpr int kNumLfoSyncs = (int) (sizeof (kLfoBeats) / sizeof (kLfoBeats[0]));
 inline float lfoHzFor (int sync, float freeHz, double bpm) noexcept
 {

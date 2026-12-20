@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 #include <complex>
+#include <chrono>
 #include <algorithm>
 
 static constexpr double kSr = 48000.0;
@@ -395,6 +396,34 @@ static void sideReport (double spreadVal)
     }
 }
 
+// Roadmap Schritt 1a: Rechenzeit. nNotes gehaltene Noten, Unisono 7, Filter 2 (Ladder), Verzerrung, Echo, Chorus, Disperser; Block 512, 48 kHz.
+// Ausgabe: Rechenzeit pro Sekunde Audio (ms) und Anteil eines Kerns (%), bester von 3 Laeufen. Nicht deterministisch (Wanduhr), nur ein Richtwert.
+static void cpuReport()
+{
+    for (int nNotes : { 1, 4, 8, 12, 16 })
+    {
+        double best = 1e9; int audible = 0;
+        for (int run = 0; run < 3; ++run)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+            p->setCurrentProgram (0);
+            for (auto kv : { std::pair<const char*, float> { "unison", 6.0f }, { "f2_type", 1.0f }, { "f2_cutoff", 2500.0f }, { "f2_res", 0.3f }, { "drive", 0.4f }, { "echo_mix", 0.3f }, { "echo_sync", 3.0f },
+                             { "chorus_mode", 1.0f }, { "chorus_mix", 0.5f }, { "disp_amt", 0.5f }, { "sub_level", 0.4f }, { "amp_s", 1.0f }, { "amp_r", 2.0f }, { "voice_mode", 0.0f }, { "spread", 0.7f } })
+                setParam (*p, kv.first, kv.second);
+            FakeHead head; p->setPlayHead (&head);
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            for (int k = 0; k < nNotes; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (36 + 3 * k), 100 }; m.addEvent (on, 3, k); }
+            const int blocks = (int) (4.0 * kSr / 512);
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < blocks; ++i) { b.clear(); p->processBlock (b, m); m.clear(); }
+            const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            best = std::min (best, sec / 4.0); audible = (int) (b.getRMSLevel (0, 0, 512) > 1e-5f);
+            p->setPlayHead (nullptr);
+        }
+        std::printf ("cpu: %2d held notes (unison 7, filter 2, drive, echo, chorus, disperser): %.1f ms per second of audio = %.1f %% of one core (output audible: %d)\n", nNotes, best * 1000.0, best * 100.0, audible);
+    }
+}
+
 // Neon-Review Teil A.2: Pegel am Eingang des Verzerrers. Verzerrung aus (drive 0, bias 0, comp 0), Master 0 dB, kein Limiter:
 // der Ausgang ist dann der Verzerrer-Eingang (bis auf den 10-Hz-DC-Blocker). Ausgabe: Spitze je 50-ms-Fenster und Fenster A (0,30..0,98 s).
 static void probeShaperInput (int program, const char* name, const std::vector<int>& notes)
@@ -453,6 +482,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && std::string (argv[2]) == "sync") { syncReport (1.5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "side") { sideReport (0.6); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }
     if (argc < 2) { std::puts ("usage: WTSynthMeasure <wavdir> [markdown] [fast]"); return 2; }

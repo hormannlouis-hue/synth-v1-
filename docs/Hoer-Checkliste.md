@@ -82,9 +82,12 @@ Notizen:
 | 14 | |
 | 15 | |
 | 16 | |
+| 17 | |
 
 14. **Paket 4, Presets und Würfel (ungehört).** a) Klingen die 86 Presets in ihrer Familie plausibel und gleich laut (±1,5 dB laut Messung)? b) Mutate: kleine Schritte angenehm? c) Smart Dice: brauchbare Treffer, Sperren wie erwartet? d) Pegelsprünge zwischen Presets?
 
 15. **Details-Seiten (Bedienung, ungeprüft).** a) Lassen sich alle Regler mit der Maus ziehen, Doppelklick = Standard? b) Slot-Tabelle: Klick = nächster Eintrag, Rechtsklick = zurück? c) Schreibt FL die Änderungen als Automation (Last Tweaked)?
 
 16. **MIDI-Export (ungeprüft in FL).** a) Lässt sich „MIDI ziehen“ in FL auf Piano Roll oder Playlist ablegen? b) Entspricht die Melodie im Piano Roll dem, was das Plugin spielt (Swing, Slides, Akzente)? c) Stimmen Tempo und Takt?
+
+17. **Roadmap Schritt 1, Motor (ungehört).** a) 16 Stimmen: ein Pad-Akkord mit langem Release plus schnelle neue Töne, werden Stimmen hörbar abgeschnitten, und ist es die leiseste Release-Stimme, die geht? b) Pitch-Bend ±2/±7/±12: passt der Bereich zum Spielgefühl (Regler `bend_range`)? c) Attack-Kurve „Analog“ gegen „S-Kurve“ (`attack_curve`) bei einem langsamen Streicher-Pad: welche klingt natürlicher? d) `vel_amp` 0 bis 100 %: lässt sich ein Orgel-/Pad-Ton ohne Anschlagsdynamik einstellen? e) `side_mono_hz`: aus gegen 150 Hz bei einem breiten Pad, klingt Aus gut oder dünn/schwammig? f) Die neuen Modulationsziele (Sync, Filter 2, Warp/PM getrennt, Amp, Pan, Echo-Zeit, Space-Mix) und Aftertouch: sauber, ohne Knacken, auch beim Umhängen eines Slots im laufenden Ton? g) Ohne Vorab-Softclip: laute Akkorde bei Master −12 dB klingen sauberer, oder fehlt die Verdichtung (Pegel der Presets wurde nicht neu kalibriert)? Ergebnis:

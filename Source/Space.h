@@ -22,14 +22,14 @@ public:
     void reset() noexcept
     {
         for (auto& b : buf) std::fill (b.begin(), b.end(), 0.0f);
-        wpos = 0; lfoPh = 0.0; count = 0; hzCur = hzTarget;
+        wpos = 0; lfoPh = 0.0; count = 0; hzCur = hzTarget; cmCur = 0.0f; dispCur = 0.0f;
         xl.reset(); xr.reset(); xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr);
         for (auto& z : apL) z = 0.0; for (auto& z : apR) z = 0.0;
     }
     bool isActive (int mode, float disp) const noexcept { return mode != 0 || disp > 1.0e-3f; }
 
     // l/r: in place; r may be nullptr (mono host: only the left chain runs). mode: 0 off, 1 I, 2 II, 3 I+II.
-    void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz) noexcept
+    void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz, const float* mixMod = nullptr) noexcept
     {
         hzTarget = xoverHz;
         if (! isActive (mode, disp)) { wasActive = false; return; }
@@ -37,18 +37,19 @@ public:
         const double rate1 = mode == 1 ? 0.513 : (mode == 2 ? 0.863 : 9.75);               // Hz
         const double depthMs = mode == 3 ? 0.5 : 1.75, centreMs = 3.5;
         const double dInc = rate1 / sr;
-        const float cm = std::min (1.0f, std::max (0.0f, mix));
+        const float xoCoef = (float) (1.0 - std::exp (-16.0 / (0.0065 * sr))), mixCoef = (float) (1.0 - std::exp (-16.0 / (0.01 * sr)));   // per 16-sample grid step; 0.05 at 48 kHz as before, now sample-rate independent (Neon review)
         const double a[6] { fc (250.0), fc (600.0), fc (1400.0), fc (3200.0), fc (6500.0), fc (11000.0) };
         const double b[6] { fc (330.0), fc (800.0), fc (1900.0), fc (4300.0), fc (8200.0), fc (13000.0) };
         for (int i = 0; i < n; ++i)
         {
-            if (count == 0) { hzCur += (hzTarget - hzCur) * 0.05f; xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr); }
+            if (count == 0) { hzCur += (hzTarget - hzCur) * xoCoef; xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr); const float tm = std::min (1.0f, std::max (0.0f, mix + (mixMod != nullptr ? mixMod[i] : 0.0f))); cmCur += (tm - cmCur) * mixCoef; dispCur += (disp - dispCur) * mixCoef; }
             count = (count + 1) & 15;
             float lo, hiL, hiR = 0.0f, loR = 0.0f;
             xl.process (l[i], lo, hiL);
             if (r != nullptr) xr.process (r[i], loR, hiR);
             float hl = hiL, hr = hiR;
-            if (disp > 1.0e-3f)                                                          // dispersion: allpass chain, wet = disp
+            const float cm = cmCur, dsp = dispCur;
+            if (dsp > 1.0e-3f)                                                          // dispersion: allpass chain, wet = disp
             {
                 double xl2 = hiL, xr2 = hiR;
                 for (int k = 0; k < 6; ++k)
@@ -56,7 +57,7 @@ public:
                     { const double y = a[k] * xl2 + apL[k]; apL[k] = xl2 - a[k] * y; xl2 = y; }
                     if (r != nullptr) { const double y = b[k] * xr2 + apR[k]; apR[k] = xr2 - b[k] * y; xr2 = y; }
                 }
-                hl = hiL + disp * ((float) xl2 - hiL); hr = r != nullptr ? hiR + disp * ((float) xr2 - hiR) : 0.0f;
+                hl = hiL + dsp * ((float) xl2 - hiL); hr = r != nullptr ? hiR + dsp * ((float) xr2 - hiR) : 0.0f;
             }
             if (mode != 0)
             {
@@ -88,7 +89,7 @@ private:
     std::vector<float> buf[2];
     size_t size = 0, wpos = 0;
     double sr = 44100.0, lfoPh = 0.0, apL[6] {}, apR[6] {};
-    float hzCur = 150.0f, hzTarget = 150.0f; int count = 0; bool wasActive = false;
+    float hzCur = 150.0f, hzTarget = 150.0f, cmCur = 0.0f, dispCur = 0.0f; int count = 0; bool wasActive = false;
     Lr4 xl, xr;
 };
 }

@@ -70,9 +70,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_dest", 1 }, "LFO Destination", StringArray { "Aus", "Cutoff", "Pitch", "Welle" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_shape", 1 }, "LFO Shape", StringArray { "Sinus", "Dreieck", "Rechteck", String::fromUTF8 ("S\xc3\xa4ge") }, 0));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_rate", 1 }, "LFO Rate",
-                NormalisableRange<float> (0.05f, 20.0f, 0.001f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
+                NormalisableRange<float> (0.01f, 20.0f, 0.001f, 0.4f), 2.0f, AudioParameterFloatAttributes().withLabel ("Hz")));   // roadmap 1d: down to 0.01 Hz (was 0.05)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo_sync", 1 }, "LFO Sync",
-                StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte" }, 0));
+                StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 0));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo_depth", 1 }, "LFO Depth", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
 
     // Added later (only appended): stereo unison width, pitch envelope (808 drop), tone low-pass in front of the distortion
@@ -108,7 +108,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterInt> (ParameterID { "gen_offset", 1 }, "Melody Start Digit", 0, 9999, 0));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "gen_auto", 1 }, "Buildup Automatic", false));
         // Sound-Plan Paket 1 (appended; IDs never renamed). All new switches/knobs are listening decisions, see docs/Hoer-Checkliste.md.
-        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "xover_hz", 1 }, "Mono Below (LR4)", NormalisableRange<float> (60.0f, 300.0f, 1.0f, 0.6f), 150.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "xover_hz", 1 }, "Distortion Crossover (LR4)", NormalisableRange<float> (60.0f, 300.0f, 1.0f, 0.6f), 150.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "xover_dry", 1 }, "Bass Band Dry (past distortion)", false));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "sub_phase", 1 }, "Sub Phase", NormalisableRange<float> (0.0f, 360.0f, 1.0f), 0.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "fund_remove", 1 }, "Remove Fundamental", false));
@@ -162,8 +162,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo2_shape", 1 }, "LFO 2 Shape", StringArray { "Smooth Random", "Sample & Hold" }, 0));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_grit", 1 }, "Macro Grit", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_motion", 1 }, "Macro Motion", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
-            const StringArray srcNames { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion" };
-            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate" };
+            const StringArray srcNames { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch" };
+            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix" };
             for (int k = 1; k <= wts::kNumModSlots; ++k)
             {
                 const String n (k);
@@ -178,6 +178,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "wt_table", 1 }, "Wavetable", names, 0));
         }
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bend_range", 1 }, "Pitch Bend Range", StringArray { "+-2 st", "+-7 st", "+-12 st" }, 0));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "attack_curve", 1 }, "Envelope Attack Curve", StringArray { "Analog", "S-Curve" }, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "vel_amp", 1 }, "Velocity > Amp", NormalisableRange<float> (0.0f, 1.0f, 0.01f), 1.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo2_voice", 1 }, "LFO 2 Per Voice", false));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "side_mono_hz", 1 }, "Side Mono Below (Hz, 0 = off)", NormalisableRange<float> (0.0f, 400.0f, 1.0f), 150.0f));   // roadmap 1c: decoupled from xover_hz   // roadmap step 1a, appended
     }
     return layout;
 }
@@ -212,7 +217,7 @@ WTSynthProcessor::WTSynthProcessor()
     pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck");
-    pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table");
+    pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table"); pBendRange = apvts.getRawParameterValue ("bend_range"); pSideMono = apvts.getRawParameterValue ("side_mono_hz"); pAttackCurve = apvts.getRawParameterValue ("attack_curve"); pVelAmp = apvts.getRawParameterValue ("vel_amp"); pLfo2Voice = apvts.getRawParameterValue ("lfo2_voice");
     pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
     pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
     pClick = apvts.getRawParameterValue ("click_level"); pClickMs = apvts.getRawParameterValue ("click_ms"); pClickCol = apvts.getRawParameterValue ("click_color");
@@ -264,7 +269,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.accentAmt = pAccent->load();
     p.xoverHz = pXoverHz->load(); p.subPhase = pSubPhase->load() / 360.0f; p.fundRemove = pFundRem->load() > 0.5f;
     p.warpAmt = pWarp->load(); p.pmDepth = pPmDepth->load(); p.pmRatio = (int) pPmRatio->load(); p.syncRatio = pSync->load();
-    p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f;
+    p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f; p.bendRange = (int) pBendRange->load(); p.sideMonoHz = pSideMono->load(); p.attackCurve = (int) pAttackCurve->load(); p.velAmp = pVelAmp->load(); p.lfo2Voice = pLfo2Voice->load() > 0.5f;
     p.uniShape = pUniShape->load(); p.uniRandPhase = pUniRand->load() > 0.5f; p.uniWtSpread = pUniWt->load(); p.driftCents = pDrift->load(); p.varAmt = pVar->load();
     p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
     p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
@@ -333,7 +338,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     gateBuf.assign (subBuf.size(), 0.0f); duckBuf.assign (subBuf.size(), 1.0f); lowL.assign (subBuf.size(), 0.0f); lowR.assign (subBuf.size(), 0.0f);
-    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f);
+    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f);
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
     xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
     seqMidi.ensureSize (8192);          // no allocation in processBlock
@@ -391,7 +396,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false };
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data() };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     {   // effects on the (mono) engine signal, then copied to the other channels
@@ -417,7 +422,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 if (ch1 != nullptr) { xoR.process (ch1[i], lo, hi); ch1[i] = hi; lowR[(size_t) i] = lo; }
             }
         }
-        const float* dMod = haveSub ? modDriveBuf.data() : nullptr, *mMod = haveSub ? modMixBuf.data() : nullptr, *fMod = haveSub ? modFbBuf.data() : nullptr;
+        const float* dMod = haveSub ? modDriveBuf.data() : nullptr, *mMod = haveSub ? modMixBuf.data() : nullptr, *fMod = haveSub ? modFbBuf.data() : nullptr, *tMod = haveSub ? modTimeBuf.data() : nullptr, *sMod = haveSub ? modSpaceBuf.data() : nullptr;
         distortion.process (ch0, n, drv, dm, 0, dMod);
         if (ch1 != nullptr) distortionR.process (ch1, n, drv, dm, 0, dMod);
         if (dry)
@@ -443,20 +448,10 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             duckP = duckBuf.data();
         }
         else duckCur = 1.0f;
-        echo.process (ch0, n, duckP, mMod, fMod);
-        for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
-        if (ch1 != nullptr)
-        {
-            echoR.setParams (ep); echoR.process (ch1, n, duckP, mMod, fMod);
-            for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
-        }
-        {   // space stage (chorus / disperser above the crossover), then the soft ceiling again (the allpass chain can overshoot)
-            space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load());
-            if (space.isActive ((int) pChorusMode->load(), pDisp->load()))
-            {
-                for (int i = 0; i < n; ++i) ch0[i] = wts::SynthEngine::softClip (ch0[i]);
-                if (ch1 != nullptr) for (int i = 0; i < n; ++i) ch1[i] = wts::SynthEngine::softClip (ch1[i]);
-            }
+        echo.process (ch0, n, duckP, mMod, fMod, tMod);
+        if (ch1 != nullptr) { echoR.setParams (ep); echoR.process (ch1, n, duckP, mMod, fMod, tMod); }
+        {   // space stage (chorus / disperser above the crossover). No soft clip in front of the master gain any more (roadmap 1e): one safety limiter behind it.
+            space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load(), sMod);
             if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
         }
     }
@@ -468,6 +463,12 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             float* d = buffer.getWritePointer (ch);
             for (int i = 0; i < n; ++i) d[i] = kLimiterCeil * wts::SynthEngine::softClip (d[i] * (1.0f / kLimiterCeil));
+        }
+    else    // limiter off: no shaping, only a guard so that NaN/inf never reach the host
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            float* d = buffer.getWritePointer (ch);
+            for (int i = 0; i < n; ++i) if (! std::isfinite (d[i])) d[i] = 0.0f;
         }
 }
 
@@ -532,7 +533,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("echo_mix", p.echoMix); set ("echo_sync", (float) p.echoSync); set ("echo_fb", p.echoFb); set ("echo_lp", p.echoLp); set ("echo_hp", p.echoHp);
     // Paket 1 character params: back to neutral, then the per-preset values (listening decisions, all unheard)
     set ("xover_hz", 150.0f); set ("xover_dry", 0.0f); set ("sub_phase", 0.0f); set ("fund_remove", 0.0f); set ("dist_aa", 0.0f);
-    set ("wt_table", 0.0f);
+    set ("wt_table", 0.0f); set ("bend_range", 0.0f); set ("side_mono_hz", 150.0f); set ("attack_curve", 0.0f); set ("vel_amp", 1.0f); set ("lfo2_voice", 0.0f);
     set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
     set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
     set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);

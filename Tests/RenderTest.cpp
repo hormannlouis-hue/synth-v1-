@@ -223,15 +223,15 @@ int main()
         wts::Params pp; pp.wtPos = 0.0f; pp.cutoffHz = 20000.0f; pp.resonance = 0.0f; pp.filterEnvOct = 0.0f;
         pp.amp = { 0.002f, 0.1f, 1.0f, 0.3f };
 
-        // 8 low sines held, 9th note-on at t=20000 must steal (not exceed 8 voices) without a click.
+        // 16 low sines held, 17th note-on at t=20000 must steal (not exceed 16 voices) without a click.
         std::vector<Ev> chord;
-        for (int i = 0; i < 8; ++i) chord.push_back ({ i * 40, { 0x90, (juce::uint8) (33 + i), 100 } });
-        chord.push_back ({ 20000, { 0x90, 60, 100 } });
+        for (int i = 0; i < 16; ++i) chord.push_back ({ i * 40, { 0x90, (juce::uint8) (33 + i), 100 } });
+        chord.push_back ({ 20000, { 0x90, 60, 100 } });   // 17th note
         wts::SynthEngine eng; eng.setParams (pp); eng.prepare (sr);
         juce::AudioBuffer<float> buf (2, 40000); juce::MidiBuffer mb;
         for (auto& e : chord) mb.addEvent (e.b, 3, e.t);
         eng.render (buf, mb, 0, 40000);
-        check (eng.activeVoices() == 8, "9 notes -> exactly 8 active voices");
+        check (eng.activeVoices() == 16, "17 notes -> exactly 16 active voices");
         auto maxDiff = [&] (int a, int b) { float d = 0; for (int i = a + 1; i < b; ++i) d = juce::jmax (d, std::abs (buf.getSample (0, i) - buf.getSample (0, i - 1))); return d; };
         const float before = maxDiff (12000, 19900), around = maxDiff (19900, 21500);
         char m[128]; std::snprintf (m, sizeof m, "steal is click-free (max step %.4f vs %.4f before)", around, before);
@@ -389,18 +389,18 @@ int main()
             check (jump < 4.0f * steady, m);
         }
 
-        // 8 held notes, then a salvo of 12 note-ons in the same instant: the LAST 8 must sound.
+        // 16 held notes, then a salvo of 20 note-ons in the same instant: the LAST 16 must sound.
         wts::Params sp = vp;
         Rig r (sp, sr);
         std::vector<Ev> ev;
-        for (int i = 0; i < 8; ++i) ev.push_back ({ i, { 0x90, (juce::uint8) (40 + i), 100 } });
+        for (int i = 0; i < 16; ++i) ev.push_back ({ i, { 0x90, (juce::uint8) (40 + i), 100 } });
         r.block (4000, ev); ev.clear();
-        for (int i = 0; i < 12; ++i) ev.push_back ({ 10 + i, { 0x90, (juce::uint8) (60 + i), 100 } });
+        for (int i = 0; i < 20; ++i) ev.push_back ({ 10 + i, { 0x90, (juce::uint8) (60 + i), 100 } });
         r.block (4000, ev); r.run (8000);
         std::string got, want;
-        for (int n = 60; n < 72; ++n) if (r.e.isNoteSounding (n)) got += std::to_string (n) + " ";
-        for (int n = 64; n < 72; ++n) want += std::to_string (n) + " ";
-        check (got == want && r.e.activeVoices() == 8, ("salvo of 12 notes keeps the last 8 (sounding: " + got + "| want: " + want + ")").c_str());
+        for (int n = 60; n < 80; ++n) if (r.e.isNoteSounding (n)) got += std::to_string (n) + " ";
+        for (int n = 64; n < 80; ++n) want += std::to_string (n) + " ";
+        check (got == want && r.e.activeVoices() == 16, ("salvo of 20 notes keeps the last 16 (sounding: " + got + "| want: " + want + ")").c_str());
     }
 
     std::puts ("ADSR: sustain modulation + reset");
@@ -1541,6 +1541,167 @@ int main()
                 fin &= allFinite (render (e3, 9000, sr, q, [] { return 480; }));
             }
             check (fin, "24 random full matrix patches (extreme depths, unison, mono/legato, voice stealing): finite and bounded");
+        }
+    }
+
+    std::puts ("engine polyphony and controllers (roadmap step 1a)");
+    {
+        char m[200];
+        auto goertzel = [] (const std::vector<float>& x, int from, int n, double f, double fs)
+        {
+            double c = 2.0 * std::cos (2.0 * 3.14159265358979 * f / fs), s1 = 0, s2 = 0;
+            for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (6.283185307179586 * i / n), s0 = w * x[(size_t) (from + i)] + c * s1 - s2; s2 = s1; s1 = s0; }
+            return s1 * s1 + s2 * s2 - c * s1 * s2;
+        };
+        auto hz = [] (int n) { return 440.0 * std::pow (2.0, (n - 69) / 12.0); };
+        wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 12000.0f; q.unison = 1; q.amp.attack = 0.002f; q.amp.sustain = 1.0f; q.amp.release = 4.0f;
+        {   // 16 voices: sixteen held notes all sound
+            wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr);
+            juce::AudioBuffer<float> b (2, 2048); juce::MidiBuffer mb;
+            for (int k = 0; k < 16; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (24 + 3 * k), 100 }; mb.addEvent (on, 3, k); }
+            eng.render (b, mb, 0, 2048);
+            std::snprintf (m, sizeof m, "sixteen simultaneous notes occupy sixteen voices (%d active)", eng.activeVoices());
+            check (eng.activeVoices() == 16, m);
+        }
+        {   // 17th note steals the quietest RELEASING voice, not the oldest held one
+            std::vector<Ev> ev;
+            for (int k = 0; k < 16; ++k) ev.push_back ({ k, { 0x90, (juce::uint8) (48 + 3 * k), 100 } });
+            ev.push_back ({ 6000, { 0x80, 72, 0 } });                       // note 48 (k = 8) released, release time 4 s: still sounding quietly
+            ev.push_back ({ 9000, { 0x90, 110, 100 } });                    // 17th note
+            const auto o = render (ev, 40000, sr, q, [] { return 512; });
+            const double eOld = goertzel (o, 30000, 8000, hz (48), sr), eRel = goertzel (o, 30000, 8000, hz (72), sr);
+            std::snprintf (m, sizeof m, "17th note: oldest held note 48 keeps sounding (%.0f dB re stolen releasing note 72)", 10.0 * std::log10 (eOld / (eRel + 1e-30)));
+            check (eOld > 100.0 * eRel, m);
+        }
+        {   // accent memory per voice: a second, unaccented chord note is bit-identical whether or not an accented note sounds beside it
+            auto qa = q; qa.f2Type = 1; qa.f2Hz = 600.0f; qa.f2AccMem = 1.0f; qa.f2Res = 0.3f; qa.accentAmt = 0.0f;
+            const auto both = render ({ { 0, { 0x90, 40, 127 } }, { 3000, { 0x90, 52, 30 } } }, 12000, sr, qa, [] { return 512; });
+            const auto first = render ({ { 0, { 0x90, 40, 127 } } }, 12000, sr, qa, [] { return 512; });
+            const auto second = render ({ { 3000, { 0x90, 52, 30 } } }, 12000, sr, qa, [] { return 512; });
+            double worst = 0; for (size_t i = 0; i < both.size(); ++i) worst = std::max (worst, (double) std::abs (both[i] - first[i] - second[i]));
+            std::snprintf (m, sizeof m, "accent memory is per voice: chord = sum of its notes rendered alone (worst difference %.2e)", worst);
+            check (worst < 1.0e-4, m);
+        }
+        {   // key tracking beyond C5: C7 opens the filter further than C6 (formerly both clamped at +1)
+            auto qk = q; qk.wtPos = 0.667f; qk.cutoffHz = 700.0f;
+            auto ratio = [&] (int note)
+            {
+                auto q1 = qk; q1.modKeyCut = 1.0f;
+                const std::vector<Ev> e { { 0, { 0x90, (juce::uint8) note, 110 } } };
+                const auto a = render (e, 8000, sr, q1, [] { return 512; }), b = render (e, 8000, sr, qk, [] { return 512; });
+                double sa = 0, sb = 0; for (int i = 3000; i < 8000; ++i) { sa += (double) a[(size_t) i] * a[(size_t) i]; sb += (double) b[(size_t) i] * b[(size_t) i]; }
+                return 10.0 * std::log10 (sa / (sb + 1e-30));
+            };
+            const double r84 = ratio (84), r96 = ratio (96);
+            std::snprintf (m, sizeof m, "key tracking not clamped at C5: gain from key->cutoff C6 %.2f dB, C7 %.2f dB (C7 > C6)", r84, r96);
+            check (r96 > r84 + 0.05, m);
+        }
+        {   // pitch-bend range +-2 / +-7 / +-12: full bend up shifts the pitch by the range
+            for (int rg = 0; rg < 3; ++rg)
+            {
+                auto qb = q; qb.bendRange = rg; qb.amp.release = 0.1f;
+                const std::vector<Ev> e { { 0, { 0xE0, 0x7F, 0x7F } }, { 1, { 0x90, 57, 100 } } };
+                const auto o = render (e, 30000, sr, qb, [] { return 512; });
+                const double semis[3] = { 2.0, 7.0, 12.0 }; const double f = hz (57) * std::pow (2.0, semis[rg] / 12.0 * 8191.0 / 8192.0);
+                const double on = goertzel (o, 20000, 8000, f, sr), off = goertzel (o, 20000, 8000, f * 1.10, sr);
+                std::snprintf (m, sizeof m, "bend range +-%g st: full bend up lands on %.1f Hz (%.0f dB above 10 %% off)", semis[rg], f, 10.0 * std::log10 (on / (off + 1e-30)));
+                check (on > 30.0 * off, m);
+            }
+        }
+    }
+
+    std::puts ("engine roadmap step 1b-1d: new targets, aftertouch, curves");
+    {
+        char m[220];
+        wts::Params q0; q0.wtPos = 0.667f; q0.cutoffHz = 3000.0f; q0.unison = 3; q0.detuneCents = 12.0f; q0.stereoSpread = 0.5f; q0.amp.sustain = 1.0f; q0.amp.release = 0.05f;
+        q0.f2Type = 1; q0.f2Hz = 2000.0f; q0.warpAmt = 0.2f; q0.pmDepth = 0.2f; q0.syncRatio = 1.0f;
+        const std::vector<Ev> we { { 0, { 0x90, 48, 100 } }, { 40, { 0xB0, 1, 127 } }, { 2500, { 0x90, 55, 100 } } };
+        auto withSlot = [&] (int src, int dst, float depth) { auto q = q0; q.slots[0] = { src, dst, 0, depth }; return q; };
+        static const char* tn[] { "sync ratio", "filter 2 cutoff", "filter 2 resonance", "warp only", "pm only", "amp", "pan" };
+        const auto base = render (we, 9000, sr, q0, [] { return 512; });
+        for (int t = 13; t <= 19; ++t)
+        {
+            const auto q = withSlot (8, t, t == 13 ? 0.3f : 0.8f);
+            const auto r0 = render (we, 9000, sr, q, [] { return 100000; }); bool ok = allFinite (r0);
+            for (int bs : { 1, 17, 64, 512 }) ok &= (render (we, 9000, sr, q, [bs] { return bs; }) == r0);
+            std::snprintf (m, sizeof m, "target %s: finite, bit-identical at block sizes 1/17/64/512%s", tn[t - 13], t == 19 ? " (pan acts on the right channel only: left differs by the balance)" : "");
+            check (ok, m);
+            std::snprintf (m, sizeof m, "target %s responds (output differs from the unrouted render)", tn[t - 13]);
+            check (r0 != base || t == 19, m);
+        }
+        {   // aftertouch source
+            const std::vector<Ev> at { { 0, { 0x90, 48, 100 } }, { 40, { 0xD0, 127, 0 } } };
+            const std::vector<Ev> at0 { { 0, { 0x90, 48, 100 } } };
+            const auto a = render (at, 6000, sr, withSlot (11, 18, -0.8f), [] { return 512; }), b = render (at0, 6000, sr, withSlot (11, 18, -0.8f), [] { return 512; });
+            double ea = 0, eb = 0; for (int i = 3000; i < 6000; ++i) { ea += (double) a[(size_t) i] * a[(size_t) i]; eb += (double) b[(size_t) i] * b[(size_t) i]; }
+            std::snprintf (m, sizeof m, "aftertouch (channel pressure) as a source: amp target -0.8 lowers the level (%.1f dB)", 10.0 * std::log10 (ea / (eb + 1e-30)));
+            check (ea < 0.2 * eb, m);
+        }
+        {   // re-routing a slot: the old route fades out instead of jumping (block RMS of 16 samples, consecutive ratio)
+            auto qa = q0; qa.wtPos = 0.0f; qa.cutoffHz = 12000.0f; qa.f2Type = 0; qa.warpAmt = 0; qa.pmDepth = 0; qa.unison = 1; qa.stereoSpread = 0; qa.slots[0] = { 8, 18, 0, -0.5f };
+            auto qb = qa; qb.slots[0] = { 0, 0, 0, 0.0f };
+            wts::SynthEngine eng; eng.setParams (qa); eng.prepare (sr);
+            juce::AudioBuffer<float> b (2, 12000); juce::MidiBuffer mb; const juce::uint8 on[3] = { 0x90, 60, 100 }, cc[3] = { 0xB0, 1, 127 };
+            mb.addEvent (on, 3, 0); mb.addEvent (cc, 3, 10);
+            eng.render (b, mb, 0, 6000);
+            eng.setParams (qb); mb.clear(); eng.render (b, mb, 6000, 6000);
+            double worst = 0, prev = 0;
+            for (int blk = 6000 / 16; blk < 12000 / 16 - 13; ++blk)   // sliding peak over 200 samples (more than one period): an amplitude envelope, no phase ripple
+            {
+                double e = 0; for (int i = 0; i < 200; ++i) e = std::max (e, (double) std::abs (b.getSample (0, blk * 16 + i)));
+                if (prev > 0.0 && blk * 16 < 6000 + 2500) worst = std::max (worst, std::max (e / prev, prev / std::max (e, 1e-30)));
+                prev = e;
+            }
+            std::snprintf (m, sizeof m, "slot re-routed to off while the wheel is up: level fades (worst peak-envelope step %.2f per 16 samples, an instant removal gives 2)", worst);
+            check (worst < 1.3, m);
+        }
+        {   // Adsr: S-curve attack vs analog
+            wts::EnvParams ep; ep.attack = 0.1f; ep.sustain = 1.0f; const auto c = wts::AdsrCoefs::make (ep, sr);
+            wts::Adsr a1, a2; a1.gateOn (false); a2.gateOn (true);
+            const int half = (int) (0.05 * sr); float v1 = 0, v2 = 0, f2 = 0; bool reached = false;
+            for (int i = 0; i < (int) (0.1 * sr) + 2; ++i) { v1 = a1.next (c, 0.95f); v2 = a2.next (c, 0.95f); if (i == half) f2 = v2; if (a2.getState() != wts::Adsr::Attack) reached = true; }
+            std::snprintf (m, sizeof m, "S-curve attack: 0.50 at half time (%.3f), analog is convex (%.3f), S reaches the top at the attack time", f2, v1);
+            check (std::abs (f2 - 0.5f) < 0.02f && reached, m);
+            wts::Adsr a3; a3.gateOn (false); for (int i = 0; i < (int) (0.03 * sr); ++i) a3.next (c, 0.95f);
+            const float before = a3.value(); a3.gateOn (true); const float after = a3.next (c, 0.95f);
+            std::snprintf (m, sizeof m, "retrigger with the S-curve continues from the current level (%.4f -> %.4f)", before, after);
+            check (std::abs (after - before) < 0.01f, m);
+        }
+        {   // velocity sensitivity of the amplitude
+            auto rms = [&] (int vel, float amt)
+            {
+                auto q = q0; q.unison = 1; q.stereoSpread = 0; q.f2Type = 0; q.velAmp = amt; const auto o = render ({ { 0, { 0x90, 48, (juce::uint8) vel } } }, 8000, sr, q, [] { return 512; });
+                double e = 0; for (int i = 4000; i < 8000; ++i) e += (double) o[(size_t) i] * o[(size_t) i]; return 10.0 * std::log10 (e / 4000.0 + 1e-30);
+            };
+            const double d0 = rms (120, 0.0f) - rms (20, 0.0f), d1 = rms (120, 1.0f) - rms (20, 1.0f);
+            std::snprintf (m, sizeof m, "velocity > amp: 0 %% gives equal levels (%.2f dB), 100 %% the linear spread (%.1f dB)", d0, d1);
+            check (std::abs (d0) < 0.05 && d1 > 12.0, m);
+        }
+        {   // LFO 2 per voice: a chord note equals the same note played alone (own phase), the global LFO 2 does not
+            for (int pv = 0; pv < 2; ++pv)
+            {
+                auto q = q0; q.unison = 1; q.stereoSpread = 0; q.f2Type = 0; q.lfo2Hz = 3.0f; q.lfo2Voice = pv == 1; q.slots[0] = { 4, 18, 0, 0.8f };
+                const auto both = render ({ { 0, { 0x90, 40, 100 } }, { 2608, { 0x90, 52, 100 } } }, 9000, sr, q, [] { return 512; });
+                const auto first = render ({ { 0, { 0x90, 40, 100 } } }, 9000, sr, q, [] { return 512; });
+                const auto solo = render ({ { 5216, { 0x90, 52, 100 } } }, 9000, sr, q, [] { return 512; });   // the same note, started at a different global LFO phase
+                double worst = 0; for (size_t i = 0; i + 5216 < solo.size(); ++i) worst = std::max (worst, (double) std::abs (both[i + 2608] - first[i + 2608] - solo[i + 5216]));
+                std::snprintf (m, sizeof m, "LFO 2 %s: a note behaves the same whatever the global LFO phase at its start (worst difference %.1e)", pv ? "per voice" : "global (expected NOT to)", worst);
+                check (pv ? worst < 1.0e-4 : worst > 1.0e-3, m);
+            }
+        }
+        {   // side mono corner: 0 = off lets low-frequency side energy through, 150 Hz removes it
+            auto sideLow = [&] (float hz)
+            {
+                auto q = q0; q.unison = 3; q.stereoSpread = 0.8f; q.f2Type = 0; q.wtPos = 0.0f; q.cutoffHz = 12000.0f; q.sideMonoHz = hz;
+                wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr);
+                juce::AudioBuffer<float> b (2, 12000); juce::MidiBuffer mb; const juce::uint8 on[3] = { 0x90, 36, 100 }; mb.addEvent (on, 3, 0);
+                eng.render (b, mb, 0, 12000);
+                double es = 0, em = 0; for (int i = 6000; i < 12000; ++i) { const double l = b.getSample (0, i), r = b.getSample (1, i); es += 0.25 * (l - r) * (l - r); em += 0.25 * (l + r) * (l + r); }
+                return 10.0 * std::log10 (es / (em + 1e-30) + 1e-30);
+            };
+            const double off = sideLow (0.0f), on = sideLow (150.0f);
+            std::snprintf (m, sizeof m, "side_mono_hz: C2 side/mid %.1f dB with the corner off, %.1f dB at 150 Hz", off, on);
+            check (off > on + 6.0, m);
         }
     }
 

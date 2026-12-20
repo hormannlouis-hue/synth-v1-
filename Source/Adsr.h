@@ -8,7 +8,7 @@ struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release 
 
 struct AdsrCoefs
 {
-    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f;
+    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f, attackStep = 0.0f;   // attackStep: linear progress per sample of the S-curve attack
 
     static AdsrCoefs make (const EnvParams& p, double sr) noexcept
     {
@@ -17,6 +17,7 @@ struct AdsrCoefs
         };
         AdsrCoefs c;
         c.attack  = tc (p.attack, 1.466);    // analog-style curve aiming at 1.3, reaches 1.0 after `attack` s
+        c.attackStep = (float) (1.0 / (std::max (p.attack, 0.0005f) * sr));
         c.decay   = tc (p.decay,  6.9078);   // -60 dB in `decay` s
         c.release = tc (p.release, 6.9078);  // -60 dB in `release` s
         c.sustain = std::min (std::max (p.sustain, 0.0f), 1.0f);
@@ -34,7 +35,12 @@ public:
     enum State { Idle, Attack, Decay, Sustain, Release };
 
     void reset() noexcept { state = Idle; value_ = 0.0f; fast = false; }
-    void gateOn() noexcept  { state = Attack; }
+    // sCurve: attack follows smoothstep(x) with x rising linearly (slow-fast-slow swell for strings/pads); starts from the current level (inverse smoothstep), so a retrigger does not click
+    void gateOn (bool sCurve = false) noexcept
+    {
+        state = Attack; sMode = sCurve;
+        if (sCurve) { const float v = std::min (1.0f, std::max (0.0f, value_)); x_ = 0.5f - std::sin (std::asin (1.0f - 2.0f * v) / 3.0f); }
+    }
     void gateOff() noexcept { if (state != Idle) state = Release; }
     // Steal: overrides release speed (~3 ms to -60 dB) so a voice can be reused without a click.
     void fastRelease() noexcept { if (state != Idle) { state = Release; fast = true; } }
@@ -50,6 +56,7 @@ public:
         {
             case Idle: break;
             case Attack:
+                if (sMode) { x_ += c.attackStep; if (x_ >= 1.0f) { value_ = 1.0f; state = Decay; } else value_ = x_ * x_ * (3.0f - 2.0f * x_); break; }
                 value_ = 1.3f + (value_ - 1.3f) * c.attack;
                 if (value_ >= 1.0f) { value_ = 1.0f; state = Decay; }
                 break;
@@ -73,6 +80,7 @@ public:
 private:
     State state = Idle;
     float value_ = 0.0f;
-    bool fast = false;
+    bool fast = false, sMode = false;
+    float x_ = 0.0f;
 };
 }
