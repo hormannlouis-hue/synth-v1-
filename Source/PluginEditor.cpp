@@ -677,6 +677,150 @@ struct SoundPage final : Component
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, locks[4], back;
 };
 
+// ---------------------------------------------------------------- detail pages: all parameters of Sound-Plan packages 1-3 (oscillator, filter/fx, modulation matrix)
+struct DetailTile { const char* id; const char* label; int kind; };    // kind: 0 slider, 1 choice, 2 on/off
+static const DetailTile kTilesOsc[] = {
+    { "wt_table", "Wavetable", 1 },
+    { "osc_warp", "Phasen-Warp", 0 },
+    { "pm_depth", "PM-Tiefe", 0 },
+    { "pm_ratio", "PM-Verh\xc3\xa4" "ltnis", 1 },
+    { "sync_ratio", "Hard Sync", 0 },
+    { "ring_mix", "Ringmod", 0 },
+    { "ring_ratio", "Ring-Verh\xc3\xa4" "ltnis", 1 },
+    { "click_level", "Rausch-Klick", 0 },
+    { "click_ms", "Klick-Zeit", 0 },
+    { "click_color", "Klick-Farbe", 1 },
+    { "uni_shape", "Unisono-Form", 0 },
+    { "uni_rand_phase", "Zufallsphase", 2 },
+    { "uni_wt_spread", "WT-Streuung", 0 },
+    { "drift_cents", "Drift", 0 },
+    { "var_amt", "Varianz", 0 },
+    { "fund_remove", "Fundament entfernen", 2 },
+    { "sub_phase", "Sub-Phase", 0 },
+    { "xover_hz", "Mono unter (Hz)", 0 },
+    { "xover_dry", "Bassband trocken", 2 },
+    { "limiter", "Begrenzer", 2 },
+};
+static const DetailTile kTilesFx[] = {
+    { "f2_type", "Filter 2", 1 },
+    { "f2_cutoff", "F2 Cutoff", 0 },
+    { "f2_res", "F2 Resonanz", 0 },
+    { "f2_drive", "F2 Pre-Drive", 0 },
+    { "f2_env", "F2 H\xc3\xbc" "llkurve", 0 },
+    { "f2_key", "F2 Tastatur", 0 },
+    { "f2_accmem", "Akzent-Speicher", 0 },
+    { "dist_aa", "Verzerrung: Gl\xc3\xa4" "ttung", 1 },
+    { "dist_bias", "Asymmetrie", 0 },
+    { "dist_fb", "R\xc3\xbc" "ckkopplung", 0 },
+    { "dist_comp", "Auto-Gain", 0 },
+    { "echo_duck", "Echo-Ducking (dB)", 0 },
+    { "chorus_mode", "Chorus", 1 },
+    { "chorus_mix", "Chorus-Mix", 0 },
+    { "disp_amt", "Disperser", 0 },
+};
+static const DetailTile kTilesMod[] = {
+    { "mod_vel_cut", "Velocity > Cutoff", 0 },
+    { "mod_key_cut", "Taste > Cutoff", 0 },
+    { "mod_env_pitch", "Mod-Env > Pitch", 0 },
+    { "mod_lfo1_cut", "LFO 1 > Cutoff", 0 },
+    { "menv_a", "Mod-Env Attack", 0 },
+    { "menv_d", "Mod-Env Decay", 0 },
+    { "lfo1_retrig", "LFO 1 Retrigger", 2 },
+    { "lfo2_rate", "LFO 2 Rate", 0 },
+    { "lfo2_shape", "LFO 2 Form", 1 },
+    { "macro_grit", "Makro Grit", 0 },
+    { "macro_motion", "Makro Motion", 0 },
+};
+
+struct DetailPage final : Component
+{
+    DetailPage (WTSynthProcessor& p, const Assets& as, std::function<void (int)> go) : proc (p), assets (as), goPage (std::move (go))
+    {
+        auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
+        auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
+        for (int t = 0; t < 3; ++t)
+        {
+            const DetailTile* tl = t == 0 ? kTilesOsc : t == 1 ? kTilesFx : kTilesMod;
+            const int n = t == 0 ? (int) std::size (kTilesOsc) : t == 1 ? (int) std::size (kTilesFx) : (int) std::size (kTilesMod);
+            for (int i = 0; i < n; ++i)
+            {
+                Rectangle<int> r;
+                int w = 150;
+                if (t < 2) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
+                else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
+                Item it { tl[i], t, r, w, nullptr };
+                const int y = r.getY() + 20;
+                if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
+                else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t < 2 ? w + 30 : 130, 30 }); it.w_ = c; }
+                else { auto* c = new BudToggle (prm (tl[i].id), assets); put (c, { r.getX(), y - 4, 34, 34 }); it.w_ = c; }
+                owned.add (it.w_); items.push_back (it);
+            }
+        }
+        for (int k = 0; k < wts::kNumModSlots; ++k)
+        {
+            const String n (k + 1); const int y = 112 + k * 40;
+            const Colour ink = y < 262 ? kPaper : kInk;
+            auto choice = [&] (const String& id, int x, int w) { auto* c = new ProfileButton (prm (id.toRawUTF8()), assets); c->ink = ink; put (c, { x, y, w, 32 }); owned.add (c); slotW.push_back (c); };
+            choice ("m" + n + "_src", 36, 130); choice ("m" + n + "_dst", 172, 150); choice ("m" + n + "_via", 328, 130);
+            auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
+            slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
+        }
+        const char* names[3] = { "Oszillator", "Filter / FX", "Modulation" };
+        for (int t = 0; t < 3; ++t)
+        {
+            tabs[t] = std::make_unique<PencilButton> (as, [this, t, names] { return String (t == tab ? "* " : "") + u8 (names[t]); }, [this, t] { goPage (3 + t); }, kPaper);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (330 + t * 160, 10, 150, 38);
+        }
+        back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
+        addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
+        setInterceptsMouseClicks (false, true);
+    }
+    void setTab (int t)
+    {
+        tab = t;
+        for (auto& it : items) it.w_->setVisible (it.page == t);
+        for (auto* w : slotW) w->setVisible (t == 2);
+        repaint();
+    }
+    void paint (Graphics& g) override
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
+        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
+        text (u8 ("Klang-Details"), { 36, 4, 290, 50 }, 40.0f, kPaper);
+        for (auto& it : items)
+        {
+            if (it.page != tab) continue;
+            const Colour c = it.r.getY() < 270 ? kPaper : kInk;
+            text (u8 (it.t.label), { it.r.getX(), it.r.getY(), it.page < 2 ? it.w + 30 : 140, 20 }, 16.0f, c);
+            if (it.t.kind == 0)
+            {
+                auto* pw = static_cast<ParamWidget*> (it.w_);
+                text (pw->param.getCurrentValueAsText().substring (0, 7), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c, Justification::centredLeft);
+            }
+        }
+        if (tab == 2)
+        {
+            text ("Quelle", { 36, 86, 130, 22 }, 16.0f, kPaper); text ("Ziel", { 172, 86, 150, 22 }, 16.0f, kPaper);
+            text ("Via (skaliert)", { 328, 86, 130, 22 }, 16.0f, kPaper); text ("Tiefe", { 464, 86, 110, 22 }, 16.0f, kPaper);
+            for (int k = 0; k < wts::kNumModSlots; ++k)
+            {
+                const int y = 112 + k * 40; const Colour c = y < 262 ? kPaper : kInk;
+                text (String (k + 1), { 14, y, 20, 32 }, 18.0f, c, Justification::centred);
+                text (slotAmt[(size_t) k]->getCurrentValueAsText().substring (0, 6), { 576, y, 54, 32 }, 14.0f, c, Justification::centredRight);
+            }
+            g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
+            g.drawFittedText (u8 ("Tiefe -1 ... +1 (Mitte = aus). Via = zweite Quelle skaliert die Strecke. Globale Ziele (Verzerrung, Echo, LFO-1-Rate) h\xc3\xb6" "ren den zuletzt gespielten Ton."),
+                              { 36, 436, 590, 56 }, Justification::topLeft, 3);
+        }
+        else if (tab == 0)
+            text (u8 ("Alle Regler hier stehen auf Aus/Neutral, bis du sie aufdrehst (Klang dann bitgleich wie ohne). Alles ungeh\xc3\xb6" "rt."), { 36, 540, 840, 20 }, 15.0f, kInk);
+    }
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };
+    WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
+    std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
+    std::unique_ptr<PencilButton> tabs[3], back; int tab = 0;
+};
+
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component
 {
@@ -719,6 +863,8 @@ struct WTSynthEditor::Content final : Component
             addAndMakeVisible (*toMelody); toMelody->setBounds (40, 552, 140, 40);
             toSound = std::make_unique<PencilButton> (assets, [] { return u8 ("Kl\xc3\xa4nge \xe2\x86\x92"); }, [this] { setPage (2); }, kPaper);
             addAndMakeVisible (*toSound); toSound->setBounds (190, 552, 140, 40);
+            toDetail = std::make_unique<PencilButton> (assets, [] { return u8 ("Details \xe2\x86\x92"); }, [this] { setPage (3); }, kPaper);
+            addAndMakeVisible (*toDetail); toDetail->setBounds (340, 552, 140, 40);
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
@@ -756,6 +902,8 @@ struct WTSynthEditor::Content final : Component
         addChildComponent (*melody); melody->setBounds (0, 0, kLogicalW, kLogicalH);
         sound = std::make_unique<SoundPage> (p, assets, [this] { setPage (0); });
         addChildComponent (*sound); sound->setBounds (0, 0, kLogicalW, kLogicalH);
+        detail = std::make_unique<DetailPage> (p, assets, [this] (int pg) { setPage (pg); });
+        addChildComponent (*detail); detail->setBounds (0, 0, kLogicalW, kLogicalH);
         setInterceptsMouseClicks (false, true);
         setPage (p.uiPage.load());
     }
@@ -764,15 +912,16 @@ struct WTSynthEditor::Content final : Component
     {
         page = pg; proc.uiPage.store (pg);
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
+        toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         if (pg == 2) sound->syncCategory();
         if (pg != 0) about->setVisible (false);
         repaint();
     }
     void refresh()
     {
-        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else if (page >= 3) detail->repaint(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
     }
 
     void tick()
@@ -858,7 +1007,7 @@ struct WTSynthEditor::Content final : Component
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<PencilButton> toMelody, toSound; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor

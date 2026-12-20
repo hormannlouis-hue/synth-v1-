@@ -202,6 +202,34 @@ int main()
             }
         }
     }
+    std::puts ("sound and detail pages (editor pages 2..5)");
+    {
+        const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
+        const char* names[4] = { "sound", "detail_osc", "detail_fx", "detail_mod" };
+        bool allOk = true;
+        for (int pg = 2; pg <= 5; ++pg)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+            p.setCurrentProgram (10);
+            p.uiPage.store (pg);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            if (auto* we = dynamic_cast<WTSynthEditor*> (ed.get())) we->updateNow();
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            std::set<juce::uint32> seen;
+            for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) seen.insert (img.getPixelAt (x, y).getARGB() >> 3);
+            allOk &= seen.size() > 200;
+            if (dir != nullptr)
+            {
+                juce::File f (juce::String (dir) + "/" + names[pg - 2] + ".png");
+                f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
+            }
+        }
+        check (allOk, "sound page and the three detail pages render");
+        WTSynthProcessor a; a.uiPage.store (4);
+        juce::MemoryBlock mb; a.getStateInformation (mb);
+        WTSynthProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (b.uiPage.load() == 4, "detail page index survives the state round trip");
+    }
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
