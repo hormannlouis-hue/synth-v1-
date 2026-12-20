@@ -308,7 +308,7 @@ struct AboutPanel final : Component
         g.drawText ("WT Synth  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
         g.setFont (handFont (assets, 19.0f));
         const char* lines[] = {
-            "Eigener Code: Oszillator, Filter, Effekte, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
+            "Eigener Code: Oszillator, Filter, Effekte, Hall, Arpeggiator, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
             "",
             "JUCE 9 (c) Raw Material Software Limited: Framework, JUCE-Lizenz.  juce.com",
             "VST3 SDK (c) 2025 Steinberg Media Technologies GmbH, MIT-Lizenz (in JUCE enthalten).",

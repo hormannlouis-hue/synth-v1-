@@ -8,7 +8,7 @@ Stand: dieses Repository, Branch claude/wt-synth-mvp-1765790000. Keine Rechtsber
 ----------------------------------
 KEINER. Oszillator (Wavetable, Mips, eigene PolyBLEP-Parabel fuer den Rechteck-Sub), Filter (TPT-SVF), Huellkurven, Verzerrung,
 Echo, FFT (Radix-2, Source/Fft.h), Wavetable-Generator (Source/WtGen.cpp, alle 30 Tabellen aus eigenen Formeln, Seed, keine fremden Tabellen),
-ADAA/LR4/Dynamic Smoothing, zweites Filter (Ladder/Sallen-Key), Chorus/Disperser, Melodie-Generator (C++-Port der eigenen core.js des Projekts) und Sequenzer sind eigene Umsetzungen. Aus GPL/AGPL-Projekten
+ADAA/LR4/Dynamic Smoothing, zweites Filter (Ladder/Sallen-Key), Chorus/Disperser/Ensemble, FDN-Hall (Source/Reverb.h, Prinzip Jot/Chaigne, eigene Umsetzung), Ping-Pong-Echo, Arpeggiator (Source/Arpeggiator.h), Melodie-Generator (C++-Port der eigenen core.js des Projekts) und Sequenzer sind eigene Umsetzungen. Aus GPL/AGPL-Projekten
 (Vital, Surge, Dexed, Odin 2, Helm u. a.) wurde kein Code uebernommen, aus Neons Analyse (docs/Neon_...pdf) und aus dem Buch/Errata
 von hollance (synth-plugin-book) ebenfalls keiner; es wurden nur Verfahren in eigenen Worten umgesetzt.
 FigBug/Gin wird NICHT verwendet. Sollte spaeter fremder Code uebernommen werden, muss er hier mit Quelle, Commit-Hash,
@@ -59,3 +59,13 @@ oeffentliches Release entsteht.
 ASIO SDK (JUCE_ASIO=0), FigBug/Gin, Vital/Surge/Dexed/Odin/Helm-Code, signalsmith-dsp, PolyBLEP-Bibliotheken (martinfinke u. a.).
 Test-/Werkzeug-Abhaengigkeiten (nicht im Plugin): pluginval (Tracktion, GPLv3, nur als externes Pruefprogramm in der CI
 heruntergeladen, nicht verlinkt und nicht ausgeliefert).
+
+7. Schrift Patrick Hand und eigene Dateien (Pruefung Schritt 4)
+--------------------------------------------------------------
+Assets/fonts/OFL.txt: Kopfzeile "Copyright (c) 2010-2012 Patrick Wagesreiter"; sie enthaelt KEINE Reserved-Font-Name-Erklaerung. Die
+eingebettete Schriftdatei nennt "Copyright (c) 2012 Patrick Wagesreiter" und ebenfalls keinen Reserved Font Name. Die Datei ist
+unveraendert eingebettet. Die Jahresangaben weichen ab (2010-2012 gegen 2012); ich habe sie nicht abgeglichen und nichts geaendert.
+Keine Rechtsberatung.
+core.js / MelodyCore: laut Louis eigene Arbeit des Projekts; die Urheberschaft kann ich aus dem Repo nicht pruefen.
+Die 13 UI-Bilder (docs/ui-assets): Nutzungsrechte weiterhin OFFEN (Entscheidung Louis).
+Neu in den Schritten 1-3 (Motor, Hall, Echo-Modi, Ensemble, Arpeggiator): kein fremder Code, keine neue Abhaengigkeit.

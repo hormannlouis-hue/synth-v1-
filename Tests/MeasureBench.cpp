@@ -477,11 +477,63 @@ static void tablesReport()
     }
 }
 
+// Roadmap step 4: extended bench. Single notes C3/C4/C5 (7 s, 5 s held), the chord C3-E3-G3-B3 (8 s, 5 s held), long time windows for pads.
+// `programs` = program indices (0..2 legacy, 3.. factory). Reports peak, true peak, RMS in four windows, centroid early/late, L/R correlation and mono loss.
+static Stereo renderNotes (WTSynthProcessor& p, const std::vector<int>& notes, int vel, double holdSec, double totalSec, int blk)
+{
+    FakeHead head; p.setPlayHead (&head);
+    Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m;
+    const int total = (int) (totalSec * kSr), hold = (int) (holdSec * kSr);
+    for (int pos = 0; pos < total; pos += blk)
+    {
+        m.clear();
+        if (pos == 0) for (int n : notes) { const juce::uint8 on[3] = { 0x90, (juce::uint8) n, (juce::uint8) vel }; m.addEvent (on, 3, 0); }
+        if (hold >= pos && hold < pos + blk) for (int n : notes) { const juce::uint8 off[3] = { 0x80, (juce::uint8) n, 0 }; m.addEvent (off, 3, hold - pos); }
+        b.clear(); p.processBlock (b, m);
+        o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + blk); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + blk);
+    }
+    p.setPlayHead (nullptr); o.l.resize ((size_t) total); o.r.resize ((size_t) total); return o;
+}
+static std::string extRow (const std::string& name, const std::string& what, const Stereo& o, double total)
+{
+    double pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max ((double) std::abs (o.l[i]), (double) std::abs (o.r[i])));
+    auto rms = [&] (double a, double b2) { const int i0 = (int) (a * kSr), i1 = std::min ((int) (b2 * kSr), (int) o.l.size()); const double l = rmsOf (o.l, i0, i1), r = rmsOf (o.r, i0, i1); return std::max (-120.0, db20 (std::sqrt (0.5 * (l * l + r * r)))); };
+    std::vector<float> mono (o.l.size()); for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (o.l[i] + o.r[i]);
+    double sl = 0, sr2 = 0, slr = 0; const int i0 = (int) (0.5 * kSr), i1 = std::min ((int) (total * kSr) - 1, (int) o.l.size());
+    for (int i = i0; i < i1; ++i) { sl += (double) o.l[(size_t) i] * o.l[(size_t) i]; sr2 += (double) o.r[(size_t) i] * o.r[(size_t) i]; slr += (double) o.l[(size_t) i] * o.r[(size_t) i]; }
+    const double corr = slr / std::sqrt (sl * sr2 + 1e-30), monoLoss = db10 ((rmsOf (mono, i0, i1) * rmsOf (mono, i0, i1)) / (0.5 * (sl + sr2) / std::max (1, i1 - i0) + 1e-30));
+    const int cA = (int) (0.5 * kSr), cB = std::min ((int) ((total - 2.5) * kSr), (int) mono.size() - kN);
+    const double c1 = centroidAt (mono, cA), c2 = cB > cA ? centroidAt (mono, cB) : 0.0;
+    return "| " + name + " | " + what + " | " + f1 (db20 (pk)) + " | " + f1 (db20 (std::max (truePeak (o.l), truePeak (o.r)))) + " | " + f1 (rms (0.5, 1.5)) + " | " + f1 (rms (2.0, 3.0)) + " | " + f1 (rms (4.0, 5.0)) + " | " + f1 (rms (6.0, std::min (7.0, total))) + " | "
+         + f0s (c1) + " → " + f0s (c2) + " | " + f2 (corr) + " | " + f2 (monoLoss) + " |\n";
+}
+static void extReport (const std::vector<int>& programs)
+{
+    std::string md = "| Preset | Material | Spitze dBFS | True Peak dBTP | RMS 0,5–1,5 s | 2–3 s | 4–5 s | 6–7 s | Schwerpunkt früh → spät (Hz) | Korrelation L/R | Mono-Verlust dB |\n|---|---|---|---|---|---|---|---|---|---|---|\n";
+    for (int prog : programs)
+    {
+        juce::String nm; { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog); }
+        for (int note : { 48, 60, 72 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog);
+            md += extRow (nm.toStdString(), "Note " + std::to_string (note), renderNotes (*p, { note }, 110, 6.5, 8.0, 512), 8.0); std::fprintf (stderr, "ext %s %d\n", nm.toRawUTF8(), note);
+        }
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog);
+        md += extRow (nm.toStdString(), "Akkord C3-E3-G3-B3", renderNotes (*p, { 48, 52, 55, 59 }, 100, 7.5, 9.0, 512), 9.0);
+    }
+    std::puts (md.c_str());
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 2 && std::string (argv[2]) == "sync") { syncReport (1.5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "side") { sideReport (0.6); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "ext")
+    {
+        std::vector<int> progs; if (argc > 3) { std::string a = argv[3]; size_t pos = 0; while (pos < a.size()) { size_t q = a.find (',', pos); if (q == std::string::npos) q = a.size(); progs.push_back (std::atoi (a.substr (pos, q - pos).c_str())); pos = q + 1; } } else progs = { 0, 1, 2 };
+        extReport (progs); return 0;
+    }
     if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }
