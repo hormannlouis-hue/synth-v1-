@@ -45,7 +45,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "drive_mode", 1 }, "Distortion Mode", StringArray { "Soft", "Hard", "Fold" }, 0));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_mix", 1 }, "Echo Mix", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "echo_sync", 1 }, "Echo Sync",
-                StringArray { "Free", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4" }, 3));
+                StringArray { "Free", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Bar" }, 3));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_time", 1 }, "Echo Time",
                 NormalisableRange<float> (10.0f, 1500.0f, 0.1f, 0.5f), 300.0f, AudioParameterFloatAttributes().withLabel ("ms")));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_fb", 1 }, "Echo Feedback", NormalisableRange<float> (0.0f, 0.95f, 0.0001f), 0.35f));
@@ -146,7 +146,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_accmem", 1 }, "Accent Memory", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         }
         {   // Paket 2 space stage (appended; off = bit-identical to before)
-            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chorus_mode", 1 }, "Chorus", StringArray { "Off", "I", "II", "I+II" }, 0));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chorus_mode", 1 }, "Chorus", StringArray { "Off", "I", "II", "I+II", "Ensemble" }, 0));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "chorus_mix", 1 }, "Chorus Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.5f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "disp_amt", 1 }, "Stereo Disperser", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         }
@@ -188,6 +188,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_damp", 1 }, "Reverb Damping", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.4f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_pre", 1 }, "Reverb Pre-Delay (ms)", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 15.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_low", 1 }, "Reverb Low Cut (Hz)", NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.4f), 200.0f));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "echo_mode", 1 }, "Echo Mode", StringArray { "Stereo", "Ping-Pong" }, 0));   // roadmap step 2, appended
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_offset", 1 }, "Echo Stereo Offset", NormalisableRange<float> (0.0f, 0.5f, 0.001f), 0.0f));
     }
     return layout;
 }
@@ -230,7 +232,7 @@ WTSynthProcessor::WTSynthProcessor()
     pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
     pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
     pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
-    pRevMix = apvts.getRawParameterValue ("reverb_mix"); pRevTime = apvts.getRawParameterValue ("reverb_time"); pRevDamp = apvts.getRawParameterValue ("reverb_damp"); pRevPre = apvts.getRawParameterValue ("reverb_pre"); pRevLow = apvts.getRawParameterValue ("reverb_low");
+    pEchoMode = apvts.getRawParameterValue ("echo_mode"); pEchoOff = apvts.getRawParameterValue ("echo_offset"); pRevMix = apvts.getRawParameterValue ("reverb_mix"); pRevTime = apvts.getRawParameterValue ("reverb_time"); pRevDamp = apvts.getRawParameterValue ("reverb_damp"); pRevPre = apvts.getRawParameterValue ("reverb_pre"); pRevLow = apvts.getRawParameterValue ("reverb_low");
     pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
     pModVelCut = apvts.getRawParameterValue ("mod_vel_cut"); pModKeyCut = apvts.getRawParameterValue ("mod_key_cut"); pModEnvPitch = apvts.getRawParameterValue ("mod_env_pitch"); pModLfo1Cut = apvts.getRawParameterValue ("mod_lfo1_cut");
     pMenvA = apvts.getRawParameterValue ("menv_a"); pMenvD = apvts.getRawParameterValue ("menv_d"); pLfo1Retrig = apvts.getRawParameterValue ("lfo1_retrig");
@@ -454,8 +456,12 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             duckP = duckBuf.data();
         }
         else duckCur = 1.0f;
-        echo.process (ch0, n, duckP, mMod, fMod, tMod);
-        if (ch1 != nullptr) { echoR.setParams (ep); echoR.process (ch1, n, duckP, mMod, fMod, tMod); }
+        if (ch1 != nullptr && pEchoMode->load() > 0.5f) { echoR.setParams (ep); wts::Echo::processPingPong (echo, echoR, ch0, ch1, n, duckP, mMod, fMod, tMod); }
+        else
+        {
+            echo.process (ch0, n, duckP, mMod, fMod, tMod);
+            if (ch1 != nullptr) { auto er = ep; er.timeScale = 1.0f + pEchoOff->load(); echoR.setParams (er); echoR.process (ch1, n, duckP, mMod, fMod, tMod); }
+        }
         {   // space stage (chorus / disperser above the crossover). No soft clip in front of the master gain any more (roadmap 1e): one safety limiter behind it.
             space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load(), sMod);
             reverb.process (ch0, ch1, n, pRevMix->load(), pRevTime->load(), pRevDamp->load(), pRevPre->load(), pRevLow->load());
@@ -545,7 +551,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("osc_warp", 0.0f); set ("pm_depth", 0.0f); set ("pm_ratio", 0.0f); set ("sync_ratio", 1.0f); set ("ring_mix", 0.0f); set ("ring_ratio", 1.0f);
     set ("uni_shape", 0.0f); set ("uni_rand_phase", 0.0f); set ("uni_wt_spread", 0.0f); set ("drift_cents", 0.0f); set ("var_amt", 0.0f);
     set ("f2_type", 0.0f); set ("f2_cutoff", 1200.0f); set ("f2_res", 0.3f); set ("f2_drive", 0.0f); set ("f2_env", 0.0f); set ("f2_key", 0.0f); set ("f2_accmem", 0.0f);
-    set ("reverb_mix", 0.0f); set ("reverb_time", 2.0f); set ("reverb_damp", 0.4f); set ("reverb_pre", 15.0f); set ("reverb_low", 200.0f);
+    set ("echo_mode", 0.0f); set ("echo_offset", 0.0f); set ("reverb_mix", 0.0f); set ("reverb_time", 2.0f); set ("reverb_damp", 0.4f); set ("reverb_pre", 15.0f); set ("reverb_low", 200.0f);
     set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
     set ("mod_vel_cut", 0.0f); set ("mod_key_cut", 0.0f); set ("mod_env_pitch", 0.0f); set ("mod_lfo1_cut", 0.0f); set ("menv_a", 2.0f); set ("menv_d", 200.0f);
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);

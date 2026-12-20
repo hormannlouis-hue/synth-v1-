@@ -8,6 +8,7 @@
 #include <set>
 #include <cstdlib>
 #include <cstdio>
+#include <array>
 #include <vector>
 
 static int failures = 0;
@@ -1040,6 +1041,58 @@ int main()
                 Stereo o; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb; for (int k = 0; k < 20; ++k) { mb.clear(); if (k == 0) { const juce::uint8 on[3] = { 0x90, 48, 100 }; mb.addEvent (on, 3, 0); } p->processBlock (b, mb); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); } return o; };
             const auto a = run (0.0f), b = run (0.0f);
             check (a.l == b.l, "reverb mix 0: deterministic (and the reverb path is skipped)");
+        }
+    }
+
+    std::puts ("echo ping-pong / offset / bar sync, ensemble chorus (roadmap step 2)");
+    {
+        char m[260]; const double sr = 48000.0;
+        auto setup = [&] (wts::Echo& e, float scale) { wts::EchoParams ep; ep.mix = 1.0f; ep.feedback = 0.7f; ep.lpHz = 20000.0f; ep.hpHz = 5.0f; ep.timeSec = 0.1f; ep.timeScale = scale; e.prepare (sr); e.setParams (ep); e.reset(); };
+        auto peakAt = [&] (const std::vector<float>& v, int centre) { float pk = 0; for (int i = centre - 8; i <= centre + 8; ++i) pk = std::max (pk, std::abs (v[(size_t) i])); return pk; };
+        {
+            wts::Echo a, b; setup (a, 1.0f); setup (b, 1.0f); const int N = 20000; std::vector<float> l ((size_t) N, 0.0f), r ((size_t) N, 0.0f); l[0] = r[0] = 1.0f;
+            for (int i = 0; i < N; i += 512) { const int n = std::min (512, N - i); wts::Echo::processPingPong (a, b, l.data() + i, r.data() + i, n); }
+            const float l1 = peakAt (l, 4800), r1 = peakAt (r, 4800), l2 = peakAt (l, 9600), r2 = peakAt (r, 9600), l3 = peakAt (l, 14400), r3 = peakAt (r, 14400);
+            std::snprintf (m, sizeof m, "ping-pong: repeats alternate L/R (100 ms L %.2f R %.2f, 200 ms L %.2f R %.2f, 300 ms L %.2f R %.2f)", l1, r1, l2, r2, l3, r3);
+            check (l1 > 0.3f && r1 < 0.02f && r2 > 0.2f && l2 < 0.02f && l3 > 0.1f && r3 < 0.02f, m);
+        }
+        {
+            wts::Echo a, b; setup (a, 1.0f); setup (b, 1.25f); const int N = 12000; std::vector<float> l ((size_t) N, 0.0f), r ((size_t) N, 0.0f); l[0] = r[0] = 1.0f;
+            for (int i = 0; i < N; i += 512) { const int n = std::min (512, N - i); a.process (l.data() + i, n); b.process (r.data() + i, n); }
+            const float lp = peakAt (l, 4800), rp = peakAt (r, 6000), rn = peakAt (r, 4800);
+            std::snprintf (m, sizeof m, "stereo offset 0.25: left repeat at 100 ms (%.2f), right at 125 ms (%.2f), nothing at 100 ms on the right (%.2f)", lp, rp, rn);
+            check (lp > 0.3f && rp > 0.3f && rn < 0.02f, m);
+        }
+        {
+            auto run = [&] (int blk, int mode)
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setCurrentProgram (0);
+                setParam (*p, "echo_mix", 0.6f); setParam (*p, "echo_mode", (float) mode); setParam (*p, "echo_offset", 0.2f); setParam (*p, "echo_sync", 8.0f); setParam (*p, "chorus_mode", 4.0f); setParam (*p, "chorus_mix", 1.0f);
+                Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer mb; int done = 0; bool first = true;
+                while (done < 48000) { mb.clear(); if (first) { const juce::uint8 on[3] = { 0x90, 60, 100 }; mb.addEvent (on, 3, 0); first = false; }
+                    const int n = std::min (blk, 48000 - done); b.setSize (2, n, false, false, true); p->processBlock (b, mb); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + n); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + n); done += n; }
+                return o;
+            };
+            for (int mode = 0; mode < 2; ++mode)
+            {
+                const auto a = run (512, mode); bool same = true; for (int blk : { 1, 17, 64, 1000 }) { const auto b2 = run (blk, mode); same = same && a.l == b2.l && a.r == b2.r; }
+                bool fin = true; float pk = 0; for (size_t i = 0; i < a.l.size(); ++i) { fin = fin && std::isfinite (a.l[i]) && std::isfinite (a.r[i]); pk = std::max (pk, std::max (std::abs (a.l[i]), std::abs (a.r[i]))); }
+                std::snprintf (m, sizeof m, "processor, echo mode %d with offset, 1-bar sync and ensemble chorus: bit-identical at block sizes 512/1/17/64/1000, finite, peak %.2f", mode, pk);
+                check (same && fin && pk <= 1.0f, m);
+            }
+        }
+        {   // ensemble: a mono saw becomes wide, the bass band stays mono, level stays close
+            auto render = [&] (int mode)
+            {
+                wts::Space sp; sp.prepare (sr); const int N = 96000; std::vector<float> l ((size_t) N), r ((size_t) N);
+                for (int i = 0; i < N; ++i) { const double ph = std::fmod (440.0 * i / sr, 1.0); l[(size_t) i] = r[(size_t) i] = (float) (0.4 * (2.0 * ph - 1.0)); }
+                for (int i = 0; i < N; i += 512) sp.process (l.data() + i, r.data() + i, std::min (512, N - i), mode, 1.0f, 0.0f, 150.0f);
+                double mid = 0, side = 0, ref = 0; for (int i = N / 2; i < N; ++i) { const double M = 0.5 * (l[(size_t) i] + r[(size_t) i]), S = 0.5 * (l[(size_t) i] - r[(size_t) i]); mid += M * M; side += S * S; const double d = 0.4 * (2.0 * std::fmod (440.0 * i / sr, 1.0) - 1.0); ref += d * d; }
+                return std::array<double, 3> { 10.0 * std::log10 (side / mid + 1e-30), 10.0 * std::log10 (mid / ref), 0.0 };
+            };
+            const auto en = render (4), c2 = render (2);
+            std::snprintf (m, sizeof m, "ensemble: side/mid %.1f dB (chorus II %.1f dB), mono-sum level %.1f dB re input (chorus II %.1f dB)", en[0], c2[0], en[1], c2[1]);
+            check (en[0] > -15.0 && en[1] > -6.0, m);
         }
     }
 

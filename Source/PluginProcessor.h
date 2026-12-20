@@ -124,7 +124,7 @@ private:
     std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
     std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;
     wts::Space space; wts::Reverb reverb;
-    std::atomic<float> *pRevMix = nullptr, *pRevTime = nullptr, *pRevDamp = nullptr, *pRevPre = nullptr, *pRevLow = nullptr;
+    std::atomic<float> *pEchoMode = nullptr, *pEchoOff = nullptr, *pRevMix = nullptr, *pRevTime = nullptr, *pRevDamp = nullptr, *pRevPre = nullptr, *pRevLow = nullptr;
     wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};

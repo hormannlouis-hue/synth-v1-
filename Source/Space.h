@@ -22,19 +22,19 @@ public:
     void reset() noexcept
     {
         for (auto& b : buf) std::fill (b.begin(), b.end(), 0.0f);
-        wpos = 0; lfoPh = 0.0; count = 0; hzCur = hzTarget; cmCur = 0.0f; dispCur = 0.0f;
+        wpos = 0; lfoPh = 0.0; fastPh = 0.0; count = 0; hzCur = hzTarget; cmCur = 0.0f; dispCur = 0.0f;
         xl.reset(); xr.reset(); xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr);
         for (auto& z : apL) z = 0.0; for (auto& z : apR) z = 0.0;
     }
     bool isActive (int mode, float disp) const noexcept { return mode != 0 || disp > 1.0e-3f; }
 
-    // l/r: in place; r may be nullptr (mono host: only the left chain runs). mode: 0 off, 1 I, 2 II, 3 I+II.
+    // l/r: in place; r may be nullptr (mono host: only the left chain runs). mode: 0 off, 1 I, 2 II, 3 I+II (9.75 Hz vibrato), 4 Ensemble (slow 3-phase).
     void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz, const float* mixMod = nullptr) noexcept
     {
         hzTarget = xoverHz;
         if (! isActive (mode, disp)) { wasActive = false; return; }
         if (! wasActive) { reset(); wasActive = true; }
-        const double rate1 = mode == 1 ? 0.513 : (mode == 2 ? 0.863 : 9.75);               // Hz
+        const double rate1 = mode == 1 ? 0.513 : (mode == 2 ? 0.863 : (mode == 4 ? 0.55 : 9.75));               // Hz
         const double depthMs = mode == 3 ? 0.5 : 1.75, centreMs = 3.5;
         const double dInc = rate1 / sr;
         const float xoCoef = (float) (1.0 - std::exp (-16.0 / (0.0065 * sr))), mixCoef = (float) (1.0 - std::exp (-16.0 / (0.01 * sr)));   // per 16-sample grid step; 0.05 at 48 kHz as before, now sample-rate independent (Neon review)
@@ -63,8 +63,22 @@ public:
             {
                 buf[0][wpos] = hl; if (r != nullptr) buf[1][wpos] = hr;
                 const double ph = lfoPh;
-                const double tl = tri (ph), tr = tri (ph + 0.5);
-                const float wl = readDelay (0, (centreMs + depthMs * tl) * 0.001 * sr), wr = r != nullptr ? readDelay (1, (centreMs + depthMs * tr) * 0.001 * sr) : 0.0f;
+                float wl, wr = 0.0f;
+                if (mode == 4)      // ensemble: three taps per channel, 120 degrees apart on a slow sine (centre 7 ms, +-2.5 ms) plus a small fast one (+-0.25 ms, ~6 Hz); R is offset by 60 degrees
+                {
+                    constexpr double twoPi = 6.283185307179586;
+                    const double fastS = std::sin (twoPi * fastPh);
+                    wl = 0.0f;
+                    for (int k = 0; k < 3; ++k) wl += readDelay (0, (7.0 + 2.5 * std::sin (twoPi * (ph + k / 3.0)) + 0.25 * fastS) * 0.001 * sr);
+                    wl *= (1.0f / 3.0f);
+                    if (r != nullptr) { for (int k = 0; k < 3; ++k) wr += readDelay (1, (7.0 + 2.5 * std::sin (twoPi * (ph + k / 3.0 + 1.0 / 6.0)) + 0.25 * fastS) * 0.001 * sr); wr *= (1.0f / 3.0f); }
+                    fastPh += 6.1 / sr; fastPh -= std::floor (fastPh);
+                }
+                else
+                {
+                    const double tl = tri (ph), tr = tri (ph + 0.5);
+                    wl = readDelay (0, (centreMs + depthMs * tl) * 0.001 * sr); wr = r != nullptr ? readDelay (1, (centreMs + depthMs * tr) * 0.001 * sr) : 0.0f;
+                }
                 hl = hl * (1.0f - 0.5f * cm) + wl * (0.5f * cm); hr = hr * (1.0f - 0.5f * cm) + wr * (0.5f * cm);
                 lfoPh += dInc; lfoPh -= std::floor (lfoPh);
                 if (++wpos >= size) wpos = 0;
@@ -88,7 +102,7 @@ private:
     }
     std::vector<float> buf[2];
     size_t size = 0, wpos = 0;
-    double sr = 44100.0, lfoPh = 0.0, apL[6] {}, apR[6] {};
+    double sr = 44100.0, lfoPh = 0.0, fastPh = 0.0, apL[6] {}, apR[6] {};
     float hzCur = 150.0f, hzTarget = 150.0f, cmCur = 0.0f, dispCur = 0.0f; int count = 0; bool wasActive = false;
     Lr4 xl, xr;
 };

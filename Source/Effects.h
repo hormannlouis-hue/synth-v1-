@@ -169,12 +169,13 @@ struct EchoParams
     float feedback = 0.35f;    // 0..0.95
     float lpHz = 5000.0f;      // low-pass in the feedback path
     float hpHz = 100.0f;       // high-pass in the feedback path
+    float timeScale = 1.0f;    // stereo offset: this channel's delay time = timeSec * timeScale (1 = unchanged)
 };
 
 class Echo
 {
 public:
-    static constexpr double kMaxSeconds = 4.0;
+    static constexpr double kMaxSeconds = 8.0;
     static constexpr int kGrid = 16;
 
     void prepare (double sampleRate)
@@ -189,7 +190,7 @@ public:
     {
         std::fill (buf.begin(), buf.end(), 0.0f);
         w = 0; counter = 0; lpState = hpState = 0.0f;
-        mixCur = 0.0f; fbCur = target.feedback; lpCur = target.lpHz; hpCur = target.hpHz; timeCur = target.timeSec * (float) sr;
+        mixCur = 0.0f; fbCur = target.feedback; lpCur = target.lpHz; hpCur = target.hpHz; timeCur = target.timeSec * target.timeScale * (float) sr;
         updateCoefs();
     }
     void setParams (const EchoParams& p) noexcept { target = p; }
@@ -217,7 +218,7 @@ public:
         {
             if (counter == 0) gridUpdate (mixMod != nullptr ? mixMod[i] : 0.0f, fbMod != nullptr ? fbMod[i] : 0.0f);
             counter = (counter + 1) % kGrid;
-            const float tgt = std::min (std::max (target.timeSec * (timeMod != nullptr && timeMod[i] != 0.0f ? std::exp2 (timeMod[i]) : 1.0f) * (float) sr, 4.0f), maxDelay);   // timeMod in octaves (matrix target "echo time")
+            const float tgt = std::min (std::max (target.timeSec * target.timeScale * (timeMod != nullptr && timeMod[i] != 0.0f ? std::exp2 (timeMod[i]) : 1.0f) * (float) sr, 4.0f), maxDelay);   // timeMod in octaves (matrix target "echo time")
             timeCur += (tgt - timeCur) * timeCoef;
             const float d = readCubic (timeCur);
             // feedback path: low-pass, then high-pass, then a soft limit so it can never run away
@@ -229,6 +230,34 @@ public:
             buf[w] = in + std::tanh (fbSig * fbCur);
             if (++w == size) w = 0;
             x[i] = in + d * mixCur * (duck != nullptr ? duck[i] : 1.0f);
+        }
+    }
+
+    // Ping-pong: the (mono-summed) input enters the left line only; each line's filtered feedback feeds the OTHER line, so the repeats
+    // alternate L, R, L, ... Both objects must have the same parameters; they are advanced together, one sample at a time.
+    static void processPingPong (Echo& a, Echo& b, float* l, float* r, int n, const float* duck = nullptr, const float* mixMod = nullptr, const float* fbMod = nullptr, const float* timeMod = nullptr) noexcept
+    {
+        const float maxDelay = (float) (kMaxSeconds * a.sr) - 4.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            if (a.counter == 0) { a.gridUpdate (mixMod != nullptr ? mixMod[i] : 0.0f, fbMod != nullptr ? fbMod[i] : 0.0f); b.gridUpdate (mixMod != nullptr ? mixMod[i] : 0.0f, fbMod != nullptr ? fbMod[i] : 0.0f); }
+            a.counter = (a.counter + 1) % kGrid; b.counter = a.counter;
+            const float tm = timeMod != nullptr && timeMod[i] != 0.0f ? std::exp2 (timeMod[i]) : 1.0f;
+            Echo* e[2] = { &a, &b }; float d[2], fb[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                Echo& x = *e[k];
+                const float tgt = std::min (std::max (x.target.timeSec * x.target.timeScale * tm * (float) x.sr, 4.0f), maxDelay);
+                x.timeCur += (tgt - x.timeCur) * x.timeCoef;
+                d[k] = x.readCubic (x.timeCur);
+                x.lpState += x.lpA * (d[k] - x.lpState); x.hpState += x.hpA * (x.lpState - x.hpState);
+                fb[k] = x.lpState - x.hpState;
+            }
+            const float in = 0.5f * (l[i] + r[i]), dk = duck != nullptr ? duck[i] : 1.0f;
+            a.buf[a.w] = in + std::tanh (fb[1] * a.fbCur);
+            b.buf[b.w] = std::tanh (fb[0] * b.fbCur);
+            if (++a.w == a.size) a.w = 0; if (++b.w == b.size) b.w = 0;
+            l[i] += d[0] * a.mixCur * dk; r[i] += d[1] * b.mixCur * dk;
         }
     }
 
@@ -256,7 +285,7 @@ private:
 };
 
 // Tempo-sync divisions in beats (quarter notes); index 0 = free time.
-inline constexpr float kEchoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f };
+inline constexpr float kEchoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
 // LFO tempo sync: length of one LFO cycle in quarter notes (index 0 = free running in Hz)
 inline constexpr float kLfoBeats[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
 inline constexpr int kNumLfoSyncs = (int) (sizeof (kLfoBeats) / sizeof (kLfoBeats[0]));
