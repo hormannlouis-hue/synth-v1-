@@ -12,7 +12,7 @@ constexpr int kFrameLen  = 2048;
 constexpr uint32_t kDefaultSeed = 20261218u;
 
 const char* tableName (int index);                                         // 0..kNumTables-1
-// frames: kFrames * kFrameLen floats, every frame DC-free, band-limited (harmonics 1..1023, Lanczos sigma),
+// frames: kFrames * kFrameLen floats, every frame DC-free, band-limited (harmonics 1..1023, raw: the sigma window is applied once in WavetableSet::buildFromFrames),
 // RMS-normalised to a common level (peak-guarded), so frames of one table have about the same loudness.
 void generate (int index, uint32_t seed, std::vector<float>& frames);
 }

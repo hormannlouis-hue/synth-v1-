@@ -1326,6 +1326,10 @@ int main()
         {
             std::vector<float> a, b; generate (ti, kDefaultSeed, a); generate (ti, kDefaultSeed, b);
             det &= (a == b);
+            {   // statistics on what the oscillator really reads: level 0 of the built set (one sigma), not on the raw generator frames
+                wts::WavetableSet w0 (false); w0.buildFromFrames (a.data(), kFrames);
+                for (int f = 0; f < kFrames; ++f) std::copy (w0.table (f, 0), w0.table (f, 0) + kFrameLen, a.begin() + (long) f * kFrameLen);
+            }
             double rmin = 1e9, rmax = 0;
             for (int f = 0; f < kFrames; ++f)
             {
@@ -1381,6 +1385,23 @@ int main()
         check (e0 / ref < 1e-3, m);
         check (mipFin, "all mip levels finite");
         check (bandOk, "every mip level contains no harmonics above its limit");
+        {   // Lanczos sigma exactly once (Neon review 1.A.3): generated level 0 = frame * sinc(h/1025); classic saw/square level 0 carry the same window
+            auto harm = [] (const float* x) { std::vector<std::complex<double>> a ((size_t) kFrameLen); for (int n = 0; n < kFrameLen; ++n) a[(size_t) n] = { (double) x[n], 0.0 }; wts::fft (a, false); return a; };
+            auto sinc = [] (double h, double d) { const double x = h / d; return std::sin (3.14159265358979323846 * x) / (3.14159265358979323846 * x); };
+            int ti = 0; std::vector<float> fb;
+            for (; ti < kNumTables; ++ti) { generate (ti, kDefaultSeed, fb); const auto a = harm (fb.data() + 16 * kFrameLen); double hi = 0; for (int h = 700; h < 1000; ++h) hi += std::abs (a[(size_t) h]); if (hi > 1e-3 * std::abs (a[1])) break; }
+            wts::WavetableSet gs (false); gs.buildFromFrames (fb.data(), kFrames);
+            const auto af = harm (fb.data() + 16 * kFrameLen), at = harm (gs.table (16, 0));
+            double worst = 0; for (int h : { 100, 300, 500, 700, 900 }) worst = std::max (worst, std::abs (20.0 * std::log10 (std::abs (at[(size_t) h]) / std::abs (af[(size_t) h]) / sinc (h, 1024.0))));
+            std::snprintf (m, sizeof m, "generated table %d: level 0 = frame x sinc(h/1024) once (worst deviation %.3f dB)", ti, worst);
+            check (worst < 0.05, m);
+            wts::WavetableSet cl (true); const auto sw = harm (cl.table (2, 0)); double wc = 0;
+            for (int h : { 100, 300, 500, 700, 900 }) wc = std::max (wc, std::abs (20.0 * std::log10 (std::abs (sw[(size_t) h]) / std::abs (sw[1]) * h / sinc (h, 1025.0))));
+            std::snprintf (m, sizeof m, "classic saw level 0 = 1/h x sinc(h/1025) (worst deviation %.3f dB)", wc);
+            check (wc < 0.05, m);
+            float pk = 0; for (int n = 0; n < kFrameLen; ++n) pk = std::max (pk, std::abs (cl.table (2, 0)[n]));
+            check (pk < 0.9, "classic saw has no Gibbs overshoot above the ramp height after the sigma");
+        }
         // fundamental removal copy
         std::vector<std::complex<double>> sp ((size_t) kFrameLen);
         for (int n = 0; n < kFrameLen; ++n) sp[(size_t) n] = { (double) ws.table (12, 0, true)[n], 0.0 };

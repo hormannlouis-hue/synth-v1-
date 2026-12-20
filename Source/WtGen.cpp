@@ -206,17 +206,26 @@ void generate (int index, uint32_t seed, std::vector<float>& frames)
             }
             default: c = grit (Spec(), rph, 0.9 + 0.3 * (index - 26), 1.6 + 0.2 * (index - 26), t); break;
         }
-        // frame: DC and Nyquist zero, Lanczos sigma over the harmonics, then inverse FFT
+        // frame: DC and Nyquist zero, harmonics 1..kH; NO sigma here: WavetableSet::buildFromFrames applies the Lanczos sigma exactly once per
+        // mip level (Neon review: the old code smoothed twice at level 0, sinc^2 instead of sinc).
         std::vector<C> a ((size_t) kFrameLen, C (0, 0));
+        for (int h = 1; h <= kH; ++h)
+        {
+            const C v = c[(size_t) h] * 0.5;
+            a[(size_t) h] = v; a[(size_t) (kFrameLen - h)] = std::conj (v);
+        }
+        fft (a, true);
+        // gain from the smoothed frame (what WavetableSet level 0 will actually contain: one Lanczos sigma), applied to the raw frame
+        std::vector<C> sm ((size_t) kFrameLen, C (0, 0));
         for (int h = 1; h <= kH; ++h)
         {
             const double x = (double) h / (double) (kH + 1);
             const C v = c[(size_t) h] * (std::sin (kPi * x) / (kPi * x)) * 0.5;
-            a[(size_t) h] = v; a[(size_t) (kFrameLen - h)] = std::conj (v);
+            sm[(size_t) h] = v; sm[(size_t) (kFrameLen - h)] = std::conj (v);
         }
-        fft (a, true);
+        fft (sm, true);
         double sum2 = 0.0, pk = 0.0;
-        for (auto& v : a) { sum2 += v.real() * v.real(); pk = std::max (pk, std::abs (v.real())); }
+        for (auto& v : sm) { sum2 += v.real() * v.real(); pk = std::max (pk, std::abs (v.real())); }
         const double rms = std::sqrt (sum2 / kFrameLen);
         const double sc = rms > 1e-12 ? std::min (0.5 / rms, 0.98 / pk) : 0.0;     // common RMS 0.5, never above 0.98 peak
         for (int n = 0; n < kFrameLen; ++n) frames[(size_t) f * kFrameLen + (size_t) n] = (float) (a[(size_t) n].real() * sc);

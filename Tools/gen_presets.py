@@ -26,13 +26,37 @@ def macros(grit=True, motion=True, wheel=True, **kw):
     if wheel: slot(8, 7, kw.get("wc", 0.4))
     return d
 
+
+# ---------------------------------------------------------------- single source for the three measured programs
+# Source/Presets.h is the one place where "Fat Saw Bass" / "Echo Bass" / "Sub 808" are defined (the measurement bench uses them).
+# The factory bases SAW and B808 are derived from those rows, so both sets can never drift apart again (Neon review 1.A.1).
+def legacy(name):
+    txt = open(os.path.join(ROOT, "Source", "Presets.h")).read()
+    m = re.search(r'\{\s*"' + re.escape(name) + r'"\s*,(.*?)\}\s*,?\s*(?=\n\s*(?://|\{|\}))', txt, re.S)
+    body = m.group(1)
+    body = re.sub(r'//[^\n]*', '', body)
+    groups = re.findall(r'\{([^{}]*)\}', body)
+    amp = [float(x.strip().rstrip('f')) for x in groups[0].split(',')]
+    flt = [float(x.strip().rstrip('f')) for x in groups[1].split(',')]
+    rest = re.sub(r'\{[^{}]*\}', '', body).replace('}', '')
+    v = [float(x.strip().rstrip('f')) for x in rest.replace('\n', ' ').split(',') if x.strip()]
+    keys = ["master","wt_pos","filter_mode","cutoff","resonance","flt_env_amt","drive","drive_mode","unison","detune","echo_mix","echo_sync","echo_fb","echo_lp","echo_hp",
+            "voice_mode","glide","sub_level","sub_wave","sub_oct","sub_bypass","spread","pitch_env_amt","pitch_env_ms","tone"]
+    d = dict(zip(keys, v))
+    assert len(v) == len(keys), (name, len(v))
+    for k, a in zip("ads r".replace(" ", ""), amp): d["amp_" + k] = a
+    for k, a in zip("ads r".replace(" ", ""), flt): d["flt_" + k] = a
+    del d["master"]
+    for k in ("filter_mode","echo_mix","echo_sync","echo_fb","echo_lp","echo_hp"): d.pop(k)
+    for k in ("drive_mode","unison","voice_mode","sub_wave","sub_oct","sub_bypass"): d[k] = int(d[k])
+    d["limiter"] = 1
+    return d
+
 # --------------------------------------------------------------------------------------- bases
 INIT = dict(wt_pos=0.667, cutoff=9000, resonance=0.1, flt_env_amt=0.0, amp_a=0.003, amp_d=0.3, amp_s=1.0, amp_r=0.15, flt_a=0.001, flt_d=0.3, flt_s=0.5, flt_r=0.2, limiter=1)
-B808 = dict(wt_pos=0.0, cutoff=260, resonance=0.0, flt_env_amt=0.0, sub_level=0.9, sub_wave=0, sub_oct=2, sub_bypass=0, pitch_env_amt=12, pitch_env_ms=40,
-            amp_a=0.002, amp_d=2.2, amp_s=0.0, amp_r=0.5, voice_mode=2, glide=0.06, drive=0.55, drive_mode=0, dist_bias=0.5, dist_comp=0.75, limiter=1, xover_hz=150)
+B808 = dict(legacy("Sub 808"), dist_bias=0.5, dist_comp=0.75, xover_hz=150)   # measured program 2 (Presets.h)
 SUB = dict(wt_pos=0.0, cutoff=260, resonance=0.0, flt_env_amt=0.0, sub_level=0.8, sub_wave=0, sub_oct=2, sub_bypass=1, amp_a=0.004, amp_d=0.6, amp_s=0.85, amp_r=0.25, voice_mode=1, glide=0.03, limiter=1)
-SAW = dict(wt_pos=0.667, cutoff=420, resonance=0.4, flt_env_amt=3.0, drive=0.30, drive_mode=0, tone=6000, unison=2, detune=12, spread=0.6, fund_remove=1, sub_level=0.6, sub_wave=0, sub_oct=0, sub_bypass=1,
-           xover_dry=1, dist_comp=0.75, amp_a=0.003, amp_d=0.3, amp_s=0.8, amp_r=0.15, flt_a=0.001, flt_d=0.25, flt_s=0.15, flt_r=0.2, limiter=1)
+SAW = dict(legacy("Fat Saw Bass"), fund_remove=1, xover_dry=1, dist_comp=0.75)   # measured program 0 (Presets.h)
 RES = dict(wt_pos=0.667, cutoff=380, resonance=0.35, flt_env_amt=0.0, unison=2, detune=22, spread=0.5, drift_cents=3.0, voice_mode=1, glide=0.03, sub_level=0.6, sub_wave=0, sub_oct=0, sub_bypass=1,
            xover_dry=1, drive=0.15, dist_comp=0.75, tone=7000, amp_a=0.01, amp_d=0.4, amp_s=0.9, amp_r=0.3, flt_a=0.001, flt_d=0.3, flt_s=0.5, flt_r=0.3,
            lfo_dest=1, lfo_shape=0, lfo_rate=0.4, lfo_depth=0.35, limiter=1, fund_remove=1)

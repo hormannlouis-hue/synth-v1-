@@ -5,12 +5,17 @@
 // Die dB-Korridore der Tabellenkoepfe sind Richtwerte aus dem Bericht (abgeleitete QA-Werte, keine Normen).
 #include "PluginProcessor.h"
 #include "Presets.h"
+#include "Wavetable.h"
+#include "WtGen.h"
+#include "Fft.h"
+#include "Crossover.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
 #include <string>
 #include <vector>
+#include <complex>
 #include <algorithm>
 
 static constexpr double kSr = 48000.0;
@@ -327,9 +332,129 @@ static std::string f1 (double v) { char b[32]; std::snprintf (b, sizeof b, "%.1f
 static std::string f2 (double v) { char b[32]; std::snprintf (b, sizeof b, "%.2f", v); return b; }
 static std::string f0s (double v) { char b[32]; std::snprintf (b, sizeof b, "%.0f", v); return b; }
 
+// Neon-Review Teil A.4: Hard-Sync x1.5, Saege (wt_pos 0.667), Filter offen, Unisono 1, C2..C6. Alles was nicht auf k*f0 liegt, ist Aliasing:
+// schlechtester Bin und Energieanteil (dB re Gesamtenergie), jeweils oberhalb 1 kHz.
+static void syncReport (double ratio)
+{
+    std::printf ("hard sync x%.2f, saw, filter open, unison 1: note | f0 | worst inharmonic bin (dBFS, >1 kHz) @ Hz | inharmonic energy re total (dB, >1 kHz)\n", ratio);
+    for (int note : { 36, 48, 60, 72, 84 })
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1024); p->prepareToPlay (kSr, 1024);
+        p->setCurrentProgram (0);
+        for (auto kv : { std::pair<const char*, float> { "wt_pos", 0.667f }, { "cutoff", 20000.0f }, { "resonance", 0.0f }, { "flt_env_amt", 0.0f }, { "sub_level", 0.0f }, { "drive", 0.0f },
+                         { "unison", 0.0f }, { "spread", 0.0f }, { "amp_s", 1.0f }, { "amp_a", 0.001f }, { "pitch_env_amt", 0.0f }, { "sync_ratio", (float) ratio }, { "master", -6.0f }, { "xover_dry", 0.0f }, { "dist_comp", 0.0f } })
+            setParam (*p, kv.first, kv.second);
+        const auto o = renderNote (*p, note, 110, 1.4, 1.4, 512);
+        std::vector<float> mono (o.l.size()); for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (o.l[i] + o.r[i]);
+        const auto a = ampSpec (mono, (int) (0.25 * kSr)); const double f0 = midiHz (note), binw = kSr / kN;
+        double worst = -200, worstHz = 0, inh = 0, all = 0;
+        for (size_t i = 3; i < a.size(); ++i)
+        {
+            const double f = binHz ((int) i); if (f > 20000.0) break;
+            const double e = (double) a[i] * a[i]; if (f < 1000.0) continue; all += e;
+            const double k = f / f0, dist = std::abs (k - std::round (k)) * f0;
+            if (dist < 4.0 * binw) continue;
+            inh += e; if (db20 (a[i]) > worst) { worst = db20 (a[i]); worstHz = f; }
+        }
+        std::printf ("  note %d | %.1f Hz | %.1f @ %.0f | %.1f\n", note, f0, worst, worstHz, db10 (inh / (all + 1e-30)));
+    }
+}
+
+// Neon-Review Teil A.5: (1) Betragsgang des Seiten-Hochpasses (wts::Lr4, derselbe wie sideLr) mit Sinus, (2) echtes Seite/Mitte je Oktavband des Fat Saw
+// (spread 0.6, Unisono 3, Verzerrung aus, xover_dry aus, Sub aus), Fenster 0,3..1,0 s. Spalte "ohne Filter" = Seite/Mitte oberhalb 2,9 kHz (dort ist der Hochpass 0 dB).
+static void sideReport (double spreadVal)
+{
+    std::printf ("LR4 high-pass magnitude (wts::Lr4, as sideLr), xover 150 Hz, sine measurement (dB):");
+    for (double f : { 65.0, 131.0, 150.0, 200.0, 300.0, 500.0, 1000.0, 2000.0 })
+    {
+        wts::Lr4 lr; lr.setFreq (150.0, kSr); double acc = 0; const int n = (int) kSr;
+        for (int i = 0; i < n; ++i) { float lo, hi; lr.process ((float) std::sin (2.0 * kPi * f * i / kSr), lo, hi); if (i > n / 2) acc += (double) hi * hi; }
+        std::printf ("  %.0f Hz: %+.2f", f, db10 (acc / (n / 2 - 1) / 0.5));
+    }
+    std::printf ("\n");
+    const double edges[] = { 45, 90, 180, 360, 720, 1440, 2880 };
+    for (int note : { 36, 48 })
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1024); p->prepareToPlay (kSr, 1024);
+        p->setCurrentProgram (0);
+        for (auto kv : { std::pair<const char*, float> { "drive", 0.0f }, { "xover_dry", 0.0f }, { "sub_level", 0.0f }, { "spread", (float) spreadVal }, { "cutoff", 20000.0f }, { "resonance", 0.0f },
+                         { "flt_env_amt", 0.0f }, { "amp_s", 1.0f }, { "pitch_env_amt", 0.0f }, { "dist_comp", 0.0f }, { "fund_remove", 0.0f }, { "master", -6.0f } })
+            setParam (*p, kv.first, kv.second);
+        const auto o = renderNote (*p, note, 110, 1.4, 1.4, 512);
+        std::vector<float> mid (o.l.size()), sd (o.l.size());
+        for (size_t i = 0; i < mid.size(); ++i) { mid[i] = 0.5f * (o.l[i] + o.r[i]); sd[i] = 0.5f * (o.l[i] - o.r[i]); }
+        const auto am = ampSpec (mid, (int) (0.3 * kSr)), as = ampSpec (sd, (int) (0.3 * kSr));
+        std::printf ("Fat Saw note %d spread %.2f unison 3, side/mid per octave band (dB):", note, spreadVal);
+        for (int b = 0; b < 6; ++b)
+        {
+            double em = 0, es = 0; for (size_t i = 1; i < am.size(); ++i) { const double f = binHz ((int) i); if (f >= edges[b] && f < edges[b + 1]) { em += am[i] * am[i]; es += as[i] * as[i]; } }
+            std::printf ("  %.0f-%.0f Hz: %+.1f", edges[b], edges[b + 1], db10 (es / (em + 1e-30)));
+        }
+        double em = 0, es = 0; for (size_t i = 1; i < am.size(); ++i) { const double f = binHz ((int) i); if (f >= 2880 && f < 12000) { em += am[i] * am[i]; es += as[i] * as[i]; } }
+        std::printf ("  2880-12000 Hz: %+.1f\n", db10 (es / (em + 1e-30)));
+    }
+}
+
+// Neon-Review Teil A.2: Pegel am Eingang des Verzerrers. Verzerrung aus (drive 0, bias 0, comp 0), Master 0 dB, kein Limiter:
+// der Ausgang ist dann der Verzerrer-Eingang (bis auf den 10-Hz-DC-Blocker). Ausgabe: Spitze je 50-ms-Fenster und Fenster A (0,30..0,98 s).
+static void probeShaperInput (int program, const char* name, const std::vector<int>& notes)
+{
+    for (int note : notes)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1024); p->prepareToPlay (kSr, 1024);
+        p->setCurrentProgram (program);
+        setParam (*p, "drive", 0.0f); setParam (*p, "dist_bias", 0.0f); setParam (*p, "dist_comp", 0.0f); setParam (*p, "master", 0.0f); setParam (*p, "limiter", 0.0f);
+        const auto o = renderNote (*p, note, 110, 2.0, 3.0, 512);
+        std::printf ("%s note %d: peak per 50 ms @ 0.05/0.1/0.2/0.3/0.5/1.0/1.5/2.0 s:", name, note);
+        for (double t : { 0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 1.5, 2.0 })
+        { const int a = (int) (t * kSr), b = a + (int) (0.05 * kSr); float pk = 0; for (int i = a; i < b; ++i) pk = std::max (pk, std::abs (o.l[(size_t) i])); std::printf (" %.3f", pk); }
+        float pkA = 0; for (int i = (int) (0.30 * kSr); i < (int) (0.98 * kSr); ++i) pkA = std::max (pkA, std::abs (o.l[(size_t) i]));
+        float pkAll = 0; for (size_t i = 0; i < o.l.size(); ++i) pkAll = std::max (pkAll, std::abs (o.l[i]));
+        std::printf ("  | window A peak %.3f, overall peak %.3f\n", pkA, pkAll);
+    }
+}
+
+// Neon-Review Teil A.3: Spektrum der Tabellen auf Level 0. Klassisch Saege/Rechteck gegen das ideale 1/h-Spektrum (dB je Oberton),
+// erzeugte Tabelle: Verhaeltnis Tabelle/Quellframe und Ueberschwingen (Gibbs) der Saege.
+static std::vector<double> harmSpec (const float* x)
+{
+    std::vector<std::complex<double>> a (2048); for (int i = 0; i < 2048; ++i) a[(size_t) i] = { (double) x[i], 0.0 };
+    wts::fft (a, false); std::vector<double> m (1024); for (int h = 0; h < 1024; ++h) m[(size_t) h] = std::abs (a[(size_t) h]) / 1024.0; return m;
+}
+static void tablesReport()
+{
+    wts::WavetableSet cl (true);
+    const int hs[] = { 1, 10, 100, 300, 500, 700, 900, 1000 };
+    for (int fr : { 2, 3 })
+    {
+        const auto m = harmSpec (cl.table (fr, 0));
+        std::printf ("classic %s level 0, deviation from ideal 1/h (dB, ref h=1):", fr == 2 ? "saw" : "square");
+        for (int h0 : hs) { const int h = fr == 3 ? (h0 | 1) : h0; std::printf ("  h%d:%+.2f", h, db20 (m[(size_t) h] / m[1]) - db20 (1.0 / h)); }
+        float pk = 0; for (int i = 0; i < 2048; ++i) pk = std::max (pk, std::abs (cl.table (fr, 0)[i]));
+        std::printf ("  | peak %.4f\n", pk);
+    }
+    std::vector<float> fr; int ti = 0;
+    for (ti = 0; ti < wts::wtgen::kNumTables; ++ti)      // first table whose frame 16 has real energy above harmonic 700 (otherwise the ratio is noise/noise)
+    { wts::wtgen::generate (ti, wts::wtgen::kDefaultSeed, fr); const auto m = harmSpec (fr.data() + 16 * 2048); double hi = 0; for (int h = 700; h < 1000; ++h) hi += m[(size_t) h]; if (hi > 1e-3 * m[1]) break; }
+    std::printf ("generated table %d (first with broadband content)\n", ti);
+    wts::WavetableSet gs (false); gs.buildFromFrames (fr.data(), wts::wtgen::kFrames);
+    for (int f : { 16 })
+    {
+        const auto mf = harmSpec (fr.data() + (size_t) f * 2048), mt = harmSpec (gs.table (f, 0));
+        std::printf ("  frame %d: set/frame (dB):", f);
+        for (int h : hs) std::printf ("  h%d:%+.2f", h, db20 (mt[(size_t) h] / (mf[(size_t) h] + 1e-30)));
+        std::printf ("   frame h/h1 (dB):"); for (int h : hs) std::printf ("  h%d:%+.1f", h, db20 (mf[(size_t) h] / (mf[1] + 1e-30)));
+        std::printf ("\n");
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && std::string (argv[2]) == "sync") { syncReport (1.5); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "side") { sideReport (0.6); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }
     if (argc < 2) { std::puts ("usage: WTSynthMeasure <wavdir> [markdown] [fast]"); return 2; }
     const juce::File wavDir (argv[1]); wavDir.createDirectory();
     const juce::String mdPath = argc > 2 ? argv[2] : "";

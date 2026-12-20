@@ -27,9 +27,10 @@ inline constexpr Preset kPresets[] = {
     { "Echo Bass",     -6.2f, 0.55f,  0, 520.0f, 0.35f,  2.5f, 0.20f, { 0.005f, 0.50f, 0.60f, 0.40f }, { 0.002f, 0.35f, 0.30f, 0.30f },
       0, 1, 7.0f,   0.18f, 3, 0.35f, 2500.0f, 200.0f,
       0, 0.0f,   0.0f, 0, 0, 1,   0.0f, 0.0f, 60.0f, 20000.0f },
-    // 808: Sub-Sinus auf der Grundfrequenz hoch, Wavetable (Sinus) leise/dunkel (Tiefpass 120 Hz), Legato + Glide, Pitch-Huellkurve (12 Halbtoene, 40 ms),
-    // lange Release, saubere Sub-Umgehung der Verzerrung.
-    { "Sub 808",       -6.0f, 0.0f,   0, 120.0f, 0.00f,  0.0f, 0.60f, { 0.002f, 2.40f, 0.00f, 0.60f }, { 0.001f, 0.30f, 0.50f, 0.20f },
+    // 808: Sub-Sinus auf der Grundfrequenz hoch, Wavetable (Sinus) leise/dunkel (Tiefpass 260 Hz; war 120 Hz bis Paket 3, angehoben wegen Regel (c) der Werkspresets, siehe CLAUDE.md 22), Legato + Glide, Pitch-Huellkurve (12 Halbtoene, 40 ms),
+    // lange Release. Der Sub laeuft DURCH die Verzerrung (subBypass 0, Bias 0,5 und Auto-Gain kommen aus setCurrentProgram), nicht daran vorbei.
+    // Diese drei Zeilen sind die einzige Quelle: Tools/gen_presets.py liest sie fuer die Basen SAW und B808 ein (Neon-Review 1.A.1).
+    { "Sub 808",       -6.0f, 0.0f,   0, 260.0f, 0.00f,  0.0f, 0.60f, { 0.002f, 2.40f, 0.00f, 0.60f }, { 0.001f, 0.30f, 0.50f, 0.20f },
       0, 0, 0.0f,   0.0f, 3, 0.35f, 5000.0f, 100.0f,
       2, 0.06f,  0.90f, 0, 2, 0,   0.0f, 12.0f, 40.0f, 20000.0f },
 };

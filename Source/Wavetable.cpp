@@ -52,9 +52,12 @@ void WavetableSet::buildClassic()
         {
             float* t = data.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
             std::vector<double> acc ((size_t) kFrameSize, 0.0), accNF ((size_t) kFrameSize, 0.0);
-            for (int h = 1; h <= maxHarmonics[(size_t) l]; ++h)
+            const int Hl = maxHarmonics[(size_t) l];
+            for (int h = 1; h <= Hl; ++h)
             {
-                const double a = harmonicAmp (f, h);
+                // Lanczos sigma per level (same window as buildFromFrames); without it the classic saw/square carried the full Gibbs ripple (Neon review)
+                const double sx = (double) h / (double) (Hl + 1), sg = std::sin (3.14159265358979323846 * sx) / (3.14159265358979323846 * sx);
+                const double a = harmonicAmp (f, h) * sg;
                 if (a == 0.0) continue;
                 for (int n = 0; n < kFrameSize; ++n)
                 {
@@ -62,10 +65,17 @@ void WavetableSet::buildClassic()
                     acc[(size_t) n] += v; if (h > 1) accNF[(size_t) n] += v;
                 }
             }
-            if (l == 0)   // normalise every frame by its full-bandwidth peak; same factor for all levels
+            if (l == 0)   // normalise every frame by the peak of the UNSMOOTHED full-bandwidth frame (keeps the level of the table as before the sigma); same factor for all levels
             {
+                std::vector<double> raw ((size_t) kFrameSize, 0.0);
+                for (int h = 1; h <= Hl; ++h)
+                {
+                    const double a = harmonicAmp (f, h);
+                    if (a == 0.0) continue;
+                    for (int n = 0; n < kFrameSize; ++n) raw[(size_t) n] += a * sine[(size_t) ((h * n) & kMask)];
+                }
                 double peak = 0.0;
-                for (double v : acc) peak = std::max (peak, std::abs (v));
+                for (double v : raw) peak = std::max (peak, std::abs (v));
                 norm = peak > 0.0 ? 1.0 / peak : 1.0;
             }
             float* tn = dataNF.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);

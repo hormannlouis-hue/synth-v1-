@@ -747,7 +747,7 @@ private:
                     {
                         const double pNew = p + dI - 1.0;
                         auto at = [&] (double q) { q -= std::floor (q); if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; q = q < w ? 0.5 * q / w : 0.5 + 0.5 * (q - w) / (1.0 - w); } return wavetables.readMorphMip (q, wt + wtOff[u] + wtM, mip[u], nf); };
-                        v.sdel[u] = at (pNew * (double) syncCur) - at (v.sph[u] + dI * (double) syncCur);
+                        v.sdel[u] = at (0.0) - at (v.sph[u] + (1.0 - p) * (double) syncCur);   // limit values AT the reset instant (slave phase 0 vs. the unreset slave at wrap), not mid-flank at the end of the sample (Neon review 1.A.4)
                         val += 0.5f * v.sdel[u] * polyBlep (p, dI);
                     }
                     else if (p < dI) val += 0.5f * v.sdel[u] * polyBlep (p, dI);
