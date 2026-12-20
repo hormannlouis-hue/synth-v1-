@@ -190,6 +190,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "reverb_low", 1 }, "Reverb Low Cut (Hz)", NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.4f), 200.0f));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "echo_mode", 1 }, "Echo Mode", StringArray { "Stereo", "Ping-Pong" }, 0));   // roadmap step 2, appended
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "echo_offset", 1 }, "Echo Stereo Offset", NormalisableRange<float> (0.0f, 0.5f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "arp_on", 1 }, "Arp On", false));   // roadmap step 3, appended
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "arp_mode", 1 }, "Arp Mode", StringArray { "Up", "Down", "Up-Down", "Random", "As Played" }, 0));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "arp_rate", 1 }, "Arp Rate", StringArray { "1/32", "1/16T", "1/16", "1/8T", "1/8", "3/16", "1/4", "1/2" }, 2));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "arp_gate", 1 }, "Arp Gate", NormalisableRange<float> (0.05f, 1.05f, 0.001f), 0.6f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "arp_swing", 1 }, "Arp Swing (%)", NormalisableRange<float> (50.0f, 75.0f, 0.1f), 50.0f));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "arp_oct", 1 }, "Arp Octaves", StringArray { "1", "2", "3", "4" }, 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "arp_latch", 1 }, "Arp Latch", false));
     }
     return layout;
 }
@@ -232,6 +239,7 @@ WTSynthProcessor::WTSynthProcessor()
     pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
     pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
     pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
+    pArpOn = apvts.getRawParameterValue ("arp_on"); pArpMode = apvts.getRawParameterValue ("arp_mode"); pArpRate = apvts.getRawParameterValue ("arp_rate"); pArpGate = apvts.getRawParameterValue ("arp_gate"); pArpSwing = apvts.getRawParameterValue ("arp_swing"); pArpOct = apvts.getRawParameterValue ("arp_oct"); pArpLatch = apvts.getRawParameterValue ("arp_latch");
     pEchoMode = apvts.getRawParameterValue ("echo_mode"); pEchoOff = apvts.getRawParameterValue ("echo_offset"); pRevMix = apvts.getRawParameterValue ("reverb_mix"); pRevTime = apvts.getRawParameterValue ("reverb_time"); pRevDamp = apvts.getRawParameterValue ("reverb_damp"); pRevPre = apvts.getRawParameterValue ("reverb_pre"); pRevLow = apvts.getRawParameterValue ("reverb_low");
     pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
     pModVelCut = apvts.getRawParameterValue ("mod_vel_cut"); pModKeyCut = apvts.getRawParameterValue ("mod_key_cut"); pModEnvPitch = apvts.getRawParameterValue ("mod_env_pitch"); pModLfo1Cut = apvts.getRawParameterValue ("mod_lfo1_cut");
@@ -349,7 +357,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f);
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
     xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
-    seqMidi.ensureSize (8192);          // no allocation in processBlock
+    seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
     space.prepare (sr); reverb.prepare (sr);
     distortion.prepare (sr); echo.prepare (sr); distortionR.prepare (sr); echoR.prepare (sr);
     setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
@@ -388,6 +396,23 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
     const bool autoB = pGenAuto->load() > 0.5f;
     uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
+    if (pArpOn->load() > 0.5f || arp.isOn())      // arpeggiator: turns the incoming notes into arp notes (before the melody sequencer adds its own events; arp off = untouched)
+    {
+        wts::ArpParams ap; ap.on = pArpOn->load() > 0.5f; ap.latch = pArpLatch->load() > 0.5f; ap.mode = (int) pArpMode->load(); ap.rate = (int) pArpRate->load();
+        ap.octaves = 1 + (int) pArpOct->load(); ap.gate = pArpGate->load(); ap.swingPct = pArpSwing->load();
+        wts::ArpEvent ain[128], aout[256]; int nin = 0;
+        arpMidi.clear();
+        for (const auto meta : midi)
+        {
+            const auto* d = meta.data; const int st = meta.numBytes > 0 ? (d[0] & 0xF0) : 0;
+            const bool note = (st == 0x90 || st == 0x80) && meta.numBytes >= 3, cc = st == 0xB0 && meta.numBytes >= 3 && (d[1] == 120 || d[1] == 123);
+            if ((note || cc) && nin < 128) ain[nin++] = { meta.samplePosition, { d[0], d[1], d[2] } };
+            if (! (note && ap.on)) arpMidi.addEvent (d, meta.numBytes, meta.samplePosition);
+        }
+        const int na = arp.process (ap, playing && havePpq, ppq, bpm, getSampleRate(), n, ain, nin, aout, 256);
+        for (int i = 0; i < na; ++i) arpMidi.addEvent (aout[i].d, 3, aout[i].sample);
+        midi.swapWith (arpMidi);
+    }
     if (genOn || sequencerActive)
     {
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
@@ -571,7 +596,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 
 void WTSynthProcessor::reset()
 {
-    sequencer.reset(); ownPpq = 0.0;
+    sequencer.reset(); arp.reset(); ownPpq = 0.0;
     engine.reset(); reverb.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
 }
 

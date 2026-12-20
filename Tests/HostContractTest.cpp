@@ -1096,6 +1096,109 @@ int main()
         }
     }
 
+    std::puts ("arpeggiator (roadmap step 3)");
+    {
+        char m[300]; const double sr = 48000.0, bpm = 120.0, spq = sr * 60.0 / bpm;   // 24000 samples per quarter; 1/16 = 6000
+        struct Ev { long long t; int st, n, v; };
+        // run: input events with absolute sample times, split into blocks of the given sizes; returns all arp output with absolute times
+        auto run = [&] (const wts::ArpParams& ap, const std::vector<Ev>& inputs, long long total, const std::vector<int>& blocks, bool host = true, long long hostStart = 0)
+        {
+            wts::Arpeggiator a; a.reset(); std::vector<Ev> outv; long long pos = 0; size_t bi = 0;
+            while (pos < total)
+            {
+                int n = blocks[bi++ % blocks.size()]; if (pos + n > total) n = (int) (total - pos);
+                std::vector<wts::ArpEvent> in; for (const auto& e : inputs) if (e.t >= pos && e.t < pos + n) in.push_back ({ (int) (e.t - pos), { (unsigned char) e.st, (unsigned char) e.n, (unsigned char) e.v } });
+                wts::ArpEvent out[256]; const int no = a.process (ap, host, (double) (hostStart + pos) / spq, bpm, sr, n, in.data(), (int) in.size(), out, 256);
+                for (int i = 0; i < no; ++i) outv.push_back ({ pos + out[i].sample, out[i].d[0] & 0xF0, out[i].d[1], out[i].d[2] });
+                pos += n;
+            }
+            return std::make_pair (outv, a.isOn());
+        };
+        auto notes = [] (const std::vector<Ev>& v) { std::vector<int> r; for (const auto& e : v) if (e.st == 0x90) r.push_back (e.n); return r; };
+        const std::vector<Ev> chord { { 100, 0x90, 60, 100 }, { 100, 0x90, 64, 90 }, { 100, 0x90, 67, 80 } };
+        auto mk = [] (int mode, int oct) { wts::ArpParams p; p.on = true; p.mode = mode; p.octaves = oct; p.rate = 2; p.gate = 0.5f; return p; };
+        const long long total = 6000 * 12 + 200;
+        {   // pattern per mode (first steps after the chord; 1/16 steps are 6000 samples: first on-grid step after sample 100 is 6000)
+            const auto up = notes (run (mk (0, 1), chord, total, { 512 }).first), down = notes (run (mk (1, 1), chord, total, { 512 }).first),
+                       ud = notes (run (mk (2, 1), chord, total, { 512 }).first), up2 = notes (run (mk (0, 2), chord, total, { 512 }).first);
+            auto head = [] (const std::vector<int>& v, size_t k) { std::string s; for (size_t i = 0; i < std::min (k, v.size()); ++i) s += std::to_string (v[i]) + " "; return s; };
+            const bool okUp = up.size() >= 6 && up[0] == 60 && up[1] == 64 && up[2] == 67 && up[3] == 60, okDown = down.size() >= 4 && down[0] == 67 && down[1] == 64 && down[2] == 60 && down[3] == 67,
+                       okUd = ud.size() >= 6 && ud[0] == 60 && ud[1] == 64 && ud[2] == 67 && ud[3] == 64 && ud[4] == 60 && ud[5] == 64,
+                       okOct = up2.size() >= 7 && up2[3] == 72 && up2[4] == 76 && up2[5] == 79 && up2[6] == 60;
+            std::snprintf (m, sizeof m, "modes Up [%s] Down [%s] Up-Down [%s] Up x2 oct [%s]", head (up, 7).c_str(), head (down, 5).c_str(), head (ud, 7).c_str(), head (up2, 8).c_str());
+            check (okUp && okDown && okUd && okOct, m);
+        }
+        {   // As Played: insertion order; Random: deterministic and within the held notes
+            const std::vector<Ev> inorder { { 100, 0x90, 67, 100 }, { 200, 0x90, 60, 100 }, { 300, 0x90, 64, 100 } };
+            const auto ap = notes (run (mk (4, 1), inorder, total, { 512 }).first);
+            const auto r1 = notes (run (mk (3, 1), chord, total, { 512 }).first), r2 = notes (run (mk (3, 1), chord, total, { 64 }).first);
+            bool in = true; for (int x : r1) in = in && (x == 60 || x == 64 || x == 67);
+            check (ap.size() >= 4 && ap[0] == 67 && ap[1] == 60 && ap[2] == 64 && ap[3] == 67 && in && r1 == r2 && r1.size() >= 8, "As Played keeps the order of the keys; Random stays inside the held notes and repeats exactly");
+        }
+        {   // timing and block-size invariance (including swing, gate > 100 %, latch)
+            auto p = mk (2, 3); p.swingPct = 62.0f; p.gate = 1.05f; p.rate = 3;
+            const long long tot2 = 6000 * 30 + 200; const auto a = run (p, chord, tot2, { 512 }).first; bool same = true;
+            for (const std::vector<int>& bs : { std::vector<int> { 1 }, { 17 }, { 64 }, { 1000 }, { 3, 500, 1, 77, 4096 } }) { const auto b = run (p, chord, tot2, bs).first; if (a.size() != b.size()) std::printf ("    size %zu vs %zu\n", a.size(), b.size()); same = same && a.size() == b.size(); for (size_t i = 0; same && i < a.size(); ++i) { same = a[i].t == b[i].t && a[i].st == b[i].st && a[i].n == b[i].n && a[i].v == b[i].v; if (! same) std::printf ("    diff at %zu: (%lld %x %d) vs (%lld %x %d), block list size %zu first %d\n", i, a[i].t, a[i].st, a[i].n, b[i].t, b[i].st, b[i].n, bs.size(), bs[0]); } }
+            check (same && a.size() > 20, "events (time, type, note, velocity) identical at block sizes 512/1/17/64/1000/mixed with swing 62 %, gate 105 %, 3 octaves, triplets");
+            const auto g = run (mk (0, 1), chord, total, { 512 }).first; std::vector<long long> on;
+            for (const auto& e : g) if (e.st == 0x90) on.push_back (e.t);
+            check (on.size() >= 3 && on[0] == 6000 && on[1] == 12000 && on[2] == 18000, "steps sit on the 1/16 grid (6000, 12000, 18000 samples at 120 BPM)");
+            auto sp = mk (0, 1); sp.swingPct = 66.0f; const auto sg = run (sp, chord, total, { 512 }).first; on.clear(); for (const auto& e : sg) if (e.st == 0x90) on.push_back (e.t);
+            check (on.size() >= 3 && on[0] == 7920 && on[1] == 12000, "swing 66 %: the odd step of a pair starts at 7920 instead of 6000, the even one stays on the grid (12000)");
+            std::vector<long long> off; for (const auto& e : g) if (e.st == 0x80) off.push_back (e.t);
+            check (off.size() >= 2 && off[0] == 9000, "gate 0.5: note-off half a step after its note-on");
+            auto lp = mk (0, 1); lp.gate = 1.05f; lp.rate = 2; const auto lg = run (lp, { { 100, 0x90, 60, 100 } }, total, { 512 }).first;
+            // single note, gate 105 %: the same key is released right before it is struck again, so there is never more than one sounding instance
+            int open = 0, maxOpen = 0; for (const auto& e : lg) { if (e.st == 0x90) ++open; else if (e.st == 0x80) --open; maxOpen = std::max (maxOpen, open); }
+            check (maxOpen == 1, "gate 105 % on one key: the previous instance is released before the next strike");
+        }
+        {   // latch, all-off, transport jump, stop
+            auto lp = mk (0, 1); lp.latch = true;
+            const std::vector<Ev> lin { { 100, 0x90, 60, 100 }, { 100, 0x90, 64, 100 }, { 3000, 0x80, 60, 0 }, { 3000, 0x80, 64, 0 }, { 40000, 0x90, 67, 100 } };
+            const auto ev = run (lp, lin, 6000 * 12, { 512 }).first; const auto nn = notes (ev);
+            bool before = false, after = false; for (const auto& e : ev) if (e.st == 0x90 && e.t > 6000 && e.t < 40000 && (e.n == 60 || e.n == 64)) before = true; for (const auto& e : ev) if (e.st == 0x90 && e.t >= 48000 && e.n == 67) after = true;
+            bool noOld = true; for (const auto& e : ev) if (e.st == 0x90 && e.t >= 48000 && e.n != 67) noOld = false;
+            check (before && after && noOld, "latch: the chord keeps playing after release; a new chord replaces it");
+            auto np = mk (0, 1);
+            const std::vector<Ev> ccin { { 100, 0x90, 60, 100 }, { 100, 0x90, 64, 100 }, { 20000, 0xB0, 123, 0 } };
+            const auto ev2 = run (np, ccin, 6000 * 10, { 512 }).first; int open = 0; long long lastOn = 0; for (const auto& e : ev2) { if (e.st == 0x90) { ++open; lastOn = e.t; } else if (e.st == 0x80) --open; }
+            check (open == 0 && lastOn < 20000, "CC123 releases everything and clears the held notes (no hanging notes, no more steps)");
+            // arp switched off with notes sounding: all released; the flag says it is off
+            auto offP = np; offP.on = false; wts::Arpeggiator a; wts::ArpEvent out[64], in[2] = { { 100, { 0x90, 60, 100 } }, { 100, { 0x90, 64, 100 } } };
+            int opn = 0; auto cnt = [&] (int k) { for (int i = 0; i < k; ++i) opn += (out[i].d[0] & 0xF0) == 0x90 ? 1 : ((out[i].d[0] & 0xF0) == 0x80 ? -1 : 0); };
+            cnt (a.process (np, true, 0.0, bpm, sr, 6200, in, 2, out, 64)); const int sounding = opn;
+            cnt (a.process (offP, true, 6200 / spq, bpm, sr, 512, nullptr, 0, out, 64));
+            check (sounding == 1 && opn == 0 && ! a.isOn(), "arp switched off: sounding note released, state off");
+            // host jump: the sounding note is released
+            wts::Arpeggiator b; int op2 = 0; auto cnt2 = [&] (int k) { for (int i = 0; i < k; ++i) op2 += (out[i].d[0] & 0xF0) == 0x90 ? 1 : ((out[i].d[0] & 0xF0) == 0x80 ? -1 : 0); };
+            auto gp = np; gp.gate = 1.05f; cnt2 (b.process (gp, true, 0.0, bpm, sr, 6200, in, 2, out, 64)); cnt2 (b.process (gp, true, 50.01, bpm, sr, 100, nullptr, 0, out, 64));
+            check (op2 == 0, "transport jump releases the sounding note");
+        }
+        {   // through the processor: arp off bit-identical to no arp; arp on audible and block-size independent
+            auto render = [&] (int blk, bool arpOn, bool toggled)
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setCurrentProgram (0);
+                { juce::AudioBuffer<float> b0 (2, 64); juce::MidiBuffer m0, m1; if (toggled) setParam (*p, "arp_on", 1.0f); p->processBlock (b0, m0); if (toggled) setParam (*p, "arp_on", 0.0f); p->processBlock (b0, m1); }   // same two prelude blocks in both runs
+                if (arpOn) { setParam (*p, "arp_on", 1.0f); setParam (*p, "arp_rate", 2.0f); setParam (*p, "arp_oct", 1.0f); }
+                FakeHead fh; fh.bpm = 120.0; fh.ppq = 0.0; p->setPlayHead (&fh);
+                Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer mb; int done = 0; bool first = true;
+                while (done < 96000)
+                {
+                    mb.clear(); const int n = std::min (blk, 96000 - done);
+                    if (first) { const juce::uint8 c[3][3] = { { 0x90, 48, 100 }, { 0x90, 52, 100 }, { 0x90, 55, 100 } }; for (int k = 0; k < 3; ++k) mb.addEvent (c[k], 3, 0); first = false; }
+                    b.setSize (2, n, false, false, true); fh.ppq = (double) done / 24000.0; p->processBlock (b, mb);
+                    o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + n); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + n); done += n;
+                }
+                return o;
+            };
+            const auto off = render (512, false, false), offT = render (512, false, true);
+            check (off.l == offT.l && off.r == offT.r, "arp off: output bit-identical to the plugin without arp, also after it was switched on and off before the notes");
+            const auto a = render (512, true, false); bool same = true; for (int blk : { 64, 1000, 17 }) { const auto b2 = render (blk, true, false); same = same && a.l == b2.l && a.r == b2.r; }
+            float pk = 0; bool fin = true; for (size_t i = 0; i < a.l.size(); ++i) { pk = std::max (pk, std::abs (a.l[i])); fin = fin && std::isfinite (a.l[i]); }
+            check (same && fin && pk > 0.01f && pk <= 1.0f && a.l != off.l, "arp on through the processor: audible, finite, bit-identical at block sizes 512/64/1000/17, differs from the held chord");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

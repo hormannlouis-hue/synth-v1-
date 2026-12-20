@@ -4,6 +4,7 @@
 #include "SynthEngine.h"
 #include "Space.h"
 #include "Reverb.h"
+#include "Arpeggiator.h"
 #include "Sequencer.h"
 #include "Effects.h"
 #include "Dice.h"
@@ -104,7 +105,8 @@ private:
     // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
     wts::PatternExchange patternExchange;
     wts::Sequencer sequencer;
-    juce::MidiBuffer seqMidi;
+    juce::MidiBuffer seqMidi, arpMidi; wts::Arpeggiator arp;
+    std::atomic<float> *pArpOn = nullptr, *pArpMode = nullptr, *pArpRate = nullptr, *pArpGate = nullptr, *pArpSwing = nullptr, *pArpOct = nullptr, *pArpLatch = nullptr;
     bool sequencerActive = false;
     std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
     std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
