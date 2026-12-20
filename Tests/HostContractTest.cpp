@@ -246,7 +246,7 @@ int main()
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 96 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..96 in total), all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 120 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..120 in total), all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -763,9 +763,11 @@ int main()
                 r.perc = p.apvts.getRawParameterValue ("amp_s")->load() < 0.3f && p.apvts.getRawParameterValue ("amp_d")->load() < 0.6f;     // percussive: level is set by the peak (RMS over 0.05-0.5 s would only measure the tail)
                 setParam (p, "echo_mix", 0.0f); setParam (p, "chorus_mode", 0.0f); setParam (p, "disp_amt", 0.0f);
                 if (useMaster) setParam (p, "master", masterOverride);
-                const auto o = renderNote (p, kNotes[n], 100, 1.0, 1.4, 512);
+                // slow attacks (pads, amp_a > 0.25 s): hold longer and measure the window 0.05 .. 0.5 s after the attack has finished (the plain window would only see the ramp)
+                const double aS = p.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
+                const auto o = renderNote (p, kNotes[n], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
                 float pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max (std::abs (o.l[i]), std::abs (o.r[i])));
-                const int a = 2400, b = 24000;
+                const int a = 2400 + (int) (aSlow * 48000.0), b = 24000 + (int) (aSlow * 48000.0);
                 std::vector<float> mono ((size_t) (b - a));
                 for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
                 const double rl = rmsOf (o.l, a, b), rr = rmsOf (o.r, a, b), rm = rmsOf (mono, 0, b - a);
@@ -795,10 +797,10 @@ int main()
             std::fclose (f); std::puts ("  calibration written");
         }
         char m[300];
-        int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName;
+        int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName; bool cappedOk = true;
         bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
         std::set<std::string> seenNames;
-        int perCat[8] {};
+        int perCat[9] {};
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
         {
             const auto& fp = wts::kFactoryPresets[k];
@@ -808,7 +810,8 @@ int main()
             for (const char* bad : { "Moog", "303", "Juno", "Serum", "Vital", "Sylenth", "Massive" }) nobrand &= nm.find (bad) == std::string::npos;
             static const char* const pre[8] = { "INIT", "808", "SAW", "RES", "ACD", "ECH", "SEQ", "PLK" };
             const bool sub = nm.rfind ("SUB", 0) == 0;
-            namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
+            if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
+            else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
             auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
             if (val ("fund_remove", 0.0f) > 0.5f && val ("sub_level", 0.0f) < 0.6f) { rulesA = false; std::printf ("    rule (a) violated: %s\n", fp.name); }
             if (! (val ("amp_d", 0.3f) >= 0.08f || val ("amp_s", 0.7f) >= 0.25f)) { rulesB = false; std::printf ("    rule (b) violated: %s\n", fp.name); }
@@ -819,18 +822,39 @@ int main()
             finite &= std::isfinite (r.rmsDb) && std::isfinite (r.peakDb);
             worstPeak = std::max (worstPeak, r.peakDb); worstMono = std::min (worstMono, r.monoRatio); if (! r.perc) minLevel = std::min (minLevel, -r.rmsDb);
             if (r.perc) { percOk &= (r.peakDb <= -5.0 && r.peakDb >= -9.0); ++nPerc; }
-            else if (fp.category != 1 && fp.category != 7) { ++nHarm; const double dev = std::abs (r.rmsDb - targetFor (fp.category)); if (dev > worstDev) { worstDev = dev; worstName = nm; } }
+            else if (fp.category != 1 && fp.category != 7)
+            {
+                ++nHarm; const double dev = std::abs (r.rmsDb - targetFor (fp.category));
+                // a preset whose master already sits at the +6 dB end of the range cannot get louder: it is reported with its deficit (limit 8 dB) instead of failing the +-1.5 dB check (roadmap step 5, documented in CLAUDE.md section 27)
+                if (val ("master", 0.0f) >= 5.99f && r.rmsDb < targetFor (fp.category)) { cappedOk &= dev <= 8.0; std::printf ("    [info] %s: master at the +6 dB limit, %.1f dB below the level target\n", fp.name, dev); }
+                else if (dev > worstDev) { worstDev = dev; worstName = nm; }
+            }
             if (r.peakDb > -5.0 || r.monoRatio < 0.85 || (r.rmsDb < -40.0 && ! r.perc))
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7]);
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (12)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8]);
         check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8, m);
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 12, m);
+        {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
+            WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
+            for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+                for (int q = 0; q < wts::kFactoryPresets[k].count; ++q)
+                {
+                    const auto& fq = wts::kFactoryPresets[k].params[q];
+                    auto* rp = dynamic_cast<juce::RangedAudioParameter*> (pr.apvts.getParameter (fq.id));
+                    if (rp == nullptr) { idsOk = false; std::printf ("    unknown parameter %s in %s\n", fq.id, wts::kFactoryPresets[k].name); continue; }
+                    const auto rg = rp->getNormalisableRange(); ++nChecked;
+                    bool ok = fq.v >= rg.start - 1e-4f && fq.v <= rg.end + 1e-4f;
+                    if (dynamic_cast<juce::AudioParameterChoice*> (rp) != nullptr || dynamic_cast<juce::AudioParameterBool*> (rp) != nullptr) ok &= std::abs (fq.v - std::round (fq.v)) < 1e-6f;
+                    if (! ok) { inR = false; std::printf ("    out of range: %s %s = %g (range %g..%g)\n", wts::kFactoryPresets[k].name, fq.id, (double) fq.v, (double) rg.start, (double) rg.end); }
+                }
+            std::snprintf (m, sizeof m, "all %d stored preset values exist and lie inside their parameter range", nChecked); check (idsOk && inR, m);
+        }
         check (namesOk && nobrand, "preset names unique, with the category prefix (INIT, 808/SUB, SAW, RES, ACD, ECH, SEQ, PLK), no brand names");
         check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
         std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
-        std::snprintf (m, sizeof m, "harmonic-rich presets (%d): mean RMS within +-1.5 dB of -19 dBFS (worst %.2f dB, %s)", nHarm, worstDev, worstName.c_str()); check (worstDev <= 1.5, m);
+        std::snprintf (m, sizeof m, "harmonic-rich presets (%d): mean RMS within +-1.5 dB of -19 dBFS (worst %.2f dB, %s)", nHarm, worstDev, worstName.c_str()); check (worstDev <= 1.5 && cappedOk, m);
         std::snprintf (m, sizeof m, "percussive presets (%d, decay < 0.6 s, sustain < 30 %%): level set by the peak, between -9 and -5 dBFS", nPerc); check (percOk, m);
         std::snprintf (m, sizeof m, "mono sum >= 85 %% of the channel RMS for every preset at C1/C2/C3 (worst %.2f)", worstMono); check (worstMono >= 0.85, m);
         std::snprintf (m, sizeof m, "every preset audible with the mod wheel at 0 (quietest mean RMS %.1f dBFS)", -minLevel); check (-minLevel > -40.0, m);

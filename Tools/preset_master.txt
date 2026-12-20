@@ -84,3 +84,21 @@ PLK Mallet -2.75
 PLK Perc Click -2.19
 PLK Rubber -5.00
 PLK Pizz -1.04
+PAD Warm Analog 6.00
+
+LED Stack Saw 1.31
+808 Tight Punch -9.48
+ARP Crisp Pluck 5.40
+PAD Vowel Choir 6.00
+SAW Tight Core -1.51
+SPC Ether Halo 6.00
+KEY Warm Tine -3.38
+ACD Ladder Pulse 6.00
+
+LED Mono Glide 4.58
+BEL Shimmer Chime 3.79
+RES Dark Drift Fold 1.24
+808 Classic Allround -5.00
+808 Long Tail -5.19
+SAW Wide Core -2.08
+SAW Split 250 -2.02

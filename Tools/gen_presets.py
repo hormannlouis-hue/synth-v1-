@@ -6,7 +6,7 @@ without that file every preset gets master -6 dB.  Names: prefix + words, no bra
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -170,6 +170,74 @@ mk(7, "PLK Perc Click", PLK, wt_pos=0.0, cutoff=2000, click_level=0.7, click_ms=
 mk(7, "PLK Rubber", PLK, mod_env_pitch=-7.0, menv_a=0.5, menv_d=70, cutoff=1100, resonance=0.4, amp_d=0.25)
 mk(7, "PLK Pizz", PLK, wt_pos=0.333, cutoff=900, amp_d=0.16, flt_env_amt=2.5, resonance=0.15, sub_level=0.45)
 
+
+# --------------------------------------------------------------------------------------- Roadmap step 5, wave 1 (appended: indices of the older presets stay put)
+# Source: docs/Neon_WT-Synth_Vollwert-Ausbau_Roadmap.pdf (recipe tables; numbers are guide values, UNHEARD). Choice values are indices checked
+# against createLayout(): unison idx 0 = 1 voice, sub_oct idx 2 = played pitch, f2_type 1 Ladder / 2 Sallen-Key, pm_ratio 1 = 2:1 / 2 = 3:2,
+# echo_sync 3 = 3/16, 4 = 1/4, 5 = 3/8, 7 = 3/4, wt_table index = generator table + 1.  Slot sources: 2 mod env, 3 LFO1, 4 LFO2, 5 velocity, 6 key, 8 mod wheel;
+# slot targets: 1 pitch, 2 WT position, 3 warp+PM, 7 cutoff, 17 PM only.  Deviation: where the recipe says "ModEnv->Warp/PM" together with
+# "osc_warp=0, only pm_depth active" the PM-only target (17) is used, otherwise warp would be modulated as well.
+SEED_MASTER = {}
+def neon(name, master, cat=8, **kw):
+    d = dict(limiter=1); d.update(kw); mk(cat, name, d); SEED_MASTER[name] = master
+neon("PAD Warm Analog", -11, wt_table=1, wt_pos=0.55, cutoff=1250, resonance=0.18, flt_env_amt=1.4, f2_type=1, f2_cutoff=2000, f2_res=0.20, f2_drive=0.18, f2_key=0.6,
+     unison=4, detune=14, spread=0.85, uni_shape=0.5, uni_rand_phase=1, uni_wt_spread=0.45, drift_cents=3.2, var_amt=0.45, xover_hz=80,
+     amp_a=0.65, amp_d=1.2, amp_s=0.85, amp_r=2.2, flt_a=0.9, flt_d=1.6, flt_s=0.55, flt_r=2.5, chorus_mode=1, chorus_mix=0.70, disp_amt=0.30,
+     lfo_rate=0.18, lfo_dest=1, lfo_depth=0.22, m1_src=4, m1_dst=2, m1_amt=0.25, lfo2_rate=0.22)
+neon("LED Stack Saw", -9, wt_pos=0.667, cutoff=1800, resonance=0.22, flt_env_amt=2.4, f2_type=2, f2_cutoff=4500, f2_res=0.25, f2_drive=0.25, f2_key=0.7,
+     unison=4, detune=14, spread=0.85, uni_shape=0.4, uni_rand_phase=1, drift_cents=2.0, xover_hz=120,
+     amp_a=0.005, amp_d=0.25, amp_s=0.85, amp_r=0.28, flt_d=0.18, flt_s=0.35, drive=0.18, tone=11000, dist_comp=0.7, chorus_mode=1, chorus_mix=0.35,
+     echo_mix=0.20, echo_sync=3, echo_fb=0.35, echo_lp=4800, echo_hp=350, mod_key_cut=0.8,
+     m1_src=3, m1_dst=1, m1_amt=0.015, m1_via=8, m2_src=8, m2_dst=7, m2_amt=0.35, lfo_rate=5.4)
+neon("808 Tight Punch", -6, cat=8, wt_pos=0.0, cutoff=260, resonance=0.0, flt_env_amt=0.0, sub_level=0.9, sub_oct=2, sub_bypass=0, voice_mode=2, glide=0.05,
+     pitch_env_amt=10, pitch_env_ms=18, amp_a=0.002, amp_d=3.0, amp_s=0.0, amp_r=0.45, click_level=0.18, click_ms=7, click_color=1,
+     drive=0.72, dist_bias=0.6, dist_comp=0.75, xover_hz=150)
+neon("ARP Crisp Pluck", -7, wt_pos=0.667, cutoff=420, resonance=0.28, flt_env_amt=3.8, unison=2, detune=10, spread=0.65, uni_shape=0.5,
+     click_level=0.22, click_ms=6, click_color=0, amp_a=0.001, amp_d=0.20, amp_s=0.0, amp_r=0.14, flt_a=0.001, flt_d=0.12, flt_s=0.0, flt_r=0.12,
+     drive=0.15, dist_comp=0.75, echo_mix=0.28, echo_sync=3, echo_fb=0.42, echo_lp=5500, echo_hp=350, mod_vel_cut=2.0, mod_key_cut=0.5)
+neon("PAD Vowel Choir", -11, wt_table=3, wt_pos=0.25, filter_mode=1, cutoff=190, resonance=0.1, flt_env_amt=0.0, f2_type=2, f2_cutoff=3400, f2_res=0.22, f2_drive=0.12,
+     unison=6, detune=18, spread=0.90, uni_shape=0.55, uni_rand_phase=1, uni_wt_spread=0.30, drift_cents=4.2, var_amt=0.50, xover_hz=90,
+     amp_a=0.90, amp_d=1.2, amp_s=0.90, amp_r=2.8, chorus_mode=2, chorus_mix=0.75, disp_amt=0.45, lfo_rate=0.12, lfo_dest=3, lfo_depth=0.18,
+     m1_src=6, m1_dst=2, m1_amt=-1.0, m2_src=4, m2_dst=2, m2_amt=0.12, echo_mix=0.22, echo_sync=5, echo_fb=0.42, echo_lp=5200, echo_hp=350)
+neon("SAW Tight Core", -11, wt_pos=0.667, cutoff=320, resonance=0.25, flt_env_amt=2.4, unison=2, detune=7, spread=0.40, uni_shape=0.5, fund_remove=1,
+     sub_level=0.80, sub_oct=2, sub_bypass=1, xover_hz=250, xover_dry=1, drive=0.32, tone=5500, dist_comp=0.75,
+     amp_a=0.003, amp_d=0.30, amp_s=0.82, amp_r=0.14, flt_d=0.22, flt_s=0.15)
+neon("SPC Ether Halo", -12, wt_table=18, wt_pos=0.85, pm_depth=0.22, pm_ratio=1, filter_mode=1, cutoff=320, resonance=0.15, f2_type=2, f2_cutoff=5200, f2_res=0.35, f2_drive=0.15,
+     unison=6, detune=12, spread=1.0, uni_shape=0.6, uni_rand_phase=1, uni_wt_spread=0.80, drift_cents=3.8, xover_hz=80,
+     amp_a=1.8, amp_d=3.0, amp_s=0.78, amp_r=6.0, chorus_mode=2, chorus_mix=0.90, disp_amt=0.85,
+     echo_mix=0.55, echo_sync=7, echo_fb=0.76, echo_lp=7800, echo_hp=480, m1_src=2, m1_dst=17, m1_amt=0.25, menv_a=1500, menv_d=4500, m2_src=3, m2_dst=2, m2_amt=0.25, lfo_rate=0.08)
+neon("KEY Warm Tine", -9, wt_pos=0.0, pm_depth=0.28, pm_ratio=1, cutoff=2600, resonance=0.10, flt_env_amt=2.0, unison=0, drift_cents=0.8, var_amt=0.25,
+     click_level=0.08, click_ms=14, click_color=1, amp_a=0.003, amp_d=2.4, amp_s=0.15, amp_r=0.55, flt_a=0.001, flt_d=0.22, flt_s=0.05,
+     drive=0.16, dist_bias=0.35, dist_comp=0.8, chorus_mode=1, chorus_mix=0.45, mod_vel_cut=2.2,
+     m1_src=2, m1_dst=17, m1_amt=0.35, menv_a=0.5, menv_d=140, m2_src=5, m2_dst=17, m2_amt=0.20)
+neon("ACD Ladder Pulse", -9, wt_pos=0.667, cutoff=8000, resonance=0.05, flt_env_amt=0.0, f2_type=1, f2_cutoff=360, f2_res=0.50, f2_drive=0.55, f2_env=2.8, f2_key=0.5, f2_accmem=0.70,
+     accent=0.75, voice_mode=2, glide=0.06, drive=0.35, dist_bias=0.25, dist_comp=0.75,
+     amp_a=0.002, amp_d=0.35, amp_s=0.55, amp_r=0.08, flt_a=0.001, flt_d=0.20, flt_s=0.0)
+neon("LED Mono Glide", -9, wt_pos=0.667, voice_mode=2, glide=0.09, cutoff=1100, resonance=0.42, flt_env_amt=2.6, f2_type=1, f2_cutoff=2200, f2_res=0.35, f2_drive=0.35, f2_key=0.85,
+     unison=1, detune=7, spread=0.25, sub_level=0.30, sub_wave=1, sub_oct=2, sub_bypass=1, drive=0.25, dist_bias=0.35, dist_comp=0.75,
+     amp_a=0.006, amp_d=0.35, amp_s=0.90, amp_r=0.22, flt_d=0.22, flt_s=0.35, lfo_rate=5.8,
+     m1_src=3, m1_dst=1, m1_amt=0.018, m1_via=8, m2_src=2, m2_dst=7, m2_amt=0.2, menv_a=4, menv_d=350,
+     echo_mix=0.24, echo_sync=4, echo_fb=0.42, echo_lp=3800, echo_hp=350)
+neon("BEL Shimmer Chime", -10, wt_pos=0.0, pm_depth=0.50, pm_ratio=2, ring_mix=0.22, ring_ratio=1, cutoff=9500, resonance=0.0, flt_env_amt=0.8,
+     unison=1, detune=4, spread=0.50, click_level=0.14, click_ms=7, amp_a=0.001, amp_d=3.2, amp_s=0.0, amp_r=1.8, flt_d=0.8, flt_s=0.2, disp_amt=0.50,
+     echo_mix=0.30, echo_sync=4, echo_fb=0.48, echo_lp=10000, echo_hp=600, m1_src=2, m1_dst=17, m1_amt=0.30, menv_d=650)
+neon("RES Dark Drift Fold", -8, wt_table=28, wt_pos=0.45, cutoff=420, resonance=0.25, f2_type=1, f2_cutoff=600, f2_res=0.52, f2_drive=0.4, f2_env=1.2,
+     unison=2, detune=22, spread=0.55, drift_cents=4.5, fund_remove=1, sub_level=0.8, sub_oct=2, sub_bypass=1, xover_dry=1,
+     drive=0.45, drive_mode=2, dist_aa=1, dist_bias=0.25, tone=4500, dist_comp=0.8, m1_src=4, m1_dst=7, m1_amt=0.4, voice_mode=1)
+# variants (Neon roadmap rows "808 Classic Allround", "SAW Wide Stack"; 808 long tail and the 250 Hz side split from the DSP-review parts C and D)
+neon("808 Classic Allround", -6, cat=1, wt_pos=0.0, cutoff=260, resonance=0.0, flt_env_amt=0.0, sub_level=0.9, sub_oct=2, sub_bypass=0, voice_mode=2, glide=0.05,
+     pitch_env_amt=12, pitch_env_ms=25, amp_a=0.002, amp_d=4.0, amp_s=0.0, amp_r=0.6, click_level=0.10, click_ms=9, click_color=1,
+     drive=0.75, dist_bias=0.65, dist_comp=0.75, xover_hz=150)
+neon("808 Long Tail", -6, cat=1, wt_pos=0.0, cutoff=260, resonance=0.0, flt_env_amt=0.0, sub_level=0.9, sub_oct=2, sub_bypass=0, voice_mode=2, glide=0.05,
+     pitch_env_amt=16, pitch_env_ms=40, amp_a=0.002, amp_d=6.0, amp_s=0.0, amp_r=0.8, click_level=0.0,
+     drive=0.7, dist_bias=0.55, dist_comp=0.75, tone=250, xover_hz=150)
+neon("SAW Wide Core", -11, cat=2, wt_pos=0.667, cutoff=320, resonance=0.25, flt_env_amt=2.4, unison=4, detune=14, spread=0.70, uni_shape=0.5, fund_remove=1,
+     sub_level=0.85, sub_oct=2, sub_bypass=1, xover_hz=280, xover_dry=1, drive=0.42, drive_mode=1, tone=5500, dist_comp=0.75, chorus_mode=1, chorus_mix=0.25,
+     amp_a=0.003, amp_d=0.30, amp_s=0.82, amp_r=0.14, flt_d=0.22, flt_s=0.15)
+neon("SAW Split 250", -11, cat=2, wt_pos=0.667, cutoff=320, resonance=0.25, flt_env_amt=2.4, unison=4, detune=14, spread=0.70, uni_shape=0.5, fund_remove=1,
+     sub_level=0.85, sub_oct=2, sub_bypass=1, xover_hz=280, xover_dry=1, side_mono_hz=250, drive=0.42, drive_mode=1, tone=5500, dist_comp=0.75, chorus_mode=1, chorus_mix=0.25,
+     amp_a=0.003, amp_d=0.30, amp_s=0.82, amp_r=0.14, flt_d=0.22, flt_s=0.15)
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -185,11 +253,11 @@ out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory pres
 entries = []
 for i, (name, cat, d) in enumerate(presets):
     assert name not in names, name; names.add(name)
-    d = dict(d); d["master"] = masters.get(name, -6.0)
+    d = dict(d); d["master"] = masters.get(name, SEED_MASTER.get(name, -6.0))
     for k in d: assert k in ids, (name, k)
     out.append(f'const FactoryParam p{i}[] = {{ ' + ', '.join(f'{{ "{k}", {float(v)!r}f }}' for k, v in sorted(d.items())) + ' };')
     entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)} }}')
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']
 open(os.path.join(ROOT, 'Source', 'FactoryPresets.cpp'), 'w').write('\n'.join(out))
-print(len(presets), 'presets;', ', '.join(f'{CATS[c]} {sum(1 for p in presets if p[1] == c)}' for c in range(8)))
+print(len(presets), 'presets;', ', '.join(f'{CATS[c]} {sum(1 for p in presets if p[1] == c)}' for c in range(9)))

@@ -643,7 +643,7 @@ struct SoundPage final : Component
     {
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
-        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 7, proc.programCategory (proc.getCurrentProgram())); repaint(); });
+        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 8, proc.programCategory (proc.getCurrentProgram())); repaint(); });
         undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbc" "ck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
         put (mutateBtn.get(), { 40, 352, 260, 44 }); put (smartBtn.get(), { 320, 352, 260, 44 }); put (undoBtn.get(), { 600, 352, 160, 44 });
         static const char* lockNames[4] = { "Sub / Mono", "H\xc3\xbcllkurven", "FX / Echo", "Sequenzer-Regler" };
@@ -664,11 +664,11 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 40 + i * 110, 62, 106, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 40 + i * 97, 62, 93, 34 }; }
     Rectangle<int> cellRect (int k) const { return { 40 + (k % 4) * 222, 110 + (k / 4) * 40, 214, 34 }; }
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < 8; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
+        for (int i = 0; i < 9; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
         const auto progs = programsOf (cat);
         for (size_t k = 0; k < progs.size(); ++k)
             if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
@@ -679,7 +679,7 @@ struct SoundPage final : Component
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
         text ("Kl\xc3\xa4nge", { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 9; ++i)
         {
             const auto r = tabRect (i).toFloat().reduced (2.0f);
             if (i == cat) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
