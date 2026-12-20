@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 #include "Effects.h"
 #include "WtGen.h"
+#include "MidiExport.h"
 
 // Stepped bipolar parameters round-trip through the step grid and can come back as +-1e-7 instead of exactly 0 (platform dependent); a neutral setting must stay neutral.
 static inline float snapZero (float v) noexcept { return std::abs (v) < 1.0e-4f ? 0.0f : v; }
@@ -284,6 +285,20 @@ wts::GenSettings WTSynthProcessor::currentGenSettings() const
     g.root = (int) pGenRoot->load() - 1; g.scale = (int) pGenScale->load() - 1;
     g.hold = pGenLen->load(); g.source = (int) pGenSource->load(); g.reading = (int) pGenReading->load(); g.offset = (int) pGenOffset->load();
     return g;
+}
+
+juce::File WTSynthProcessor::writeMidiExport() const
+{
+    const auto gs = currentGenSettings();
+    const auto pat = wts::makePattern (gs);
+    const bool autoB = pGenAuto->load() > 0.5f;
+    const juce::String name = juce::String (wts::profileName (gs.profile)) + "_" + juce::String (gs.rs) + "_" + juce::String (gs.ts);
+    const auto bytes = wts::exportMidiFile (pat, pGenBuild->load(), autoB, autoB ? 6 : 2, pat.bpmHint, ("WT Synth " + name).toStdString());
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("WTSynthDev");
+    dir.createDirectory();
+    auto f = dir.getChildFile ("WTSynth_" + name.replaceCharacters (" /\\:", "____") + ".mid");
+    if (! f.replaceWithData (bytes.data(), bytes.size())) return {};
+    return f;
 }
 
 void WTSynthProcessor::selectWavetable (int index)

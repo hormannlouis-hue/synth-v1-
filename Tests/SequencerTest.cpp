@@ -1,4 +1,5 @@
 #include "Sequencer.h"
+#include "MidiExport.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -118,6 +119,44 @@ int main()
         CHECK (accOn == accSteps, "profile %d accent notes %d vs accented steps %d", prof, accOn, accSteps);
         std::printf ("  profile %d bass type %d: %d bass notes / %d bars, %d accents\n", prof, g.bassType, bassOn, g.bars, accOn);
     }
+    // MIDI export: the file holds exactly the notes the sequencer plays, parsed back from the bytes
+    for (int prof = 0; prof < numProfiles(); ++prof)
+    {
+        const GenPattern g = makePattern (prof, 4 + prof, 77);
+        std::vector<MidiNote> notes;
+        const auto f = exportMidiFile (g, 1.0f, false, 2, g.bpmHint, "test", &notes);
+        CHECK (f.size() > 40 && f[0] == 'M' && f[1] == 'T' && f[2] == 'h' && f[3] == 'd' && f[9] == 0 && f[11] == 1 && f[12] == 0x03 && f[13] == 0xC0, "profile %d: bad header", prof);
+        CHECK (f[14] == 'M' && f[15] == 'T' && f[16] == 'r' && f[17] == 'k', "profile %d: no track chunk", prof);
+        const size_t len = ((size_t) f[18] << 24) | ((size_t) f[19] << 16) | ((size_t) f[20] << 8) | f[21];
+        CHECK (22 + len == f.size(), "profile %d: track length %zu vs file %zu", prof, len, f.size());
+        CHECK (f[f.size() - 3] == 0xFF && f[f.size() - 2] == 0x2F && f[f.size() - 1] == 0x00, "profile %d: no end-of-track", prof);
+        // parse the track
+        size_t i = 22; long long t = 0; int on = 0, off = 0, depth[128] {}; bool bal = true; long long lastNoteOff = 0; std::vector<std::pair<long long, int>> parsedOn;
+        while (i < f.size())
+        {
+            long long dv = 0; while (f[i] & 0x80) dv = (dv << 7) | (f[i++] & 0x7F); dv = (dv << 7) | f[i++]; t += dv;
+            const int st = f[i++];
+            if (st == 0xFF) { const int ty = f[i++]; const int l = f[i++]; i += (size_t) l; (void) ty; }
+            else if ((st & 0xF0) == 0x90) { ++on; ++depth[f[i] & 0x7F]; parsedOn.push_back ({ t, f[i] }); i += 2; }
+            else if ((st & 0xF0) == 0x80) { ++off; if (--depth[f[i] & 0x7F] < 0) bal = false; lastNoteOff = t; i += 2; }
+            else { CHECK (false, "profile %d: unexpected status %02x", prof, st); break; }
+        }
+        CHECK (on == off && on == (int) notes.size() && bal, "profile %d: %d note-ons, %d note-offs, %zu notes", prof, on, off, notes.size());
+        CHECK (on > 8, "profile %d: only %d notes exported", prof, on);
+        const long long endTick = (long long) std::llround (2.0 * g.len * 0.25 * 960.0);
+        CHECK (lastNoteOff <= endTick && t == endTick, "profile %d: ends at %lld (expected %lld), last off %lld", prof, t, endTick, lastNoteOff);
+        for (auto& n : notes) CHECK (n.offTick > n.onTick && n.note >= 0 && n.note < 128 && n.velocity > 0, "profile %d: bad note", prof);
+        // the same notes as the live sequencer produces over the same 2 loops
+        PatternExchange ex; ex.writeSlot() = g; ex.publish();
+        const long long totalS = (long long) std::llround (2.0 * g.len * 0.25 * 24000.0);
+        const auto live = run (ex, 512, (long) totalS, 120.0, 1.0f, false);
+        int liveOn = 0; for (auto& e : live) liveOn += std::get<1> (e) == 0x90;
+        CHECK (liveOn == on, "profile %d: live sequencer %d notes vs file %d", prof, liveOn, on);
+        std::printf ("  profile %d: midi export %d notes, %zu bytes\n", prof, on, f.size());
+    }
+    // a lower build-up exports fewer notes than a full one
+    { const GenPattern g = makePattern (0, 9, 9); std::vector<MidiNote> lo, hi; exportMidiFile (g, 0.5f, false, 1, 120, "a", &lo); exportMidiFile (g, 1.0f, false, 1, 120, "a", &hi);
+      CHECK (lo.size() < hi.size(), "build-up 0.5 exports %zu notes, 1.0 exports %zu", lo.size(), hi.size()); }
     std::printf ("%s (%d failures)\n", fails ? "FAILED" : "OK", fails);
     return fails ? 1 : 0;
 }

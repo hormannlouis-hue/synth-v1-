@@ -81,7 +81,10 @@ Notizen:
 | 13 | |
 | 14 | |
 | 15 | |
+| 16 | |
 
 14. **Paket 4, Presets und Würfel (ungehört).** a) Klingen die 86 Presets in ihrer Familie plausibel und gleich laut (±1,5 dB laut Messung)? b) Mutate: kleine Schritte angenehm? c) Smart Dice: brauchbare Treffer, Sperren wie erwartet? d) Pegelsprünge zwischen Presets?
 
 15. **Details-Seiten (Bedienung, ungeprüft).** a) Lassen sich alle Regler mit der Maus ziehen, Doppelklick = Standard? b) Slot-Tabelle: Klick = nächster Eintrag, Rechtsklick = zurück? c) Schreibt FL die Änderungen als Automation (Last Tweaked)?
+
+16. **MIDI-Export (ungeprüft in FL).** a) Lässt sich „MIDI ziehen“ in FL auf Piano Roll oder Playlist ablegen? b) Entspricht die Melodie im Piano Roll dem, was das Plugin spielt (Swing, Slides, Akzente)? c) Stimmen Tempo und Takt?

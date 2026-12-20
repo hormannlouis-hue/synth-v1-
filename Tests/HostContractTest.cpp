@@ -230,6 +230,16 @@ int main()
         WTSynthProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
         check (b.uiPage.load() == 4, "detail page index survives the state round trip");
     }
+    std::puts ("midi export");
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        setParam (p, "gen_build", 1.0f);
+        const auto f = p.writeMidiExport();
+        juce::MemoryBlock mb; f.loadFileAsData (mb);
+        const auto* d = static_cast<const unsigned char*> (mb.getData());
+        check (f.existsAsFile() && f.hasFileExtension ("mid") && mb.getSize() > 60 && d[0] == 'M' && d[1] == 'T' && d[2] == 'h' && d[3] == 'd', "processor writes a .mid file for the melody that plays now");
+        f.deleteFile();
+    }
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);

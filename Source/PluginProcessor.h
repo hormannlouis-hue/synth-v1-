@@ -49,6 +49,8 @@ public:
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
     std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
     wts::GenSettings currentGenSettings() const;   // from the parameters
+    // Writes the melody that is playing now as a .mid file (same notes as the sequencer: swing, slides, accents, bass, chords; current build-up, or the whole automatic ramp) and returns it. Message thread only.
+    juce::File writeMidiExport() const;
     const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
     wts::GenSettings displaySettings() const noexcept { return genSettings; }
 

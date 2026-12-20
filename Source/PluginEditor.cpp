@@ -535,6 +535,31 @@ struct MelodyPlot final : Component
     std::vector<Ring> rings; long long lastBeat = -1; double lastTime = 0.0, lastRingTime = 0.0; Random rng;
 };
 
+// Drag this onto a piano roll / playlist: the melody that plays now leaves the plugin as a .mid file (external drag and drop; behaviour in FL unheard).
+struct MidiDragButton final : Component
+{
+    MidiDragButton (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as) {}
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, kPaper, 1.4f, 7.0f);
+        g.setFont (handFont (assets, 20.0f)); g.setColour (kPaper);
+        g.drawText (failed ? u8 ("MIDI: Fehler") : u8 ("MIDI ziehen \xe2\x86\x97"), getLocalBounds().reduced (6, 0), Justification::centred, true);
+    }
+    void mouseDown (const MouseEvent&) override { dragged = false; failed = false; }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragged || e.getDistanceFromDragStart() < 8) return;
+        dragged = true;
+        const auto f = proc.writeMidiExport();
+        failed = ! f.existsAsFile();
+        if (! failed) juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+        repaint();
+    }
+    WTSynthProcessor& proc; const Assets& assets; bool dragged = false, failed = false;
+};
+
 struct MelodyPage final : Component
 {
     MelodyPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
@@ -556,6 +581,7 @@ struct MelodyPage final : Component
         len = std::make_unique<PebbleSlider> (prm ("gen_len"), as, false); put (len.get(), { 40, 470, 250, 28 });
         build = std::make_unique<PebbleSlider> (prm ("gen_build"), as, false); put (build.get(), { 330, 470, 280, 28 });
         autoBud = std::make_unique<BudToggle> (prm ("gen_auto"), as); put (autoBud.get(), { 640, 458, 52, 52 });
+        midiBtn = std::make_unique<MidiDragButton> (p, as); put (midiBtn.get(), { 726, 8, 194, 38 });
         viewBtn = std::make_unique<PencilButton> (as, [this] { return u8 (proc.uiView.load() != 0 ? "Als Band zeigen" : "Als Ring zeigen"); },
                                                [this] { proc.uiView.store (1 - proc.uiView.load()); });
         put (viewBtn.get(), { 790, 462, 120, 40 });
@@ -580,7 +606,7 @@ struct MelodyPage final : Component
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false); };
         text ("Melodie", { 36, 4, 300, 50 }, 46.0f, kPaper);
-        text (u8 ("Eine Formel macht die Melodie. Start spielt auch ohne FL-Play (Host-Tempo) und l\xc3\xa4uft mit, wenn FL spielt."), { 300, 14, 620, 26 }, 16.0f, kPaper, Justification::centredRight);
+        text (u8 ("Eine Formel macht die Melodie. Start spielt auch ohne FL-Play."), { 300, 14, 420, 26 }, 16.0f, kPaper, Justification::centredRight);
         const auto lab = [&] (const char* t, int x, int y, int w) { text (u8 (t), { x, y, w, 20 }, 15.0f, kInk); };
         lab ("Profil", 206, 292, 190); lab ("Tonart", 40, 374, 96); lab ("Skala", 150, 374, 250); lab ("Zahlenquelle", 420, 374, 150); lab ("Lesart", 584, 374, 120);
         const auto gs = proc.currentGenSettings();
@@ -606,7 +632,7 @@ struct MelodyPage final : Component
     WTSynthProcessor& proc; const Assets& assets;
     std::unique_ptr<MelodyPlot> plot; std::unique_ptr<PlayButton> playBtn; std::unique_ptr<ProfileButton> profile, root, scale, source, reading;
     std::unique_ptr<DiceButton> dice; std::unique_ptr<SeedBox> seedA, seedB; std::unique_ptr<PebbleSlider> offset, len, build; std::unique_ptr<BudToggle> autoBud;
-    std::unique_ptr<PencilButton> viewBtn, back;
+    std::unique_ptr<PencilButton> viewBtn, back; std::unique_ptr<MidiDragButton> midiBtn;
     wts::GenSettings lastShown; String number; Random rng; bool shownOnce = false;
 };
 
