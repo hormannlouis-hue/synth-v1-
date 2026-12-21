@@ -122,5 +122,25 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames)
         }
     }
     numFrames = nFrames;
+
+    // one gain per table: unweighted median RMS at the C2 and C3 mip levels (48 kHz) over all frames
+    std::vector<double> rs;
+    for (double cps : { 65.406 / 48000.0, 130.813 / 48000.0 })
+    {
+        const int l = levelForIncrement (cps);
+        for (int f = 0; f < nFrames; ++f)
+        {
+            const float* t = table (f, l, false);
+            double a = 0; for (int n = 0; n < kFrameSize; ++n) a += (double) t[n] * t[n];
+            rs.push_back (std::sqrt (a / kFrameSize));
+        }
+    }
+    std::sort (rs.begin(), rs.end());
+    tableMedianRms = 0.5 * (rs[rs.size() / 2 - 1] + rs[rs.size() / 2]);
+    double g = tableMedianRms > 1e-9 ? kTableRefRms / tableMedianRms : 1.0;
+    g = std::min (2.0, std::max (0.5, g));
+    tableGain = (float) g;
+    for (auto& v : data)   v *= tableGain;
+    for (auto& v : dataNF) v *= tableGain;
 }
 }

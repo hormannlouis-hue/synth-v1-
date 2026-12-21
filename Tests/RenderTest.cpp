@@ -1319,7 +1319,8 @@ int main()
     std::puts ("wavetable generator (Paket 2)");
     {
         using namespace wts::wtgen;
-        bool det = true, fin = true, rmsOk = true, noDc = true;
+        bool det = true, fin = true, rmsOk = true, noDc = true, gainOk = true;
+        double tableGainOf = 1.0;
         double worstJump = 0.0, worstRmsSpread = 0.0, worstHigh = -300.0;
         int worstJumpIdx = -1;
         for (int ti = 0; ti < kNumTables; ++ti)
@@ -1328,16 +1329,18 @@ int main()
             det &= (a == b);
             {   // statistics on what the oscillator really reads: level 0 of the built set (one sigma), not on the raw generator frames
                 wts::WavetableSet w0 (false); w0.buildFromFrames (a.data(), kFrames);
+                tableGainOf = w0.tableGain;    // Teil E: one gain per table (+-6 dB) sits on top of the frames; the 0.98 guard is checked on the gain-free frame
                 for (int f = 0; f < kFrames; ++f) std::copy (w0.table (f, 0), w0.table (f, 0) + kFrameLen, a.begin() + (long) f * kFrameLen);
             }
             double rmin = 1e9, rmax = 0;
+            gainOk &= tableGainOf >= 0.5 - 1e-6 && tableGainOf <= 2.0 + 1e-6;
             for (int f = 0; f < kFrames; ++f)
             {
                 double s2 = 0, dc = 0, pk = 0;
                 for (int n = 0; n < kFrameLen; ++n) { const double v = a[(size_t) f * kFrameLen + (size_t) n]; fin &= std::isfinite (v); s2 += v * v; dc += v; pk = std::max (pk, std::abs (v)); }
                 const double rms = std::sqrt (s2 / kFrameLen);
                 rmin = std::min (rmin, rms); rmax = std::max (rmax, rms);
-                noDc &= std::abs (dc / kFrameLen) < 1e-5; rmsOk &= pk <= 0.9801;
+                noDc &= std::abs (dc / kFrameLen) < 1e-5; rmsOk &= pk / tableGainOf <= 0.9801;
                 if (f > 0)    // neighbouring frames: relative change (should be a gentle sweep)
                 {
                     double d2 = 0; for (int n = 0; n < kFrameLen; ++n) { const double d = a[(size_t) f * kFrameLen + (size_t) n] - a[(size_t) (f - 1) * kFrameLen + (size_t) n]; d2 += d * d; }
@@ -1356,7 +1359,8 @@ int main()
         char m[200];
         check (det, "generator is deterministic (same index and seed, identical frames)");
         check (fin && noDc, "all frames finite and DC-free");
-        check (rmsOk, "peak <= 0.98 in every frame");
+        check (rmsOk, "peak <= 0.98 in every frame (before the per-table gain)");
+        check (gainOk, "per-table gain within +-6 dB (Teil E)");
         std::snprintf (m, sizeof m, "frame RMS spread within a table <= 9 dB (worst %.2f dB; the 0.98 peak guard lowers peaky frames: bright tilt, narrow pulses)", worstRmsSpread);
         check (worstRmsSpread <= 9.0, m);
         std::printf ("  [info] largest neighbour-frame change %.2f x RMS (table %d), energy above harmonic 900: %.1f dB\n", worstJump, worstJumpIdx, worstHigh);

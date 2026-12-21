@@ -452,6 +452,12 @@ static std::vector<double> harmSpec (const float* x)
 }
 static void tablesReport()
 {
+    {   // Teil E: per-table median RMS (C2/C3 levels, all frames) before the gain, and the gain applied
+        std::vector<float> fr0; std::printf("table  medianRms  gain(dB)\n");
+        for (int ti = 0; ti < wts::wtgen::kNumTables; ++ti)
+        { wts::wtgen::generate (ti, wts::wtgen::kDefaultSeed, fr0); wts::WavetableSet w (false); w.buildFromFrames (fr0.data(), wts::wtgen::kFrames);
+          std::printf ("%2d  %.4f  %+.2f\n", ti, w.tableMedianRms, 20 * std::log10 (w.tableGain)); }
+    }
     wts::WavetableSet cl (true);
     const int hs[] = { 1, 10, 100, 300, 500, 700, 900, 1000 };
     for (int fr : { 2, 3 })

@@ -27,7 +27,7 @@ SAW Square Growl -1.80
 SAW Warp -0.85
 SAW Sync Bite -1.01
 SAW Ring Edge 0.22
-SAW Formant Talk -0.33
+SAW Formant Talk -3.90
 SAW Neuro Bite 3.05
 SAW Mono Stab 4.19
 SAW Chorus Wide -0.82
@@ -44,7 +44,7 @@ RES Growl 1.55
 RES Sub Heavy -2.52
 RES Fold -5.49
 RES Hollow 1.41
-RES Neuro Formant -1.30
+RES Neuro Formant -3.42
 RES Slow Swell -0.33
 ACD Classic 0.38
 ACD Squelch -4.71
@@ -70,7 +70,7 @@ SEQ Detroit Long 0.97
 SEQ Acid Run 1.25
 SEQ Hard Drone -2.72
 SEQ Louis Drone -1.60
-SEQ Melodic 6.00
+SEQ Melodic 4.60
 SEQ Free 2.57
 SEQ Rolling Offbeat 4.86
 SEQ Deep Offbeat 3.44
@@ -78,8 +78,8 @@ SEQ Growl Drone 6.00
 SEQ Auto Build 2.56
 SEQ Dub Long 0.49
 PLK Short Saw -4.09
-PLK Square Pluck -6.68
-PLK PM Bell -6.68
+PLK Square Pluck -7.14
+PLK PM Bell -7.27
 PLK Mallet -2.75
 PLK Perc Click -2.19
 PLK Rubber -5.00
@@ -89,7 +89,7 @@ PAD Warm Analog 6.00
 LED Stack Saw 1.31
 808 Tight Punch -9.48
 ARP Crisp Pluck 5.40
-PAD Vowel Choir 6.00
+PAD Vowel Choir 3.56
 SAW Tight Core -1.51
 SPC Ether Halo 6.00
 KEY Warm Tine -3.38

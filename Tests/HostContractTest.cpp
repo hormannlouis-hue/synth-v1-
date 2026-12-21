@@ -661,8 +661,8 @@ int main()
         }
         char m[200];
         check (fin && pk <= 1.0f, "all 31 wavetables: finite, peak <= 1 through the processor");
-        std::snprintf (m, sizeof m, "loudness spread over all tables at note 48, wt_pos 0.5 (%.1f .. %.1f dBFS rms) <= 9 dB", lo, hi);
-        check (hi - lo <= 9.0, m);
+        std::snprintf (m, sizeof m, "loudness spread over all tables at note 48, wt_pos 0.5 (%.1f .. %.1f dBFS rms) <= 3 dB", lo, hi);
+        check (hi - lo <= 3.0, m);
         // block invariance with a generated table, plus a table switch between blocks (no crash, finite)
         auto run = [] (int blk)
         {

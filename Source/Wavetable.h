@@ -28,6 +28,11 @@ public:
     // levels). Allocates: message thread only, never on a set that the audio thread is reading.
     void buildFromFrames (const float* frames, int nFrames);
     int numFrames = kNumFrames;
+    // Teil E (Neon review): one gain per table, applied identically to every frame, level and the no-fundamental copy.
+    // Reference = unweighted median RMS of the C2/C3 levels over all frames; the factor is capped to +-6 dB.
+    static constexpr double kTableRefRms = 0.50;
+    float tableGain = 1.0f;
+    double tableMedianRms = 0.0;      // before the gain (for the bench)
 
     // Smallest level whose highest harmonic * increment stays <= 0.5 (Nyquist).
     int levelForIncrement (double cyclesPerSample) const noexcept
