@@ -232,36 +232,29 @@ Alle Zahlen: **gemessen** (`WTSynthMeasure <dir> presets -6 <csv>` und `... dice
 | 118 | FX Laser Drop | Arp/Keys/FX | Note 60 | -5.51 | -13.2 | -13.2 | -29.4 | -22.5 | 16.2 | 0.70 | 0.486 |
 | 119 | FX Tension Riser | Arp/Keys/FX | Note 60 | +2.06 | -13.0 | -13.0 | -27.2 | -22.5 | 14.2 | 2.21 | 0.402 |
 
-## Würfel (Smart-Dice 30 Würfe, danach Mutate 15 Würfe je Klasse)
+## Würfel: 100 Würfe je Klasse (70 Smart + 30 Mutate), mit und ohne Nachpegeln
 
-Klasse über `setDiceTarget`; Master −6 dB, `out_trim` wie vom Würfel gesetzt (Smart-Dice übernimmt den Trim des Archetyp-Presets, Mutate lässt ihn stehen). Arp aus. Das Würfeln ändert keine Pegel nach (kein Re-Leveling): die Streuung unten ist die der Würfe um den Archetyp.
+Das Würfeln pegelt jetzt über `out_trim` nach (Entscheidung Louis, 22.12.): nach jedem Smart- oder Mutate-Wurf rendert ein eigener Prozessor (48 kHz, Nachrichten-Thread) die gewürfelte Einstellung einmal als Einzelnote (Pad, Spacey, Keys zusätzlich als Vierklang), misst Lautheit und Spitze und setzt **nur** `out_trim` so, dass die Einzelnote bei Master −6 dB die Referenz der Werks-Presets erreicht (−22,5 LU, Momentan-Maximum, K-gewichtet), innerhalb derselben Spitzendeckel wie bei den Werks-Presets (Einzelnote −5,05 dBFS, Vierklang −2,0 dBFS) und im Reglerbereich −12 … +24 dB. Gesperrte Gruppen bleiben, wie sie sind (gemessen wird die fertig geschriebene Einstellung); keine Klangparameter werden angefasst. Jeder Wurf läuft **zweimal mit demselben Seed**: *vorher* = wie bisher (Trim des Archetyps bleibt stehen), *nachgepegelt* = mit Nachpegeln. **Beide Zeilen sind durch den echten `processBlock` des gewürfelten Prozessors gemessen** (Master −6 dB, Begrenzer an, gleiche Noten und gleiches Fenster), nicht durch die Messung des Nachpegelns selbst. Klassen über `setDiceTarget`, Arp aus. Spalte *davon Spitzenkorridor*: Würfe, bei denen der Deckel den Trim unter die Referenz gedrückt hat (Pegel dann bewusst darunter); *Trim an der Grenze*: Würfe an −12/+24 dB. Die Streuung der Nachgepegelten um die Referenz hat zwei Quellen: Zufallsanteile pro Note (Zufallsphase, Cutoff-Varianz, LFO 2) lassen zwei Noten desselben Klangs verschieden laut sein, und die Probe spielt die Note als erste nach einem Reset.
 
-**Jetzt (Pegel über `out_trim` des Archetyps):**
-
-| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Anteil < 150 Hz median dB | Korr. < 150 Hz min (nur Würfe mit Anteil > -30 dB) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Bass | Note 36 | 45 | -2.5 | -2.5 | -13.1 | 0 | -40.0 / -25.0 / -12.5 | 0.40 | -0.6 | 0.9787 |
-| Lead | Note 60 | 45 | -2.4 | -2.4 | -14.2 | 0 | -41.5 / -21.5 / -8.0 | 1.24 | -7.7 | 0.7724 |
-| Pad | Note 60 | 45 | -0.4 | -0.4 | -16.2 | 0 | -37.2 / -23.4 / -6.6 | 2.85 | -8.1 | -0.127 |
-| Pad | Akkord C3-E3-G3-B3 | 45 | -0.3 | -0.3 | -11.0 | 3 | -32.5 / -19.5 / -3.4 | 1.82 | -3.6 | 0.4059 |
-| Spacey | Note 60 | 45 | -0.3 | -0.3 | -7.7 | 0 | -33.0 / -15.9 / -4.2 | 3.11 | -6.4 | -0.081 |
-| Spacey | Akkord C3-E3-G3-B3 | 45 | -0.3 | -0.2 | -0.5 | 12 | -29.2 / -9.1 / -2.4 | 2.52 | -1.9 | 0.2076 |
-| Arp | Note 60 | 45 | -0.3 | -0.3 | -9.9 | 1 | -30.1 / -22.7 / -7.8 | 2.10 | -3.4 | 0.9554 |
-| Keys | Note 60 | 45 | -0.6 | -0.6 | -10.6 | 0 | -40.2 / -27.1 / -15.4 | 1.44 | -10.3 | 0.8961 |
-| Keys | Akkord C3-E3-G3-B3 | 45 | -0.3 | -0.2 | -5.7 | 1 | -34.4 / -21.5 / -11.4 | 1.21 | -6.1 | 0.9687 |
-| FX | Note 60 | 45 | -2.8 | -2.8 | -12.4 | 0 | -48.3 / -18.6 / -9.2 | 2.09 | -7.5 | 0.3022 |
-
-**Vorher-Pegel zum Vergleich** (Smart-Dice setzt den Trim so, dass der Gesamtgewinn dem alten Master des Archetyps entspricht, Master −6 dB + Trim = alter Master):
-
-| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Anteil < 150 Hz median dB | Korr. < 150 Hz min (nur Würfe mit Anteil > -30 dB) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Bass | Note 36 | 45 | -0.3 | -0.3 | -6.8 | 0 | -30.2 / -18.5 / -5.9 | 0.40 | -0.6 | 0.9787 |
-| Lead | Note 60 | 45 | -0.3 | -0.3 | -6.0 | 3 | -28.8 / -12.8 / -1.9 | 1.24 | -7.7 | 0.7583 |
-| Pad | Note 60 | 45 | -0.4 | -0.4 | -12.0 | 0 | -28.9 / -19.0 / -6.7 | 2.85 | -8.1 | -0.127 |
-| Pad | Akkord C3-E3-G3-B3 | 45 | -0.3 | -0.3 | -5.0 | 3 | -24.2 / -14.3 / -3.5 | 1.82 | -3.6 | 0.4059 |
-| Spacey | Note 60 | 45 | -0.3 | -0.3 | -5.3 | 0 | -29.2 / -13.2 / -3.6 | 3.11 | -6.4 | -0.081 |
-| Spacey | Akkord C3-E3-G3-B3 | 45 | -0.3 | -0.2 | -0.3 | 16 | -25.5 / -7.9 / -0.7 | 2.52 | -1.9 | 0.2076 |
-| Arp | Note 60 | 45 | -0.3 | -0.0 | -4.9 | 3 | -26.3 / -18.2 / -5.6 | 2.10 | -3.4 | 0.9554 |
-| Keys | Note 60 | 45 | -0.3 | -0.1 | -9.6 | 1 | -41.6 / -25.8 / -10.5 | 1.44 | -10.3 | 0.8961 |
-| Keys | Akkord C3-E3-G3-B3 | 45 | -0.3 | 0.5 | -4.9 | 4 | -35.7 / -20.3 / -6.4 | 1.21 | -6.1 | 0.9687 |
-| FX | Note 60 | 45 | -0.3 | -0.1 | -4.5 | 1 | -42.4 / -11.9 / -3.3 | 2.09 | -7.5 | 0.3022 |
+| Klasse | Material | Variante | n | Lautheit M-max LU min / Median / max | ausserhalb +-3 LU um -22.5 (zu leise / zu laut) | davon Spitzenkorridor | Trim an der Grenze | True Peak max dBTP | TP > -0,3 dBTP | Spitze > -5 dBFS (Einzelnote) | Mono-Verlust max dB | Korr. < 150 Hz min (nur Anteil > -30 dB) | Probe ms Median / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Bass | Einzelnote | vorher (Trim des Archetyps) | 100 | -41.9 / -23.7 / -10.0 | 64 (39 / 25) | - | - | -0.2 | 1 | 3 | 0.82 | 0.9483 | - |
+| Bass | Einzelnote | nachgepegelt | 100 | -27.4 / -22.5 / -19.8 | 2 (2 / 0) | 2 | 6 | -5.0 | 0 | 0 | 0.82 | 0.9483 | 202 / 387 |
+| Lead | Einzelnote | vorher (Trim des Archetyps) | 100 | -79.3 / -21.9 / -11.1 | 70 (34 / 36) | - | - | -1.7 | 0 | 12 | 1.66 | 0.7202 | - |
+| Lead | Einzelnote | nachgepegelt | 100 | -55.3 / -22.5 / -19.6 | 8 (8 / 0) | 11 | 9 | -4.3 | 0 | 2 | 1.66 | 0.7202 | 247 / 540 |
+| Pad | Einzelnote | vorher (Trim des Archetyps) | 100 | -41.7 / -19.6 / -0.9 | 72 (23 / 49) | - | - | 0.0 | 2 | 17 | 2.57 | 0.0501 | - |
+| Pad | Einzelnote | nachgepegelt | 100 | -24.2 / -22.5 / -20.8 | 0 (0 / 0) | 1 | 1 | -11.0 | 0 | 0 | 2.57 | 0.0501 | 1071 / 2606 |
+| Pad | Akkord C3-E3-G3-B3 | vorher (Trim des Archetyps) | 100 | -38.8 / -14.5 / -0.9 | 86 (8 / 78) | - | - | 0.2 | 6 | - | 2.30 | 0.3428 | - |
+| Pad | Akkord C3-E3-G3-B3 | nachgepegelt | 100 | -21.5 / -17.7 / -11.4 | 88 (0 / 88) | - | - | -1.8 | 0 | - | 2.30 | 0.3455 | - |
+| Spacey | Einzelnote | vorher (Trim des Archetyps) | 100 | -35.0 / -16.7 / -1.9 | 70 (10 / 60) | - | - | 0.1 | 23 | 37 | 2.35 | 0.1347 | - |
+| Spacey | Einzelnote | nachgepegelt | 100 | -25.0 / -22.4 / -18.5 | 3 (0 / 3) | 2 | 23 | -10.4 | 0 | 0 | 2.35 | 0.1348 | 1650 / 2901 |
+| Spacey | Akkord C3-E3-G3-B3 | vorher (Trim des Archetyps) | 100 | -30.9 / -9.8 / -2.3 | 97 (2 / 95) | - | - | 0.6 | 30 | - | 2.33 | -0.014 | - |
+| Spacey | Akkord C3-E3-G3-B3 | nachgepegelt | 100 | -22.9 / -17.3 / -11.9 | 66 (0 / 66) | - | - | -2.2 | 0 | - | 2.33 | -0.014 | - |
+| Arp | Einzelnote | vorher (Trim des Archetyps) | 100 | -109.7 / -24.9 / -10.1 | 65 (47 / 18) | - | - | -0.3 | 1 | 20 | 2.39 | 0.6121 | - |
+| Arp | Einzelnote | nachgepegelt | 100 | -115.9 / -22.5 / -22.0 | 6 (6 / 0) | 25 | 0 | -4.7 | 0 | 2 | 2.39 | 0.6121 | 205 / 409 |
+| Keys | Einzelnote | vorher (Trim des Archetyps) | 100 | -59.9 / -26.3 / -16.2 | 57 (55 / 2) | - | - | -2.7 | 0 | 5 | 0.55 | 0.9461 | - |
+| Keys | Einzelnote | nachgepegelt | 100 | -36.5 / -23.0 / -22.2 | 32 (32 / 0) | 55 | 0 | -4.2 | 0 | 1 | 0.55 | 0.9461 | 463 / 873 |
+| Keys | Akkord C3-E3-G3-B3 | vorher (Trim des Archetyps) | 100 | -45.4 / -20.2 / -11.1 | 74 (31 / 43) | - | - | -0.4 | 0 | - | 1.29 | 0.8581 | - |
+| Keys | Akkord C3-E3-G3-B3 | nachgepegelt | 100 | -22.3 / -17.6 / -13.2 | 84 (0 / 84) | - | - | -0.7 | 0 | - | 1.29 | 0.8581 | - |
+| FX | Einzelnote | vorher (Trim des Archetyps) | 100 | -64.4 / -23.4 / -13.5 | 48 (28 / 20) | - | - | -6.6 | 0 | 0 | 4.14 | 0.1359 | - |
+| FX | Einzelnote | nachgepegelt | 100 | -34.9 / -22.5 / -21.7 | 4 (4 / 0) | 3 | 5 | -5.0 | 0 | 0 | 4.14 | 0.1359 | 213 / 714 |
