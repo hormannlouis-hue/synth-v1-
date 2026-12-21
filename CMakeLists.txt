@@ -83,6 +83,9 @@ if(WTSYNTH_BUILD_TESTS)
     target_link_libraries(WTSynthTests PRIVATE
         juce::juce_audio_basics juce::juce_core juce::juce_dsp
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    if(MSVC)   # SynthEngine grew by the 2x-oversampling history (~29 KB per engine); main() holds many engines in one frame, MSVC does not overlap them
+        target_link_options(WTSynthTests PRIVATE /STACK:33554432)
+    endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
