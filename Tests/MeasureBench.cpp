@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "Presets.h"
 #include "FactoryPresets.h"
+#include "Loudness.h"
 #include "Wavetable.h"
 #include "WtGen.h"
 #include "Fft.h"
@@ -664,6 +665,51 @@ static double aliasDb (wts::Params sp, int note, bool half)
     return db10 (rest / (top + 1e-30));
 }
 
+// Option measurement for Neon's target (Warp alias <= -50 dB at C4/C5): worst inharmonic bin against the Warp depth, 2x on (default) and off. Measurement only, no feature.
+static void warpScanReport()
+{
+    std::printf("| Warp-Tiefe | osc_os | C3 | C4 | C5 | C6 |\n|---|---|---|---|---|---|\n");
+    for (float w : { 1.0f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f })
+        for (int os = 1; os >= 0; --os)
+        {
+            wts::Params q; q.warpAmt = w; q.oscOs = os == 1;
+            std::string row = "| " + f1 (w) + " | " + (os ? "2x" : "aus") + " |";
+            for (int note : { 48, 60, 72, 84 }) row += " " + f1 (aliasDb (q, note, false)) + " |";
+            std::printf ("%s\n", row.c_str());
+        }
+}
+
+static void settle (WTSynthProcessor& p);
+static double loudnessLU (const Stereo& o, int from, int to);
+// Diagnosis of the dice re-level: the probe against the real chain for one roll, with variants of the measuring procedure.
+static void levelDiag (int cls, int rollSeed, int smart)
+{
+    auto a = std::make_unique<WTSynthProcessor>(); a->setPlayConfigDetails (0, 2, kSr, 512); a->prepareToPlay (kSr, 512); a->setCurrentProgram (3 + 20 + cls); a->syncWavetable(); settle (*a);
+    a->setDiceTarget (cls + 1); a->diceSeed ((uint32_t) rollSeed); if (smart) a->diceSmart(); else a->diceMutate();
+    for (int rep = 0; rep < 3; ++rep) { a->setCurrentProgram (3 + 20 + cls); a->diceSeed ((uint32_t) rollSeed); if (smart) a->diceSmart(); else a->diceMutate(); std::printf ("repeat %d: probe lu0 %.2f peak0 %.2f chord %.2f\n", rep, a->diceLevelInfo.lu0, a->diceLevelInfo.peak0, a->diceLevelInfo.chordPeak0); }
+    a->setCurrentProgram (3 + 20 + cls); a->diceSeed ((uint32_t) rollSeed); if (smart) a->diceSmart(); else a->diceMutate();
+    const auto inf = a->diceLevelInfo; std::printf ("probe: lu0 %.2f peak0 %.2f trim %+.2f note %d chord %d\n", inf.lu0, inf.peak0, inf.trim, inf.note, (int) inf.chord);
+    auto lu = [&] (WTSynthProcessor& w, bool trimZero, int settleBlocks, bool resetFirst)
+    {
+        setParam (w, "master", -6.0f); setParam (w, "arp_on", 0.0f); if (trimZero) { setParam (w, "out_trim", 0.0f); setParam (w, "limiter", 0.0f); }
+        w.setPlayHead (nullptr); w.syncWavetable(); if (resetFirst) w.reset (); juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int i = 0; i < settleBlocks; ++i) { b.clear(); w.processBlock (b, m); }
+        const double aS = w.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow;
+        const auto o = renderNote (w, inf.note, 110, hold, hold, 512); std::printf ("  [hold %.2f s, shared meter %.2f LU, peak %.1f dBFS] ", hold, wts::loud::momentaryMaxLu (o.l.data(), o.r.data(), (int) (hold * kSr)), 20.0 * std::log10 (wts::loud::samplePeak (o.l.data(), (int) o.l.size()) + 1e-12)); return loudnessLU (o, 0, (int) (hold * kSr));
+    };
+    // variant 1: the rolled processor itself, as the HostTest measures it
+    std::printf ("real a (trim 0, limiter off), settle 4 + reset + settle 4: %.2f LU\n", [&] { setParam (*a, "out_trim", 0.0f); setParam (*a, "limiter", 0.0f); a->setPlayHead (nullptr); settle (*a); a->reset (); settle (*a); return lu (*a, true, 0, false); }());
+    // variant 2: a fresh processor with all parameters copied (what the probe is)
+    auto f = std::make_unique<WTSynthProcessor>(); f->setPlayConfigDetails (0, 2, kSr, 512); f->prepareToPlay (kSr, 512);
+    for (auto* q : a->getParameters()) if (auto* src = dynamic_cast<juce::AudioProcessorParameterWithID*> (q)) if (auto* dst = f->apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());
+    std::printf ("fresh copy, settle 12 + reset... : %.2f LU\n", lu (*f, true, 12, true));
+    std::printf ("fresh copy again (same object, 2nd note after reset): %.2f LU\n", lu (*f, true, 12, true));
+    auto f2 = std::make_unique<WTSynthProcessor>(); f2->setPlayConfigDetails (0, 2, kSr, 512); f2->prepareToPlay (kSr, 512);
+    for (auto* q : a->getParameters()) if (auto* src = dynamic_cast<juce::AudioProcessorParameterWithID*> (q)) if (auto* dst = f2->apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());
+    { juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int i = 0; i < 4; ++i) { b.clear(); f2->processBlock (b, m); } f2->reset (); }
+    std::printf ("fresh copy, 4 blocks, reset, then 4 blocks settle: %.2f LU\n", lu (*f2, true, 4, false));
+    for (int k = 0; k < 4; ++k) std::printf ("a again (note %d after reset, same procedure): %.2f LU\n", k, lu (*a, true, 12, true));
+}
+
 static void osReport()
 {
     struct Case { const char* name; wts::Params p; bool half; };
@@ -837,37 +883,53 @@ static void featReport()
 }
 
 // ---- Messung-Paket4, Wuerfel: Pegel und Spitzen der Wuerfel-Ergebnisse je Klasse (Smart-Dice 30x, danach Mutate 15x), Master -6 dB, out_trim wie vom Wuerfel gesetzt ----
-static void diceReport (const char* oldMasterFile)
+static void diceReport (const char*)
 {
-    std::vector<std::pair<std::string, double>> oldMaster;   // optional: Pegel wie vor dem Trim (Master des Archetyps, als Trim bei Master -6 dB nachgestellt)
-    if (oldMasterFile) { std::FILE* f = std::fopen (oldMasterFile, "r"); char buf[256]; while (f && std::fgets (buf, sizeof buf, f)) { std::string l = buf; while (! l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back(); const size_t sp = l.rfind (' '); if (sp != std::string::npos && l[0] != '#') oldMaster.push_back ({ l.substr (0, sp), std::atof (l.c_str() + sp + 1) }); } if (f) std::fclose (f); }
-    std::printf ("| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Anteil < 150 Hz median dB | Korr. < 150 Hz min (nur Würfe mit Anteil > -30 dB) |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+    // 100 rolls per class (70 Smart + 30 Mutate), every roll twice with the same seed: "vorher" = the dice as before (keeps the trim of its archetype), "nachgepegelt" = with the re-level.
+    // Both are measured through the real processBlock of the rolled processor (not through the probe), master -6 dB, same notes and window as the factory calibration.
+    constexpr int kRolls = 100, kSmart = 70;
+    std::printf ("| Klasse | Material | Variante | n | Lautheit M-max LU min / Median / max | ausserhalb +-3 LU um %.1f (zu leise / zu laut) | davon Spitzenkorridor | Trim an der Grenze | True Peak max dBTP | TP > -0,3 dBTP | Spitze > -5 dBFS (Einzelnote) | Mono-Verlust max dB | Korr. < 150 Hz min (nur Anteil > -30 dB) | Probe ms Median / max |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n", wts::loud::kRefLu);
+    static const char* const cn[7] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
     for (int cls = 0; cls < 7; ++cls)
     {
-        const bool bassCls = cls == 0, chordCls = cls == 2 || cls == 3 || cls == 5;
-        for (int pass = 0; pass < (chordCls ? 2 : 1); ++pass)
+        const bool chordCls = cls == 2 || cls == 3 || cls == 5;
+        auto p = std::make_unique<WTSynthProcessor>(), q = std::make_unique<WTSynthProcessor>();
+        for (auto* w : { p.get(), q.get() }) { w->setPlayConfigDetails (0, 2, kSr, 512); w->prepareToPlay (kSr, 512); w->setCurrentProgram (3); w->syncWavetable(); settle (*w); w->setDiceTarget (cls + 1); }
+        q->diceLevel = false;
+        struct Row { std::vector<PresetMeas> ms; int capped = 0, clamped = 0; std::vector<double> ms_; };
+        Row row[2][2];                                           // [variant 0 vorher, 1 nachgepegelt][material 0 note, 1 chord]
+        for (int roll = 0; roll < kRolls; ++roll)
         {
-            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
-            p->setCurrentProgram (3); p->syncWavetable(); settle (*p); p->setDiceTarget (cls + 1);
-            std::vector<PresetMeas> ms;
-            for (int roll = 0; roll < 45; ++roll)
+            for (auto* w : { p.get(), q.get() }) w->diceSeed (5000 + (uint32_t) (cls * 1000 + roll));
+            if (roll < kSmart) { p->diceSmart(); q->diceSmart(); } else { p->diceMutate(); q->diceMutate(); }
+            const auto info = p->diceLevelInfo;
+            for (int v = 0; v < 2; ++v)
             {
-                if (roll < 30) p->diceSmart(); else p->diceMutate();
-                if (roll < 30 && ! oldMaster.empty() && p->diceArchetype >= 0) { for (auto& om : oldMaster) if (om.first == wts::kFactoryPresets[p->diceArchetype].name) setParam (*p, "out_trim", (float) (om.second + 6.0)); }
-                setParam (*p, "master", -6.0f); setParam (*p, "arp_on", 0.0f); settle (*p);
-                const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 3.0 + aSlow;
-                const auto o = pass == 0 ? renderNote (*p, bassCls ? 36 : 60, 110, hold, 4.5 + aSlow, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, 4.5 + aSlow, 512);
-                ms.push_back (measureStereo (o, aSlow, hold));
+                auto& w = v == 0 ? *q : *p;
+                w.setPlayHead (nullptr); setParam (w, "master", -6.0f); setParam (w, "arp_on", 0.0f); w.syncWavetable(); settle (w);
+                const double aS = w.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = wts::loud::kHoldSec + aSlow;
+                const int note = (roll < kSmart ? info.note : info.note);
+                { w.setPlayHead (nullptr); w.reset(); settle (w); const auto o = renderNote (w, note, 110, hold, hold, 512); row[v][0].ms.push_back (measureStereo (o, aSlow, hold)); }
+                if (chordCls) { w.setPlayHead (nullptr); w.reset(); settle (w); const auto o = renderNotes (w, { 48, 52, 55, 59 }, 110, hold, hold, 512); row[v][1].ms.push_back (measureStereo (o, aSlow, hold)); }
+                if (v == 1) { row[1][0].capped += info.peakCapped; row[1][0].clamped += info.clamped; row[1][0].ms_.push_back (info.ms); }
             }
-            auto col = [&] (auto fn) { std::vector<double> v; for (auto& m : ms) v.push_back (fn (m)); std::sort (v.begin(), v.end()); return v; };
-            const auto pk = col ([] (const PresetMeas& m) { return m.peak; }), tp = col ([] (const PresetMeas& m) { return m.tp; }), lu = col ([] (const PresetMeas& m) { return m.lu; }), ml = col ([] (const PresetMeas& m) { return m.monoLoss; }), lb = col ([] (const PresetMeas& m) { return m.lowDb; });
-            double crMin = 2.0; for (auto& m : ms) if (m.lowDb > -30.0) crMin = std::min (crMin, m.corrLow);
-            int over = 0; for (double v : tp) over += v > -0.3 ? 1 : 0;
-            const size_t n = ms.size();
-            static const char* const cn[7] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
-            std::printf ("| %s | %s | %zu | %.1f | %.1f | %.1f | %d | %.1f / %.1f / %.1f | %.2f | %.1f | %s |\n", cn[cls], pass == 0 ? (bassCls ? "Note 36" : "Note 60") : "Akkord C3-E3-G3-B3", n, pk.back(), tp.back(), tp[n / 2], over, lu.front(), lu[n / 2], lu.back(), ml.back(), lb[n / 2], crMin > 1.5 ? "-" : (std::to_string (crMin).substr (0, 6)).c_str());
-            std::fflush (stdout);
         }
+        for (int mat = 0; mat < (chordCls ? 2 : 1); ++mat)
+            for (int v = 0; v < 2; ++v)
+            {
+                auto& R = row[v][mat]; auto& ms = R.ms; const size_t n = ms.size();
+                auto col = [&] (auto fn) { std::vector<double> x; for (auto& m : ms) x.push_back (fn (m)); std::sort (x.begin(), x.end()); return x; };
+                const auto lu = col ([] (const PresetMeas& m) { return m.lu; }), tp = col ([] (const PresetMeas& m) { return m.tp; }), pk = col ([] (const PresetMeas& m) { return m.peak; }), ml = col ([] (const PresetMeas& m) { return m.monoLoss; });
+                int low = 0, high = 0, over = 0, pkOver = 0; for (double x : lu) { low += x < wts::loud::kRefLu - 3.0 ? 1 : 0; high += x > wts::loud::kRefLu + 3.0 ? 1 : 0; }
+                for (double x : tp) over += x > -0.3 ? 1 : 0;
+                if (mat == 0) for (double x : pk) pkOver += x > -5.0 ? 1 : 0;
+                double crMin = 2.0; for (auto& m : ms) if (m.lowDb > -30.0) crMin = std::min (crMin, m.corrLow);
+                auto med = R.ms_; std::sort (med.begin(), med.end());
+                std::string capCol = "-", clampCol = "-", probe = "-";
+                if (v == 1 && mat == 0) { capCol = std::to_string (R.capped); clampCol = std::to_string (R.clamped); char b[64]; std::snprintf (b, sizeof b, "%.0f / %.0f", med[med.size() / 2], med.back()); probe = b; }
+                std::printf ("| %s | %s | %s | %zu | %.1f / %.1f / %.1f | %d (%d / %d) | %s | %s | %.1f | %d | %s | %.2f | %s | %s |\n", cn[cls], mat == 0 ? "Einzelnote" : "Akkord C3-E3-G3-B3", v == 0 ? "vorher (Trim des Archetyps)" : "nachgepegelt", n, lu.front(), lu[n / 2], lu.back(), low + high, low, high, capCol.c_str(), clampCol.c_str(), tp.back(), over, mat == 0 ? std::to_string (pkOver).c_str() : "-", ml.back(), crMin > 1.5 ? "-" : (std::to_string (crMin).substr (0, 6)).c_str(), probe.c_str());
+            }
+        std::fflush (stdout);
     }
 }
 
@@ -885,6 +947,8 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "os") { osReport(); return 0; }
+    if (argc > 5 && std::string (argv[2]) == "leveldiag") { levelDiag (std::atoi (argv[3]), std::atoi (argv[4]), std::atoi (argv[5])); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "warpscan") { warpScanReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "oscpu") { osCpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "808") { report808(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "fat") { reportFat(); return 0; }

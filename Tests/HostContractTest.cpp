@@ -709,8 +709,8 @@ int main()
             fresh (p); setParam (*p, "out_trim", 9.0f); p->setCurrentProgram (0); const float afterLegacy = p->apvts.getRawParameterValue ("out_trim")->load();
             int kk = 5; float want = 0; for (int q = 0; q < wts::kFactoryPresets[kk].count; ++q) if (std::string (wts::kFactoryPresets[kk].params[q].id) == "out_trim") want = wts::kFactoryPresets[kk].params[q].v;
             p->setCurrentProgram (3 + kk); const float afterFactory = p->apvts.getRawParameterValue ("out_trim")->load();
-            bool diceOk = true; for (int i = 0; i < 12; ++i) { p->diceSmart(); const float t = p->apvts.getRawParameterValue ("out_trim")->load(); bool found = false; for (int q = 0; q < wts::kNumFactoryPresets && ! found; ++q) for (int z = 0; z < wts::kFactoryPresets[q].count; ++z) if (std::string (wts::kFactoryPresets[q].params[z].id) == "out_trim" && std::abs (wts::kFactoryPresets[q].params[z].v - t) < 0.011f) found = true; diceOk &= found; }
-            std::snprintf (m, sizeof m, "out_trim: legacy program resets it to %.2f, factory preset %d sets %.2f (stored %.2f), dice 'smart' takes a factory preset's value", afterLegacy, kk, afterFactory, want);
+            bool diceOk = true; p->diceLevel = false; for (int i = 0; i < 12; ++i) { p->diceSmart(); const float t = p->apvts.getRawParameterValue ("out_trim")->load(); bool found = false; for (int q = 0; q < wts::kNumFactoryPresets && ! found; ++q) for (int z = 0; z < wts::kFactoryPresets[q].count; ++z) if (std::string (wts::kFactoryPresets[q].params[z].id) == "out_trim" && std::abs (wts::kFactoryPresets[q].params[z].v - t) < 0.011f) found = true; diceOk &= found; }
+            std::snprintf (m, sizeof m, "out_trim: legacy program resets it to %.2f, factory preset %d sets %.2f (stored %.2f), dice 'smart' without re-level takes a factory preset's value", afterLegacy, kk, afterFactory, want);
             check (std::abs (afterLegacy) < 0.011f && std::abs (afterFactory - want) < 0.011f && diceOk, m);   // the parameter's 0..1 round trip leaves +-1e-6 on some platforms (CI Linux/Windows)
         }
         {   // limiter: even with +12 dB master and full velocity the sample peak stays at or under -0.3 dB; block-size independence of all new features together
@@ -944,7 +944,7 @@ int main()
         check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
         std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
         {   // level matching (Louis, decision a): every factory preset at master in the middle (-6 dB) inside +-3 LU of the reference, the preset level sits in out_trim
-            constexpr double kRefLu = -22.5;   // allow-list: presets whose short stab cannot reach the reference inside the -5 dBFS peak corridor (documented in docs/Messung-Paket4.md); a seventh one fails
+            constexpr double kRefLu = wts::loud::kRefLu;   // allow-list: presets whose short stab cannot reach the reference inside the -5 dBFS peak corridor (documented in docs/Messung-Paket4.md); a seventh one fails
             static const char* const kPeakLimited[] = { "SEQ Rolling Offbeat" }; int nMaster = 0, nOutside = 0, nPeakLimited = 0; double worstDevLu = 0, worstLimDeficit = 0, maxAbove = -100; std::string worstLu, listLimited;
             struct KW { double z[2][2][2] {}; double step (int st, int ch, double x) { static const double b[2][3] = { { 1.53512485958697, -2.69169618940638, 1.19839281085285 }, { 1.0, -2.0, 1.0 } }; static const double a[2][2] = { { -1.69065929318241, 0.73248077421585 }, { -1.99004745483398, 0.99007225036621 } }; double* q = z[st][ch]; const double y = b[st][0] * x + q[0]; q[0] = b[st][1] * x - a[st][0] * y + q[1]; q[1] = b[st][2] * x - a[st][1] * y; return y; } };
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1086,7 +1086,7 @@ int main()
             bool undoOk = true;
             for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); undoOk &= (snapshot() == states[(size_t) k]); }
             check (undoOk && ! p.diceUndo(), "5 x undo restores the 5 previous states exactly, the 6th finds nothing");
-            p.setCurrentProgram (3 + 20);
+            p.setCurrentProgram (3 + 20); p.diceLevel = false;
             p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);
             const auto before = snapshot();
             std::vector<juce::String> ids; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) ids.push_back (r->paramID);
@@ -1101,7 +1101,7 @@ int main()
             check (lockHeld, "processor: locked groups survive 20 rolls (mutate and smart) unchanged");
             p.setDiceLocks (0);
             {   // 5th lock bit: arp_* untouched while arp_on is off (automatic lock), changed by the dice when the arp is on; the target selects the class
-                WTSynthProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512);
+                WTSynthProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512); q.diceLevel = false;   // many rolls: the re-level has its own test
                 q.setCurrentProgram (3 + 20); setParam (q, "arp_mode", 2.0f); setParam (q, "arp_rate", 4.0f); setParam (q, "arp_gate", 0.37f); setParam (q, "arp_oct", 3.0f);
                 bool same = true;
                 for (int i = 0; i < 12; ++i) { if (i % 2) q.diceMutate(); else q.diceSmart(); same &= q.apvts.getRawParameterValue ("arp_mode")->load() == 2.0f && std::abs (q.apvts.getRawParameterValue ("arp_gate")->load() - 0.37f) < 1e-4f && q.apvts.getRawParameterValue ("arp_oct")->load() == 3.0f; }
@@ -1145,6 +1145,69 @@ int main()
             }
             std::snprintf (m, sizeof m, "40 dice rolls (alternating smart and mutate) from factory presets: finite, audible, limiter on, peak %.2f", worst);
             check (fin && audible && limiterOn && worst <= 1.0f, m);
+        }
+        {   // dice re-level (Louis, 22.12.): the dice sets only out_trim, to the factory reference, measured here through the real processBlock after the roll
+            using namespace wts::dice;
+            auto a = std::make_unique<WTSynthProcessor>(), b = std::make_unique<WTSynthProcessor>();
+            for (auto* q : { a.get(), b.get() }) { q->setPlayConfigDetails (0, 2, 48000.0, 512); q->prepareToPlay (48000.0, 512); }
+            b->diceLevel = false;
+            auto luOf = [] (const Stereo& o, int to)   // own K-weighted momentary maximum (second implementation, independent of the plugin's Loudness.h)
+            {
+                struct K { double z[2][2][2] {}; double st (int s, int c, double x) { static const double bb[2][3] = { { 1.53512485958697, -2.69169618940638, 1.19839281085285 }, { 1.0, -2.0, 1.0 } }, aa[2][2] = { { -1.69065929318241, 0.73248077421585 }, { -1.99004745483398, 0.99007225036621 } }; double* q = z[s][c]; const double y = bb[s][0] * x + q[0]; q[0] = bb[s][1] * x - aa[s][0] * y + q[1]; q[1] = bb[s][2] * x - aa[s][1] * y; return y; } } k;
+                std::vector<double> e ((size_t) to); for (int i = 0; i < to; ++i) { const double l = k.st (1, 0, k.st (0, 0, o.l[(size_t) i])), r = k.st (1, 1, k.st (0, 1, o.r[(size_t) i])); e[(size_t) i] = l * l + r * r; }
+                double best = -200; for (int a0 = 0; a0 + 19200 <= to; a0 += 4800) { double sum = 0; for (int i = a0; i < a0 + 19200; ++i) sum += e[(size_t) i]; best = std::max (best, -0.691 + 10.0 * std::log10 (sum / 19200 + 1e-30)); }
+                return best;
+            };
+            bool sameOther = true, trimOk = true, levelOk = true, finiteOk = true, ran = true; int nRolls = 0, nCapped = 0, nClamped = 0; double worstDev = 0, worstMs = 0, worstSpread = 0, createMs = 0; std::string worstWhere;
+            for (int cls = 0; cls < kNumCls; ++cls)
+                for (int r = 0; r < 3; ++r)
+                {
+                    const bool smart = r < 2;
+                    if (smart) { a->setCurrentProgram (3 + 20 + cls); b->setCurrentProgram (3 + 20 + cls); a->setDiceTarget (cls + 1); b->setDiceTarget (cls + 1); a->diceSeed (900 + (uint32_t) (cls * 10 + r)); b->diceSeed (900 + (uint32_t) (cls * 10 + r)); }
+                    else { a->diceSeed (990 + (uint32_t) cls); b->diceSeed (990 + (uint32_t) cls); }
+                    if (smart) { a->diceSmart(); b->diceSmart(); } else { a->diceMutate(); b->diceMutate(); }
+                    ++nRolls;
+                    for (auto* pa : a->getParameters())
+                        if (auto* ra = dynamic_cast<juce::RangedAudioParameter*> (pa))
+                            if (ra->paramID != "out_trim" && ! ra->paramID.startsWith ("gen_")) { auto* rb = b->apvts.getParameter (ra->paramID); sameOther &= rb != nullptr && std::abs (ra->getValue() - rb->getValue()) < 1.0e-7f; }
+                    const auto& inf = a->diceLevelInfo; const float trim = a->apvts.getRawParameterValue ("out_trim")->load();
+                    ran &= inf.ran; trimOk &= trim >= -12.0f && trim <= 24.0f && std::abs (trim - (float) inf.trim) < 0.011f; nCapped += inf.peakCapped; nClamped += inf.clamped; worstMs = std::max (worstMs, inf.ms); createMs = std::max (createMs, inf.createMs);
+                    // measured through the real processor chain with the same note and window as the probe (master -6 dB)
+                    a->setPlayHead (nullptr); setParam (*a, "master", -6.0f); setParam (*a, "arp_on", 0.0f); settle (*a); a->syncWavetable(); a->reset(); settle (*a);   // no transport while settling (LFOs then start at the note)
+                    const double aS = a->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
+                    const auto o = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512);
+                    // the same patch played a second time: random-per-note parts (phase, cutoff variance, LFO 2) make two notes differ, so no measurement can be closer than that
+                    const auto o2 = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512);
+                    const double spread = std::abs (luOf (o, (int) ((4.0 + aSlow) * 48000.0)) - luOf (o2, (int) ((4.0 + aSlow) * 48000.0))); worstSpread = std::max (worstSpread, spread);
+                    float pk = 0; for (size_t i = 0; i < o.l.size(); ++i) { finiteOk &= std::isfinite (o.l[i]) && std::isfinite (o.r[i]); pk = std::max (pk, std::max (std::abs (o.l[i]), std::abs (o.r[i]))); }
+                    const double lu = luOf (o, (int) ((4.0 + aSlow) * 48000.0)), dev = lu - wts::loud::kRefLu;
+                    if (std::abs (dev) >= 0.5 + spread)
+                    {   // diagnosis: the same note with the probe's conditions (trim 0, limiter off) must give the probe's loudness
+                        const float t0 = a->apvts.getRawParameterValue ("out_trim")->load(), l0 = a->apvts.getRawParameterValue ("limiter")->load();
+                        setParam (*a, "out_trim", 0.0f); setParam (*a, "limiter", 0.0f); a->setPlayHead (nullptr); settle (*a); a->reset (); settle (*a);
+                        const auto od = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512);
+                        std::printf ("    [info] re-level diagnosis class %d roll %d: same note with trim 0 / limiter off gives %.1f LU (probe said %.1f), spread of two notes %.2f LU\n", cls, r, luOf (od, (int) ((4.0 + aSlow) * 48000.0)), inf.lu0, spread);
+                        setParam (*a, "out_trim", t0); setParam (*a, "limiter", l0); settle (*a);
+                    }
+                    if (std::abs (dev) >= 0.5 + spread) std::printf ("    [info] re-level class %d roll %d: probe lu0 %.1f peak0 %.1f chord %.1f -> trim %+.2f (capped %d clamped %d silent %d, note %d), real chain %.1f LU, peak %.1f dBFS, master %.1f, limiter %.0f\n", cls, r, inf.lu0, inf.peak0, inf.chordPeak0, inf.trim, (int) inf.peakCapped, (int) inf.clamped, (int) inf.silent, inf.note, lu, 20.0 * std::log10 (pk + 1e-9), (double) a->apvts.getRawParameterValue ("master")->load(), (double) a->apvts.getRawParameterValue ("limiter")->load());
+                    if (! inf.peakCapped && ! inf.clamped && ! inf.silent) { levelOk &= std::abs (dev) < 0.5 + spread; if (std::abs (dev) > std::abs (worstDev)) { worstDev = dev; worstWhere = "class " + std::to_string (cls) + " roll " + std::to_string (r); } }
+                    else if (inf.peakCapped) levelOk &= dev < 0.5 + spread;                               // capped by the peak corridor: below the reference, never above
+                    levelOk &= 20.0 * std::log10 (pk + 1e-9) <= -4.9 || inf.clamped || inf.silent;   // the single-note peak stays under the corridor (-5.05 dBFS)
+                }
+            std::snprintf (m, sizeof m, "dice re-level: %d rolls over all 7 classes change only out_trim (others identical to a roll without re-level), trim in range, probe result = out_trim", nRolls); check (sameOther && trimOk && ran, m);
+            std::snprintf (m, sizeof m, "dice re-level: real processBlock loudness within 0.5 LU (+ the patch's own note-to-note spread, up to %.2f LU) of %.1f (worst %+.2f at %s), peak-capped ones not above, %d peak-capped, %d clamped, finite; slowest probe %.0f ms (+ %.0f ms once to build the probe)", worstSpread, wts::loud::kRefLu, worstDev, worstWhere.c_str(), nCapped, nClamped, worstMs, createMs); check (levelOk && finiteOk, m);
+            // locks and undo: a locked group stays as it is while the trim is still set; undo brings the trim back with the other parameters
+            a->setCurrentProgram (3 + 5); a->setDiceTarget (0); setParam (*a, "out_trim", 3.0f);
+            a->setDiceLocks (kLockFx | kLockEnv | kLockSubMono);
+            std::vector<std::pair<juce::String, float>> lockedBefore;
+            for (auto* pa : a->getParameters()) if (auto* ra = dynamic_cast<juce::RangedAudioParameter*> (pa)) { const int idx = indexOf (ra->paramID.toRawUTF8()); if (idx >= 0 && locked (kSpecs[idx], a->diceLocks())) lockedBefore.push_back ({ ra->paramID, ra->getValue() }); }
+            a->diceSeed (31); a->diceSmart();
+            bool lockOk = ! lockedBefore.empty(); for (auto& pr : lockedBefore) lockOk &= std::abs (a->apvts.getParameter (pr.first)->getValue() - pr.second) < 1.0e-7f;
+            const float trimAfter = a->apvts.getRawParameterValue ("out_trim")->load();
+            a->diceUndo(); const float trimUndone = a->apvts.getRawParameterValue ("out_trim")->load();
+            std::snprintf (m, sizeof m, "dice re-level: %zu locked parameters unchanged, trim set to %+.2f dB, undo restores the trim to %+.2f dB", lockedBefore.size(), (double) trimAfter, (double) trimUndone);
+            check (lockOk && a->diceLevelInfo.ran && std::abs (trimUndone - 3.0f) < 0.011f, m);
+            a->setDiceLocks (0);
         }
     }
     std::puts ("master stage (roadmap 1e): no soft clip in front of the master gain");

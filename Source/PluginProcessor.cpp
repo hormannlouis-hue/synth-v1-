@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include <chrono>
 #include "FactoryPresets.h"
 #include "Presets.h"
 #include "PluginEditor.h"
@@ -751,6 +752,7 @@ void WTSynthProcessor::diceMutate()
     wts::dice::mutate (v, effectiveDiceLocks(), rng, cls);
     wts::dice::validate (v, effectiveDiceLocks(), diceCategory, cls);
     writeDiceValues (v, nullptr);
+    if (diceLevel) diceRelevel (diceCategory, cls);
 }
 
 void WTSynthProcessor::diceSmart()
@@ -787,7 +789,7 @@ void WTSynthProcessor::diceSmart()
     };
     writeDiceValues (out, nullptr);
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
-    { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // level of the archetype preset sits in the fixed output trim
+    { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // start from the trim of the archetype; the re-level below replaces it
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)
     static const float rBass[][4]   = { { 4, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 10, 2, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.25f, 0 } };
     static const float rLead[][4]   = { { 3, 1, 0.015f, 8 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.3f, 0 }, { 9, 3, 0.3f, 0 }, { 10, 11, 0.25f, 0 } };
@@ -807,4 +809,72 @@ void WTSynthProcessor::diceSmart()
         put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? r[1] : 0.0f);
         put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), on ? r[3] : 0.0f);
     }
+    if (diceLevel) diceRelevel (cat, cls);
+}
+
+namespace
+{
+struct ProbeHead : juce::AudioPlayHead   // fixed measuring conditions: 140 BPM, transport not running, ppq 0 (the head of the measurement bench, with which the factory trims were calibrated; with 128 BPM/playing the same patch measured up to 4.5 LU louder, because tempo-synced echo and LFO restart differ)
+{
+    juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (140.0); i.setPpqPosition (0.0); i.setIsPlaying (false); return i; }
+};
+}
+
+void WTSynthProcessor::diceRelevel (int category, int cls)
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    using namespace wts::loud;
+    constexpr int kBlk = 512;
+    double createMs = 0.0;
+    if (levelProbe == nullptr)
+    {
+        levelProbe = std::make_unique<WTSynthProcessor>();
+        levelProbe->setPlayConfigDetails (0, 2, kSampleRate, kBlk);
+        levelProbe->prepareToPlay (kSampleRate, kBlk);
+        createMs = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();   // first use only: building the second processor
+    }
+    auto& pr = *levelProbe; ProbeHead head; pr.setPlayHead (&head);
+    // the probe plays exactly the parameter set that the dice has just written (locks are already applied in it), with the level and generator parts neutral:
+    // master at the reference value (-6 dB, what the factory trims are defined at), no trim, limiter off (only the NaN guard: the measurement stays linear in the gain), no arpeggiator, no generator
+    for (auto* q : getParameters())
+        if (auto* src = dynamic_cast<juce::AudioProcessorParameterWithID*> (q))
+            if (auto* dst = pr.apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());   // not setValue: the APVTS raw value is updated by the listener call
+    auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
+    force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
+    pr.syncWavetable();
+    const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
+    const int hold = (int) ((kHoldSec + aSlow) * kSampleRate);
+    const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;
+    const int note = category >= 9 ? 60 : 36;                                  // same measuring notes as the factory calibration
+    juce::AudioBuffer<float> b (2, kBlk); juce::MidiBuffer m;
+    auto render = [&] (const std::vector<int>& notes, std::vector<float>& L, std::vector<float>& R)
+    {
+        pr.setPlayHead (nullptr); b.clear(); m.clear(); pr.processBlock (b, m);     // one silent block first: reset() snaps the engine's smoothers to the parameters it saw last, so it has to have seen the new ones
+        pr.reset(); b.clear();                // no playhead while settling: LFOs start from phase 0 with the note (the playhead is set again below for the note itself)
+        for (int i = 0; i < 12; ++i) { b.clear(); pr.processBlock (b, m); }     // settles the smoothers (master, fx, cutoff) on the new values
+        pr.setPlayHead (&head);
+        L.assign ((size_t) hold, 0.0f); R.assign ((size_t) hold, 0.0f);
+        for (int pos = 0; pos < hold; pos += kBlk)
+        {
+            m.clear();
+            if (pos == 0) for (int n : notes) { const juce::uint8 on[3] = { 0x90, (juce::uint8) n, 110 }; m.addEvent (on, 3, 0); }
+            b.clear(); pr.processBlock (b, m);
+            const int cnt = std::min (kBlk, hold - pos);
+            std::copy (b.getReadPointer (0), b.getReadPointer (0) + cnt, L.begin() + pos); std::copy (b.getReadPointer (1), b.getReadPointer (1) + cnt, R.begin() + pos);
+        }
+        m.clear(); for (int n : notes) { const juce::uint8 off[3] = { 0x80, (juce::uint8) n, 0 }; m.addEvent (off, 3, 0); } b.clear(); pr.processBlock (b, m);
+    };
+    std::vector<float> L, R;
+    render ({ note }, L, R);
+    const double lu0 = momentaryMaxLu (L.data(), R.data(), hold), pk0 = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold)));
+    double chordPk = -200.0;
+    if (chord) { render ({ 48, 52, 55, 59 }, L, R); chordPk = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold))); }
+    const auto res = solveTrim (lu0, pk0, chordPk, -12.0, 24.0);
+    if (auto* prm = apvts.getParameter ("out_trim"))
+    {
+        const float n = prm->convertTo0to1 ((float) res.trim);
+        if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
+    }
+    pr.setPlayHead (nullptr);
+    diceLevelInfo = { true, res.peakCapped, res.clamped, res.silent, lu0, pk0, chordPk, res.trim, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() - createMs, createMs, note, chord };
 }

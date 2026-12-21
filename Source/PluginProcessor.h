@@ -8,6 +8,7 @@
 #include "Sequencer.h"
 #include "Effects.h"
 #include "Dice.h"
+#include "Loudness.h"
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
@@ -68,11 +69,19 @@ public:
     int  diceArchetype = -1;                                 // index into kFactoryPresets of the last Smart-Dice archetype (diagnostics, measurement)
     int  diceTarget() const noexcept { return diceTargetCls.load(); }                 // 0 = auto (class of the current preset), 1.. = Bass, Lead, Pad, Spacey, Arp, Keys, FX
     void setDiceTarget (int t) noexcept { diceTargetCls.store (std::max (0, std::min ((int) wts::dice::kNumCls, t))); }
+    // Level after the dice: renders the rolled sound offline (own processor at 48 kHz, message thread, ~0.2-0.6 s) and sets `out_trim` only, so that it
+    // sits at the reference of the factory presets (wts::loud::kRefLu at master -6 dB) inside the same peak caps. Locked groups are respected by
+    // measuring the final parameter set; no sound parameter is touched. `diceLevel` = false: the dice keeps the trim of its archetype (old behaviour).
+    bool diceLevel = true;
+    struct DiceLevelInfo { bool ran = false, peakCapped = false, clamped = false, silent = false; double lu0 = -200, peak0 = -200, chordPeak0 = -200, trim = 0, ms = 0, createMs = 0; int note = 0; bool chord = false; };
+    DiceLevelInfo diceLevelInfo;                             // result of the last re-level (diagnostics, measurement)
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
 
 private:
     void applyFactory (int index);
     void pushUndo();
+    void diceRelevel (int category, int cls);
+    std::unique_ptr<WTSynthProcessor> levelProbe;            // created on first use, message thread only
     void readDiceValues (wts::dice::Values&) const;
     void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
     std::atomic<int> diceLockMask { 0 }, diceTargetCls { 0 };
