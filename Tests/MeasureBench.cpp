@@ -443,6 +443,100 @@ static void probeShaperInput (int program, const char* name, const std::vector<i
     }
 }
 
+
+// Neon review part C: 808 presets on E1/A1/C1/C2. Settle time of the pitch (last cycle outside +-0.3 semitone), level, H2/H3 re H1 (0.3 s .. 0.98 s),
+// envelope decay (time to -20 dB after the peak, T60 estimate = 3 x that), pitch offset at t = pitch_env_ms (time-constant check).
+static int programByName (WTSynthProcessor& p, const char* name)
+{ for (int i = 0; i < p.getNumPrograms(); ++i) if (p.getProgramName (i) == juce::String (name)) return i; return -1; }
+
+static void report808()
+{
+    const char* names[] = { "Sub 808", "808 Classic Allround", "808 Tight Punch", "808 Long Tail" };
+    std::printf ("preset | note | f0 | pitch_env amt st / ms | amp_d s | peak dBFS | rms 0.3-0.98 dBFS | H2 / H3 re H1 dB | pitch settle ms (+-0.3 st) | offset at t=tau st (expected amt/e) | t-20dB s -> T60 est s\n");
+    for (const char* nm : names)
+        for (int note : { 28, 33, 24, 36 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+            const int prog = programByName (*p, nm); if (prog < 0) { std::printf ("%s: not found\n", nm); break; }
+            p->setCurrentProgram (prog);
+            if (std::getenv ("WT_CLEAN") != nullptr) { setParam (*p, "glide", 0.0f); setParam (*p, "drive", 0.0f); setParam (*p, "dist_bias", 0.0f); setParam (*p, "dist_comp", 0.0f); setParam (*p, "limiter", 0.0f); }   // WT_CLEAN: isolate envelope and pitch law (no glide, no shaper)
+            auto val = [&] (const char* id) { return (double) p->apvts.getParameter (id)->convertFrom0to1 (p->apvts.getParameter (id)->getValue()); };
+            const double amt = val ("pitch_env_amt"), tau = val ("pitch_env_ms"), ampD = val ("amp_d");
+            const auto o = renderNote (*p, note, 110, 2.5, 4.0, 512);
+            const double f0 = midiHz (note);
+            double pk = 0; for (float v : o.l) pk = std::max (pk, (double) std::abs (v));
+            const double lvl = db20 (rmsOf (o.l, (int) (0.3 * kSr), (int) (0.98 * kSr)));
+            const auto sp = ampSpec (o.l, (int) (0.3 * kSr));
+            double fm, a1, a2, a3; peakNear (sp, f0, fm, a1); peakNear (sp, 2 * f0, fm, a2); peakNear (sp, 3 * f0, fm, a3);
+            // rising zero crossings -> cycle frequencies (the clean sub dominates)
+            std::vector<double> tz; for (size_t i = 1; i < o.l.size() && i < (size_t) (2.4 * kSr); ++i) if (o.l[i - 1] < 0 && o.l[i] >= 0) tz.push_back (((double) i - 1.0 + (double) (-o.l[i - 1]) / (double) (o.l[i] - o.l[i - 1])) / kSr);
+            double lastBad = 0; double atTau = 0; bool gotTau = false;
+            for (size_t i = 0; i + 1 < tz.size(); ++i)
+            {
+                const double f = 1.0 / (tz[i + 1] - tz[i]), st = 12.0 * std::log2 (f / f0);
+                if (tz[i] > 0.02 && std::abs (st) > 0.3) lastBad = tz[i + 1];
+                if (! gotTau && tz[i] >= tau * 1e-3) { atTau = st; gotTau = true; }
+            }
+            // fit st(t) = A exp(-t/tau_fit) on cycles between 0.2 tau and 3 tau (cycle mid-points, offset above 0.05 st)
+            double sx = 0, sy = 0, sxx = 0, sxy = 0; int nf = 0;
+            for (size_t i = 0; i + 1 < tz.size(); ++i)
+            {
+                const double tm = 0.5 * (tz[i] + tz[i + 1]), st = 12.0 * std::log2 ((1.0 / (tz[i + 1] - tz[i])) / f0);
+                if (tm >= 0.2 * tau * 1e-3 && tm <= 3.0 * tau * 1e-3 && st > 0.05) { const double y = std::log (st); sx += tm; sy += y; sxx += tm * tm; sxy += tm * y; ++nf; }
+            }
+            const double slope = nf > 2 ? (nf * sxy - sx * sy) / (nf * sxx - sx * sx) : 0.0, tauFit = slope < 0 ? -1000.0 / slope : 0.0, aFit = nf > 2 ? std::exp ((sy - slope * sx) / nf) : 0.0;
+            std::printf ("   fit: A %.1f st, tau %.1f ms (set %.0f st / %.0f ms, %d cycles)\n", aFit, tauFit, amt, tau, nf);
+            // envelope: 20 ms RMS windows; time from the peak window to -20 dB
+            const int w = (int) (0.02 * kSr); double bestE = 0; int bestI = 0; std::vector<double> e;
+            for (int i = 0; i + w < (int) (2.4 * kSr); i += w) { const double r = rmsOf (o.l, i, i + w); e.push_back (r); if (r > bestE) { bestE = r; bestI = (int) e.size() - 1; } }
+            double t20 = -1; for (size_t i = (size_t) bestI; i < e.size(); ++i) if (e[i] < bestE * 0.1) { t20 = (double) (i - (size_t) bestI) * 0.02; break; }
+            std::printf ("%s | %d | %.1f | %.0f / %.0f | %.2f | %.1f | %.1f | %.1f / %.1f | %.0f | %+.2f (%.2f) | %s\n", nm, note, f0, amt, tau, ampD, db20 (pk), lvl,
+                         db20 (a2 / (a1 + 1e-30)), db20 (a3 / (a1 + 1e-30)), lastBad * 1000.0, atTau, amt / 2.718281828,
+                         t20 < 0 ? "not within 2.4 s" : (std::to_string (t20).substr (0, 4) + " -> " + std::to_string (3 * t20).substr (0, 4)).c_str());
+        }
+}
+
+
+// Neon review part D: Fat Saw family on C2/C3. Crest (peak / rms over 0.3..1.3 s), H2/H3 re H1 of the mid signal, band energy shares, side/mid per band,
+// L/R correlation below 150 Hz (spectral, bins < 150 Hz), mono loss.
+static void reportFat()
+{
+    const char* names[] = { "Fat Saw Bass", "SAW Wide Core", "SAW Tight Core", "SAW Split 250", "SAW Wide Stack" };
+    struct Band { double lo, hi; };
+    const Band bands[] = { { 20, 150 }, { 150, 600 }, { 600, 2000 }, { 2000, 8000 } };
+    std::printf ("preset | note | crest dB | peak dBFS | H2 / H3 re H1 dB (mid) | energy share <150/150-600/600-2k/2k-8k %% | side/mid dB per band | corr <150 Hz | mono loss dB\n");
+    for (const char* nm : names)
+        for (int note : { 36, 48 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+            const int prog = programByName (*p, nm); if (prog < 0) { std::printf ("%s: not found\n", nm); break; }
+            p->setCurrentProgram (prog);
+            const auto o = renderNote (*p, note, 110, 2.0, 2.5, 512);
+            const int a0 = (int) (0.3 * kSr), n = (int) (1.0 * kSr);
+            double pk = 0, s2 = 0; for (int i = a0; i < a0 + n; ++i) { const double v = std::max (std::abs (o.l[(size_t) i]), std::abs (o.r[(size_t) i])); pk = std::max (pk, v); s2 += 0.5 * ((double) o.l[(size_t) i] * o.l[(size_t) i] + (double) o.r[(size_t) i] * o.r[(size_t) i]); }
+            const double rms = std::sqrt (s2 / n), crest = db20 (pk / (rms + 1e-30));
+            std::vector<std::complex<double>> L ((size_t) kN), R ((size_t) kN);
+            for (int i = 0; i < kN; ++i) { const double w = 0.5 - 0.5 * std::cos (6.283185307179586 * i / kN); L[(size_t) i] = { w * o.l[(size_t) (a0 + i)], 0.0 }; R[(size_t) i] = { w * o.r[(size_t) (a0 + i)], 0.0 }; }
+            wts::fft (L, false); wts::fft (R, false);
+            std::vector<double> mid ((size_t) kN / 2);
+            double eb[4] = { 0, 0, 0, 0 }, es[4] = { 0, 0, 0, 0 }, em[4] = { 0, 0, 0, 0 }, cLR = 0, cLL = 0, cRR = 0, eTot = 0;
+            for (int k = 1; k < kN / 2; ++k)
+            {
+                const auto m = 0.5 * (L[(size_t) k] + R[(size_t) k]), sd = 0.5 * (L[(size_t) k] - R[(size_t) k]);
+                mid[(size_t) k] = std::abs (m) * 4.0 / kN; const double f = binHz (k), pm = std::norm (m), ps = std::norm (sd);
+                for (int b = 0; b < 4; ++b) if (f >= bands[b].lo && f < bands[b].hi) { eb[b] += pm + ps; em[b] += pm; es[b] += ps; }
+                if (f < 150.0 && f >= 20.0) { cLR += (L[(size_t) k] * std::conj (R[(size_t) k])).real(); cLL += std::norm (L[(size_t) k]); cRR += std::norm (R[(size_t) k]); }
+                if (f >= 20.0 && f < 8000.0) eTot += pm + ps;
+            }
+            const double f0 = midiHz (note); double fm, a1, a2, a3; peakNear (mid, f0, fm, a1); peakNear (mid, 2 * f0, fm, a2); peakNear (mid, 3 * f0, fm, a3);
+            double monoEnergy = 0, lrEnergy = 0; for (int i = a0; i < a0 + n; ++i) { const double mm = 0.5 * ((double) o.l[(size_t) i] + o.r[(size_t) i]); monoEnergy += mm * mm; } lrEnergy = s2;
+            std::printf ("%s | %d | %.1f | %.1f | %.1f / %.1f | %.1f/%.1f/%.1f/%.1f | %.1f/%.1f/%.1f/%.1f | %.2f | %.2f\n", nm, note, crest, db20 (pk), db20 (a2 / (a1 + 1e-30)), db20 (a3 / (a1 + 1e-30)),
+                         100 * eb[0] / eTot, 100 * eb[1] / eTot, 100 * eb[2] / eTot, 100 * eb[3] / eTot,
+                         db10 (es[0] / (em[0] + 1e-30)), db10 (es[1] / (em[1] + 1e-30)), db10 (es[2] / (em[2] + 1e-30)), db10 (es[3] / (em[3] + 1e-30)),
+                         cLR / std::sqrt (cLL * cRR + 1e-30), db10 (monoEnergy / (lrEnergy + 1e-30)));
+        }
+}
+
 // Neon-Review Teil A.3: Spektrum der Tabellen auf Level 0. Klassisch Saege/Rechteck gegen das ideale 1/h-Spektrum (dB je Oberton),
 // erzeugte Tabelle: Verhaeltnis Tabelle/Quellframe und Ueberschwingen (Gibbs) der Saege.
 static std::vector<double> harmSpec (const float* x)
@@ -540,6 +634,8 @@ int main (int argc, char** argv)
         std::vector<int> progs; if (argc > 3) { std::string a = argv[3]; size_t pos = 0; while (pos < a.size()) { size_t q = a.find (',', pos); if (q == std::string::npos) q = a.size(); progs.push_back (std::atoi (a.substr (pos, q - pos).c_str())); pos = q + 1; } } else progs = { 0, 1, 2 };
         extReport (progs); return 0;
     }
+    if (argc > 2 && std::string (argv[2]) == "808") { report808(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "fat") { reportFat(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }
