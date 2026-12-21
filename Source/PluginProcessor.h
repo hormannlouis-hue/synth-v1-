@@ -65,6 +65,7 @@ public:
     int  diceUndoDepth() const noexcept { return undoCount; }
     int  diceLocks() const noexcept { return diceLockMask.load(); }
     void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 31); }
+    int  diceArchetype = -1;                                 // index into kFactoryPresets of the last Smart-Dice archetype (diagnostics, measurement)
     int  diceTarget() const noexcept { return diceTargetCls.load(); }                 // 0 = auto (class of the current preset), 1.. = Bass, Lead, Pad, Spacey, Arp, Keys, FX
     void setDiceTarget (int t) noexcept { diceTargetCls.store (std::max (0, std::min ((int) wts::dice::kNumCls, t))); }
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
@@ -96,7 +97,7 @@ private:
     float echoTimeSeconds() const noexcept;
     std::atomic<float>* pDriveMode = nullptr; std::atomic<float>* pEchoMix = nullptr; std::atomic<float>* pEchoSync = nullptr;
     std::atomic<float>* pEchoTime = nullptr; std::atomic<float>* pEchoFb = nullptr; std::atomic<float>* pEchoLp = nullptr; std::atomic<float>* pEchoHp = nullptr;
-    juce::SmoothedValue<float> masterGain, trimGain; std::atomic<bool> trimSnap { false };
+    juce::SmoothedValue<float> masterGain, trimGain;
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pWtPos  = nullptr;
     std::atomic<float>* pMode = nullptr;

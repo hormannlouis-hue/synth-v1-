@@ -719,6 +719,9 @@ static void osCpuReport()
 }
 
 // ---- Neon-Nachtrag Punkt 1 (Messung-Paket4): alle Programme bei Master in der Mitte (-6 dB = Voreinstellung, Regler-Mitte ca. -7,1 dB), voller Effektweg ----
+// Trim und Master gleiten nach einem Programmwechsel ~20 ms: stille Bloecke vorweg, damit die Messung den echten Pegel ab dem ersten Sample sieht.
+static void settle (WTSynthProcessor& p) { juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (int i = 0; i < 4; ++i) { b.clear(); p.processBlock (b, m); } }
+
 struct KWeight   // ITU-R BS.1770 K-Gewichtung, Koeffizienten fuer 48 kHz
 {
     double z[2][2][2] {};   // [stage][channel][state]
@@ -737,7 +740,7 @@ static double loudnessLU (const Stereo& o, int from, int to)   // groesste Momen
     for (int a0 = from; a0 + blk <= to; a0 += hop) { double ms = 0; for (int i = a0; i < a0 + blk; ++i) ms += e[(size_t) i]; best = std::max (best, -0.691 + db10 (ms / blk)); }
     return best;
 }
-struct PresetMeas { double peak = -200, tp = -200, rmsShort = -200, lu = -200, crest = 0, monoLoss = 0, corrLow = 1.0, corrLowMin = 1.0; };
+struct PresetMeas { double peak = -200, tp = -200, rmsShort = -200, lu = -200, crest = 0, monoLoss = 0, corrLow = 1.0, corrLowMin = 1.0, lowDb = -200; };
 static PresetMeas measureStereo (const Stereo& o, double attackSec, double holdSec)
 {
     PresetMeas r; double pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max ((double) std::abs (o.l[i]), (double) std::abs (o.r[i])));
@@ -752,6 +755,7 @@ static PresetMeas measureStereo (const Stereo& o, double attackSec, double holdS
     for (size_t i = 0; i < o.l.size(); ++i) { bl[i] = fl.process (o.l[i]); br[i] = fr.process (o.r[i]); }
     const int c0 = (int) ((attackSec + 0.05) * kSr), c1 = std::max (c0 + 4800, h);
     r.corrLow = pearson (bl, br, c0, std::min (c1, (int) bl.size()));
+    { double sq = 0, tot = 0; const int e = std::min (c1, (int) bl.size()); for (int i = c0; i < e; ++i) { sq += 0.5 * (bl[(size_t) i] * bl[(size_t) i] + br[(size_t) i] * br[(size_t) i]); tot += 0.5 * ((double) o.l[(size_t) i] * o.l[(size_t) i] + (double) o.r[(size_t) i] * o.r[(size_t) i]); } r.lowDb = db10 (sq / (tot + 1e-30)); }   // Anteil der Energie unter 150 Hz
     return r;
 }
 static const char* const kCatNames[12] = { "Init", "808/Sub", "Saw", "Reese", "Acid", "Echo", "Sequenced", "Pluck", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX" };
@@ -769,8 +773,8 @@ static void presetsReport (float masterDb, const char* csvPath)
         for (int pass = 0; pass < 2; ++pass)
         {
             if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;
-            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable();
-            setParam (*p, "master", masterDb);
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable(); settle (*p);
+            setParam (*p, "master", masterDb); settle (*p);
             const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
             const double hold = 4.0 + aSlow, total = 6.0 + aSlow;
             const auto o = pass == 0 ? renderNote (*p, note, 110, hold, total, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512);
@@ -778,7 +782,20 @@ static void presetsReport (float masterDb, const char* csvPath)
             const float trim = p->apvts.getRawParameterValue ("out_trim")->load(), mst = p->apvts.getRawParameterValue ("master")->load();
             const std::string mat = pass == 0 ? std::string ("Note ") + std::to_string (note) : std::string ("Akkord C3-E3-G3-B3");
             std::printf ("| %d | %s | %s | %s | %.1f | %+.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.2f | %.3f |\n", prog, nm.c_str(), cat < 0 ? "Legacy" : kCatNames[cat], mat.c_str(), (double) mst, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow);
-            if (csv) std::fprintf (csv, "%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f\n", prog, nm.c_str(), cat, pass, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow);
+            double dryPeak = -200;    // wie der HostTest-Spitzentest: trocken (ohne Echo/Chorus/Disperser), Velocity 100, drei Noten
+            if (pass == 0)
+            {
+                static const int bassN[3] = { 24, 36, 48 }, playN[3] = { 48, 60, 72 };
+                for (int q = 0; q < 3; ++q)
+                {
+                    auto d = std::make_unique<WTSynthProcessor>(); d->setPlayConfigDetails (0, 2, kSr, 512); d->prepareToPlay (kSr, 512); d->setCurrentProgram (prog); d->syncWavetable(); settle (*d);
+                    setParam (*d, "echo_mix", 0.0f); setParam (*d, "chorus_mode", 0.0f); setParam (*d, "disp_amt", 0.0f); setParam (*d, "master", masterDb); settle (*d);
+                    const auto od = renderNote (*d, (prog >= 3 && cat >= 9) ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
+                    float pk = 0; for (size_t i = 0; i < od.l.size(); ++i) pk = std::max (pk, std::max (std::abs (od.l[i]), std::abs (od.r[i])));
+                    dryPeak = std::max (dryPeak, db20 (pk));
+                }
+            }
+            if (csv) std::fprintf (csv, "%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.3f\n", prog, nm.c_str(), cat, pass, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow, dryPeak);
             std::fflush (stdout);
         }
     }
@@ -793,7 +810,8 @@ static void featReport()
     const std::vector<Ref> refs { { "Fat Saw Bass", { 36 }, "Note 36" }, { "PAD Warm Analog", { 48, 52, 55, 59 }, "Akkord C3-E3-G3-B3" }, { "KEY Warm Tine", { 60 }, "Note 60" } };
     const std::vector<std::pair<const char*, std::vector<FeatSet>>> groups {
         { "Modulation", { { "LFO 1 -> Cutoff, Tiefe 0,7", { { "lfo_dest", 1 }, { "lfo_depth", 0.7f }, { "lfo_rate", 2.0f } } }, { "LFO 1 -> Welle, Tiefe 0,7", { { "lfo_dest", 3 }, { "lfo_depth", 0.7f }, { "lfo_rate", 2.0f } } },
-                          { "Makro Grit 1,0", { { "macro_grit", 1.0f } } }, { "Makro Motion 1,0", { { "macro_motion", 1.0f } } }, { "Velocity > Cutoff +2", { { "mod_vel_cut", 2.0f } } } } },
+                          { "Makro Grit 1,0 -> Dist Drive 0,8 (Matrix)", { { "macro_grit", 1.0f }, { "m1_src", 9 }, { "m1_dst", 10 }, { "m1_amt", 0.8f } } }, { "Makro Motion 1,0 -> WT-Position 0,6 (Matrix)", { { "macro_motion", 1.0f }, { "m1_src", 10 }, { "m1_dst", 2 }, { "m1_amt", 0.6f } } },
+                          { "LFO 2 -> Cutoff 0,5 (Matrix)", { { "m1_src", 4 }, { "m1_dst", 7 }, { "m1_amt", 0.5f } } }, { "Velocity > Cutoff +2", { { "mod_vel_cut", 2.0f } } } } },
         { "Filter 2", { { "Filter 2 Ladder 1200 Hz, Res 0,5", { { "f2_type", 1 }, { "f2_cutoff", 1200.0f }, { "f2_res", 0.5f } } }, { "Filter 2 Sallen-Key 1200 Hz, Res 0,5", { { "f2_type", 2 }, { "f2_cutoff", 1200.0f }, { "f2_res", 0.5f } } },
                         { "Filter 2 Ladder 400 Hz, Res 0,8, Drive 0,5", { { "f2_type", 1 }, { "f2_cutoff", 400.0f }, { "f2_res", 0.8f }, { "f2_drive", 0.5f } } } } },
         { "Hall", { { "Hall Mix 0,3, 2 s", { { "reverb_mix", 0.3f }, { "reverb_time", 2.0f } } }, { "Hall Mix 0,5, 6 s", { { "reverb_mix", 0.5f }, { "reverb_time", 6.0f } } }, { "Hall Mix 0,8, 12 s", { { "reverb_mix", 0.8f }, { "reverb_time", 12.0f } } } } },
@@ -806,7 +824,7 @@ static void featReport()
             auto run = [&] (const FeatSet* fs)
             {
                 auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
-                const int prog = programByName (*p, r.name); p->setCurrentProgram (prog); p->syncWavetable(); setParam (*p, "master", -6.0f);
+                const int prog = programByName (*p, r.name); p->setCurrentProgram (prog); p->syncWavetable(); settle (*p); setParam (*p, "master", -6.0f);
                 if (fs) for (auto& kv : fs->sets) setParam (*p, kv.first, kv.second);
                 const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow;
                 return measureStereo (renderNotes (*p, r.notes, 110, hold, 6.0 + aSlow, 512), aSlow, hold);
@@ -819,31 +837,35 @@ static void featReport()
 }
 
 // ---- Messung-Paket4, Wuerfel: Pegel und Spitzen der Wuerfel-Ergebnisse je Klasse (Smart-Dice 30x, danach Mutate 15x), Master -6 dB, out_trim wie vom Wuerfel gesetzt ----
-static void diceReport()
+static void diceReport (const char* oldMasterFile)
 {
-    std::printf ("| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Korr. < 150 Hz min |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    std::vector<std::pair<std::string, double>> oldMaster;   // optional: Pegel wie vor dem Trim (Master des Archetyps, als Trim bei Master -6 dB nachgestellt)
+    if (oldMasterFile) { std::FILE* f = std::fopen (oldMasterFile, "r"); char buf[256]; while (f && std::fgets (buf, sizeof buf, f)) { std::string l = buf; while (! l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back(); const size_t sp = l.rfind (' '); if (sp != std::string::npos && l[0] != '#') oldMaster.push_back ({ l.substr (0, sp), std::atof (l.c_str() + sp + 1) }); } if (f) std::fclose (f); }
+    std::printf ("| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Anteil < 150 Hz median dB | Korr. < 150 Hz min (nur Würfe mit Anteil > -30 dB) |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (int cls = 0; cls < 7; ++cls)
     {
         const bool bassCls = cls == 0, chordCls = cls == 2 || cls == 3 || cls == 5;
         for (int pass = 0; pass < (chordCls ? 2 : 1); ++pass)
         {
             auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
-            p->setCurrentProgram (3); p->syncWavetable(); p->setDiceTarget (cls + 1);
+            p->setCurrentProgram (3); p->syncWavetable(); settle (*p); p->setDiceTarget (cls + 1);
             std::vector<PresetMeas> ms;
             for (int roll = 0; roll < 45; ++roll)
             {
                 if (roll < 30) p->diceSmart(); else p->diceMutate();
-                setParam (*p, "master", -6.0f); setParam (*p, "arp_on", 0.0f);
+                if (roll < 30 && ! oldMaster.empty() && p->diceArchetype >= 0) { for (auto& om : oldMaster) if (om.first == wts::kFactoryPresets[p->diceArchetype].name) setParam (*p, "out_trim", (float) (om.second + 6.0)); }
+                setParam (*p, "master", -6.0f); setParam (*p, "arp_on", 0.0f); settle (*p);
                 const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 3.0 + aSlow;
                 const auto o = pass == 0 ? renderNote (*p, bassCls ? 36 : 60, 110, hold, 4.5 + aSlow, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, 4.5 + aSlow, 512);
                 ms.push_back (measureStereo (o, aSlow, hold));
             }
             auto col = [&] (auto fn) { std::vector<double> v; for (auto& m : ms) v.push_back (fn (m)); std::sort (v.begin(), v.end()); return v; };
-            const auto pk = col ([] (const PresetMeas& m) { return m.peak; }), tp = col ([] (const PresetMeas& m) { return m.tp; }), lu = col ([] (const PresetMeas& m) { return m.lu; }), ml = col ([] (const PresetMeas& m) { return m.monoLoss; }), cr = col ([] (const PresetMeas& m) { return m.corrLow; });
+            const auto pk = col ([] (const PresetMeas& m) { return m.peak; }), tp = col ([] (const PresetMeas& m) { return m.tp; }), lu = col ([] (const PresetMeas& m) { return m.lu; }), ml = col ([] (const PresetMeas& m) { return m.monoLoss; }), lb = col ([] (const PresetMeas& m) { return m.lowDb; });
+            double crMin = 2.0; for (auto& m : ms) if (m.lowDb > -30.0) crMin = std::min (crMin, m.corrLow);
             int over = 0; for (double v : tp) over += v > -0.3 ? 1 : 0;
             const size_t n = ms.size();
             static const char* const cn[7] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
-            std::printf ("| %s | %s | %zu | %.1f | %.1f | %.1f | %d | %.1f / %.1f / %.1f | %.2f | %.3f |\n", cn[cls], pass == 0 ? (bassCls ? "Note 36" : "Note 60") : "Akkord C3-E3-G3-B3", n, pk.back(), tp.back(), tp[n / 2], over, lu.front(), lu[n / 2], lu.back(), ml.back(), cr.front());
+            std::printf ("| %s | %s | %zu | %.1f | %.1f | %.1f | %d | %.1f / %.1f / %.1f | %.2f | %.1f | %s |\n", cn[cls], pass == 0 ? (bassCls ? "Note 36" : "Note 60") : "Akkord C3-E3-G3-B3", n, pk.back(), tp.back(), tp[n / 2], over, lu.front(), lu[n / 2], lu.back(), ml.back(), lb[n / 2], crMin > 1.5 ? "-" : (std::to_string (crMin).substr (0, 6)).c_str());
             std::fflush (stdout);
         }
     }
@@ -861,7 +883,7 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
-    if (argc > 2 && std::string (argv[2]) == "dice") { diceReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "os") { osReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "oscpu") { osCpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "808") { report808(); return 0; }

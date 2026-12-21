@@ -498,7 +498,6 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
     masterGain.applyGain (buffer, n);
-    if (trimSnap.exchange (false)) trimGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load()));
     trimGain.setTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load())); trimGain.applyGain (buffer, n);   // fixed preset level trim, behind the master
     if (pLimiter->load() > 0.5f)       // safety ceiling -0.3 dB (sample peak; the bench reports the true peak): linear below 0.8 * ceiling, smooth knee above
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -553,7 +552,6 @@ const juce::String WTSynthProcessor::getProgramName (int i)
 void WTSynthProcessor::setCurrentProgram (int i)
 {
     if (i < 0 || i >= getNumPrograms()) return;
-    struct SnapTrim { std::atomic<bool>& f; ~SnapTrim() { f.store (true); } } snapTrim { trimSnap };   // the new preset's trim applies from the first sample (no 20 ms ramp from the old one)
     currentProgram = i;
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
@@ -644,7 +642,6 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     auto tree = juce::ValueTree::fromXml (*xml);
     if (! tree.isValid()) return;
-    struct SnapTrim { std::atomic<bool>& f; ~SnapTrim() { f.store (true); } } snapTrim { trimSnap };
     const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
     // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
     (void) version;
@@ -781,7 +778,7 @@ void WTSynthProcessor::diceSmart()
     }
     for (int i = 0; i < kNumSpecs; ++i) if (std::strncmp (kSpecs[i].id, "arp_", 4) == 0) centre[(size_t) i] = cur[(size_t) i];   // the dice keeps the arpeggiator around what is set now
     smart (out, cur, centre, effectiveDiceLocks(), rng, cls);
-    diceCategory = cat; diceClass = cls;
+    diceCategory = cat; diceClass = cls; diceArchetype = (int) (&fp - wts::kFactoryPresets);
     validate (out, effectiveDiceLocks(), cat, cls);
     // level of the archetype preset (the dice itself does not re-level), and 2..3 matrix routes from a table of musical pairs (the wheel only ever opens)
     auto put = [this] (const char* id, float plain)
