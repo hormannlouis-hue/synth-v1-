@@ -1,4 +1,5 @@
 #pragma once
+#include "DcBlock.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "Wavetable.h"
 #include "SvfFilter.h"
@@ -103,7 +104,7 @@ public:
     // Stage 1b level control (all unheard; each can be switched off on its own):
     static constexpr float kResComp = 0.5f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
     static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
-    static constexpr double kDcHz = 5.0;
+    static constexpr double kDcHz = wts::DcBlocker::kDcBlockHz;   // shared 10 Hz (was 5 Hz, Neon review part B)
     static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms (fixed one-pole, used when kDynSmooth is false)
     static constexpr bool   kDynSmooth = true;        // Paket 1: Cytomic dynamic smoothing for the cutoff (log2 domain) instead of the fixed one-pole
     static constexpr double kDynBaseHz = 4.0, kDynSens = 0.2;
@@ -128,7 +129,7 @@ public:
         sr = sampleRate;
         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
         cutoffCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (kCutoffSmoothSec * sr)));
-        dcR = 1.0 - 6.283185307179586 * kDcHz / sr;
+        dcL.prepare (sr, kDcHz); dcRr.prepare (sr, kDcHz);
         xoverCur = std::max (20.0f, target.sideMonoHz); sideLr.setFreq (xoverCur, sr); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         accMemDecay = (float) std::exp (-(double) kControlPeriod / (0.25 * sr));
@@ -154,7 +155,7 @@ public:
         modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
         fxDrive = fxEchoMix = fxEchoFb = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
-        dcX = dcY = dcXr = dcYr = 0.0; spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
+        dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
     void setParams (const Params& p) noexcept { target = p; }
@@ -547,9 +548,8 @@ private:
             if constexpr (kDcBlock)
                 for (int i = 0; i < m; ++i)
                 {
-                    const double x = (double) dst[i], y = x - dcX + dcR * dcY;
-                    dcX = x; dcY = y; dst[i] = (float) y;
-                    if (dstR != nullptr) { const double xr = (double) dstR[i], yr = xr - dcXr + dcR * dcYr; dcXr = xr; dcYr = yr; dstR[i] = (float) yr; }
+                    dst[i] = (float) dcL.process ((double) dst[i]);
+                    if (dstR != nullptr) dstR[i] = (float) dcRr.process ((double) dstR[i]);
                 }
             if (driveCur > 1.0e-4f)                                   // stateless per-sample shaper, gain constant within a tick
             {
@@ -627,7 +627,7 @@ private:
         subWaveCur  += ((float) target.subWave - subWaveCur) * smoothCoef;
         warpCur += (target.warpAmt - warpCur) * smoothCoef; pmCur += (target.pmDepth - pmCur) * smoothCoef;
         syncCur += (target.syncRatio - syncCur) * smoothCoef; ringCur += (target.ringMix - ringCur) * smoothCoef;
-        clickCur = target.clickLevel;
+        clickCur += (target.clickLevel - clickCur) * smoothCoef;      // was a hard copy (Neon review part B)
         wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
         wtEnd  = std::min (1.0f, std::max (0.0f, wtNext + lfoWtNow));
@@ -900,8 +900,8 @@ private:
     float uW[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uPos[kMaxUnison] {};
     int unisonCur = 1; double uRatio[kMaxUnison] { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 }; float detuneCur = 0.0f;
     float spreadCur = 0.0f, penvDecay = 1.0f, gL[kMaxUnison] {}, gR[kMaxUnison] {}, xoverCur = 150.0f, sideAmt = 1.0f; Lr4 sideLr; DynSmooth cutDyn;
-    double dcXr = 0.0, dcYr = 0.0;
-    double dcR = 0.999, dcX = 0.0, dcY = 0.0, lfoPhase = 0.0;
+    wts::DcBlocker dcL, dcRr;
+    double lfoPhase = 0.0;
     int countdown = 0;
 };
 }

@@ -598,7 +598,8 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset(); arp.reset(); ownPpq = 0.0;
-    engine.reset(); reverb.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;                                   // FL Studio "reset plugins on transport"
+    engine.reset(); reverb.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;
+    space.reset(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, getSampleRate()); xoR.setFreq (xoverCur, getSampleRate()); lowDelayL.reset(); lowDelayR.reset(); xoCount = 0; xoWasOn = false; duckCur = 1.0f;   // Neon review part B: every stage back to the fresh state                              // FL Studio "reset plugins on transport"
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"

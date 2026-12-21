@@ -819,7 +819,11 @@ struct DetailPage final : Component
         {
             if (it.page != tab) continue;
             const Colour c = it.r.getY() < 270 ? kPaper : kInk;
-            text (u8 (it.t.label), { it.r.getX(), it.r.getY(), it.page < 2 ? it.w + 30 : 140, 20 }, 16.0f, c);
+            String label = u8 (it.t.label);
+            if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
+                && (int) proc.apvts.getRawParameterValue ("drive_mode")->load() == 1)
+                label = u8 ("Hard: kein ADAA (2\xc3\x97 OS)");       // Hard has no closed-form antiderivative: ADAA is not applied, shown instead of silently ignored (Neon review part B)
+            text (label, { it.r.getX(), it.r.getY(), it.page < 2 ? it.w + 30 : 140, 20 }, 16.0f, c);
             if (it.t.kind == 0)
             {
                 auto* pw = static_cast<ParamWidget*> (it.w_);

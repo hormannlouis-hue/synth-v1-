@@ -906,8 +906,8 @@ int main()
             // mixed path vs bypass path: same signal, only the routing differs (main has DC blocker + soft clip, so a small difference is allowed)
             auto pn = p; pn.subBypass = false; pn.subOctDown = 1; const auto on = renderSub (A3, T, pn, [] { return 512; });
             double md = 0; for (int i = 0; i < T; ++i) md = std::max (md, (double) std::abs (on.main[(size_t) i] - (o1.main[(size_t) i] + o1.sub[(size_t) i])));
-            std::snprintf (m, sizeof m, "sub mixed into main vs separate output: max difference %.4f (<= 0.03; DC blocker/soft clip only), separate buffer silent when mixed: %s", md, rmsOf (on.sub, 0, T) == 0.0 ? "yes" : "no");
-            check (md <= 0.03 && rmsOf (on.sub, 0, T) == 0.0, m);
+            std::snprintf (m, sizeof m, "sub mixed into main vs separate output: max difference %.4f (<= %.3f = 0.006 per Hz of DC-blocker corner; DC blocker only), separate buffer silent when mixed: %s", md, 0.006 * wts::DcBlocker::kDcBlockHz, rmsOf (on.sub, 0, T) == 0.0 ? "yes" : "no");
+            check (md <= 0.006 * wts::DcBlocker::kDcBlockHz && rmsOf (on.sub, 0, T) == 0.0, m);   // was 0.03 at the old 5 Hz corner: the residue is the 1-pole high-pass error of the sub, proportional to the corner
         }
         // square sub: band-limited (PolyBLEP). Worst inharmonic bin (FFT) for sub fundamentals from 65 Hz up to 2 kHz
         {

@@ -115,6 +115,69 @@ int main()
         char s[96]; std::snprintf (s, sizeof s, "reset() silences sounding voices (peak before %.3f, after %.6f)", pk, after);
         check (pk > 0.001f && after == 0.0f, s);
     }
+    {   // Neon review part B: reset() must put every stage (engine, echo grid counter, space, reverb, crossover) back to the fresh state
+        auto setup = [&] (WTSynthProcessor& p)
+        {
+            setParam (p, "echo_mix", 0.5f); setParam (p, "echo_fb", 0.5f); setParam (p, "chorus_mode", 2.0f); setParam (p, "chorus_mix", 0.6f);
+            setParam (p, "reverb_mix", 0.3f); setParam (p, "xover_dry", 1.0f); setParam (p, "echo_duck", 6.0f); setParam (p, "disp_amt", 0.5f);
+            p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+        };
+        // Two different, odd-length histories followed by reset() must give the same output (a fresh processor is not the reference:
+        // its effect targets only arrive with the first block, so their smoothers glide once; reset() jumps to the current targets).
+        auto run = [&] (WTSynthProcessor& p, int note, int blk, double sec)
+        {
+            renderNote (p, note, 100, 0.2, sec, blk); p.reset();
+            return renderNote (p, 40, 100, 0.4, 0.8, 512);
+        };
+        WTSynthProcessor a, b; setup (a); setup (b);
+        const auto fresh = run (a, 52, 37, 0.31), again = run (b, 64, 53, 0.47);
+        double dmax = 0; for (size_t n = 0; n < fresh.l.size(); ++n) dmax = std::max (dmax, (double) std::max (std::abs (fresh.l[n] - again.l[n]), std::abs (fresh.r[n] - again.r[n])));
+        char s2[160]; std::snprintf (s2, sizeof s2, "reset() after different odd-length histories gives identical output, all stages (max difference %.2e)", dmax);
+        check (dmax == 0.0, s2);
+    }
+    {   // Neon review part B: switching the distortion mode mid-signal must not click (A/B against the steady-state step size)
+        const double fs = 48000.0; const float amp = 0.5f;
+        auto render = [&] (int modeA, int modeB, int aa)
+        {
+            wts::Distortion d; d.prepare (fs); d.setCharacter (aa, 0.0f, 0.0f, 0.0f);
+            std::vector<float> y; double ph = 0;
+            for (int blk = 0; blk < 40; ++blk)
+            {
+                float x[256]; for (int i = 0; i < 256; ++i) { x[i] = amp * (float) std::sin (ph); ph += 6.283185307179586 * 220.0 / fs; }
+                d.process (x, 256, 0.6f, blk < 20 ? modeA : modeB);
+                y.insert (y.end(), x, x + 256);
+            }
+            return y;
+        };
+        auto maxStep = [] (const std::vector<float>& y, size_t a, size_t b) { double m = 0; for (size_t i = a + 1; i < b; ++i) m = std::max (m, (double) std::abs (y[i] - y[i - 1])); return m; };
+        for (int aa : { 0, 1 })
+            for (int pair = 0; pair < 3; ++pair)
+            {
+                const int ma = pair == 0 ? 0 : pair == 1 ? 2 : 1, mb = pair == 0 ? 2 : pair == 1 ? 0 : 2;
+                const auto sw = render (ma, mb, aa), ya = render (ma, ma, aa), yb = render (mb, mb, aa);
+                const double steady = std::max (maxStep (ya, 2048, 10240), maxStep (yb, 2048, 10240));
+                const double after = maxStep (sw, 5120, 5120 + 2048);          // switch at sample 5120
+                char s3[200]; std::snprintf (s3, sizeof s3, "distortion mode switch %d -> %d (aa %d): largest step %.3f vs steady state %.3f (<= 1.6x)", ma, mb, aa, after, steady);
+                check (after <= 1.6 * steady, s3);
+            }
+        {   // block-size invariance of the crossfade (the switch sits on a block boundary of every size used)
+            auto renderBlk = [&] (int bs, int aa)
+            {
+                wts::Distortion d; d.prepare (fs); d.setCharacter (aa, 0.3f, 0.2f, 0.5f);
+                std::vector<float> y; double ph = 0;
+                for (int pos = 0; pos < 10240; pos += bs)
+                {
+                    std::vector<float> x ((size_t) bs); for (auto& v : x) { v = amp * (float) std::sin (ph); ph += 6.283185307179586 * 220.0 / fs; }
+                    d.process (x.data(), bs, 0.6f, pos < 5120 ? 0 : 2);
+                    y.insert (y.end(), x.begin(), x.end());
+                }
+                return y;
+            };
+            bool same = true;
+            for (int aa : { 0, 1 }) { const auto r1 = renderBlk (256, aa), r2 = renderBlk (64, aa), r3 = renderBlk (512, aa); same &= (r1 == r2) && (r1 == r3); }
+            check (same, "distortion crossfade is bit-identical at block sizes 64/256/512");
+        }
+    }
     {
         WTSynthProcessor p; setParam (p, "master", -48.0f);
         p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
