@@ -64,7 +64,9 @@ public:
     bool diceUndo();                                         // false when there is nothing to undo
     int  diceUndoDepth() const noexcept { return undoCount; }
     int  diceLocks() const noexcept { return diceLockMask.load(); }
-    void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 15); }
+    void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 31); }
+    int  diceTarget() const noexcept { return diceTargetCls.load(); }                 // 0 = auto (class of the current preset), 1.. = Bass, Lead, Pad, Spacey, Arp, Keys, FX
+    void setDiceTarget (int t) noexcept { diceTargetCls.store (std::max (0, std::min ((int) wts::dice::kNumCls, t))); }
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
 
 private:
@@ -72,7 +74,9 @@ private:
     void pushUndo();
     void readDiceValues (wts::dice::Values&) const;
     void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
-    std::atomic<int> diceLockMask { 0 };
+    std::atomic<int> diceLockMask { 0 }, diceTargetCls { 0 };
+    int diceClass = -1;                                      // class of the sound being edited (set by presets and Smart Dice)
+    int effectiveDiceLocks() const noexcept { return diceLockMask.load() | (pArpOn != nullptr && pArpOn->load() < 0.5f ? wts::dice::kLockArp : 0); }
     int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
     std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

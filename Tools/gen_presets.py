@@ -6,7 +6,7 @@ without that file every preset gets master -6 dB.  Names: prefix + words, no bra
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -238,6 +238,57 @@ neon("SAW Split 250", -11, cat=2, wt_pos=0.667, cutoff=320, resonance=0.25, flt_
      sub_level=0.85, sub_oct=2, sub_bypass=1, xover_hz=280, xover_dry=1, side_mono_hz=250, drive=0.42, drive_mode=1, tone=5500, dist_comp=0.75, chorus_mode=1, chorus_mix=0.25,
      amp_a=0.003, amp_d=0.30, amp_s=0.82, amp_r=0.14, flt_d=0.22, flt_s=0.15)
 
+# --------------------------------------------------------------------------------------- Roadmap step 5, wave 2 (15 presets -> 120 programs)
+# Recipes from Neon's roadmap tables where they are readable (Hollow Square, Sync Fifth, Crystal Glass, Bowed Strings, Slow Evolution, Deep Drone, Glass Bell,
+# Pulse Saw, Clav Snap, Laser Drop, Tension Riser; gaps filled by me); "LED PM Brass", "PAD Tape Soft", "SPC Glass Horizon", "BEL Pure FM" are my own settings.
+LEAD, PADSP, AKF = 9, 10, 11
+neon("LED Hollow Square", -9, cat=LEAD, wt_table=8, wt_pos=0.25, osc_warp=0.30, cutoff=1400, resonance=0.32, flt_env_amt=2.2, unison=2, detune=9, spread=0.60, uni_shape=0.5,
+     drift_cents=1.8, drive=0.22, dist_bias=0.2, dist_comp=0.75, amp_a=0.004, amp_d=0.22, amp_s=0.80, amp_r=0.22, flt_d=0.20, flt_s=0.30,
+     lfo_dest=3, lfo_rate=0.8, lfo_depth=0.25, echo_mix=0.22, echo_sync=4, echo_fb=0.38, echo_lp=4200, echo_hp=350, m1_src=3, m1_dst=1, m1_amt=0.012, m1_via=8)
+neon("LED Sync Fifth", -9, cat=LEAD, wt_pos=0.667, sync_ratio=3.0, cutoff=2400, resonance=0.35, flt_env_amt=2.8, f2_type=2, f2_cutoff=5500, f2_res=0.35, f2_drive=0.45, f2_key=0.8,
+     unison=1, detune=8, spread=0.50, amp_a=0.004, amp_d=0.25, amp_s=0.80, amp_r=0.20, flt_d=0.25, flt_s=0.30, m1_src=8, m1_dst=7, m1_amt=0.35,
+     echo_mix=0.20, echo_sync=4, echo_fb=0.36, echo_lp=4500, echo_hp=350)
+neon("LED PM Brass", -9, cat=LEAD, wt_pos=0.667, pm_depth=0.35, pm_ratio=0, cutoff=1500, resonance=0.15, flt_env_amt=2.6, unison=2, detune=10, spread=0.50,
+     amp_a=0.04, amp_d=0.30, amp_s=0.85, amp_r=0.25, flt_a=0.05, flt_d=0.40, flt_s=0.40, drive=0.15, dist_comp=0.75, chorus_mode=1, chorus_mix=0.30,
+     m1_src=2, m1_dst=17, m1_amt=0.25, menv_a=60, menv_d=300, m2_src=8, m2_dst=7, m2_amt=0.30)
+neon("PAD Crystal Glass", -11, cat=PADSP, wt_table=16, wt_pos=0.35, filter_mode=1, cutoff=260, resonance=0.12, flt_env_amt=0.0, f2_type=2, f2_cutoff=4200, f2_res=0.28, f2_key=0.8, f2_env=1.2,
+     unison=4, detune=10, spread=0.72, uni_shape=0.6, uni_rand_phase=1, uni_wt_spread=0.45, drift_cents=2.2, xover_hz=80,
+     amp_a=0.45, amp_d=1.8, amp_s=0.72, amp_r=3.0, flt_a=0.6, flt_d=2.2, flt_s=0.45, chorus_mode=2, chorus_mix=0.65, disp_amt=0.60,
+     echo_mix=0.32, echo_sync=5, echo_fb=0.52, echo_lp=8500, echo_hp=450, lfo_rate=0.14, m1_src=3, m1_dst=2, m1_amt=0.35, m2_src=4, m2_dst=7, m2_amt=0.15)
+neon("PAD Bowed Strings", -11, cat=PADSP, wt_pos=0.667, filter_mode=1, cutoff=180, resonance=0.10, flt_env_amt=0.0, f2_type=1, f2_cutoff=2800, f2_res=0.15, f2_key=0.65,
+     unison=6, detune=15, spread=0.90, uni_shape=0.6, uni_rand_phase=1, drift_cents=3.0, var_amt=0.35, xover_hz=90,
+     amp_a=0.55, amp_d=1.0, amp_s=0.90, amp_r=1.4, flt_a=0.5, flt_d=1.0, flt_s=0.60, chorus_mode=2, chorus_mix=0.60, disp_amt=0.30, m1_src=8, m1_dst=7, m1_amt=0.30)
+neon("PAD Tape Soft", -11, cat=PADSP, wt_table=2, wt_pos=0.50, cutoff=1600, resonance=0.10, flt_env_amt=0.5, unison=2, detune=12, spread=0.80, uni_shape=0.5, uni_rand_phase=1,
+     drift_cents=3.0, xover_hz=90, amp_a=0.50, amp_d=1.5, amp_s=0.80, amp_r=2.0, flt_a=0.5, flt_d=1.5, flt_s=0.60, tone=7000, drive=0.18, dist_comp=0.75,
+     chorus_mode=1, chorus_mix=0.55, echo_mix=0.20, echo_sync=5, echo_fb=0.40, echo_lp=4500, echo_hp=400)
+neon("SPC Slow Evolution", -13, cat=PADSP, wt_table=22, wt_pos=0.50, cutoff=620, resonance=0.30, flt_env_amt=2.0, f2_type=2, f2_cutoff=2400, f2_res=0.30, f2_key=0.5,
+     unison=6, detune=16, spread=0.95, uni_shape=0.6, uni_rand_phase=1, uni_wt_spread=0.95, drift_cents=4.5, var_amt=0.70, xover_hz=70,
+     amp_a=2.5, amp_d=3.0, amp_s=0.90, amp_r=6.0, flt_a=2.0, flt_d=3.0, flt_s=0.60, chorus_mode=1, chorus_mix=0.60, disp_amt=0.50,
+     echo_mix=0.40, echo_sync=7, echo_fb=0.70, echo_lp=6500, echo_hp=400, lfo_rate=0.05, m1_src=3, m1_dst=2, m1_amt=0.25, lfo2_rate=0.10, m2_src=4, m2_dst=7, m2_amt=0.20)
+neon("SPC Deep Drone", -13, cat=PADSP, wt_table=20, wt_pos=0.50, filter_mode=2, cutoff=420, resonance=0.55, flt_env_amt=0.0, f2_type=1, f2_cutoff=1100, f2_res=0.40, f2_drive=0.38,
+     unison=6, detune=24, spread=0.95, uni_shape=0.5, uni_rand_phase=1, uni_wt_spread=1.0, drift_cents=5.5, sub_level=0.35, sub_oct=0, sub_bypass=1, xover_hz=100,
+     amp_a=3.5, amp_d=4.0, amp_s=0.95, amp_r=7.0, drive=0.25, dist_bias=0.35, dist_comp=0.8, chorus_mode=1, chorus_mix=0.50,
+     echo_mix=0.40, echo_sync=7, echo_fb=0.65, echo_lp=5000, echo_hp=400, lfo_rate=0.08, m1_src=3, m1_dst=2, m1_amt=0.25)
+neon("SPC Glass Horizon", -12, cat=PADSP, wt_table=17, wt_pos=0.40, filter_mode=1, cutoff=300, resonance=0.15, f2_type=2, f2_cutoff=6000, f2_res=0.25, f2_key=0.7,
+     unison=5, detune=14, spread=1.0, uni_shape=0.5, uni_rand_phase=1, uni_wt_spread=0.60, drift_cents=3.5, xover_hz=80,
+     amp_a=1.6, amp_d=2.5, amp_s=0.80, amp_r=5.0, chorus_mode=2, chorus_mix=0.80, disp_amt=0.70,
+     echo_mix=0.45, echo_sync=5, echo_fb=0.65, echo_lp=9000, echo_hp=500, lfo_rate=0.10, m1_src=3, m1_dst=2, m1_amt=0.30)
+neon("ARP Glass Bell", -8, cat=AKF, wt_table=17, wt_pos=0.28, cutoff=6800, resonance=0.12, flt_env_amt=1.2, unison=1, detune=4, spread=0.35, click_level=0.12, click_ms=10, click_color=0,
+     amp_a=0.001, amp_d=0.45, amp_s=0.0, amp_r=0.32, flt_d=0.22, flt_s=0.10, drive=0.20, dist_comp=0.30, disp_amt=0.40, echo_mix=0.34, echo_sync=3, echo_fb=0.50, echo_lp=9000, echo_hp=500, mod_vel_cut=1.6)
+neon("ARP Pulse Saw", -10, cat=AKF, wt_pos=0.667, cutoff=750, resonance=0.35, flt_env_amt=3.2, f2_type=2, f2_cutoff=2800, f2_res=0.22, f2_env=1.6, f2_key=0.6,
+     unison=4, detune=15, spread=0.80, uni_shape=0.6, uni_rand_phase=1, xover_hz=140, amp_a=0.002, amp_d=0.28, amp_s=0.12, amp_r=0.22, flt_a=0.001, flt_d=0.16, flt_s=0.08,
+     drive=0.20, dist_comp=0.75, chorus_mode=1, chorus_mix=0.30, echo_mix=0.28, echo_sync=3, echo_fb=0.40, echo_lp=5500, echo_hp=350, m1_src=10, m1_dst=7, m1_amt=0.5)
+neon("KEY Clav Snap", -8, cat=AKF, wt_table=9, wt_pos=0.45, osc_warp=0.25, cutoff=2000, resonance=0.38, flt_env_amt=2.8, f2_type=2, f2_cutoff=2400, f2_res=0.28, f2_drive=0.30, f2_key=0.75,
+     click_level=0.20, click_ms=9, amp_a=0.001, amp_d=0.38, amp_s=0.05, amp_r=0.14, flt_a=0.001, flt_d=0.18, flt_s=0.08, drive=0.30, dist_bias=0.3, dist_comp=0.40, mod_vel_cut=2.4)
+neon("BEL Pure FM", -10, cat=AKF, wt_pos=0.0, pm_depth=0.45, pm_ratio=2, cutoff=12000, resonance=0.0, flt_env_amt=0.5, click_level=0.06, click_ms=8,
+     amp_a=0.001, amp_d=2.8, amp_s=0.0, amp_r=1.5, m1_src=2, m1_dst=17, m1_amt=0.40, menv_d=500, m2_src=5, m2_dst=17, m2_amt=0.20,
+     echo_mix=0.20, echo_sync=4, echo_fb=0.40, echo_lp=9000, echo_hp=500)
+neon("FX Laser Drop", -8, cat=AKF, wt_pos=0.667, cutoff=3200, resonance=0.68, flt_env_amt=3.0, pitch_env_amt=24, pitch_env_ms=120, voice_mode=1,
+     amp_a=0.001, amp_d=0.9, amp_s=0.0, amp_r=0.4, flt_d=0.6, drive=0.45, drive_mode=2, dist_aa=1, disp_amt=0.70, echo_mix=0.45, echo_sync=2, echo_fb=0.62, echo_lp=6000, echo_hp=300)
+neon("FX Tension Riser", -12, cat=AKF, wt_table=27, wt_pos=0.2, filter_mode=2, cutoff=420, resonance=0.50, f2_type=2, f2_cutoff=1800, f2_res=0.45, drive=0.35, dist_comp=0.5,
+     unison=6, detune=45, spread=1.0, drift_cents=6.0, amp_a=4.0, amp_d=4.0, amp_s=1.0, amp_r=2.5, chorus_mode=3, chorus_mix=0.90, disp_amt=0.90,
+     m1_src=2, m1_dst=1, m1_amt=1.0, menv_a=2000, menv_d=5000)
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -260,4 +311,4 @@ for i, (name, cat, d) in enumerate(presets):
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']
 open(os.path.join(ROOT, 'Source', 'FactoryPresets.cpp'), 'w').write('\n'.join(out))
-print(len(presets), 'presets;', ', '.join(f'{CATS[c]} {sum(1 for p in presets if p[1] == c)}' for c in range(9)))
+print(len(presets), 'presets;', ', '.join(f'{CATS[c]} {sum(1 for p in presets if p[1] == c)}' for c in range(12)))

@@ -7,5 +7,5 @@ struct FactoryParam { const char* id; float v; };
 struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; };
 extern const FactoryPreset kFactoryPresets[];
 extern const int kNumFactoryPresets;
-inline constexpr const char* kPresetCategories[9] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase" };
+inline constexpr const char* kPresetCategories[12] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX" };
 }

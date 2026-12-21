@@ -551,6 +551,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     if (i < 0 || i >= getNumPrograms()) return;
     currentProgram = i;
     diceCategory = programCategory (i);
+    diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
     if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
@@ -625,6 +626,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         auto gen = extra.getOrCreateChildWithName ("Generator", nullptr);
         gen.setProperty ("v", 1, nullptr); gen.setProperty ("page", uiPage.load(), nullptr); gen.setProperty ("view", uiView.load(), nullptr);
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("locks", diceLockMask.load(), nullptr);
+        extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("target", diceTargetCls.load(), nullptr);
     }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
@@ -655,7 +657,8 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, 5, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
-    diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 15);
+    diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
+    setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
@@ -740,8 +743,9 @@ void WTSynthProcessor::diceMutate()
     pushUndo();
     wts::dice::Values v; readDiceValues (v);
     wts::dice::Rng rng (diceRngCounter++);
-    wts::dice::mutate (v, diceLockMask.load(), rng);
-    wts::dice::validate (v, diceLockMask.load(), diceCategory, pMode == nullptr || pMode->load() < 0.5f);
+    const int cls = diceTargetCls.load() > 0 ? diceTargetCls.load() - 1 : diceClass;
+    wts::dice::mutate (v, effectiveDiceLocks(), rng, cls);
+    wts::dice::validate (v, effectiveDiceLocks(), diceCategory, cls);
     writeDiceValues (v, nullptr);
 }
 
@@ -749,12 +753,18 @@ void WTSynthProcessor::diceSmart()
 {
     pushUndo();
     wts::dice::Rng rng (diceRngCounter++);
-    // archetype first: weighted choice of a sound family, then one of its factory presets as the centre of the distributions
-    static const int cats[] = { 1, 2, 3, 4, 5, 7 }; static const int w[] = { 15, 25, 15, 15, 10, 10 };
-    int pick = rng.below (90), cat = cats[0];
-    for (int k = 0; k < 6; ++k) { if (pick < w[k]) { cat = cats[k]; break; } pick -= w[k]; }
-    std::vector<int> pool; for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category == cat) pool.push_back (i);
+    // archetype first: weighted choice of a sound class (Bass 30, Lead 20, Pad 18, Arp 12, Keys 10, Spacey 7, FX 3 per cent) unless the target is set,
+    // then one of the factory presets of that class as the centre of the distributions
+    using namespace wts::dice;
+    static const int classes[] = { kClsBass, kClsLead, kClsPad, kClsArp, kClsKeys, kClsSpacey, kClsFx }; static const int w[] = { 30, 20, 18, 12, 10, 7, 3 };
+    int cls = classes[0];
+    if (diceTargetCls.load() > 0) cls = diceTargetCls.load() - 1;
+    else { int pick = rng.below (100); for (int k = 0; k < 7; ++k) { if (pick < w[k]) { cls = classes[k]; break; } pick -= w[k]; } }
+    std::vector<int> pool;
+    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (classOfName (wts::kFactoryPresets[i].name) == cls) pool.push_back (i);
+    if (pool.empty()) for (int i = 0; i < wts::kNumFactoryPresets; ++i) pool.push_back (i);
     const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
+    const int cat = fp.category;
     wts::dice::Values centre, cur, out; readDiceValues (cur);
     for (int i = 0; i < wts::dice::kNumSpecs; ++i)
     {
@@ -762,9 +772,10 @@ void WTSynthProcessor::diceSmart()
         centre[(size_t) i] = prm != nullptr ? prm->convertFrom0to1 (prm->getDefaultValue()) : 0.0f;
         for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, wts::dice::kSpecs[i].id) == 0) centre[(size_t) i] = fp.params[k].v;
     }
-    wts::dice::smart (out, cur, centre, diceLockMask.load(), rng);
-    diceCategory = cat;
-    wts::dice::validate (out, diceLockMask.load(), cat, true);
+    for (int i = 0; i < kNumSpecs; ++i) if (std::strncmp (kSpecs[i].id, "arp_", 4) == 0) centre[(size_t) i] = cur[(size_t) i];   // the dice keeps the arpeggiator around what is set now
+    smart (out, cur, centre, effectiveDiceLocks(), rng, cls);
+    diceCategory = cat; diceClass = cls;
+    validate (out, effectiveDiceLocks(), cat, cls);
     // level of the archetype preset (the dice itself does not re-level), and 2..3 matrix routes from a table of musical pairs (the wheel only ever opens)
     auto put = [this] (const char* id, float plain)
     {
@@ -772,13 +783,23 @@ void WTSynthProcessor::diceSmart()
     };
     writeDiceValues (out, nullptr);
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
-    static const float routes[][3] = { { 4, 7, 0.3f }, { 2, 2, 0.3f }, { 5, 7, 0.3f }, { 9, 10, 0.5f }, { 10, 2, 0.3f }, { 8, 7, 0.4f }, { 4, 2, 0.25f }, { 3, 3, 0.25f } };
-    const int nr = 2 + rng.below (2);
+    // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)
+    static const float rBass[][4]   = { { 4, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 10, 2, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.25f, 0 } };
+    static const float rLead[][4]   = { { 3, 1, 0.015f, 8 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.3f, 0 }, { 9, 3, 0.3f, 0 }, { 10, 11, 0.25f, 0 } };
+    static const float rPad[][4]    = { { 3, 2, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 6, 2, 0.25f, 0 }, { 10, 7, 0.3f, 0 }, { 8, 7, 0.4f, 0 } };
+    static const float rSpacey[][4] = { { 4, 7, 0.3f, 0 }, { 4, 2, 0.3f, 0 }, { 3, 8, 0.15f, 0 }, { 2, 17, 0.3f, 0 }, { 10, 11, 0.3f, 0 } };
+    static const float rArp[][4]    = { { 5, 7, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.4f, 0 }, { 10, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 } };
+    static const float rKeys[][4]   = { { 2, 17, 0.3f, 0 }, { 5, 7, 0.3f, 0 }, { 5, 17, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.3f, 0 } };
+    static const float rFx[][4]     = { { 2, 1, 0.5f, 0 }, { 3, 12, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 10, 11, 0.3f, 0 }, { 2, 17, 0.4f, 0 } };
+    const float (*routes)[4] = cls == kClsLead ? rLead : cls == kClsPad ? rPad : cls == kClsSpacey ? rSpacey : cls == kClsArp ? rArp : cls == kClsKeys ? rKeys : cls == kClsFx ? rFx : rBass;
+    const int nr = 2 + rng.below (3);
+    int used[wts::kNumModSlots] = {}; int nused = 0;
+    for (int k = 0; k < nr; ++k) { int r = rng.below (5); for (int t = 0; t < 5; ++t) { bool dup = false; for (int u = 0; u < nused; ++u) dup |= used[u] == r; if (! dup) break; r = (r + 1) % 5; } used[nused++] = r; }
     for (int k = 1; k <= wts::kNumModSlots; ++k)
     {
         const juce::String n (k);
-        const bool on = k <= nr; const auto& r = routes[rng.below (8)];
+        const bool on = k <= nr; const float* r = routes[used[(size_t) std::min (k - 1, nused - 1)]];
         put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? r[1] : 0.0f);
-        put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), 0.0f);
+        put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), on ? r[3] : 0.0f);
     }
 }

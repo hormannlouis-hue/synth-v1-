@@ -643,15 +643,17 @@ struct SoundPage final : Component
     {
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
-        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 8, proc.programCategory (proc.getCurrentProgram())); repaint(); });
+        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 11, proc.programCategory (proc.getCurrentProgram())); repaint(); });
         undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbc" "ck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
-        put (mutateBtn.get(), { 40, 352, 260, 44 }); put (smartBtn.get(), { 320, 352, 260, 44 }); put (undoBtn.get(), { 600, 352, 160, 44 });
-        static const char* lockNames[4] = { "Sub / Mono", "H\xc3\xbcllkurven", "FX / Echo", "Sequenzer-Regler" };
-        for (int i = 0; i < 4; ++i)
+        targetBtn = std::make_unique<PencilButton> (as, [this] { return String (u8 ("Ziel: ")) + (proc.diceTarget() == 0 ? String ("Auto") : String (wts::dice::kClsNames[proc.diceTarget() - 1])); },
+                                                    [this] { proc.setDiceTarget ((proc.diceTarget() + 1) % (wts::dice::kNumCls + 1)); repaint(); });
+        put (mutateBtn.get(), { 40, 352, 250, 44 }); put (smartBtn.get(), { 305, 352, 250, 44 }); put (undoBtn.get(), { 570, 352, 160, 44 }); put (targetBtn.get(), { 745, 352, 175, 44 });
+        static const char* lockNames[5] = { "Sub/Mono", "H\xc3\xbcllkurven", "FX/Echo", "Sequenzer", "Arpeggiator" };
+        for (int i = 0; i < 5; ++i)
         {
             locks[i] = std::make_unique<PencilButton> (as, [this, i] { return String (u8 (lockNames[i])) + (proc.diceLocks() & (1 << i) ? ": gesperrt" : ": frei"); },
                                                        [this, i] { proc.setDiceLocks (proc.diceLocks() ^ (1 << i)); repaint(); });
-            put (locks[i].get(), { 40 + i * 225, 452, 215, 40 });
+            put (locks[i].get(), { 40 + i * 178, 452, 172, 40 });
         }
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, std::move (toSynth), kPaper);
         put (back.get(), { 40, 552, 120, 40 });
@@ -664,11 +666,11 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 40 + i * 97, 62, 93, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 40 + i * 74, 62, 71, 34 }; }
     Rectangle<int> cellRect (int k) const { return { 40 + (k % 4) * 222, 110 + (k / 4) * 40, 214, 34 }; }
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < 9; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
+        for (int i = 0; i < 12; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
         const auto progs = programsOf (cat);
         for (size_t k = 0; k < progs.size(); ++k)
             if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
@@ -677,15 +679,15 @@ struct SoundPage final : Component
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
-        text ("Kl\xc3\xa4nge", { 36, 4, 300, 50 }, 46.0f, kPaper);
+        text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < 12; ++i)
         {
             const auto r = tabRect (i).toFloat().reduced (2.0f);
             if (i == cat) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
             std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
             pencilLine (g, box, kPaper, 1.3f, 3.0f + (float) i);
-            text (String (wts::kPresetCategories[i]), tabRect (i), 17.0f, kPaper, Justification::centred);
+            g.setFont (handFont (assets, 15.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (3, 0), Justification::centred, 1, 0.6f);
         }
         const auto progs = programsOf (cat);
         for (size_t k = 0; k < progs.size(); ++k)
@@ -697,10 +699,10 @@ struct SoundPage final : Component
         }
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
-        text (u8 ("Mutate: kleine Schritte um den aktuellen Klang. Smart Dice: erst eine Klangfamilie, dann Werte um sie herum. Der Pegel wird nicht nachgeregelt; 5 Schritte zur\xc3\xbc" "ck."), { 40, 506, 880, 40 }, 16.0f, kInk);
+        text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum; 5 Schritte zur\xc3\xbc" "ck. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
     WTSynthProcessor& proc; const Assets& assets; int cat = 0;
-    std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, locks[4], back;
+    std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
 };
 
 // ---------------------------------------------------------------- detail pages: all parameters of Sound-Plan packages 1-3 (oscillator, filter/fx, modulation matrix)

@@ -752,10 +752,12 @@ int main()
     {
         // ---- measurement: dry (no echo/chorus/disperser), notes C1/C2/C3, velocity 100, level window 0.05 .. 0.5 s
         struct Meas { double rmsDb = -200, peakDb = -200, monoRatio = 1.0, lvlC[3] {}; bool perc = false; };
-        const int kNotes[3] = { 24, 36, 48 };
+        const int kBassNotes[3] = { 24, 36, 48 }, kPlayNotes[3] = { 48, 60, 72 };
         auto measure = [&] (int program, float masterOverride, bool useMaster)
         {
             Meas r; double sumDb = 0; r.peakDb = -200; r.monoRatio = 10.0;
+            // wave 2 classes (Lead/Pad/Spacey/Arp/Keys/FX, categories 9..11) are played in the register they are made for: C3/C4/C5 (the roadmap's measurement notes), not C1..C3
+            const int* kNotes = (program >= 3 && wts::kFactoryPresets[program - 3].category >= 9) ? kPlayNotes : kBassNotes;
             for (int n = 0; n < 3; ++n)
             {
                 WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
@@ -800,7 +802,7 @@ int main()
         int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName; bool cappedOk = true;
         bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
         std::set<std::string> seenNames;
-        int perCat[9] {};
+        int perCat[12] {};
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
         {
             const auto& fp = wts::kFactoryPresets[k];
@@ -811,6 +813,11 @@ int main()
             static const char* const pre[8] = { "INIT", "808", "SAW", "RES", "ACD", "ECH", "SEQ", "PLK" };
             const bool sub = nm.rfind ("SUB", 0) == 0;
             if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
+            else if (fp.category >= 9)
+            {   // wave 2: Lead (LED) / Pad+Spacey (PAD, SPC) / Arp+Keys+FX (ARP, KEY, BEL, FX)
+                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" } };
+                bool okp = false; for (const char* sp : okPre[(size_t) fp.category - 9]) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
+            }
             else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
             auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
             if (val ("fund_remove", 0.0f) > 0.5f && val ("sub_level", 0.0f) < 0.6f) { rulesA = false; std::printf ("    rule (a) violated: %s\n", fp.name); }
@@ -833,9 +840,10 @@ int main()
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (12)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8]);
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (12), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (6)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11]);
         check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 12, m);
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 12 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 6, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory = the roadmap target of 120", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 120, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -884,7 +892,7 @@ int main()
             bool inRange = true, lockOk = true, stepOk = true; Rng rng (42);
             for (int it = 0; it < 3000; ++it)
             {
-                const int locks = (int) (rng.next() % 16);
+                const int locks = (int) (rng.next() % 32);
                 Values v = base, w = base;
                 mutate (v, locks, rng);
                 for (int i = 0; i < kNumSpecs; ++i)
@@ -899,16 +907,17 @@ int main()
                 (void) w;
             }
             check (inRange, "dice (mutate and smart): every value stays inside its safe range (3000 rolls)");
-            check (lockOk, "dice: locked groups (sub/mono, envelopes, fx/echo, sequencer) are never changed");
+            check (lockOk, "dice: locked groups (sub/mono, envelopes, fx/echo, sequencer, arpeggiator) are never changed");
             check (stepOk, "mutate: every float parameter moves by at most weight x range (weights 0.10 .. 0.25)");
-            bool wOk = true; for (const auto& s : kSpecs) wOk &= s.weight >= 0.10f && s.weight <= 0.25f; check (wOk, "mutate weights all within 0.10 .. 0.25");
+            bool wOk = true; for (const auto& s : kSpecs) wOk &= (s.weight >= 0.10f && s.weight <= 0.25f) || (std::strcmp (s.id, "arp_mode") == 0 && s.weight == 0.05f) || (std::strcmp (s.id, "arp_rate") == 0 && s.weight == 0.05f);
+            check (wOk, "mutate weights all within 0.10 .. 0.25 (the arp mode and rate change only rarely: weight 0.05, as the roadmap asks)");
             bool rulesHold = true; Rng r2 (7);
             for (int it = 0; it < 5000; ++it)
             {
                 Values v; for (int i = 0; i < kNumSpecs; ++i) v[(size_t) i] = kSpecs[i].lo + r2.uni() * (kSpecs[i].hi - kSpecs[i].lo);
                 for (const char* id : { "fund_remove", "xover_dry" }) v[(size_t) indexOf (id)] = r2.uni() < 0.5f ? 0.0f : 1.0f;
-                const int cat = (int) (r2.next() % 9) - 1; const bool lp = r2.uni() < 0.7f;
-                validate (v, 0, cat, lp);
+                const int cat = (int) (r2.next() % 12) - 1; const bool lp = r2.uni() < 0.7f; v[(size_t) indexOf ("filter_mode")] = lp ? 0.0f : 1.0f + (float) (r2.next() % 2);
+                validate (v, 0, cat, kClsNone);
                 auto g = [&] (const char* id) { return v[(size_t) indexOf (id)]; };
                 if (g ("fund_remove") > 0.5f) rulesHold &= g ("sub_level") >= 0.6f - 1e-6f;
                 rulesHold &= (g ("amp_d") >= 0.08f - 1e-6f || g ("amp_s") >= 0.25f);
@@ -916,6 +925,45 @@ int main()
                 if (cat == 1 || cat == 4) rulesHold &= g ("voice_mode") >= 2.0f; else if (cat == 3) rulesHold &= g ("voice_mode") >= 1.0f;
             }
             check (rulesHold, "validation rules (a), (b), (c), (e) hold after 5000 random value sets (rule (d) satisfied by construction: no pitch parameters, f: limiter forced on)");
+            {   // wave 2: class profiles (roadmap step 5): ranges per class, class invariants in validate(), lock wins
+                bool inCls = true, invOk = true, lockWins = true; Rng r3 (99);
+                for (int cls = 0; cls < kNumCls; ++cls)
+                {
+                    const Limits L = limitsFor (cls);
+                    Values base; for (int i = 0; i < kNumSpecs; ++i) base[(size_t) i] = 0.5f * (L.lo[(size_t) i] + L.hi[(size_t) i]);
+                    for (int it = 0; it < 1500; ++it)
+                    {
+                        Values v = base, o = base; mutate (v, 0, r3, cls); smart (o, base, base, 0, r3, cls);
+                        for (int i = 0; i < kNumSpecs; ++i)
+                            inCls &= v[(size_t) i] >= L.lo[(size_t) i] - 1e-4f && v[(size_t) i] <= L.hi[(size_t) i] + 1e-4f && o[(size_t) i] >= L.lo[(size_t) i] - 1e-4f && o[(size_t) i] <= L.hi[(size_t) i] + 1e-4f;
+                        // class invariants after validate (also for values that are far outside the profile)
+                        Values w; for (int i = 0; i < kNumSpecs; ++i) w[(size_t) i] = kSpecs[i].lo + r3.uni() * (kSpecs[i].hi - kSpecs[i].lo);
+                        w[(size_t) indexOf ("filter_mode")] = (float) (r3.next() % 3);
+                        validate (w, 0, -1, cls);
+                        auto g = [&] (const char* id) { return w[(size_t) indexOf (id)]; };
+                        const bool lp = g ("filter_mode") < 0.5f;
+                        if (cls == kClsLead) { invOk &= g ("amp_s") >= 0.35f || g ("amp_d") >= 0.25f - 1e-6f; if (lp) invOk &= g ("cutoff") * std::exp2 (std::max (0.0f, g ("flt_env_amt"))) >= 800.0f - 0.01f;
+                                               if (g ("unison") > 0.5f && g ("unison") < 1.5f) invOk &= g ("spread") <= 0.6f + 1e-6f; invOk &= g ("sync_ratio") <= 1.0001f || std::abs (g ("sync_ratio") - std::round (g ("sync_ratio"))) < 1e-6f; }
+                        if (cls == kClsPad) invOk &= g ("voice_mode") == 0.0f && g ("pitch_env_amt") == 0.0f && g ("sub_level") <= 0.25f + 1e-6f && g ("xover_hz") <= 100.0f + 1e-6f && g ("resonance") <= 0.65f + 1e-6f && g ("uni_rand_phase") == 1.0f;
+                        if (cls == kClsSpacey) invOk &= g ("voice_mode") == 0.0f && g ("pitch_env_amt") == 0.0f && g ("echo_duck") == 0.0f && g ("echo_fb") <= 0.85f + 1e-6f && g ("lfo_rate") <= 0.4f + 1e-6f && g ("lfo2_rate") <= 0.3f + 1e-6f;
+                        if (cls == kClsArp) invOk &= g ("amp_d") + g ("amp_r") <= 0.9f + 1e-5f && g ("echo_sync") >= 1.0f && g ("echo_hp") >= 250.0f - 1e-3f;
+                        if (cls == kClsKeys) invOk &= g ("voice_mode") == 0.0f && g ("pitch_env_amt") == 0.0f && g ("sub_level") <= 0.2f + 1e-6f && g ("detune") <= 12.0f + 1e-6f;
+                        if (cls == kClsFx) { invOk &= g ("echo_fb") <= 0.85f + 1e-6f; if (g ("filter_mode") > 0.5f && g ("filter_mode") < 1.5f) invOk &= g ("cutoff") <= 4000.0f + 1e-3f; }
+                        // lock wins: with every group locked, validate must not touch a thing
+                        Values x = w; for (int i = 0; i < kNumSpecs; ++i) x[(size_t) i] = kSpecs[i].lo + r3.uni() * (kSpecs[i].hi - kSpecs[i].lo);
+                        const Values before = x; validate (x, kLockSubMono | kLockEnv | kLockFx | kLockSeq | kLockArp, 1, cls);
+                        for (int i = 0; i < kNumSpecs; ++i) if (kSpecs[i].lockGroup != 0) lockWins &= x[(size_t) i] == before[(size_t) i];
+                    }
+                }
+                check (inCls, "dice class profiles: mutate and smart stay inside the range of each class (Bass, Lead, Pad, Spacey, Arp, Keys, FX; 1500 rolls each)");
+                check (invOk, "dice class invariants hold after validate() for every class (lead 800 Hz / sustain, pad poly + no pitch drop + resonance, spacey feedback <= 0.85, arp envelope sum <= 0.9 s, keys, fx highpass)");
+                check (lockWins, "validate: a locked group is never touched by a class rule (lock wins)");
+                // class of the factory presets: every class has presets (the Smart Dice archetypes) and the prefixes map as documented
+                int nCls[kNumCls] {}; for (int k = 0; k < wts::kNumFactoryPresets; ++k) { const int c = classOfName (wts::kFactoryPresets[k].name); if (c >= 0) ++nCls[c]; }
+                bool every = true; for (int c = 0; c < kNumCls; ++c) every &= nCls[c] > 0;
+                std::snprintf (m, sizeof m, "every sound class has factory presets as archetype centres (Bass %d, Lead %d, Pad %d, Spacey %d, Arp %d, Keys %d, FX %d)", nCls[0], nCls[1], nCls[2], nCls[3], nCls[4], nCls[5], nCls[6]);
+                check (every, m);
+            }
         }
         // ---- dice through the processor: undo, locks, audio sanity
         {
@@ -942,6 +990,37 @@ int main()
             }
             check (lockHeld, "processor: locked groups survive 20 rolls (mutate and smart) unchanged");
             p.setDiceLocks (0);
+            {   // 5th lock bit: arp_* untouched while arp_on is off (automatic lock), changed by the dice when the arp is on; the target selects the class
+                WTSynthProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512);
+                q.setCurrentProgram (3 + 20); setParam (q, "arp_mode", 2.0f); setParam (q, "arp_rate", 4.0f); setParam (q, "arp_gate", 0.37f); setParam (q, "arp_oct", 3.0f);
+                bool same = true;
+                for (int i = 0; i < 12; ++i) { if (i % 2) q.diceMutate(); else q.diceSmart(); same &= q.apvts.getRawParameterValue ("arp_mode")->load() == 2.0f && std::abs (q.apvts.getRawParameterValue ("arp_gate")->load() - 0.37f) < 1e-4f && q.apvts.getRawParameterValue ("arp_oct")->load() == 3.0f; }
+                check (same, "dice: arp_mode / arp_gate / arp_oct stay unchanged while arp_on is off (5th lock bit set automatically)");
+                setParam (q, "arp_on", 1.0f); bool moved = false;
+                for (int i = 0; i < 40 && ! moved; ++i) { q.diceSmart(); moved = std::abs (q.apvts.getRawParameterValue ("arp_gate")->load() - 0.37f) > 1e-3f || q.apvts.getRawParameterValue ("arp_oct")->load() != 3.0f; }
+                check (moved, "dice: with the arpeggiator on, Smart Dice changes its settings");
+                q.setDiceLocks (wts::dice::kLockArp); const float g0 = q.apvts.getRawParameterValue ("arp_gate")->load(), o0 = q.apvts.getRawParameterValue ("arp_oct")->load();
+                for (int i = 0; i < 12; ++i) q.diceSmart();
+                check (q.apvts.getRawParameterValue ("arp_gate")->load() == g0 && q.apvts.getRawParameterValue ("arp_oct")->load() == o0, "dice: the arpeggiator lock holds with the arp on");
+                q.setDiceLocks (0);
+                // targets: the cycle Smart Dice picks a preset of that class; the resulting values satisfy the class invariants
+                bool tgtOk = true;
+                for (int t = 1; t <= wts::dice::kNumCls; ++t)
+                {
+                    q.setDiceTarget (t); setParam (q, "arp_on", 0.0f);
+                    for (int i = 0; i < 6; ++i)
+                    {
+                        q.diceSmart(); q.diceMutate();
+                        auto gv = [&] (const char* id) { return q.apvts.getRawParameterValue (id)->load(); };
+                        if (t - 1 == wts::dice::kClsPad) tgtOk &= gv ("voice_mode") == 0.0f && gv ("pitch_env_amt") == 0.0f && gv ("unison") >= 2.0f;
+                        if (t - 1 == wts::dice::kClsKeys) tgtOk &= gv ("voice_mode") == 0.0f && gv ("detune") <= 12.01f;
+                        if (t - 1 == wts::dice::kClsSpacey) tgtOk &= gv ("echo_fb") <= 0.85f && gv ("echo_duck") == 0.0f;
+                        tgtOk &= gv ("limiter") > 0.5f;
+                    }
+                }
+                q.setDiceTarget (0);
+                check (tgtOk, "dice target Pad/Keys/Spacey: class invariants hold on the real parameters after Smart Dice and Mutate");
+            }
             bool audible = true, fin = true, limiterOn = true; float worst = 0;
             for (int i = 0; i < 40; ++i)
             {
