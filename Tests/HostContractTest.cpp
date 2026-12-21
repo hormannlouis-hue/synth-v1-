@@ -669,6 +669,47 @@ int main()
             const double w0 = wetRms (0.0f), w12 = wetRms (12.0f);
             std::snprintf (m, sizeof m, "echo duck 12 dB: wet level while the key is held falls by %.1f dB", 20.0 * std::log10 (w0 / w12)); check (20.0 * std::log10 (w0 / w12) > 9.0, m);
         }
+        {   // echo duck follows the SUM of the held voices (Louis, decision b): still ducked after the first of two keys is released; duck 0 = off (identical to no duck)
+            auto wetTwo = [&] (float duck)
+            {
+                auto run = [&] (float echoMix)
+                {
+                    fresh (p); setParam (*p, "echo_mix", echoMix); setParam (*p, "echo_sync", 0.0f); setParam (*p, "echo_time", 150.0f); setParam (*p, "echo_fb", 0.3f);
+                    setParam (*p, "echo_hp", 20.0f); setParam (*p, "echo_lp", 20000.0f); setParam (*p, "echo_duck", duck); setParam (*p, "wt_pos", 0.667f);
+                    juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mm; std::vector<float> out;
+                    for (int pos = 0; pos < 96000; pos += 512)
+                    {
+                        mm.clear();
+                        if (pos == 0) { for (int nt : { 48, 55 }) { const juce::uint8 on[3] = { 0x90, (juce::uint8) nt, 110 }; mm.addEvent (on, 3, 0); } }
+                        if (28800 >= pos && 28800 < pos + 512) { const juce::uint8 off[3] = { 0x80, 55, 0 }; mm.addEvent (off, 3, 28800 - pos); }     // first key up at 0.6 s
+                        if (67200 >= pos && 67200 < pos + 512) { const juce::uint8 off[3] = { 0x80, 48, 0 }; mm.addEvent (off, 3, 67200 - pos); }     // last key up at 1.4 s
+                        b.clear(); p->processBlock (b, mm); out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+                    }
+                    return out;
+                };
+                const auto w = run (0.6f), d = run (0.0f);
+                double sum = 0; int n = 0; for (int i = 38400; i < 62400; ++i) { const double x = (double) w[(size_t) i] - d[(size_t) i]; sum += x * x; ++n; }     // 0.8 .. 1.3 s: one key still held
+                return std::sqrt (sum / n);
+            };
+            const double t0 = wetTwo (0.0f), t12 = wetTwo (12.0f);
+            std::snprintf (m, sizeof m, "echo duck on the held-voice sum: with one of two keys still down the wet level falls by %.1f dB at 12 dB (duck 0 = off)", 20.0 * std::log10 (t0 / t12)); check (20.0 * std::log10 (t0 / t12) > 9.0, m);
+        }
+        {   // out_trim: fixed gain behind the master; program change resets it, factory presets carry their own, the dice takes the archetype's
+            auto lvl = [&] (float trim)
+            {
+                fresh (p); setParam (*p, "out_trim", trim); setParam (*p, "limiter", 0.0f); setParam (*p, "echo_mix", 0.0f); setParam (*p, "chorus_mode", 0.0f);
+                p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);                       // the smoothed gain starts at the parameter
+                const auto o = renderNote (*p, 60, 100, 1.0, 1.2, 512); double s2 = 0; for (int i = 12000; i < 36000; ++i) s2 += (double) o.l[(size_t) i] * o.l[(size_t) i]; return std::sqrt (s2 / 24000.0);
+            };
+            const double g0 = lvl (0.0f), g6 = lvl (6.0f), gm6 = lvl (-6.0f);
+            std::snprintf (m, sizeof m, "out_trim: +6 dB gives x%.3f, -6 dB gives x%.3f (expect 1.995 / 0.501)", g6 / g0, gm6 / g0); check (std::abs (g6 / g0 - 1.9953) < 0.01 && std::abs (gm6 / g0 - 0.5012) < 0.005, m);
+            fresh (p); setParam (*p, "out_trim", 9.0f); p->setCurrentProgram (0); const float afterLegacy = p->apvts.getRawParameterValue ("out_trim")->load();
+            int kk = 5; float want = 0; for (int q = 0; q < wts::kFactoryPresets[kk].count; ++q) if (std::string (wts::kFactoryPresets[kk].params[q].id) == "out_trim") want = wts::kFactoryPresets[kk].params[q].v;
+            p->setCurrentProgram (3 + kk); const float afterFactory = p->apvts.getRawParameterValue ("out_trim")->load();
+            bool diceOk = true; for (int i = 0; i < 12; ++i) { p->diceSmart(); const float t = p->apvts.getRawParameterValue ("out_trim")->load(); bool found = false; for (int q = 0; q < wts::kNumFactoryPresets && ! found; ++q) for (int z = 0; z < wts::kFactoryPresets[q].count; ++z) if (std::string (wts::kFactoryPresets[q].params[z].id) == "out_trim" && std::abs (wts::kFactoryPresets[q].params[z].v - t) < 0.011f) found = true; diceOk &= found; }
+            std::snprintf (m, sizeof m, "out_trim: legacy program resets it to %.2f, factory preset %d sets %.2f (stored %.2f), dice 'smart' takes a factory preset's value", afterLegacy, kk, afterFactory, want);
+            check (afterLegacy == 0.0f && std::abs (afterFactory - want) < 0.011f && diceOk, m);
+        }
         {   // limiter: even with +12 dB master and full velocity the sample peak stays at or under -0.3 dB; block-size independence of all new features together
             fresh (p); p->setCurrentProgram (0); setParam (*p, "master", 12.0f); setParam (*p, "limiter", 1.0f);
             const auto o = renderNote (*p, 48, 127, 0.6, 1.0, 512); double pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max ({ pk, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) });
@@ -842,30 +883,11 @@ int main()
             }
             r.rmsDb = sumDb / 3.0; return r;
         };
-        auto targetFor = [] (int cat) { return cat == 1 ? -14.0 : (cat == 7 ? -24.0 : -19.0); };
-        if (const char* calPath = std::getenv ("WTSYNTH_PRESET_CAL"))
-        {   // calibration run: find master per preset so that the mean RMS hits the category target and the peak stays <= -5.5 dBFS; writes "name master" lines
-            std::FILE* f = std::fopen (calPath, "w");
-            for (int k = 0; k < wts::kNumFactoryPresets; ++k)
-            {
-                const int prog = 3 + k; float master = wts::kFactoryPresets[k].params != nullptr ? -6.0f : -6.0f;
-                for (int q = 0; q < wts::kFactoryPresets[k].count; ++q) if (std::string (wts::kFactoryPresets[k].params[q].id) == "master") master = wts::kFactoryPresets[k].params[q].v;
-                for (int it = 0; it < 4; ++it)
-                {
-                    const auto m = measure (prog, master, true);
-                    const double d = m.perc ? -7.0 - m.peakDb : std::min (targetFor (wts::kFactoryPresets[k].category) - m.rmsDb, -5.5 - m.peakDb);
-                    master = std::min (6.0f, std::max (-48.0f, master + (float) d));
-                    if (std::abs (d) < 0.05) break;
-                }
-                std::fprintf (f, "%s %.2f\n", wts::kFactoryPresets[k].name, master);
-            }
-            std::fclose (f); std::puts ("  calibration written");
-        }
         char m[300];
-        int nHarm = 0, nPerc = 0; bool percOk = true; double worstDev = 0, worstPeak = -200, worstMono = 10.0, minLevel = 0; std::string worstName; bool cappedOk = true;
+        int nHarm = 0, nPerc = 0; double worstPeak = -200, worstMono = 10.0, minLevel = 0;
         bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
         std::set<std::string> seenNames;
-        int perCat[12] {};
+        int perCat[12] {}; std::vector<double> peakAll;
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
         {
             const auto& fp = wts::kFactoryPresets[k];
@@ -890,16 +912,9 @@ int main()
             rulesF &= val ("limiter", 1.0f) > 0.5f;
             const auto r = measure (3 + k, 0.0f, false);
             finite &= std::isfinite (r.rmsDb) && std::isfinite (r.peakDb);
-            worstPeak = std::max (worstPeak, r.peakDb); worstMono = std::min (worstMono, r.monoRatio); if (! r.perc) minLevel = std::min (minLevel, -r.rmsDb);
-            if (r.perc) { percOk &= (r.peakDb <= -5.0 && r.peakDb >= -9.0); ++nPerc; }
-            else if (fp.category != 1 && fp.category != 7)
-            {
-                ++nHarm; const double dev = std::abs (r.rmsDb - targetFor (fp.category));
-                // a preset whose master already sits at the +6 dB end of the range cannot get louder: it is reported with its deficit (limit 8 dB) instead of failing the +-1.5 dB check (roadmap step 5, documented in CLAUDE.md section 27)
-                if (val ("master", 0.0f) >= 5.99f && r.rmsDb < targetFor (fp.category)) { cappedOk &= dev <= 8.0; std::printf ("    [info] %s: master at the +6 dB limit, %.1f dB below the level target\n", fp.name, dev); }
-                else if (dev > worstDev) { worstDev = dev; worstName = nm; }
-            }
-            if (r.peakDb > -5.0 || r.monoRatio < 0.85 || (r.rmsDb < -40.0 && ! r.perc))
+            peakAll.push_back (r.peakDb); worstPeak = std::max (worstPeak, r.peakDb); worstMono = std::min (worstMono, r.monoRatio); if (! r.perc) minLevel = std::min (minLevel, -r.rmsDb);
+            if (r.perc) ++nPerc; else ++nHarm;
+            if (r.peakDb > -3.0 || r.monoRatio < 0.85 || (r.rmsDb < -40.0 && ! r.perc))
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
@@ -924,9 +939,37 @@ int main()
         }
         check (namesOk && nobrand, "preset names unique, with the category prefix (INIT, 808/SUB, SAW, RES, ACD, ECH, SEQ, PLK), no brand names");
         check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
-        std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
-        std::snprintf (m, sizeof m, "harmonic-rich presets (%d): mean RMS within +-1.5 dB of -19 dBFS (worst %.2f dB, %s)", nHarm, worstDev, worstName.c_str()); check (worstDev <= 1.5 && cappedOk, m);
-        std::snprintf (m, sizeof m, "percussive presets (%d, decay < 0.6 s, sustain < 30 %%): level set by the peak, between -9 and -5 dBFS", nPerc); check (percOk, m);
+        std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -3 dBFS (worst %.1f dBFS; the corridor was -5 dBFS before the loudness matching of Neon follow-up a, CLAUDE.md section 32)", worstPeak); check (worstPeak <= -3.0, m);
+        {   // level matching (Louis, decision a): every factory preset at master in the middle (-6 dB) inside +-3 LU of the reference, the preset level sits in out_trim
+            constexpr double kRefLu = -17.0; int nMaster = 0, nOutside = 0, nPeakLimited = 0; double worstDevLu = 0, worstLimDeficit = 0, maxAbove = -100; std::string worstLu, listLimited;
+            struct KW { double z[2][2][2] {}; double step (int st, int ch, double x) { static const double b[2][3] = { { 1.53512485958697, -2.69169618940638, 1.19839281085285 }, { 1.0, -2.0, 1.0 } }; static const double a[2][2] = { { -1.69065929318241, 0.73248077421585 }, { -1.99004745483398, 0.99007225036621 } }; double* q = z[st][ch]; const double y = b[st][0] * x + q[0]; q[0] = b[st][1] * x - a[st][0] * y + q[1]; q[1] = b[st][2] * x - a[st][1] * y; return y; } };
+            for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+            {
+                const int prog = 3 + k;
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (prog); p.syncWavetable();
+                nMaster += std::abs (p.apvts.getRawParameterValue ("master")->load() + 6.0f) < 1.0e-4f ? 1 : 0;
+                const double aS = p.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
+                const int note = wts::kFactoryPresets[k].category >= 9 ? 60 : 36;
+                const auto o = renderNote (p, note, 110, 4.0 + aSlow, 6.0 + aSlow, 512);
+                const int to = (int) ((4.0 + aSlow) * 48000.0), blk = 19200, hop = 4800; KW kw; std::vector<double> e ((size_t) to); float pk = 0;
+                for (int i = 0; i < to; ++i) { const double l = kw.step (1, 0, kw.step (0, 0, o.l[(size_t) i])), r = kw.step (1, 1, kw.step (0, 1, o.r[(size_t) i])); e[(size_t) i] = l * l + r * r; pk = std::max (pk, std::max (std::abs (o.l[(size_t) i]), std::abs (o.r[(size_t) i]))); }
+                double best = -200; for (int a0 = 0; a0 + blk <= to; a0 += hop) { double sum = 0; for (int i = a0; i < a0 + blk; ++i) sum += e[(size_t) i]; best = std::max (best, -0.691 + 10.0 * std::log10 (sum / blk + 1e-30)); }
+                const double dev = best - kRefLu, pkDb = 20.0 * std::log10 (pk + 1e-9);
+                maxAbove = std::max (maxAbove, dev);
+                if (std::abs (dev) > 3.0)
+                {
+                    ++nOutside;
+                    const bool limited = dev < 0.0 && (peakAll[(size_t) k] > -3.6 || pkDb > -3.6);      // a note of the C1/C2/C3 check sits at the peak ceiling: cannot get louder without leaving the corridor
+                    if (limited) { ++nPeakLimited; worstLimDeficit = std::max (worstLimDeficit, -dev); listLimited += std::string (" ") + wts::kFactoryPresets[k].name; }
+                    else if (std::abs (dev) > worstDevLu) { worstDevLu = std::abs (dev); worstLu = wts::kFactoryPresets[k].name; }
+                    std::printf ("    [info] %s: %.1f LU (%+.1f re %.0f), peak %.1f dBFS%s\n", wts::kFactoryPresets[k].name, best, dev, kRefLu, pkDb, limited ? " (peak-limited)" : "");
+                }
+            }
+            std::snprintf (m, sizeof m, "every factory preset has master -6 dB (the middle), its level in out_trim (%d of %d)", nMaster, wts::kNumFactoryPresets); check (nMaster == wts::kNumFactoryPresets, m);
+            std::snprintf (m, sizeof m, "loudness at master -6 dB, single note (momentary max, K-weighted): %d of %d presets within +-3 LU of %.0f, %d peak-limited stabs below it (deficit <= %.1f LU, at the -3 dBFS ceiling:%s), none off for another reason (worst %.1f LU %s), none louder than +3 LU (max %+.1f)",
+                          wts::kNumFactoryPresets - nOutside, wts::kNumFactoryPresets, kRefLu, nPeakLimited, worstLimDeficit, listLimited.c_str(), worstDevLu, worstLu.c_str(), maxAbove);
+            check (worstDevLu == 0.0 && maxAbove <= 3.0 && worstLimDeficit <= 14.0, m);
+        }
         std::snprintf (m, sizeof m, "mono sum >= 85 %% of the channel RMS for every preset at C1/C2/C3 (worst %.2f)", worstMono); check (worstMono >= 0.85, m);
         std::snprintf (m, sizeof m, "every preset audible with the mod wheel at 0 (quietest mean RMS %.1f dBFS)", -minLevel); check (-minLevel > -40.0, m);
         check (rulesA && rulesB && rulesC && rulesE && rulesF, "rules (a) fundamental, (b) decay or sustain, (c) cutoff + envelope >= 250 Hz, (e) 808/Reese/Acid mono or legato, (f) limiter on hold for all presets");

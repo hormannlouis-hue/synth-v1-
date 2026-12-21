@@ -715,6 +715,7 @@ static const DetailTile kTilesOsc[] = {
     { "sync_ratio", "Hard Sync", 0 },
     { "ring_mix", "Ringmod", 0 },
     { "ring_ratio", "Ring-Verh\xc3\xa4" "ltnis", 1 },
+    { "osc_os", "Osz. 2x Oversampling", 2 },
     { "click_level", "Rausch-Klick", 0 },
     { "click_ms", "Klick-Zeit", 0 },
     { "click_color", "Klick-Farbe", 1 },

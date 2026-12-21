@@ -96,7 +96,7 @@ private:
     float echoTimeSeconds() const noexcept;
     std::atomic<float>* pDriveMode = nullptr; std::atomic<float>* pEchoMix = nullptr; std::atomic<float>* pEchoSync = nullptr;
     std::atomic<float>* pEchoTime = nullptr; std::atomic<float>* pEchoFb = nullptr; std::atomic<float>* pEchoLp = nullptr; std::atomic<float>* pEchoHp = nullptr;
-    juce::SmoothedValue<float> masterGain;
+    juce::SmoothedValue<float> masterGain, trimGain; std::atomic<bool> trimSnap { false };
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pWtPos  = nullptr;
     std::atomic<float>* pMode = nullptr;
@@ -121,7 +121,7 @@ private:
     std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
     std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
     std::atomic<float>* pDistAa = nullptr; std::atomic<float>* pDistBias = nullptr; std::atomic<float>* pDistFb = nullptr; std::atomic<float>* pDistComp = nullptr;
-    std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr; std::atomic<float>* pWtTable = nullptr; std::atomic<float>* pBendRange = nullptr; std::atomic<float>* pSideMono = nullptr; std::atomic<float>* pAttackCurve = nullptr; std::atomic<float>* pVelAmp = nullptr; std::atomic<float>* pLfo2Voice = nullptr;
+    std::atomic<float>* pOscOs = nullptr; std::atomic<float>* pOutTrim = nullptr; std::atomic<float>* pEchoDuck = nullptr; std::atomic<float>* pLimiter = nullptr; std::atomic<float>* pWtTable = nullptr; std::atomic<float>* pBendRange = nullptr; std::atomic<float>* pSideMono = nullptr; std::atomic<float>* pAttackCurve = nullptr; std::atomic<float>* pVelAmp = nullptr; std::atomic<float>* pLfo2Voice = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS

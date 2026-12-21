@@ -58,6 +58,7 @@ struct Params
     float syncRatio = 1.0f;    // 1 = off; 1..4 hard sync, slave frequency = master * ratio (band-limited with a PolyBLEP step correction)
     float ringMix = 0.0f;      // 0..1 ring modulation by a sine at ringRatio * f0
     int   ringRatio = 0;       // ring carrier ratio: 0.5, 1.5, 2, 3
+    bool  oscOs = true;        // 2x oversampling of the oscillator extras (warp/PM/sync/ring) with a half-band decimator; off = the plain path (A/B)
     float clickLevel = 0.0f;   // 0..1 noise burst at note-on (after the filter)
     float clickMs = 12.0f;     // burst decay time constant (5..25 ms)
     bool  clickPink = false;   // false white, true pink
@@ -98,6 +99,9 @@ public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 16;
     static constexpr int kMaxUnison = 7;
+    // 2x oversampling of the oscillator extras: half-band FIR decimator (Kaiser window), kOsTaps taps, centre tap at kOsC (odd, so the end taps are non-zero)
+    static constexpr int kOsTaps = 31, kOsC = (kOsTaps - 1) / 2, kOsHist = 64, kOsK = (kOsC + 1) / 2;   // group delay kOsC / 2 samples of the output rate
+    static constexpr double kOsKaiserBeta = 7.0;
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
@@ -130,12 +134,25 @@ public:
         smoothCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (0.005 * sr)));   // ~5 ms
         cutoffCoef = (float) (1.0 - std::exp (-(double) kControlPeriod / (kCutoffSmoothSec * sr)));
         dcL.prepare (sr, kDcHz); dcRr.prepare (sr, kDcHz);
+        {   // half-band coefficients: h[n] = sin (pi n / 2) / (pi n) * Kaiser (n), odd n only; centre 0.5; normalised to unity DC gain
+            auto i0 = [] (double x) { double sum = 1.0, term = 1.0; for (int k = 1; k < 40; ++k) { term *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += term; } return sum; };
+            double h[kOsK + 1] {}, tot = 0.5;
+            for (int j = 1; j <= kOsC; j += 2)
+            {
+                const double r = (double) j / (double) (kOsC + 1), w = i0 (kOsKaiserBeta * std::sqrt (std::max (0.0, 1.0 - r * r))) / i0 (kOsKaiserBeta);
+                h[(j - 1) / 2] = ((j % 4 == 1) ? 1.0 : -1.0) / (3.14159265358979323846 * (double) j) * w; tot += 2.0 * h[(j - 1) / 2];
+            }
+            for (int k = 0; k < kOsK; ++k) osK[k] = (float) (h[k] / tot);
+            osCentre = (float) (0.5 / tot);
+        }
         xoverCur = std::max (20.0f, target.sideMonoHz); sideLr.setFreq (xoverCur, sr); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         accMemDecay = (float) std::exp (-(double) kControlPeriod / (0.25 * sr));
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         reset();
     }
+
+    float osK[kOsK] {}; float osCentre = 0.5f;
 
     void reset() noexcept
     {
@@ -213,6 +230,7 @@ private:
         bool   stereoOn = false;
         double uphase[kMaxUnison - 1] {};
         uint32_t seed = 1u; float varOct = 0.0f; double driftT = 0.0;
+        float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
         unsigned age = 0;
@@ -233,7 +251,7 @@ private:
     void resetOscExtras (Voice& v) noexcept
     {
         for (int u = 0; u < kMaxUnison; ++u) { v.sph[u] = 0.0; v.mph[u] = 0.0; v.rph[u] = 0.0; v.sdel[u] = 0.0f; }
-        v.syncWasOn = false;
+        v.syncWasOn = false; v.osLive = false;
         v.seed = (uint32_t) (ageCounter * 2246822519u + 3266489917u); v.driftT = 0.0;
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
@@ -714,7 +732,7 @@ private:
         const double ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
         double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
         float syncV = 1.0f, ampMul = 1.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
-        bool warpOn = false, pmOn = false, syncOn = false, ringOn = false; double slope = 1.0;
+        bool warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
@@ -736,6 +754,10 @@ private:
             v.syncWasOn = syncOn; ringOn = ringCur > 1.0e-4f;
             const double warpW = 0.5 - 0.45 * (double) warpE;
             slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncV : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmE * pmRatioV : 1.0);
+            // the mip level is chosen exactly as without oversampling (measured: 0.5x -> brighter but 20-40 dB more residue; 1x -> same table content, aliasing of the stretched kinks gone)
+            osOn = target.oscOs && (warpOn || pmOn || syncOn || ringOn);
+            if (osOn && ! v.osLive) { for (auto& hh : v.osH) for (auto& x : hh) x = 0.0f; v.osLive = true; }
+            else if (! osOn) v.osLive = false;
             for (int u = 0; u < U; ++u)
             {
                 double dm = 1.0;
@@ -770,7 +792,7 @@ private:
                 setupTick();
             }
             const double inc = incA + incStep * (double) (tickPos + i);
-            const bool extras = warpOn || pmOn || syncOn || ringOn;
+            const bool extras = warpOn || pmOn || syncOn || ringOn;   // osOn (2x oversampling) is only ever true while extras is
             // one oscillator with the Paket 2 extras: p = master phase (advanced by the caller), dI = its increment
             auto readExtras = [&] (int u, double p, double dI, float& out) noexcept
             {
@@ -799,11 +821,32 @@ private:
                 if (pmOn) { v.mph[u] += dI * pmRatioV; v.mph[u] -= std::floor (v.mph[u]); }
                 if (ringOn) { v.rph[u] += dI * ringRatioV; v.rph[u] -= std::floor (v.rph[u]); }
             };
+            // 2x oversampled oscillator: two sub-samples at half the increment (all extras phases advance with it), then the half-band decimator
+            auto osStep = [&] (int u, double& ph, double d, bool read) noexcept -> float
+            {
+                const double h = 0.5 * d; float a = 0.0f, b = 0.0f;
+                for (int s2 = 0; s2 < 2; ++s2)
+                {
+                    float o = 0.0f;
+                    if (read) readExtras (u, ph, h, o);
+                    const double pOld = ph; ph += h; ph -= std::floor (ph); advanceExtras (u, h, ph < pOld, ph);
+                    (s2 == 0 ? a : b) = o;
+                }
+                if (! read) return 0.0f;
+                float* hb = v.osH[u]; const unsigned w = v.osW;
+                hb[w & (kOsHist - 1)] = a; hb[(w + 1) & (kOsHist - 1)] = b;
+                const unsigned c = w + 1u - (unsigned) kOsC;
+                float y = osCentre * hb[c & (kOsHist - 1)];
+                for (int k = 0; k < kOsK; ++k) { const unsigned j = (unsigned) (2 * k + 1); y += osK[k] * (hb[(c - j) & (kOsHist - 1)] + hb[(c + j) & (kOsHist - 1)]); }
+                return y;
+            };
             float osc = 0.0f;
-            if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * uRat[0] * driftMul[0], osc); else osc = wavetables.readMorphMip (v.phase, wt + wtOff[0] + wtM, mip[0], nf); }
+            if (osOn) osc = osStep (0, v.phase, inc * uRat[0] * driftMul[0], ! mute[0]);
+            else if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * uRat[0] * driftMul[0], osc); else osc = wavetables.readMorphMip (v.phase, wt + wtOff[0] + wtM, mip[0], nf); }
             float oscR = 0.0f;
             osc *= uW[0];
             if (stereo) { oscR = osc * gR[0]; osc *= gL[0]; }
+            if (! osOn)
             {
                 const double d0 = inc * uRat[0] * driftMul[0]; const double pOld = v.phase;
                 v.phase += d0; v.phase -= std::floor (v.phase);   // stays in [0,1) even for inc >= 1
@@ -814,6 +857,13 @@ private:
                 for (int u = 1; u < U; ++u)
                 {
                     double& ph = v.uphase[u - 1];
+                    if (osOn)
+                    {
+                        float o = osStep (u, ph, inc * uRat[u] * driftMul[u], ! mute[u]);
+                        if (! mute[u]) { o *= uW[u]; if (stereo) { osc += o * gL[u]; oscR += o * gR[u]; } else osc += o; }
+                    }
+                    else
+                    {
                     if (! mute[u])
                     {
                         float o;
@@ -822,9 +872,11 @@ private:
                         if (stereo) { osc += o * gL[u]; oscR += o * gR[u]; } else osc += o;
                     }
                     { const double du = inc * uRat[u] * driftMul[u]; const double pOld = ph; ph += du; ph -= std::floor (ph); if (extras) advanceExtras (u, du, ph < pOld, ph); }
+                    }
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
+            if (osOn) v.osW += 2u;
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float vg = amp * velG * kVoiceGain * resGain * ampMul;

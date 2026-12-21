@@ -197,6 +197,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "arp_swing", 1 }, "Arp Swing (%)", NormalisableRange<float> (50.0f, 75.0f, 0.1f), 50.0f));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "arp_oct", 1 }, "Arp Octaves", StringArray { "1", "2", "3", "4" }, 0));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "arp_latch", 1 }, "Arp Latch", false));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "osc_os", 1 }, "Osc 2x Oversampling", true));   // Neon follow-up, appended: A/B switch for the oscillator extras
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "out_trim", 1 }, "Output Trim (dB)", NormalisableRange<float> (-12.0f, 24.0f, 0.01f), 0.0f));   // fixed gain behind the master, set by the preset (level matching), not part of the control path
     }
     return layout;
 }
@@ -230,7 +232,7 @@ WTSynthProcessor::WTSynthProcessor()
     pGenAuto = apvts.getRawParameterValue ("gen_auto");
     pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
-    pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck");
+    pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck"); pOscOs = apvts.getRawParameterValue ("osc_os"); pOutTrim = apvts.getRawParameterValue ("out_trim");
     pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table"); pBendRange = apvts.getRawParameterValue ("bend_range"); pSideMono = apvts.getRawParameterValue ("side_mono_hz"); pAttackCurve = apvts.getRawParameterValue ("attack_curve"); pVelAmp = apvts.getRawParameterValue ("vel_amp"); pLfo2Voice = apvts.getRawParameterValue ("lfo2_voice");
     pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
     pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
@@ -285,7 +287,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.accentAmt = pAccent->load();
     p.xoverHz = pXoverHz->load(); p.subPhase = pSubPhase->load() / 360.0f; p.fundRemove = pFundRem->load() > 0.5f;
     p.warpAmt = pWarp->load(); p.pmDepth = pPmDepth->load(); p.pmRatio = (int) pPmRatio->load(); p.syncRatio = pSync->load();
-    p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f; p.bendRange = (int) pBendRange->load(); p.sideMonoHz = pSideMono->load(); p.attackCurve = (int) pAttackCurve->load(); p.velAmp = pVelAmp->load(); p.lfo2Voice = pLfo2Voice->load() > 0.5f;
+    p.oscOs = pOscOs->load() > 0.5f; p.ringMix = pRing->load(); p.ringRatio = (int) pRingRatio->load(); p.clickLevel = pClick->load(); p.clickMs = pClickMs->load(); p.clickPink = pClickCol->load() > 0.5f; p.bendRange = (int) pBendRange->load(); p.sideMonoHz = pSideMono->load(); p.attackCurve = (int) pAttackCurve->load(); p.velAmp = pVelAmp->load(); p.lfo2Voice = pLfo2Voice->load() > 0.5f;
     p.uniShape = pUniShape->load(); p.uniRandPhase = pUniRand->load() > 0.5f; p.uniWtSpread = pUniWt->load(); p.driftCents = pDrift->load(); p.varAmt = pVar->load();
     p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
     p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
@@ -366,8 +368,8 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
-    masterGain.reset (sr, 0.02);
-    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
+    masterGain.reset (sr, 0.02); trimGain.reset (sr, 0.02);
+    masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f)); trimGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load()));
 }
 
 void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -496,6 +498,8 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
     masterGain.applyGain (buffer, n);
+    if (trimSnap.exchange (false)) trimGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load()));
+    trimGain.setTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load())); trimGain.applyGain (buffer, n);   // fixed preset level trim, behind the master
     if (pLimiter->load() > 0.5f)       // safety ceiling -0.3 dB (sample peak; the bench reports the true peak): linear below 0.8 * ceiling, smooth knee above
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
@@ -549,6 +553,7 @@ const juce::String WTSynthProcessor::getProgramName (int i)
 void WTSynthProcessor::setCurrentProgram (int i)
 {
     if (i < 0 || i >= getNumPrograms()) return;
+    struct SnapTrim { std::atomic<bool>& f; ~SnapTrim() { f.store (true); } } snapTrim { trimSnap };   // the new preset's trim applies from the first sample (no 20 ms ramp from the old one)
     currentProgram = i;
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
@@ -583,7 +588,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
-    set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f);
+    set ("dist_bias", 0.0f); set ("dist_fb", 0.0f); set ("dist_comp", 0.0f); set ("echo_duck", 0.0f); set ("out_trim", 0.0f);
     if (i == 0) { set ("xover_dry", 1.0f); set ("dist_comp", 0.75f); set ("fund_remove", 1.0f); }                                  // Fat Saw: bass band stays dry past the distortion
     if (i == 2) { set ("dist_bias", 0.5f); set ("dist_comp", 0.75f); }                                  // 808: sub runs through the soft clip (2nd/3rd harmonic), level kept by auto-gain
     if (i == 1) { set ("echo_duck", 8.0f); set ("echo_hp", 250.0f); }                                   // Echo Bass: feedback HP >= 250 Hz, wet ducked 8 dB while a key is held
@@ -639,6 +644,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
     auto tree = juce::ValueTree::fromXml (*xml);
     if (! tree.isValid()) return;
+    struct SnapTrim { std::atomic<bool>& f; ~SnapTrim() { f.store (true); } } snapTrim { trimSnap };
     const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
     // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
     (void) version;
@@ -784,6 +790,7 @@ void WTSynthProcessor::diceSmart()
     };
     writeDiceValues (out, nullptr);
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
+    { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // level of the archetype preset sits in the fixed output trim
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)
     static const float rBass[][4]   = { { 4, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 10, 2, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.25f, 0 } };
     static const float rLead[][4]   = { { 3, 1, 0.015f, 8 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.3f, 0 }, { 9, 3, 0.3f, 0 }, { 10, 11, 0.25f, 0 } };

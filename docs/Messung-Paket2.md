@@ -26,7 +26,7 @@ Die drei Werks-Presets sind unverändert (Paket 2 setzt alle neuen Regler im Pre
 | Hard Sync ×1,5 | −57 | −52 | −45 | −40 | −35 |
 | Ringmod ×2 | ≤ −92 | | | | |
 
-Testgrenzen (C2–C4, Regressionsschutz): Warp −38, PM 1:1 −80, PM 2:1 −60, Sync ganzzahlig −80, Sync ×1,5 −44, Ring −80. Kein 2×-Oversampling (Abweichung vom Plan, begründet in CLAUDE.md §17); Entscheidung nach Gehör.
+Testgrenzen (C2–C4, Regressionsschutz): Warp −38, PM 1:1 −80, PM 2:1 −60, Sync ganzzahlig −80, Sync ×1,5 −44, Ring −80. 2×-Oversampling wurde später nachgebaut (Schalter `osc_os`), Vorher/Nachher in `Messung-Paket2-OS.md`; Stand dieser Tabelle: ohne Oversampling (begründet in CLAUDE.md §17); Entscheidung nach Gehör.
 
 ## Weitere Messwerte
 - Zweites Filter: Flanke 2 Oktaven über dem Cutoff Ladder −50 dB, Sallen-Key −25 dB; Resonanz 0,9: Ladder −13,0 dB Durchlasspegel, Sallen-Key +0,2 dB; Accent-Speicher: 4. Akzent 1,6 dB heller als der 1.

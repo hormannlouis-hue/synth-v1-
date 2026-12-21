@@ -1207,11 +1207,11 @@ int main()
         };
         struct Case { const char* name; wts::Params p; double limit; bool half = false; };
         std::vector<Case> cases;
-        { wts::Params q; q.warpAmt = 1.0f; cases.push_back ({ "phase warp 1.0", q, -38.0 }); }
+        { wts::Params q; q.warpAmt = 1.0f; cases.push_back ({ "phase warp 1.0", q, -50.0 }); }
         { wts::Params q; q.pmDepth = 1.0f; q.pmRatio = 0; cases.push_back ({ "PM 1:1 depth 1", q, -80.0 }); }
         { wts::Params q; q.pmDepth = 0.6f; q.pmRatio = 1; cases.push_back ({ "PM 2:1 depth 0.6", q, -60.0 }); }
         { wts::Params q; q.syncRatio = 2.0f; cases.push_back ({ "hard sync x2", q, -80.0 }); }
-        { wts::Params q; q.syncRatio = 1.5f; cases.push_back ({ "hard sync x1.5", q, -44.0, true }); }
+        { wts::Params q; q.syncRatio = 1.5f; cases.push_back ({ "hard sync x1.5", q, -54.0, true }); }
         { wts::Params q; q.syncRatio = 3.0f; cases.push_back ({ "hard sync x3", q, -80.0 }); }
         { wts::Params q; q.ringMix = 1.0f; q.ringRatio = 2; cases.push_back ({ "ring mod x2", q, -80.0 }); }
         for (auto& c : cases)
@@ -1220,8 +1220,17 @@ int main()
             std::string per;
             for (int note : { 36, 48, 60, 72, 84 }) { const double a = alias (c.p, note, c.half); if (note <= 60) worst = std::max (worst, a); per += " " + std::to_string ((int) std::lround (a)); }
             std::printf ("  [info] %s per note 36/48/60/72/84 (dB):%s\n", c.name, per.c_str());
-            char m[160]; std::snprintf (m, sizeof m, "%s: worst inharmonic bin %.1f dB re strongest partial, notes 36..60 (< %.0f; C5 and above: info line, no 2x oversampling)", c.name, worst, c.limit);
+            char m[160]; std::snprintf (m, sizeof m, "%s: worst inharmonic bin %.1f dB re strongest partial, notes 36..60 (< %.0f; C5 and above: info line)", c.name, worst, c.limit);
             check (worst < c.limit, m);
+        }
+        {   // 2x oversampling is a real switch: with it off the old (worse) numbers come back, with it on the extras are cleaner; extras off: osc_os changes nothing
+            wts::Params w; w.warpAmt = 1.0f; wts::Params wOff = w; wOff.oscOs = false;
+            const double on = alias (w, 60, false), offv = alias (wOff, 60, false);
+            char m[160]; std::snprintf (m, sizeof m, "oscillator 2x oversampling: warp 1.0 at C4 %.1f dB on vs %.1f dB off (at least 5 dB better)", on, offv);
+            check (on < offv - 5.0, m);
+            wts::Params n1; wts::Params n0 = n1; n0.oscOs = false;
+            const std::vector<Ev> e0 { { 0, { 0x90, 55, 100 } } };
+            check (render (e0, 6000, sr, n1, [] { return 480; }) == render (e0, 6000, sr, n0, [] { return 480; }), "extras off: osc_os on/off is bit-identical");
         }
         wts::Params base; wts::Params off = base;                      // defaults of every extra: bit-identical to the plain oscillator
         const std::vector<Ev> e1 { { 0, { 0x90, 50, 100 } } };

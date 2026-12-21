@@ -5,6 +5,7 @@
 // Die dB-Korridore der Tabellenkoepfe sind Richtwerte aus dem Bericht (abgeleitete QA-Werte, keine Normen).
 #include "PluginProcessor.h"
 #include "Presets.h"
+#include "FactoryPresets.h"
 #include "Wavetable.h"
 #include "WtGen.h"
 #include "Fft.h"
@@ -624,6 +625,230 @@ static void extReport (const std::vector<int>& programs)
     std::puts (md.c_str());
 }
 
+
+// Neon-Nachtrag Punkt 2: reales 2x-Oversampling der Oszillator-Extras. Gleiche Methode wie der RenderTest-Aliastest (Engine direkt, wt 2/3,
+// Filter offen, FFT 32768 Blackman-Harris, schlechtester Nicht-Partial-Bin relativ zum staerksten Partial), Vorher = osc_os aus, Nachher = an.
+static std::vector<float> renderEngine (const wts::Params& sp, const std::vector<int>& notes, int total, int blk = 480, double fs = kSr)
+{
+    wts::SynthEngine eng; eng.setParams (sp); eng.prepare (fs);
+    std::vector<float> out ((size_t) total, 0.0f);
+    juce::AudioBuffer<float> buf (2, blk); juce::MidiBuffer midi;
+    for (int done = 0; done < total; done += blk)
+    {
+        const int n = std::min (blk, total - done);
+        buf.clear(); midi.clear();
+        if (done == 0) { int t = 0; for (int nt : notes) { const juce::uint8 on[3] = { 0x90, (juce::uint8) nt, 127 }; midi.addEvent (on, 3, t++); } }
+        eng.setParams (sp);
+        eng.render (buf, midi, 0, n);
+        for (int i = 0; i < n; ++i) out[(size_t) (done + i)] = buf.getSample (0, i);
+    }
+    return out;
+}
+
+static double aliasDb (wts::Params sp, int note, bool half)
+{
+    sp.wtPos = 2.0f / 3.0f; sp.cutoffHz = 20000.0f;
+    constexpr double fs = 44100.0;   // wie der RenderTest und Messung-Paket2.md
+    const auto o = renderEngine (sp, { note }, kN + 8192, 480, fs);
+    std::vector<float> fd ((size_t) kN * 2, 0.0f);
+    for (int i = 0; i < kN; ++i) fd[(size_t) i] = o[(size_t) (8192 + i)];
+    juce::dsp::WindowingFunction<float> win ((size_t) kN, juce::dsp::WindowingFunction<float>::blackmanHarris);   // wie der RenderTest
+    win.multiplyWithWindowingTable (fd.data(), (size_t) kN);
+    juce::dsp::FFT fft (kFftOrder); fft.performFrequencyOnlyForwardTransform (fd.data());
+    std::vector<double> a ((size_t) kN / 2); for (int i = 0; i < kN / 2; ++i) a[(size_t) i] = (double) fd[(size_t) i];
+    const double f0 = midiHz (note);
+    std::vector<char> nearB ((size_t) kN / 2, 0);
+    for (int k = 1; k * f0 < fs * 0.5 + 100; ++k) for (int hh = 0; hh <= (half ? 1 : 0); ++hh) { const int c = (int) std::lround ((k - 0.5 * hh) * f0 / (fs / kN)); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < kN / 2) nearB[(size_t) j] = 1; }
+    double top = 0, rest = 0;
+    for (int j = 1; j < kN / 2; ++j) { const double pw = a[(size_t) j] * a[(size_t) j]; if (nearB[(size_t) j]) top = std::max (top, pw); else rest = std::max (rest, pw); }
+    return db10 (rest / (top + 1e-30));
+}
+
+static void osReport()
+{
+    struct Case { const char* name; wts::Params p; bool half; };
+    std::vector<Case> cs;
+    { wts::Params q; q.warpAmt = 1.0f; cs.push_back ({ "Phase Warp 1,0", q, false }); }
+    { wts::Params q; q.syncRatio = 1.5f; cs.push_back ({ "Hard Sync x1,5", q, true }); }
+    { wts::Params q; q.pmDepth = 0.6f; q.pmRatio = 1; cs.push_back ({ "PM 2:1 Tiefe 0,6", q, false }); }
+    { wts::Params q; q.pmDepth = 1.0f; q.pmRatio = 0; cs.push_back ({ "PM 1:1 Tiefe 1,0", q, false }); }
+    { wts::Params q; q.syncRatio = 2.0f; cs.push_back ({ "Hard Sync x2", q, false }); }
+    { wts::Params q; q.ringMix = 1.0f; q.ringRatio = 2; cs.push_back ({ "Ring x2", q, false }); }
+    std::printf ("| Extra | Variante | C2 | C3 | C4 | C5 | C6 | schlechtester Bin C2..C4 |\n|---|---|---|---|---|---|---|---|\n");
+    for (auto& c : cs)
+        for (int os = 0; os < 2; ++os)
+        {
+            wts::Params q = c.p; q.oscOs = os == 1;
+            std::string row = std::string ("| ") + (os == 0 ? c.name : "") + " | " + (os == 0 ? "vorher (aus)" : "nachher (2x)") + " |";
+            double worst = -300;
+            for (int note : { 36, 48, 60, 72, 84 }) { const double a = aliasDb (q, note, c.half); if (note <= 60) worst = std::max (worst, a); row += " " + f1 (a) + " |"; }
+            std::printf ("%s %s |\n", row.c_str(), f1 (worst).c_str());
+        }
+}
+
+// CPU: nur die Engine (kein FX), 16 Stimmen x Unisono 7, Block 512, 48 kHz. Bester von 3 Laeufen, Wanduhr, nicht deterministisch.
+static void osCpuReport()
+{
+    struct Cs { const char* name; wts::Params p; };
+    std::vector<Cs> cs;
+    wts::Params b; b.unison = 7; b.detuneCents = 20.0f;
+    cs.push_back ({ "keine Extras", b });
+    { wts::Params q = b; q.warpAmt = 1.0f; cs.push_back ({ "nur Warp 1,0", q }); }
+    { wts::Params q = b; q.syncRatio = 1.5f; cs.push_back ({ "nur Sync x1,5", q }); }
+    { wts::Params q = b; q.pmDepth = 0.6f; q.pmRatio = 1; cs.push_back ({ "nur PM 2:1", q }); }
+    { wts::Params q = b; q.warpAmt = 1.0f; q.syncRatio = 1.5f; q.pmDepth = 0.6f; q.pmRatio = 1; q.ringMix = 0.5f; q.ringRatio = 1; cs.push_back ({ "alle Extras", q }); }
+    std::printf ("| Konfiguration | osc_os | ms pro s Audio | Kern-Anteil |\n|---|---|---|---|\n");
+    for (auto& c : cs)
+        for (int os = 0; os < 2; ++os)
+        {
+            if (std::string (c.name) == "keine Extras" && os == 1) continue;       // identischer Pfad, nur der Schalter aendert nichts
+            wts::Params q = c.p; q.oscOs = os == 1;
+            double best = 1e9;
+            for (int run = 0; run < 3; ++run)
+            {
+                wts::SynthEngine eng; eng.setParams (q); eng.prepare (kSr);
+                juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; std::vector<float> sb (512);
+                for (int k = 0; k < 16; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (36 + 2 * k), 100 }; midi.addEvent (on, 3, k); }
+                const int blocks = (int) (4.0 * kSr / 512);
+                const auto t0 = std::chrono::steady_clock::now();
+                for (int i = 0; i < blocks; ++i) { buf.clear(); eng.setParams (q); eng.render (buf, midi, 0, 512, sb.data()); midi.clear(); }
+                best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / 4.0);
+            }
+            std::printf ("| %s | %s | %.1f | %.1f %% |\n", c.name, (std::string (c.name) == "keine Extras") ? "-" : (os ? "2x" : "aus"), best * 1000.0, best * 100.0);
+        }
+}
+
+// ---- Neon-Nachtrag Punkt 1 (Messung-Paket4): alle Programme bei Master in der Mitte (-6 dB = Voreinstellung, Regler-Mitte ca. -7,1 dB), voller Effektweg ----
+struct KWeight   // ITU-R BS.1770 K-Gewichtung, Koeffizienten fuer 48 kHz
+{
+    double z[2][2][2] {};   // [stage][channel][state]
+    double step (int st, int ch, double x)
+    {
+        static const double b[2][3] = { { 1.53512485958697, -2.69169618940638, 1.19839281085285 }, { 1.0, -2.0, 1.0 } };
+        static const double a[2][2] = { { -1.69065929318241, 0.73248077421585 }, { -1.99004745483398, 0.99007225036621 } };
+        double* s = z[st][ch]; const double y = b[st][0] * x + s[0]; s[0] = b[st][1] * x - a[st][0] * y + s[1]; s[1] = b[st][2] * x - a[st][1] * y; return y;
+    }
+};
+static double loudnessLU (const Stereo& o, int from, int to)   // groesste Momentan-Lautheit (400-ms-Bloecke, 100 ms Schritt, K-gewichtet, ohne Gating), LU = dB re 1 LUFS
+{
+    KWeight k; std::vector<double> e ((size_t) to, 0.0);
+    for (int i = 0; i < to; ++i) { const double l = k.step (1, 0, k.step (0, 0, o.l[(size_t) i])), r = k.step (1, 1, k.step (0, 1, o.r[(size_t) i])); e[(size_t) i] = l * l + r * r; }
+    const int blk = (int) (0.4 * kSr), hop = (int) (0.1 * kSr); double best = -200;
+    for (int a0 = from; a0 + blk <= to; a0 += hop) { double ms = 0; for (int i = a0; i < a0 + blk; ++i) ms += e[(size_t) i]; best = std::max (best, -0.691 + db10 (ms / blk)); }
+    return best;
+}
+struct PresetMeas { double peak = -200, tp = -200, rmsShort = -200, lu = -200, crest = 0, monoLoss = 0, corrLow = 1.0, corrLowMin = 1.0; };
+static PresetMeas measureStereo (const Stereo& o, double attackSec, double holdSec)
+{
+    PresetMeas r; double pk = 0; for (size_t i = 0; i < o.l.size(); ++i) pk = std::max (pk, std::max ((double) std::abs (o.l[i]), (double) std::abs (o.r[i])));
+    r.peak = db20 (pk); r.tp = db20 (std::max (truePeak (o.l), truePeak (o.r)));
+    const int a0 = (int) ((attackSec + 0.05) * kSr), a1 = a0 + (int) (0.5 * kSr), h = (int) (holdSec * kSr);
+    const double rl = rmsOf (o.l, a0, a1), rr = rmsOf (o.r, a0, a1);
+    std::vector<float> mono ((size_t) (a1 - a0)); for (int i = a0; i < a1; ++i) mono[(size_t) (i - a0)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
+    const double rm = rmsOf (mono, 0, a1 - a0), mean = 0.5 * (rl + rr);
+    r.rmsShort = db20 (mean); r.crest = r.peak - r.rmsShort; r.monoLoss = -db20 (rm / (mean + 1e-12));
+    r.lu = loudnessLU (o, 0, h);
+    Lp4 fl (150.0), fr (150.0); std::vector<double> bl (o.l.size()), br (o.l.size());
+    for (size_t i = 0; i < o.l.size(); ++i) { bl[i] = fl.process (o.l[i]); br[i] = fr.process (o.r[i]); }
+    const int c0 = (int) ((attackSec + 0.05) * kSr), c1 = std::max (c0 + 4800, h);
+    r.corrLow = pearson (bl, br, c0, std::min (c1, (int) bl.size()));
+    return r;
+}
+static const char* const kCatNames[12] = { "Init", "808/Sub", "Saw", "Reese", "Acid", "Echo", "Sequenced", "Pluck", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX" };
+static bool isChordPreset (const std::string& nm) { for (const char* pf : { "PAD", "SPC", "KEY", "BEL" }) if (nm.rfind (pf, 0) == 0) return true; return false; }
+static void presetsReport (float masterDb, const char* csvPath)
+{
+    std::FILE* csv = csvPath ? std::fopen (csvPath, "w") : nullptr;
+    std::printf ("| # | Preset | Kat. | Material | master | out_trim | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for (int prog = 0; prog < 120; ++prog)
+    {
+        std::string nm; int cat = -1;
+        { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
+        if (prog >= 3) cat = wts::kFactoryPresets[prog - 3].category;
+        const int note = (prog >= 3 && cat >= 9) ? 60 : 36;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable();
+            setParam (*p, "master", masterDb);
+            const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
+            const double hold = 4.0 + aSlow, total = 6.0 + aSlow;
+            const auto o = pass == 0 ? renderNote (*p, note, 110, hold, total, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512);
+            const auto m = measureStereo (o, aSlow, hold);
+            const float trim = p->apvts.getRawParameterValue ("out_trim")->load(), mst = p->apvts.getRawParameterValue ("master")->load();
+            const std::string mat = pass == 0 ? std::string ("Note ") + std::to_string (note) : std::string ("Akkord C3-E3-G3-B3");
+            std::printf ("| %d | %s | %s | %s | %.1f | %+.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.2f | %.3f |\n", prog, nm.c_str(), cat < 0 ? "Legacy" : kCatNames[cat], mat.c_str(), (double) mst, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow);
+            if (csv) std::fprintf (csv, "%d,%s,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f\n", prog, nm.c_str(), cat, pass, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow);
+            std::fflush (stdout);
+        }
+    }
+    if (csv) std::fclose (csv);
+}
+
+// ---- Messung-Paket3: Modulation / Filter 2 / Hall / Arp, Funktion aus gegen an, Referenz-Presets, Master -6 dB, Trim wie im Preset ----
+struct FeatSet { const char* label; std::vector<std::pair<const char*, float>> sets; };
+static void featReport()
+{
+    struct Ref { const char* name; std::vector<int> notes; const char* mat; };
+    const std::vector<Ref> refs { { "Fat Saw Bass", { 36 }, "Note 36" }, { "PAD Warm Analog", { 48, 52, 55, 59 }, "Akkord C3-E3-G3-B3" }, { "KEY Warm Tine", { 60 }, "Note 60" } };
+    const std::vector<std::pair<const char*, std::vector<FeatSet>>> groups {
+        { "Modulation", { { "LFO 1 -> Cutoff, Tiefe 0,7", { { "lfo_dest", 1 }, { "lfo_depth", 0.7f }, { "lfo_rate", 2.0f } } }, { "LFO 1 -> Welle, Tiefe 0,7", { { "lfo_dest", 3 }, { "lfo_depth", 0.7f }, { "lfo_rate", 2.0f } } },
+                          { "Makro Grit 1,0", { { "macro_grit", 1.0f } } }, { "Makro Motion 1,0", { { "macro_motion", 1.0f } } }, { "Velocity > Cutoff +2", { { "mod_vel_cut", 2.0f } } } } },
+        { "Filter 2", { { "Filter 2 Ladder 1200 Hz, Res 0,5", { { "f2_type", 1 }, { "f2_cutoff", 1200.0f }, { "f2_res", 0.5f } } }, { "Filter 2 Sallen-Key 1200 Hz, Res 0,5", { { "f2_type", 2 }, { "f2_cutoff", 1200.0f }, { "f2_res", 0.5f } } },
+                        { "Filter 2 Ladder 400 Hz, Res 0,8, Drive 0,5", { { "f2_type", 1 }, { "f2_cutoff", 400.0f }, { "f2_res", 0.8f }, { "f2_drive", 0.5f } } } } },
+        { "Hall", { { "Hall Mix 0,3, 2 s", { { "reverb_mix", 0.3f }, { "reverb_time", 2.0f } } }, { "Hall Mix 0,5, 6 s", { { "reverb_mix", 0.5f }, { "reverb_time", 6.0f } } }, { "Hall Mix 0,8, 12 s", { { "reverb_mix", 0.8f }, { "reverb_time", 12.0f } } } } },
+        { "Arpeggiator", { { "Arp Up 1/16, Gate 0,6", { { "arp_on", 1 }, { "arp_mode", 0 }, { "arp_rate", 2 }, { "arp_gate", 0.6f } } }, { "Arp Random 1/16, 2 Oktaven", { { "arp_on", 1 }, { "arp_mode", 3 }, { "arp_rate", 2 }, { "arp_oct", 1 } } },
+                           { "Arp Up-Down 1/32, 4 Oktaven", { { "arp_on", 1 }, { "arp_mode", 2 }, { "arp_rate", 0 }, { "arp_oct", 3 } } } } } };
+    std::printf("| Funktion | Referenz | Material | Variante | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for (auto& g : groups)
+        for (auto& r : refs)
+        {
+            auto run = [&] (const FeatSet* fs)
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+                const int prog = programByName (*p, r.name); p->setCurrentProgram (prog); p->syncWavetable(); setParam (*p, "master", -6.0f);
+                if (fs) for (auto& kv : fs->sets) setParam (*p, kv.first, kv.second);
+                const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow;
+                return measureStereo (renderNotes (*p, r.notes, 110, hold, 6.0 + aSlow, 512), aSlow, hold);
+            };
+            auto row = [&] (const char* var, const PresetMeas& m) { std::printf ("| %s | %s | %s | %s | %.1f | %.1f | %.1f | %.1f | %.1f | %.2f | %.3f |\n", g.first, r.name, r.mat, var, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow); };
+            row ("aus (Preset)", run (nullptr));
+            for (auto& fs : g.second) row (fs.label, run (&fs));
+            std::fflush (stdout);
+        }
+}
+
+// ---- Messung-Paket4, Wuerfel: Pegel und Spitzen der Wuerfel-Ergebnisse je Klasse (Smart-Dice 30x, danach Mutate 15x), Master -6 dB, out_trim wie vom Wuerfel gesetzt ----
+static void diceReport()
+{
+    std::printf ("| Klasse | Material | n | Spitze max dBFS | True Peak max dBTP | TP Median | TP > -0,3 dBTP (Begrenzer greift) | Lautheit M-max LU min / Median / max | Mono-Verlust max dB | Korr. < 150 Hz min |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    for (int cls = 0; cls < 7; ++cls)
+    {
+        const bool bassCls = cls == 0, chordCls = cls == 2 || cls == 3 || cls == 5;
+        for (int pass = 0; pass < (chordCls ? 2 : 1); ++pass)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+            p->setCurrentProgram (3); p->syncWavetable(); p->setDiceTarget (cls + 1);
+            std::vector<PresetMeas> ms;
+            for (int roll = 0; roll < 45; ++roll)
+            {
+                if (roll < 30) p->diceSmart(); else p->diceMutate();
+                setParam (*p, "master", -6.0f); setParam (*p, "arp_on", 0.0f);
+                const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 3.0 + aSlow;
+                const auto o = pass == 0 ? renderNote (*p, bassCls ? 36 : 60, 110, hold, 4.5 + aSlow, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, 4.5 + aSlow, 512);
+                ms.push_back (measureStereo (o, aSlow, hold));
+            }
+            auto col = [&] (auto fn) { std::vector<double> v; for (auto& m : ms) v.push_back (fn (m)); std::sort (v.begin(), v.end()); return v; };
+            const auto pk = col ([] (const PresetMeas& m) { return m.peak; }), tp = col ([] (const PresetMeas& m) { return m.tp; }), lu = col ([] (const PresetMeas& m) { return m.lu; }), ml = col ([] (const PresetMeas& m) { return m.monoLoss; }), cr = col ([] (const PresetMeas& m) { return m.corrLow; });
+            int over = 0; for (double v : tp) over += v > -0.3 ? 1 : 0;
+            const size_t n = ms.size();
+            static const char* const cn[7] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
+            std::printf ("| %s | %s | %zu | %.1f | %.1f | %.1f | %d | %.1f / %.1f / %.1f | %.2f | %.3f |\n", cn[cls], pass == 0 ? (bassCls ? "Note 36" : "Note 60") : "Akkord C3-E3-G3-B3", n, pk.back(), tp.back(), tp[n / 2], over, lu.front(), lu[n / 2], lu.back(), ml.back(), cr.front());
+            std::fflush (stdout);
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -634,6 +859,11 @@ int main (int argc, char** argv)
         std::vector<int> progs; if (argc > 3) { std::string a = argv[3]; size_t pos = 0; while (pos < a.size()) { size_t q = a.find (',', pos); if (q == std::string::npos) q = a.size(); progs.push_back (std::atoi (a.substr (pos, q - pos).c_str())); pos = q + 1; } } else progs = { 0, 1, 2 };
         extReport (progs); return 0;
     }
+    if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "dice") { diceReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "os") { osReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "oscpu") { osCpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "808") { report808(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "fat") { reportFat(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
