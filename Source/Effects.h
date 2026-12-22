@@ -50,6 +50,7 @@ public:
         pad2 = std::max (0, lat4 - (int) std::ceil (os2->getLatencyInSamples()));
         driveCoef = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));
         toneCoef = (float) (1.0 - std::exp (-1.0 / (0.010 * sr)));
+        envRel = (float) std::exp (-1.0 / (0.2 * sr)); msCoef = (float) (1.0 - std::exp (-1.0 / (0.05 * sr)));
         dc.prepare (sr);                                      // shared 10 Hz blocker
         reset();
     }
@@ -57,7 +58,7 @@ public:
     {
         if (os2) os2->reset();
         if (os4) os4->reset();
-        driveCur = 0.0f; tone1 = tone2 = 0.0f; toneLog = std::log2 (toneTarget); dc.reset(); padBuf.fill (0.0f); padPos = 0; lastFold = false; st = {}; stX = {}; curMode = -1; xfLeft = 0; startedPath = false;
+        driveCur = baseCur = envIn = msIn = 0.0f; tone1 = tone2 = 0.0f; toneLog = std::log2 (toneTarget); dc.reset(); padBuf.fill (0.0f); padPos = 0; lastFold = false; st = {}; stX = {}; curMode = -1; xfLeft = 0; startedPath = false;
     }
     float latencySamples() const noexcept { return os4 ? (float) lat4 : 0.0f; }
     // Tone: 12 dB/oct low-pass in front of the shaper (takes the fizz off before it is distorted); >= 19 kHz = off (bit-identical).
@@ -104,8 +105,10 @@ public:
             {
                 driveCur += ((driveMod != nullptr ? std::min (1.0f, std::max (0.0f, drive + driveMod[i])) : drive) - driveCur) * driveCoef;
                 g[i] = 1.0f + 9.0f * driveCur; gc[i] = compAmt > 0.0f ? std::pow (g[i], -0.5f * compAmt) : 1.0f;
-                const float t = std::min (1.0f, driveCur / 0.03f);
-                w[i] = t * t * (3.0f - 2.0f * t);                          // wet amount, smoothstep: 0 below drive ~0
+                w[i] = wetOf (driveCur);                                   // wet amount, smoothstep: 0 below drive ~0
+                baseCur += (drive - baseCur) * driveCoef;                  // the drive without the modulation
+                envIn = std::max (std::abs (x[i]), envIn * envRel); msIn += (x[i] * x[i] - msIn) * msCoef;     // level in front of the shaper: peak (instant attack, 200 ms release) and mean square (50 ms)
+                if (driveCur > baseCur + 1.0e-5f) gc[i] *= modGuard (mode, std::max (0.5f * envIn, std::sqrt (2.0f * msIn)), w[i], g[i], gc[i]);   // sine-equivalent amplitude; half the peak while the mean is still building up
                 const float u = xfLeft > 0 ? 1.0f - (float) (xfLeft - i) / (float) xfTotal : 1.0f;     // weight of the new mode
                 tw[i] = u <= 0.0f ? 0.0f : u >= 1.0f ? 1.0f : u * u * (3.0f - 2.0f * u);
             }
@@ -133,6 +136,19 @@ public:
     }
 
 private:
+    static float wetOf (float drive) noexcept { const float t = std::min (1.0f, drive / 0.03f); return t * t * (3.0f - 2.0f * t); }
+    // Drive added by the modulation matrix (macro "Grit"): a quiet signal sits in the linear part of the curve and would get up to 9x louder.
+    // From the input level a this estimates how much louder the modulated setting is than the unmodulated one and holds that at +3 dB
+    // (saturation adds up to 3 dB of RMS on top, so the loudness rise stays at about 6 dB). Signals that already saturate are left alone.
+    float modGuard (int mode, float a, float wMod, float gMod, float gcMod) const noexcept
+    {
+        constexpr float kMaxRise = 1.41254f;                               // +3 dB
+        a = std::max (a, 1.0e-5f);
+        auto peakOut = [&] (float u) { return mode == 2 ? std::sin (std::min (u, 1.0f) * 1.5707963f) : shape (mode, u); };
+        const float wb = wetOf (baseCur), gb = 1.0f + 9.0f * baseCur, gcb = compAmt > 0.0f ? std::pow (gb, -0.5f * compAmt) : 1.0f;
+        const float base = a * (1.0f - wb) + peakOut (gb * a) * gcb * wb, mod = a * (1.0f - wMod) + peakOut (gMod * a) * gcMod * wMod;
+        return mod > kMaxRise * base ? kMaxRise * base / mod : 1.0f;
+    }
     struct PathState { float argPrev = 0.0f, yPrev = 0.0f; };
     // One oversampled shaper pass over m samples, in place. blendW != nullptr: the old mode (oldMode, state stOld) runs alongside on the same
     // up-sampled signal and the wet signals are blended with blendW (weight of the new mode).
@@ -172,7 +188,7 @@ private:
     }
     std::unique_ptr<juce::dsp::Oversampling<float>> os2, os4;
     double sr = 44100.0; wts::DcBlocker dc;
-    float driveCoef = 0.005f, driveCur = 0.0f;
+    float driveCoef = 0.005f, driveCur = 0.0f, baseCur = 0.0f, envIn = 0.0f, envRel = 0.9999f, msIn = 0.0f, msCoef = 0.0004f;
     int lat4 = 0, pad2 = 0, padPos = 0; bool lastFold = false, startedPath = false;
     int curMode = -1, xfMode = 0, xfLeft = 0, xfTotal = 1; PathState st, stX;
     int aaMode = 0; float biasAmt = 0.0f, fbAmt = 0.0f, compAmt = 0.0f;

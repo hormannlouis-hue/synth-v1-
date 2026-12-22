@@ -848,6 +848,38 @@ static void presetsReport (float masterDb, const char* csvPath)
     if (csv) std::fclose (csv);
 }
 
+// ---- Runde 4: Drive-Makro. Lautheitssprung bei Makro Grit 0 -> 1: (A) mit den eigenen Strecken des Presets, (B) mit zusaetzlicher Strecke Grit -> Dist Drive 0,8 ----
+static void driveMacroReport (float masterDb)
+{
+    std::printf ("| # | Preset | Material | out_trim | A: dLU | A: Spitze | B: dLU | B: Spitze |\n|---|---|---|---|---|---|---|---|\n");
+    double worstA = -100, worstB = -100; int overA = 0, overB = 0;
+    for (int prog = 3, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
+    {
+        const std::string nm = std::make_unique<WTSynthProcessor>()->getProgramName (prog).toStdString();
+        const int cat = wts::kFactoryPresets[prog - 3].category;
+        const bool chord = isChordPreset (nm);
+        if (const char* only = std::getenv ("WT_ONLY")) if (std::string (only).find (nm) == std::string::npos) continue;
+        double lu[4], pk[4], trim = 0;
+        for (int v = 0; v < 4; ++v)       // 0: grit 0, 1: grit 1 (own routes), 2: grit 0 + added route, 3: grit 1 + added route
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);
+            setParam (*p, "master", masterDb); setParam (*p, "macro_grit", (v & 1) ? 1.0f : 0.0f);
+            if (v >= 2) { int free = 8; while (free > 1 && p->apvts.getRawParameterValue (("m" + juce::String (free) + "_src"))->load() > 0.5f) --free;
+                          const std::string pre = "m" + std::to_string (free); setParam (*p, (pre + "_src").c_str(), 9); setParam (*p, (pre + "_dst").c_str(), 10); setParam (*p, (pre + "_amt").c_str(), 0.8f); }
+            settle (*p); settle (*p);
+            trim = p->apvts.getRawParameterValue ("out_trim")->load();
+            const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow, total = 4.5 + aSlow;
+            const int note = cat >= 9 ? 60 : 36;
+            const auto o = chord ? renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512) : renderNote (*p, note, 110, hold, total, 512);
+            const auto m = measureStereo (o, aSlow, hold); lu[v] = m.lu; pk[v] = m.peak;
+        }
+        const double a = lu[1] - lu[0], b = lu[3] - lu[2];
+        std::printf ("| %d | %s | %s | %+.1f | %+.1f | %.1f | %+.1f | %.1f |\n", prog, nm.c_str(), chord ? "Akkord" : "Note", trim, a, pk[1], b, pk[3]); std::fflush (stdout);
+        worstA = std::max (worstA, a); worstB = std::max (worstB, b); overA += a > 6.0; overB += b > 6.0;
+    }
+    std::printf ("\nschlechtester Sprung A %+.1f LU (%d Presets ueber +6), B %+.1f LU (%d Presets ueber +6)\n", worstA, overA, worstB, overB);
+}
+
 // ---- Messung-Paket3: Modulation / Filter 2 / Hall / Arp, Funktion aus gegen an, Referenz-Presets, Master -6 dB, Trim wie im Preset ----
 struct FeatSet { const char* label; std::vector<std::pair<const char*, float>> sets; };
 static void featReport()
@@ -944,6 +976,7 @@ int main (int argc, char** argv)
         extReport (progs); return 0;
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "drivemacro") { driveMacroReport (-6.0f); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "os") { osReport(); return 0; }

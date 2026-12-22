@@ -4,6 +4,7 @@
 #include "Presets.h"
 #include "FactoryPresets.h"
 #include "Dice.h"
+#include "Loudness.h"
 #include "PluginEditor.h"
 #include <set>
 #include <cstdlib>
@@ -924,6 +925,33 @@ int main()
             check (padMix > 0.1f && raw ("reverb_mix") == 0.0f && raw ("echo_mode") == 0.0f && raw ("arp_on") > 0.5f, "Smart Dice (Bass) after a pad with reverb: dry again, arpeggiator switch unchanged");
             p.setCurrentProgram (3 + padIndex); p.setDiceLocks (wts::dice::kLockFx); p.diceSmart();
             check (std::abs (raw ("reverb_mix") - padMix) < 1e-4f, "Smart Dice with the FX lock keeps the reverb");
+        }
+    }
+    std::puts ("round 4, step 2: the drive macro cannot push a preset more than 6 LU");
+    {
+        // Neon's case: a route "macro Grit -> distortion drive 0.8" added to a preset, macro from 0 to full
+        for (const char* name : { "PAD Warm Analog", "INIT Saw", "LED Sync Fifth" })
+        {
+            int k = -1; for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (std::string (wts::kFactoryPresets[i].name) == name) k = i;
+            const bool chord = std::string (name).rfind ("PAD ", 0) == 0;
+            double lu[2] {}, pk[2] {};
+            for (int v = 0; v < 2 && k >= 0; ++v)
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (3 + k); p.syncWavetable(); settle (p);
+                setParam (p, "m8_src", 9.0f); setParam (p, "m8_dst", 10.0f); setParam (p, "m8_amt", 0.8f); setParam (p, "macro_grit", (float) v); settle (p); settle (p);
+                const int hold = 48000 * 4;
+                std::vector<float> l ((size_t) hold), r ((size_t) hold); juce::AudioBuffer<float> b (2, 512); float peak = 0.0f;
+                for (int pos = 0; pos < hold; pos += 512)
+                {
+                    b.clear(); juce::MidiBuffer mm;
+                    if (pos == 0) for (int note : chord ? std::vector<int> { 48, 52, 55, 59 } : std::vector<int> { 60 }) { const juce::uint8 on[3] = { 0x90, (juce::uint8) note, 110 }; mm.addEvent (on, 3, 0); }
+                    p.processBlock (b, mm);
+                    for (int i = 0; i < 512 && pos + i < hold; ++i) { l[(size_t) (pos + i)] = b.getSample (0, i); r[(size_t) (pos + i)] = b.getSample (1, i); peak = std::max (peak, std::max (std::abs (b.getSample (0, i)), std::abs (b.getSample (1, i)))); }
+                }
+                lu[v] = wts::loud::momentaryMaxLu (l.data(), r.data(), hold); pk[v] = 20.0 * std::log10 (peak + 1e-12);
+            }
+            char m[200]; std::snprintf (m, sizeof m, "%s + route Grit->Drive 0.8: macro at full changes the loudness by %+.1f LU (<= +6), peak %.1f dBFS (< -0.5)", name, lu[1] - lu[0], pk[1]);
+            check (k >= 0 && lu[1] - lu[0] <= 6.0 && pk[1] < -0.5, m);
         }
     }
     std::puts ("factory presets and sound dice (Paket 4)");

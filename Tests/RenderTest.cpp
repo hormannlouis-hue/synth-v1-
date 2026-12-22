@@ -10,6 +10,7 @@
 #include "WtGen.h"
 #include "Fft.h"
 #include "Space.h"
+#include "Effects.h"
 #include <algorithm>
 #include <array>
 #include <random>
@@ -1856,6 +1857,33 @@ int main()
             std::snprintf (m, sizeof m, "no jump when the second note starts (largest step of the modulation %.3f)", step);
             check (step < 0.02f, m);
             check (driveMod ({ loud, quiet }, 12000, 1) == two && driveMod ({ loud, quiet }, 12000, 17) == two, "global path: bit-identical at block sizes 1/17/512");
+        }
+        // drive modulation from the matrix (macro at full): the added drive must not raise the level by more than about 6 dB; without modulation nothing changes
+        {
+            auto run = [&] (float amp, float drive, float mod, int mode, float comp, bool withBuf)
+            {
+                wts::Distortion d; d.prepare (48000.0); d.setCharacter (0, 0.0f, 0.0f, comp);
+                const int n = 24000; std::vector<float> x ((size_t) n), mb ((size_t) n, mod);
+                for (int k = 0; k < n; ++k) x[(size_t) k] = amp * (float) std::sin (6.283185307179586 * 220.0 * k / 48000.0);
+                for (int done = 0; done < n; done += 512) d.process (x.data() + done, std::min (512, n - done), drive, mode, 0, withBuf ? mb.data() + done : nullptr);
+                return x;
+            };
+            auto level = [] (const std::vector<float>& x) { double e = 0; for (size_t k = 12000; k < x.size(); ++k) e += (double) x[k] * x[k]; return 10.0 * std::log10 (e / (double) (x.size() - 12000) + 1e-30); };
+            double worstRise = -100.0, lowestRise = 100.0; bool same = true;
+            for (int mode : { 0, 1, 2 })
+                for (float amp : { 0.01f, 0.05f, 0.25f, 0.8f })
+                    for (float drive : { 0.0f, 0.3f })
+                        for (float comp : { 0.0f, 0.75f })
+                        {
+                            const double rise = level (run (amp, drive, 0.8f, mode, comp, true)) - level (run (amp, drive, 0.0f, mode, comp, false));
+                            worstRise = std::max (worstRise, rise); if (mode != 2) lowestRise = std::min (lowestRise, rise);
+                            same &= run (amp, drive, 0.0f, mode, comp, true) == run (amp, drive, 0.0f, mode, comp, false);
+                        }
+            std::snprintf (m, sizeof m, "matrix drive +0.8: level rises at most %.1f dB (<= 6.5) over all modes, levels, base drive, auto-gain", worstRise);
+            check (worstRise <= 6.5, m);
+            std::printf ("    [info] smallest rise (soft/hard) %.1f dB: hot signals that already saturate gain little or lose\n", lowestRise);
+            check (same, "matrix drive at 0: bit-identical to no modulation buffer");
+            check (run (0.05f, 0.5f, -0.3f, 0, 0.0f, true) != run (0.05f, 0.5f, 0.0f, 0, 0.0f, true) && level (run (0.05f, 0.5f, -0.3f, 0, 0.0f, true)) < level (run (0.05f, 0.5f, 0.0f, 0, 0.0f, true)) - 2.0, "negative drive modulation is not guarded (it still lowers the level)");
         }
     }
 
