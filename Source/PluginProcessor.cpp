@@ -661,7 +661,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 5, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 7, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }

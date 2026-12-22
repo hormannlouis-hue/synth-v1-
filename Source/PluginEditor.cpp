@@ -726,7 +726,7 @@ static const DetailTile kTilesOsc[] = {
     { "var_amt", "Varianz", 0 },
     { "fund_remove", "Fundament entfernen", 2 },
     { "sub_phase", "Sub-Phase", 0 },
-    { "xover_hz", "Mono unter (Hz)", 0 },
+    { "xover_hz", "Weiche Verz./Raum", 0 },
     { "xover_dry", "Bassband trocken", 2 },
     { "limiter", "Begrenzer", 2 },
 };
@@ -746,6 +746,30 @@ static const DetailTile kTilesFx[] = {
     { "chorus_mode", "Chorus", 1 },
     { "chorus_mix", "Chorus-Mix", 0 },
     { "disp_amt", "Disperser", 0 },
+    { "echo_mode", "Echo-Art", 1 },
+    { "reverb_mix", "Hall-Anteil", 0 },
+    { "reverb_time", "Hall-Zeit (s)", 0 },
+    { "reverb_damp", "Hall-D\xc3\xa4" "mpfung", 0 },
+    { "reverb_pre", "Hall-Vorlauf (ms)", 0 },
+    { "reverb_low", "Hall-Tiefschnitt", 0 },
+    { "echo_offset", "Echo-Versatz L/R", 0 },
+};
+static const DetailTile kTilesArp[] = {
+    { "arp_on", "Arpeggiator an", 2 },
+    { "arp_latch", "Halten (Latch)", 2 },
+    { "arp_mode", "Richtung", 1 },
+    { "arp_rate", "Schrittweite", 1 },
+    { "arp_oct", "Oktaven", 1 },
+    { "arp_gate", "Notenl\xc3\xa4" "nge", 0 },
+    { "arp_swing", "Swing (%)", 0 },
+};
+static const DetailTile kTilesExpr[] = {
+    { "vel_amp", "Anschlag > Lautst.", 0 },
+    { "attack_curve", "Attack-Form", 1 },
+    { "bend_range", "Pitch-Bend-Bereich", 1 },
+    { "lfo2_voice", "LFO 2 je Stimme", 2 },
+    { "side_mono_hz", "Bass mono unter (Hz)", 0 },
+    { "out_trim", "Ausgangs-Trim (dB)", 0 },
 };
 static const DetailTile kTilesMod[] = {
     { "mod_vel_cut", "Velocity > Cutoff", 0 },
@@ -767,20 +791,22 @@ struct DetailPage final : Component
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        for (int t = 0; t < 3; ++t)
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr) };
+        for (int t = 0; t < kTabs; ++t)
         {
-            const DetailTile* tl = t == 0 ? kTilesOsc : t == 1 ? kTilesFx : kTilesMod;
-            const int n = t == 0 ? (int) std::size (kTilesOsc) : t == 1 ? (int) std::size (kTilesFx) : (int) std::size (kTilesMod);
+            const DetailTile* tl = tables[t];
+            const int n = counts[t];
             for (int i = 0; i < n; ++i)
             {
                 Rectangle<int> r;
                 int w = 150;
-                if (t < 2) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
+                if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
                 Item it { tl[i], t, r, w, nullptr };
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
-                else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t < 2 ? w + 30 : 130, 30 }); it.w_ = c; }
+                else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t != kModTab ? w + 30 : 130, 30 }); it.w_ = c; }
                 else { auto* c = new BudToggle (prm (tl[i].id), assets); put (c, { r.getX(), y - 4, 34, 34 }); it.w_ = c; }
                 owned.add (it.w_); items.push_back (it);
             }
@@ -794,11 +820,11 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        const char* names[3] = { "Oszillator", "Filter / FX", "Modulation" };
-        for (int t = 0; t < 3; ++t)
+        static const char* const tabNames[kTabs] = { "Oszillator", "Filter / FX", "Modulation", "Arp", "Ausdruck" };
+        for (int t = 0; t < kTabs; ++t)
         {
-            tabs[t] = std::make_unique<PencilButton> (as, [this, t, names] { return String (t == tab ? "* " : "") + u8 (names[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (330 + t * 160, 10, 150, 38);
+            tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (272 + t * 133, 10, 126, 38);
         }
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
@@ -808,14 +834,14 @@ struct DetailPage final : Component
     {
         tab = t;
         for (auto& it : items) it.w_->setVisible (it.page == t);
-        for (auto* w : slotW) w->setVisible (t == 2);
+        for (auto* w : slotW) w->setVisible (t == kModTab);
         repaint();
     }
     void paint (Graphics& g) override
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
-        text (u8 ("Klang-Details"), { 36, 4, 290, 50 }, 40.0f, kPaper);
+        text (u8 ("Klang-Details"), { 36, 4, 232, 50 }, 40.0f, kPaper);
         for (auto& it : items)
         {
             if (it.page != tab) continue;
@@ -824,14 +850,14 @@ struct DetailPage final : Component
             if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
                 && (int) proc.apvts.getRawParameterValue ("drive_mode")->load() == 1)
                 label = u8 ("Hard: kein ADAA (2\xc3\x97 OS)");       // Hard has no closed-form antiderivative: ADAA is not applied, shown instead of silently ignored (Neon review part B)
-            text (label, { it.r.getX(), it.r.getY(), it.page < 2 ? it.w + 30 : 140, 20 }, 16.0f, c);
+            text (label, { it.r.getX(), it.r.getY(), it.page != kModTab ? it.w + 30 : 140, 20 }, 16.0f, c);
             if (it.t.kind == 0)
             {
                 auto* pw = static_cast<ParamWidget*> (it.w_);
                 text (pw->param.getCurrentValueAsText().substring (0, 7), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c, Justification::centredLeft);
             }
         }
-        if (tab == 2)
+        if (tab == kModTab)
         {
             text ("Quelle", { 36, 86, 130, 22 }, 16.0f, kPaper); text ("Ziel", { 172, 86, 150, 22 }, 16.0f, kPaper);
             text ("Via (skaliert)", { 328, 86, 130, 22 }, 16.0f, kPaper); text ("Tiefe", { 464, 86, 110, 22 }, 16.0f, kPaper);
@@ -845,13 +871,23 @@ struct DetailPage final : Component
             g.drawFittedText (u8 ("Tiefe -1 ... +1 (Mitte = aus). Via = zweite Quelle skaliert die Strecke. Globale Ziele (Verzerrung, Echo, LFO-1-Rate) h\xc3\xb6" "ren den zuletzt gespielten Ton."),
                               { 36, 436, 590, 56 }, Justification::topLeft, 3);
         }
-        else if (tab == 0)
-            text (u8 ("Alle Regler hier stehen auf Aus/Neutral, bis du sie aufdrehst (Klang dann bitgleich wie ohne). Alles ungeh\xc3\xb6" "rt."), { 36, 540, 840, 20 }, 15.0f, kInk);
+        else
+        {
+            static const char* const notes[kTabs] = {
+                "Alle Regler hier stehen auf Aus/Neutral, bis du sie aufdrehst (Klang dann bitgleich wie ohne). Alles ungeh\xc3\xb6" "rt.",
+                "Hall-Anteil 0 = Hall aus. Echo-Menge, Zeit und R\xc3\xbc" "ckkopplung stehen auf der Synth-Seite.",
+                "",
+                "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
+                "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein." };
+            g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
+            g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
+        }
     }
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    std::unique_ptr<PencilButton> tabs[3], back; int tab = 0;
+    static constexpr int kTabs = 5, kModTab = 2;
+    std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
 };
 
 // ---------------------------------------------------------------- content (logical 960x600)
@@ -1059,6 +1095,19 @@ WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
 }
 
 WTSynthEditor::~WTSynthEditor() { stopTimer(); }
+
+juce::StringArray WTSynthEditor::controlledParameterIds() const
+{
+    juce::StringArray ids;
+    std::function<void (const juce::Component&)> walk = [&] (const juce::Component& c)
+    {
+        if (auto* w = dynamic_cast<const ParamWidget*> (&c))
+            if (auto* prm = dynamic_cast<const juce::AudioProcessorParameterWithID*> (&w->param)) ids.addIfNotAlreadyThere (prm->paramID);
+        for (auto* ch : c.getChildren()) walk (*ch);
+    };
+    walk (*content);
+    return ids;
+}
 
 void WTSynthEditor::resized()
 {

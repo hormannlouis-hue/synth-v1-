@@ -274,9 +274,9 @@ int main()
     std::puts ("sound and detail pages (editor pages 2..5)");
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[4] = { "sound", "detail_osc", "detail_fx", "detail_mod" };
+        const char* names[6] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr" };
         bool allOk = true;
-        for (int pg = 2; pg <= 5; ++pg)
+        for (int pg = 2; pg <= 7; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (10);
@@ -293,11 +293,28 @@ int main()
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the three detail pages render");
-        WTSynthProcessor a; a.uiPage.store (4);
+        check (allOk, "sound page and the five detail pages render");
+        {
+            WTSynthProcessor p;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+            auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+            const juce::StringArray ids = we != nullptr ? we->controlledParameterIds() : juce::StringArray();
+            juce::String missing;
+            for (const char* id : { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset",
+                                    "arp_on", "arp_mode", "arp_rate", "arp_gate", "arp_swing", "arp_oct", "arp_latch",
+                                    "vel_amp", "attack_curve", "bend_range", "lfo2_voice", "side_mono_hz", "out_trim" })
+                if (! ids.contains (id)) missing << " " << id;
+            check (missing.isEmpty(), ("editor has a control for reverb, echo mode/offset, arp, expression parameters" + missing).toRawUTF8());
+            juce::String none;
+            for (auto* base : p.getParameters())
+                if (auto* prm = dynamic_cast<juce::AudioProcessorParameterWithID*> (base))
+                    if (! ids.contains (prm->paramID)) none << " " << prm->paramID;
+            std::printf ("  [info] parameters without an editor control:%s\n", none.isEmpty() ? " none" : none.toRawUTF8());
+        }
+        WTSynthProcessor a; a.uiPage.store (7);
         juce::MemoryBlock mb; a.getStateInformation (mb);
         WTSynthProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
-        check (b.uiPage.load() == 4, "detail page index survives the state round trip");
+        check (b.uiPage.load() == 7, "detail page index survives the state round trip");
     }
     std::puts ("midi export");
     {

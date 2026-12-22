@@ -14,6 +14,7 @@ public:
 
     static constexpr int kLogicalW = 960, kLogicalH = 600;
     void updateNow() { timerCallback(); }      // same as one timer tick (used by the offscreen tests)
+    juce::StringArray controlledParameterIds() const;   // ids of all parameters that have a control on some page (used by the tests)
 
 private:
     void timerCallback() override;

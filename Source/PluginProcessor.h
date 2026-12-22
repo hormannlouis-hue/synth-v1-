@@ -46,7 +46,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-5 detail tabs (saved in the Extra tree)
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-7 detail tabs (saved in the Extra tree)
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
