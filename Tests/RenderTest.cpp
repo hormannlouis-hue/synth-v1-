@@ -2183,6 +2183,96 @@ int main()
         }
     }
 
+
+    std::puts ("round 4, M01: free-running drift and extra voice variance");
+    {
+        char m[256];
+        // frequency of a sine in windows of 0.25 s (interpolated zero crossings), as cents around 440 Hz
+        auto centsTrack = [&] (const std::vector<float>& o, int from)
+        {
+            std::vector<double> c; double first = -1.0, last = 0.0; int n = 0; int w = from + 11025;
+            for (int i = from + 1; i < (int) o.size(); ++i)
+            {
+                if (o[(size_t) (i - 1)] <= 0.0f && o[(size_t) i] > 0.0f)
+                {
+                    const double t = i - 1 + (double) -o[(size_t) (i - 1)] / ((double) o[(size_t) i] - o[(size_t) (i - 1)]);
+                    if (first < 0.0) first = t; else { ++n; last = t; }
+                }
+                if (i >= w) { if (n > 10) c.push_back (1200.0 * std::log2 (n * sr / (last - first) / 440.0)); first = -1.0; n = 0; w += 11025; }
+            }
+            return c;
+        };
+        auto stats = [] (const std::vector<double>& c, double& rmsC, double& pk) { double e = 0; pk = 0; for (double x : c) { e += x * x; pk = std::max (pk, std::abs (x)); } rmsC = std::sqrt (e / (double) c.size()); };
+        wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.resonance = 0.0f; q.filterEnvOct = 0.0f; q.amp.sustain = 1.0f; q.driftCents = 6.0f;
+        const std::vector<Ev> one { { 0, { 0x90, 69, 100 } } };
+        const int longT = (int) (sr * 120.0);
+        double rOld, pOld, rNew, pNew;
+        stats (centsTrack (render (one, longT, sr, q, [] { return 512; }), 4410), rOld, pOld);
+        wts::Params f = q; f.driftMode = 1;
+        const auto track = centsTrack (render (one, longT, sr, f, [] { return 512; }), 4410);
+        stats (track, rNew, pNew);
+        std::snprintf (m, sizeof m, "drift 6 ct, 120 s: per note rms %.2f ct / peak %.2f ct; free running rms %.2f ct / peak %.2f ct", rOld, pOld, rNew, pNew);
+        check (rNew > 2.0 && rNew < 4.2 && pNew <= 6.1 && pNew > 4.0, m);
+        double cov = 0.0, var = 0.0, mean = 0.0; for (double x : track) mean += x / (double) track.size();
+        for (size_t i = 0; i < track.size(); ++i) { var += (track[i] - mean) * (track[i] - mean); if (i > 0) cov += (track[i] - mean) * (track[i - 1] - mean); }
+        std::snprintf (m, sizeof m, "free drift is slow: correlation of successive 0.25-s windows %.2f, mean %.2f ct", cov / var, mean);
+        check (cov / var > 0.65 && std::abs (mean) < 1.0, m);
+        {   // the walk depends on time and voice only, not on the notes played before
+            wts::Params a = f; a.amp.release = 0.01f;
+            const int T = 441000, at = 220500;
+            const auto x = render ({ { 0, { 0x90, 69, 100 } }, { 22050, { 0x80, 69, 0 } }, { at, { 0x90, 69, 100 } } }, T, sr, a, [] { return 512; });
+            const auto y = render ({ { at, { 0x90, 69, 100 } } }, T, sr, a, [] { return 512; });
+            double d = 0.0; for (int i = at + 8820; i < T; ++i) d = std::max (d, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
+            const auto cx = centsTrack (x, at + 8820);
+            double pp = 0.0; for (double v : cx) pp = std::max (pp, std::abs (v - cx.front()));
+            std::snprintf (m, sizeof m, "free drift runs on across notes: with or without an earlier note the same (diff %.1e), and it moves (%.2f ct over 5 s)", d, pp);
+            check (d < 1.0e-3 && pp > 0.3, m);
+        }
+        {   // voice variance: 24 notes one after the other
+            const int gap = 44100, T = gap * 24;
+            wts::Params a = q; a.driftCents = 0.0f; a.voiceVar = 1.0f; a.amp.decay = 1.0f; a.amp.sustain = 0.0f; a.amp.release = 0.005f;
+            wts::Params b = a; b.voiceVar = 0.0f;
+            std::vector<Ev> ev; for (int k = 0; k < 24; ++k) { ev.push_back ({ k * gap, { 0x90, 69, 100 } }); ev.push_back ({ k * gap + 40000, { 0x80, 69, 0 } }); }
+            const auto x = render (ev, T, sr, a, [] { return 512; }), y = render (ev, T, sr, b, [] { return 512; });
+            auto rmsAt = [] (const std::vector<float>& o, int from, int n) { double e = 0; for (int i = from; i < from + n; ++i) e += (double) o[(size_t) i] * o[(size_t) i]; return std::sqrt (e / n); };
+            double cLo = 1e9, cHi = -1e9, dLo = 1e9, dHi = -1e9;
+            for (int k = 0; k < 24; ++k)
+            {
+                const std::vector<float> seg (x.begin() + k * gap, x.begin() + k * gap + 15436);
+                const auto c = centsTrack (seg, 2205); const double cc = c.empty() ? 0.0 : c.front();
+                const double fall = 20.0 * std::log10 (rmsAt (x, k * gap + 22050, 2205) / rmsAt (x, k * gap + 4410, 2205));   // -> -24 dB at decay 1 s
+                cLo = std::min (cLo, cc); cHi = std::max (cHi, cc); dLo = std::min (dLo, fall); dHi = std::max (dHi, fall);
+            }
+            const double plainFall = 20.0 * std::log10 (rmsAt (y, 22050, 2205) / rmsAt (y, 4410, 2205));
+            std::snprintf (m, sizeof m, "voice variance, 24 notes: pitch %.2f .. %.2f ct, level fall in 0.4 s %.1f .. %.1f dB (without: %.1f dB)", cLo, cHi, dLo, dHi, plainFall);
+            check (cLo >= -3.05 && cHi <= 3.05 && cHi - cLo > 3.0 && dLo >= plainFall * 1.11 && dHi <= plainFall * 0.90 && dHi - dLo > 2.0, m);
+        }
+        {   // pan: mono voice placed left or right by at most 0.12
+            double lo = 1e9, hi = -1e9;
+            wts::Params a = q; a.driftCents = 0.0f; a.voiceVar = 1.0f; a.amp.release = 0.001f;
+            for (int k = 0; k < 16; ++k)
+            {
+                wts::SynthEngine e; e.prepare (sr); e.setParams (a); e.reset();
+                juce::AudioBuffer<float> b (2, 22050); b.clear(); juce::MidiBuffer md;
+                for (int n = 0; n <= k; ++n) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (60 + n), 100 }; md.addEvent (on, 3, 0); const juce::uint8 off[3] = { 0x80, (juce::uint8) (60 + n), 0 }; if (n < k) md.addEvent (off, 3, 0); }
+                e.render (b, md, 0, 22050);
+                const double db = 20.0 * std::log10 (b.getRMSLevel (0, 4410, 17640) / b.getRMSLevel (1, 4410, 17640));
+                lo = std::min (lo, db); hi = std::max (hi, db);
+            }
+            std::snprintf (m, sizeof m, "voice variance pans single notes: left/right %.2f .. %.2f dB", lo, hi);
+            check (hi - lo > 0.5 && lo > -3.0 && hi < 3.0, m);
+        }
+        {
+            wts::Params a = q; a.wtPos = 0.5f; a.driftMode = 1; a.voiceVar = 1.0f; a.unison = 5; a.detuneCents = 12.0f; a.stereoSpread = 0.8f; a.f2Type = 1; a.f2Hz = 3000.0f; a.amp.decay = 0.3f; a.amp.sustain = 0.4f;
+            std::vector<Ev> evs { { 0, { 0x90, 60, 100 } }, { 9000, { 0x90, 64, 90 } } };
+            for (int k = 0; k < 20; ++k) evs.push_back ({ 15000 + 10 * k, { 0x90, (juce::uint8) (40 + k), 80 } });
+            const int T = 44100;
+            const auto x = render (evs, T, sr, a, [] { return 512; });
+            check (allFinite (x) && render (evs, T, sr, a, [] { return 1; }) == x && render (evs, T, sr, a, [] { return 17; }) == x && render (evs, T, sr, a, [] { return 64; }) == x && render (evs, T, sr, a, [] { return 512; }) == x,
+                   "free drift and voice variance with unison, filter 2 and stealing: deterministic, bit-identical at blocks 1/17/64/512");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

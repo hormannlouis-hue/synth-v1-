@@ -29,7 +29,7 @@ SAW Warp -0.88
 SAW Sync Bite -0.97
 SAW Ring Edge 0.14
 SAW Formant Talk -4.14
-SAW Neuro Bite 4.66
+SAW Neuro Bite 1.63
 SAW Mono Stab 8.23
 SAW Chorus Wide 0.06
 SAW Detune Beast -1.66
@@ -41,7 +41,7 @@ RES Phase -0.53
 RES Dark Drift -0.35
 RES Moving -0.59
 RES Wide Chorus 1.36
-RES Growl 4.93
+RES Growl 0.75
 RES Sub Heavy -0.5
 RES Fold -6.2
 RES Hollow 3.5
@@ -51,7 +51,7 @@ ACD Classic 0.4
 ACD Squelch -5.73
 ACD Square -4.88
 ACD Slide -1.63
-ACD Ladder 8.12
+ACD Ladder 1.39
 ACD Sallen 1.86
 ACD Dirty -3.09
 ACD Deep -2.24
@@ -75,7 +75,7 @@ SEQ Melodic 6.68
 SEQ Free 4.46
 SEQ Rolling Offbeat 7.86
 SEQ Deep Offbeat 7.23
-SEQ Growl Drone 9.96
+SEQ Growl Drone 7.54
 SEQ Auto Build 3.33
 SEQ Dub Long 1.39
 PLK Short Saw 2.85
@@ -85,7 +85,7 @@ PLK Mallet -0.06
 PLK Perc Click -0.72
 PLK Rubber 2.37
 PLK Pizz 2.97
-PAD Warm Analog 12.19
+PAD Warm Analog 8.98
 LED Stack Saw -0.01
 808 Tight Punch -7.96
 ARP Crisp Pluck 10.73
@@ -93,10 +93,10 @@ PAD Vowel Choir 7.8
 SAW Tight Core -1.58
 SPC Ether Halo 8.34
 KEY Warm Tine -2.25
-ACD Ladder Pulse 9.44
-LED Mono Glide 2.78
+ACD Ladder Pulse 2.93
+LED Mono Glide -0.72
 BEL Shimmer Chime 6.31
-RES Dark Drift Fold 2.08
+RES Dark Drift Fold -1.58
 808 Classic Allround -8.29
 808 Long Tail -8.64
 SAW Wide Core -1.7
@@ -105,10 +105,10 @@ LED Hollow Square -5.95
 LED Sync Fifth 3.6
 LED PM Brass -1.8
 PAD Crystal Glass 3.99
-PAD Bowed Strings 12.43
+PAD Bowed Strings 10.19
 PAD Tape Soft -4.29
 SPC Slow Evolution 12.09
-SPC Deep Drone 5.94
+SPC Deep Drone 2.35
 SPC Glass Horizon 6.52
 ARP Glass Bell 6.51
 ARP Pulse Saw 10.96

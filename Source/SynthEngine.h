@@ -96,6 +96,9 @@ struct Params
     float noiseColor = 0.0f;   // 0 white .. 1 pink (same level)
     float noiseHp = 20.0f;     // one-pole high-pass of the noise in Hz; <= 20 = off
     bool  clickPre = false;    // click before filter 1 (then filtered and shaped by the amp envelope)
+    // Round 4 (M01), neutral = bit-identical
+    int   driftMode = 0;       // 0: two slow sines per oscillator, restarted with every note (as before); 1: slow random walk per voice and oscillator that runs on across notes
+    float voiceVar = 0.0f;     // 0..1: extra per-note variance: filter 2 cutoff +-0.12 oct, decay times +-8 %, pitch +-3 ct, pan +-0.12, wavetable position +-0.03
     // Round 4 (M02), neutral = bit-identical
     float f2Comp = 0.0f;       // ladder passband compensation 0..1
     float preSat = 0.0f;       // 0..1 per-voice saturation in front of filter 1: fastTanh (x * (1 + 3 amt)) / sqrt (1 + 3 amt), faded in over the first 0.1
@@ -190,6 +193,7 @@ public:
         modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
         fxDrive = fxEchoMix = fxEchoFb = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
+        resetDrift();
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
@@ -256,7 +260,9 @@ private:
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false;
+        float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f;   /* M01 voice variance */
+        float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -279,6 +285,44 @@ private:
         for (auto& c : v.npk) for (auto& x : c) x = 0.0f;
         v.nhp[0] = v.nhp[1] = 0.0f;
         v.satX[0] = v.satX[1] = 0.0; v.satF[0] = v.satF[1] = Filter2::fastTanhInt (0.0);
+        const float vv = std::min (1.0f, std::max (0.0f, target.voiceVar));
+        auto bip = [&v, vv] (uint32_t k) { return vv * (2.0f * hashF (v.seed, k, 11u) - 1.0f); };
+        v.varF2 = 0.12f * bip (1u); v.varPitch = 0.03f * bip (2u); v.varPan = 0.12f * bip (3u); v.varWt = 0.03f * bip (4u);
+        v.decAmpExp = 1.0f / (1.0f + 0.08f * bip (5u)); v.decFltExp = 1.0f / (1.0f + 0.08f * bip (6u));      // decay coefficient ^ (1 / time factor)
+        if (vv > 0.0f) setVarDecay (v, AdsrCoefs::make (target.amp, sr), AdsrCoefs::make (target.flt, sr));
+    }
+
+    static void setVarDecay (Voice& v, const AdsrCoefs& a, const AdsrCoefs& f) noexcept
+    {
+        v.ampDec = std::pow (a.decay, v.decAmpExp); v.fltDec = std::pow (f.decay, v.decFltExp);
+    }
+
+    // M01 free drift: white noise through two one-pole low-passes (0.15 and 1.5 Hz) on the control grid, scaled to unit variance and soft-limited;
+    // the result has about the same rms (0.51) and peak (1) per cent of drift_cents as the two sines of the old mode.
+    void advanceDrift() noexcept
+    {
+        for (int vi = 0; vi < kNumVoices; ++vi)
+            for (int u = 0; u < kMaxUnison; ++u)
+            {
+                driftX[vi][u] += driftA * (randBipolar (driftRng[vi][u]) - driftX[vi][u]);
+                driftY[vi][u] += driftB * (driftX[vi][u] - driftY[vi][u]);
+                driftW[vi][u] = std::tanh (0.6776f * driftY[vi][u] * driftNorm);
+            }
+    }
+
+    void resetDrift() noexcept
+    {
+        const double fT = sr / (double) kControlPeriod, a = 1.0 - std::exp (-6.283185307179586 * 0.15 / fT), b = 1.0 - std::exp (-6.283185307179586 * 1.5 / fT), p = 1.0 - a, q = 1.0 - b;
+        const double var = (1.0 / 3.0) * a * a * b * b * (1.0 + p * q) / ((1.0 - p * p) * (1.0 - q * q) * (1.0 - p * q));   // of the second low-pass output
+        driftA = (float) a; driftB = (float) b; driftNorm = (float) (1.0 / std::sqrt (var));
+        for (int vi = 0; vi < kNumVoices; ++vi)
+            for (int u = 0; u < kMaxUnison; ++u)
+            {
+                driftRng[vi][u] = 0x6D2B79F5u ^ (uint32_t) ((vi * kMaxUnison + u + 1) * 0x9E3779B1u);
+                float z = 0.0f; for (int k = 0; k < 12; ++k) z += randBipolar (driftRng[vi][u]);                // about N(0, 4)
+                driftX[vi][u] = driftY[vi][u] = 0.5f * z / driftNorm;                                            // start somewhere in the stationary range
+                driftW[vi][u] = std::tanh (0.6776f * driftY[vi][u] * driftNorm);
+            }
     }
 
     // Band-limiting residual for a step at phase 0 (t in [0,1), dt = phase increment): two-sample parabola.
@@ -456,7 +500,7 @@ private:
         if (target.f2Type != v.f2Type) { v.f2.reset(); v.f2R.reset(); v.f2Type = target.f2Type; }
         if (v.f2Type != 0)
         {
-            const double o2 = (double) std::log2 (std::max (target.f2Hz, 10.0f)) + (double) v.mod.f2cut + (double) target.f2EnvOct * (double) v.fltEnv.value()
+            const double o2 = (double) std::log2 (std::max (target.f2Hz, 10.0f)) + (double) v.mod.f2cut + (double) v.varF2 + (double) target.f2EnvOct * (double) v.fltEnv.value()
                               + (double) target.f2Key * ((double) (v.pitchGl - 48.0f) / 12.0) + (double) (v.accMem * target.f2AccMem * 3.0f);
             const float f2d = std::min (1.0f, std::max (0.0f, target.f2Drive + v.mod.pre));
             const float f2r = std::min (1.0f, std::max (0.0f, target.f2Res + v.mod.f2res));
@@ -473,8 +517,9 @@ private:
         v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
-        v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;
+        v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;   // (+ voice variance below)
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
         v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
@@ -490,7 +535,7 @@ private:
         if (target.lfo2Voice) { v.lfo2Ph = 0.0f; v.lfo2Rng = 0x2545F491u ^ ((uint32_t) note * 2654435761u); v.lfo2A = randBipolar (v.lfo2Rng); v.lfo2B = randBipolar (v.lfo2Rng); v.lfo2Out = v.lfo2A; }
         v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note);
         evalVoiceMod (v); v.modPrev = v.mod;
-        if (lfo1Shaped()) v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v);
+        if (lfo1Shaped()) v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v) + v.varPitch;
         setFilter (v);
     }
 
@@ -507,7 +552,7 @@ private:
         {
             v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs);
             if (lfo1PerVoice()) v.lfoSm = lfoShapeValue (target.lfoShape, v.lfoPh);
-            evalVoiceMod (v); v.modPrev = v.mod; v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v); setFilter (v);
+            evalVoiceMod (v); v.modPrev = v.mod; v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v) + v.varPitch; setFilter (v);
         }
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
     }
@@ -519,7 +564,7 @@ private:
             if (held[i].note == note) { for (int j = i; j < nHeld - 1; ++j) held[j] = held[j + 1]; --nHeld; return; }
     }
 
-    void glideFrom (Voice& v, float from) noexcept { v.pitchGl = from; v.pitchCur = v.pitchPrev = from + v.penv; v.glideNote = -1; }
+    void glideFrom (Voice& v, float from) noexcept { v.pitchGl = from; v.pitchCur = v.pitchPrev = from + v.penv + v.varPitch; v.glideNote = -1; }
     void takeNote (Voice& v, int note, float vel, bool retrigger, bool glide) noexcept      // glide: false only for "fingered" without a second held key
     {
         v.pending = false; v.pendingSustained = false;
@@ -804,6 +849,7 @@ private:
         }
         if (target.uniShape > 1.0e-4f && unisonCur > 1) { float s2 = 0; for (int u = 0; u < unisonCur; ++u) s2 += uW[u] * uW[u]; const float k = std::sqrt ((float) unisonCur / s2); for (int u = 0; u < unisonCur; ++u) uW[u] *= k; }
         if (unisonCur == 1) uW[0] = 1.0f;
+        if (target.driftMode == 1) advanceDrift();
         const float glideTick = target.glideSec > 0.0005f ? (float) (1.0 - std::exp (-(double) kControlPeriod / ((double) target.glideSec * sr))) : 1.0f;
         for (auto& v : voices)
         {
@@ -818,11 +864,12 @@ private:
                 v.pitchGl = std::abs (d) <= step * 1.0001f ? (float) v.note : v.pitchGl + (d > 0.0f ? step : -step);
             }
             if (v.active) advanceVoiceMod (v);
-            v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v);
+            v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v) + v.varPitch;
             v.penv *= penvDecay;
         }
         ampCoef = AdsrCoefs::make (target.amp, sr);
         fltCoef = AdsrCoefs::make (target.flt, sr);
+        for (auto& v : voices) if (v.active && (v.decAmpExp != 1.0f || v.decFltExp != 1.0f)) setVarDecay (v, ampCoef, fltCoef);
         for (auto& v : voices) if (v.active) { v.accentCur += (v.accent - v.accentCur) * smoothCoef; setFilter (v); }
         countdown = kControlPeriod;
     }
@@ -889,6 +936,7 @@ private:
         const double ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
         double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
         float syncV = 1.0f, ampA = 1.0f, ampStep = 0.0f, panLA = 1.0f, panRA = 1.0f, panLStep = 0.0f, panRStep = 0.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
+        AdsrCoefs aCoef, fCoef;
         bool panOn = false, warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
@@ -903,9 +951,11 @@ private:
             syncV = std::min (4.0f, std::max (1.0f, syncCur + v.mod.sync));
             // matrix targets "amp" and "pan": linear ramp over the tick (previous -> current value), so they do not step on the 16-sample grid
             ampA = ampGainOf (v.modPrev.amp); ampStep = (ampGainOf (v.mod.amp) - ampA) / (float) kControlPeriod;
-            panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f;
-            if (panOn) { float l1, r1; panGainsOf (v.modPrev.pan, panLA, panRA); panGainsOf (v.mod.pan, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
-            wtMA = v.modPrev.wt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
+            panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f || v.varPan != 0.0f;
+            if (panOn) { float l1, r1; panGainsOf (v.modPrev.pan + v.varPan, panLA, panRA); panGainsOf (v.mod.pan + v.varPan, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
+            aCoef = ampCoef; fCoef = fltCoef;
+            if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { aCoef.decay = v.ampDec; fCoef.decay = v.fltDec; }
+            wtMA = v.modPrev.wt + v.varWt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
             clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
             subOn = subL > 1.0e-5f; subLvl = subL * kVoiceGain * 0.9f;
@@ -922,7 +972,9 @@ private:
             for (int u = 0; u < U; ++u)
             {
                 double dm = 1.0;
-                if (target.driftCents > 1.0e-4f)
+                if (target.driftCents > 1.0e-4f && target.driftMode == 1)
+                    dm = std::exp2 ((double) target.driftCents * (double) driftW[&v - &voices[0]][u] / 1200.0);
+                else if (target.driftCents > 1.0e-4f)
                 {
                     const double t = v.driftT, c = target.driftCents;
                     const double a = 0.6 * std::sin (6.283185307179586 * ((0.23 + 0.17 * hashF (v.seed, (uint32_t) u, 1u)) * t + hashF (v.seed, (uint32_t) u, 2u)));
@@ -950,8 +1002,8 @@ private:
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
             const float wtM = wtMA + wtMStep * (float) (tickPos + i);
-            const float amp = v.ampEnv.next (ampCoef, fastCoef);
-            v.fltEnv.next (fltCoef, fastCoef);
+            const float amp = v.ampEnv.next (aCoef, fastCoef);
+            v.fltEnv.next (fCoef, fastCoef);
             if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
             {
                 beginPending (v);
@@ -1134,6 +1186,8 @@ private:
     FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f;
+    float driftX[kNumVoices][kMaxUnison] {}, driftY[kNumVoices][kMaxUnison] {}, driftW[kNumVoices][kMaxUnison] {}, driftA = 0.0f, driftB = 0.0f, driftNorm = 1.0f;
+    uint32_t driftRng[kNumVoices][kMaxUnison] {};
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
     struct Held { int note; float vel; };

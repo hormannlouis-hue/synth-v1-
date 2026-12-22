@@ -316,6 +316,11 @@ for n in PINGPONG:
 for n, (mode, rate, gate, swing, octv) in ARP.items():
     by_name[n].update(arp_on=1, arp_mode=mode, arp_rate=rate, arp_gate=gate, arp_swing=swing, arp_oct=octv)
 
+# round 4, M02: every preset with the ladder as second filter keeps its bass under resonance (engine default stays 0)
+for d in by_name.values():
+    if d.get("f2_type") == 1:
+        d["ladder_comp"] = 0.75
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):

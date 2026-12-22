@@ -734,6 +734,8 @@ static const DetailTile kTilesOsc[] = {
     { "noise_color", "Rauschfarbe", 0 },
     { "noise_hp", "Rausch-Hochpass", 0 },
     { "click_pre_flt", "Klick vor Filter", 2 },
+    { "drift_mode", "Drift-Art", 1 },
+    { "voice_var", "Varianz: Klang/Raum", 0 },
 };
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
