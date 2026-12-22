@@ -15,7 +15,8 @@ class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
     void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
-    void syncWavetable() { selectWavetable ((int) (pWtTable->load() + 0.5f)); }       // message thread: allocates, hands the pattern over lock-free
+    void selectWavetable2 (int index, bool inUse);   // the same for oscillator 2; index as in osc2_table (0 pulse, 1 classic, 2.. tables)
+    void syncWavetable();       // both oscillators; message thread: allocates, hands the pattern over lock-free
     WTSynthProcessor();
     ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
 
@@ -159,12 +160,13 @@ private:
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
     std::atomic<float>* pNoisePost = nullptr;
     // parameters of the core rebuild: one table for caching, for the reset by the legacy programs and for Smart Dice (order = enum)
-    enum CoreParam { cSvfResComp, kNumCoreParams };
-    static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp" };
+    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, kNumCoreParams };
+    static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route" };
     std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
+    int wt2Built = 0;               // the same for oscillator 2
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf;

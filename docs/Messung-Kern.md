@@ -84,3 +84,42 @@ Filter 1, svf_res_comp: Pegel (rms) einer Saege C2, Cutoff 400 Hz, in dB gegen R
 | 0.0 | +1.6 | +4.0 | +8.7 |
 | 0.5 | -1.0 | -1.0 | +1.2 |
 | 1.0 | -3.5 | -6.0 | -6.3 |
+
+## 2. Zweiter Oszillator (Neon M6, Option B)
+
+Ein Oszillator je Stimme, ohne eigenes Unisono, vor Filter 1. Er liest aus einem `WavetableSet` (eigenes Paar, nur gebaut, wenn er gebraucht wird; Puls und „Classic“ teilen sich eine gemeinsame Tabelle). Der Puls ist die Differenz zweier um die Pulsbreite versetzter Sägen.
+
+- *Pegel 0 ist bitgleich* zu vorher, auf jedem Weg und bei jeder anderen Einstellung (Test).
+- *Mix:* gleich laut wie Oszillator 1 bei Pegel 1, mittig, hinter der Unisono-Summe. Mix braucht kein Oversampling.
+- *PM:* Hub 0,35 Zyklen effektiv bei Pegel 1 und Sinus. Als Modulator wird er zwei Oktaven dunkler gelesen.
+- *Ring:* blendet von Osz. 1 auf das Produkt über.
+- *Sync:* Osz. 2 wird von Osz. 1 zurückgesetzt und dazugemischt, mit Stufenkorrektur. Nur Osz. 2 rechnet dabei mit 2×; mit Osz. 1 im 2×-Weg kostete derselbe Klang bei Unisono 7 662 statt 181 ms/s.
+- *Modulationsziele* 22–25: Pegel, Tonhöhe (12 Halbtöne), Position (0,5), Pulsbreite (0,45) bei Tiefe 1.
+- *Hörpunkt:* PM mit einem Puls als Modulator bleibt rau (C4/C5 −53 dB auch mit 2×), mit Sinus ist PM sauber.
+
+Aliasing: schlechtester Bin neben den Teiltoenen in dB gegen den staerksten (44,1 kHz, Osz. 1 = Saege, Filter offen, Osz. 2 = Puls 50 %, Level 1).
+
+| Weg | Osz. 2 | osc_os | C4 | C5 | C6 |
+|---|---|---|---|---|---|
+| Mix | Puls +12 | - | -97 | -93 | -98 |
+| PM | Sinus 0 | aus | -87 | -71 | -52 |
+| PM | Sinus 0 | 2x | -93 | -83 | -66 |
+| PM | Sinus +12 | aus | -65 | -54 | -65 |
+| PM | Sinus +12 | 2x | -79 | -66 | -78 |
+| PM | Puls 0 | aus | -37 | -37 | -44 |
+| PM | Puls 0 | 2x | -53 | -53 | -58 |
+| Ring | Sinus +12 | aus | -93 | -97 | -93 |
+| Ring | Sinus +12 | 2x | -93 | -97 | -93 |
+| Ring | Puls +12 | aus | -71 | -63 | -54 |
+| Ring | Puls +12 | 2x | -84 | -76 | -68 |
+| Sync | Puls +7 | aus | -59 | -53 | -46 |
+| Sync | Puls +7 | 2x | -76 | -71 | -65 |
+| Sync | Saege +7 | aus | -60 | -54 | -47 |
+| Sync | Saege +7 | 2x | -77 | -72 | -66 |
+
+CPU (nur Motor, 16 Stimmen, ms je s Audio, bester von 3; Richtwert dieses Containers).
+
+| Unisono | ohne | Mix | PM | Ring | Sync |
+|---|---|---|---|---|---|
+| 1 | 38 | 77 | 155 | 139 | 117 |
+| 7 | 143 | 141 | 374 | 320 | 220 |

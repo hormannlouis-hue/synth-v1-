@@ -191,6 +191,104 @@ void testFilter()
         check (dB (a / b) >= 6.0, fmt ("svf_res_comp 0 against 1 at resonance 0.9: %.1f dB", dB (a / b)));
     }
 }
+
+// ------------------------------------------------------------------------------------------------ step 2: oscillator 2
+wts::Params osc2 (int route, float level, float semi, bool pulse = true)
+{
+    auto p = plain(); p.osc2Route = route; p.osc2Level = level; p.osc2Semi = semi; p.osc2Pulse = pulse; return p;
+}
+const char* const kRoutes[4] = { "Mix", "PM", "Ring", "Sync" };
+double o2Alias (wts::Params p, int n, double sub) { return aliasDb (render (p, note (n, 127), 32768 + 8192, [] { return 512; }, 44100.0).l, hzOf (n), 44100.0, sub); }
+// rms of the difference against the rms of a, in dB (0 = as different as the signal is loud)
+double diffDb (const Vec& a, const Vec& b, int from) { double d = 0, e = 0; for (size_t i = (size_t) from; i < a.size(); ++i) { d += ((double) a[i] - b[i]) * ((double) a[i] - b[i]); e += (double) a[i] * a[i]; } return 10.0 * std::log10 (d / e + 1e-30); }
+// partial levels 1..n of a held note, 0.5 s window
+std::vector<double> partials (const Vec& x, double f0, int n, int from, int len = 24000) { std::vector<double> v; for (int h = 1; h <= n; ++h) v.push_back (dB (amp (x, h * f0, from, len))); return v; }
+double partialChange (const std::vector<double>& a, const std::vector<double>& b, double floorDb = -60.0)      // mean level difference of the partials (each one counted from floorDb below the strongest)
+{
+    double ma = -300, mb = -300, d = 0; for (double v : a) ma = std::max (ma, v); for (double v : b) mb = std::max (mb, v);
+    for (size_t i = 0; i < a.size(); ++i) d += std::abs (std::max (a[i], ma + floorDb) - std::max (b[i], mb + floorDb)); return d / (double) a.size();
+}
+
+double cpuMs (const wts::Params& p, int notes)       // engine only, block 512, ms per second of audio, best of 3
+{
+    double best = 1e9;
+    for (int run = 0; run < 3; ++run)
+    {
+        auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (p); eng->prepare (kFs);
+        juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; Vec sub (512);
+        for (int k = 0; k < notes; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (36 + 2 * k), 100 }; midi.addEvent (on, 3, k); }
+        const int blocks = (int) (1.5 * kFs / 512); const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < blocks; ++i) { buf.clear(); eng->setParams (p); eng->render (buf, midi, 0, 512, sub.data()); midi.clear(); }
+        best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / (blocks * 512.0 / kFs));
+    }
+    return best * 1000.0;
+}
+
+void measureOsc2()
+{
+    std::puts ("Aliasing: schlechtester Bin neben den Teiltoenen in dB gegen den staerksten (44,1 kHz, Osz. 1 = Saege, Filter offen, Osz. 2 = Puls 50 %, Level 1).\n");
+    std::puts ("| Weg | Osz. 2 | osc_os | C4 | C5 | C6 |\n|---|---|---|---|---|---|");
+    struct C { int route; float semi; double sub; const char* n; bool pulse; float pos; };
+    for (const C c : { C { 0, 12, 1, "Puls +12", true, 2.0f / 3.0f }, C { 1, 0, 1, "Sinus 0", false, 0.0f }, C { 1, 12, 1, "Sinus +12", false, 0.0f }, C { 1, 0, 1, "Puls 0", true, 2.0f / 3.0f }, C { 2, 12, 1, "Sinus +12", false, 0.0f }, C { 2, 12, 1, "Puls +12", true, 2.0f / 3.0f }, C { 3, 7, 1, "Puls +7", true, 2.0f / 3.0f }, C { 3, 7, 1, "Saege +7", false, 2.0f / 3.0f } })
+        for (int os = 0; os < 2; ++os)
+        {
+            if (c.route == 0 && os == 1) continue;
+            auto p = osc2 (c.route, 1.0f, c.semi, c.pulse); p.osc2Pos = c.pos; p.oscOs = os == 1; std::string s;
+            for (int n : { 60, 72, 84 }) s += fmt (" %.0f |", o2Alias (p, n, c.sub));
+            std::printf ("| %s | %s | %s |%s\n", kRoutes[c.route], c.n, c.route == 0 ? "-" : (os ? "2x" : "aus"), s.c_str());
+        }
+    std::puts ("\nCPU (nur Motor, 16 Stimmen, ms je s Audio, bester von 3; Richtwert dieses Containers).\n\n| Unisono | ohne | Mix | PM | Ring | Sync |\n|---|---|---|---|---|---|");
+    for (int u : { 1, 7 }) { std::string s; for (int r = -1; r < 4; ++r) { auto p = osc2 (std::max (r, 0), r < 0 ? 0.0f : 0.7f, 7.0f); p.unison = u; p.detuneCents = 15.0f; s += fmt (" %.0f |", cpuMs (p, 16)); } std::printf ("| %d |%s\n", u, s.c_str()); }
+}
+
+void testOsc2()
+{
+    std::puts ("step 2: oscillator 2");
+    {
+        auto p = plain(); p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.6f; p.warpAmt = 0.3f; const auto ref = render (p, busy(), 24000);
+        p.osc2Semi = 7.0f; p.osc2Fine = 8.0f; p.osc2Pos = 0.2f; p.osc2Pw = 0.2f; p.osc2Phase = 0.4f; bool same = true;
+        for (int r = 0; r < 4; ++r) { p.osc2Route = r; same = same && render (p, busy(), 24000) == ref; }
+        check (same, "level 0: bit-identical on every route, whatever the other settings are");
+    }
+    for (int r = 0; r < 4; ++r)
+    {
+        const auto a = render (osc2 (r, 0.0f, 7.0f), note (48), 48000).l, b = render (osc2 (r, 1.0f, 7.0f), note (48), 48000).l;
+        const double d = diffDb (a, b, 4800);
+        check (d > -10.0 && finite (b, 4.0f), std::string (kRoutes[r]) + fmt (": osc2_level 0 against 1 changes the signal by %.1f dB re itself (level %+.1f dB)", d, dB (rms (b, 4800, 48000) / rms (a, 4800, 48000))));
+        auto p = osc2 (r, 0.8f, 7.0f); p.unison = 3; p.detuneCents = 14.0f; p.stereoSpread = 0.7f; p.osc2Fine = 6.0f; p.driftCents = 5.0f; p.driftMode = 1; p.cutoffHz = 3000.0f;
+        p.slots[0] = { 3, 22, 0, 0.3f }; p.slots[1] = { 2, 23, 0, 0.4f }; p.slots[2] = { 4, 24, 0, 0.5f }; p.slots[3] = { 3, 25, 0, 0.7f }; p.lfoHz = 5.0f;
+        check (blockInvariant (p, busy(), 24000), std::string (kRoutes[r]) + ": with unison, drift, all four matrix targets and stealing bit-identical at all block sizes");
+    }
+    {   // pitch: oscillator 2 alone audible as the partial that oscillator 1 does not have
+        auto p = osc2 (0, 1.0f, 7.0f, false); p.wtPos = 0.0f; p.osc2Pos = 0.0f; const double f = hzOf (57);
+        const auto o = render (p, note (57), 72000).l; const double at7 = dB (amp (o, f * std::pow (2.0, 7.0 / 12.0), 24000, 48000) / amp (o, f, 24000, 48000));
+        p.osc2Fine = 50.0f; const auto o2 = render (p, note (57), 72000).l; const double off = dB (amp (o2, f * std::pow (2.0, 7.5 / 12.0), 24000, 48000) / amp (o2, f, 24000, 48000));
+        check (std::abs (at7) < 0.5 && std::abs (off) < 0.5, fmt ("two sines: +7 semitones sits at the fifth, level %.2f dB re oscillator 1; +50 ct moves it by 50 ct (%.2f dB)", at7, off));
+    }
+    {   // each remaining control 0 against 1 (or its two ends): mean change of the partial levels 1..16
+        auto spec = [] (const std::function<void (wts::Params&)>& f) { auto p = plain(); p.osc2Level = 1.0f; f (p); return partials (render (p, note (48), 48000).l, hzOf (48), 16, 24000); };
+        const double pos = partialChange (spec ([] (auto& p) { p.osc2Pulse = false; p.osc2Pos = 0.0f; }), spec ([] (auto& p) { p.osc2Pulse = false; p.osc2Pos = 1.0f; }));
+        const double pw = partialChange (spec ([] (auto& p) { p.wtPos = 0.0f; p.osc2Pw = 0.05f; }), spec ([] (auto& p) { p.wtPos = 0.0f; p.osc2Pw = 0.5f; }));
+        const double ph = partialChange (spec ([] (auto& p) { p.osc2Pulse = false; p.osc2Phase = 0.0f; }), spec ([] (auto& p) { p.osc2Pulse = false; p.osc2Phase = 0.5f; }));
+        check (pos > 1.0, fmt ("osc2_pos 0 against 1: partials change by %.1f dB on average", pos));
+        check (pw > 3.0, fmt ("osc2_pw 5 %% against 50 %%: partials change by %.1f dB on average", pw));
+        check (ph > 3.0, fmt ("osc2_phase 0 against 180 degrees: partials change by %.1f dB on average", ph));
+        // matrix targets 22..25 from the mod wheel (source 8)
+        for (int t = 22; t < 26; ++t)
+        {
+            auto p = plain(); p.osc2Level = t == 22 ? 0.0f : 0.8f; p.osc2Pos = 0.3f; p.osc2Pulse = t == 25; p.osc2Pos = t == 25 ? 0.667f : 0.3f; p.slots[0] = { 8, t, 0, 0.9f };
+            auto e = note (48); const auto a = render (p, e, 36000).l; e.insert (e.begin(), Ev { 0, { 0xB0, 1, 127 } }); const auto b = render (p, e, 36000).l;
+            check (diffDb (a, b, 12000) > -20.0, fmt ("matrix target %d (oscillator 2 %s): wheel 0 against 1 changes the signal by %.1f dB re itself", t, t == 22 ? "level" : t == 23 ? "pitch" : t == 24 ? "position" : "pulse width", diffDb (a, b, 12000)));
+        }
+    }
+    for (int n : { 72, 84 })
+    {
+        auto p = osc2 (0, 1.0f, 12.0f); p.osc2Pw = 0.3f; const double a = o2Alias (p, n, 1.0), one = o2Alias (plain(), n, 1.0);
+        check (a <= -80.0, fmt ("pulse from two saw reads, note %d + 12: worst inharmonic bin %.0f dB (oscillator 1 alone %.0f)", n, a, one));
+    }
+    { const double a = o2Alias (osc2 (3, 1.0f, 7.0f, false), 72, 1.0); check (a <= -45.0, fmt ("sync route at C5: worst inharmonic bin %.0f dB", a)); }
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -200,9 +298,11 @@ int main (int argc, char** argv)
     {
         const std::string w = argv[2];
         if (w == "filter") measureFilter();
+        if (w == "osc2") measureOsc2();
         return 0;
     }
     testFilter();
+    testOsc2();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

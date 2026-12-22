@@ -743,6 +743,17 @@ static const DetailTile kTilesOsc[] = {
     { "drift_mode", "Drift-Art", 1 },
     { "voice_var", "Varianz: Klang/Raum", 0 },
 };
+// one line of its own at the top of the oscillator tab
+static const DetailTile kTilesOsc2[] = {
+    { "osc2_level", "Pegel", 0 },
+    { "osc2_table", "Tabelle", 1 },
+    { "osc2_route", "Weg", 1 },
+    { "osc2_semi", "Halbt\xc3\xb6ne", 0 },
+    { "osc2_fine", "Fein (ct)", 0 },
+    { "osc2_pos", "Position", 0 },
+    { "osc2_pw", "Pulsbreite", 0 },
+    { "osc2_phase", "Startphase", 0 },
+};
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
     { "f2_cutoff", "F2 Cutoff", 0 },
@@ -832,15 +843,24 @@ struct DetailPage final : Component
             {
                 Rectangle<int> r;
                 int w = 150;
-                if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
+                if (t == 0) r = { 36 + (i % 4) * 225, 130 + (i / 4) * 51, 0, 0 };                 // below the line of oscillator 2
+                else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
-                Item it { tl[i], t, r, w, nullptr };
+                Item it { tl[i], t, r, w, nullptr, false };
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
                 else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t != kModTab ? w + 30 : 130, 30 }); it.w_ = c; }
                 else { auto* c = new BudToggle (prm (tl[i].id), assets); put (c, { r.getX(), y - 4, 34, 34 }); it.w_ = c; }
                 owned.add (it.w_); items.push_back (it);
             }
+        }
+        for (int i = 0; i < (int) std::size (kTilesOsc2); ++i)
+        {
+            const Rectangle<int> r (36 + i * 112, 78, 0, 0);
+            Item it { kTilesOsc2[i], 0, r, 100, nullptr, true };
+            if (it.t.kind == 0) { auto* c = new PebbleSlider (prm (it.t.id), assets, false); put (c, { r.getX(), r.getY() + 20, 102, 26 }); it.w_ = c; }
+            else { auto* c = new ProfileButton (prm (it.t.id), assets); c->ink = kPaper; put (c, { r.getX(), r.getY() + 18, 106, 30 }); it.w_ = c; }
+            owned.add (it.w_); items.push_back (it);
         }
         for (int k = 0; k < wts::kNumModSlots; ++k)
         {
@@ -873,11 +893,18 @@ struct DetailPage final : Component
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 232, 50 }, 40.0f, kPaper);
+        if (tab == 0) text (u8 ("Oszillator 2  (ein St\xc3\xbc" "ck je Stimme, vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 54, 888, 22 }, 17.0f, kPaper);
         for (auto& it : items)
         {
             if (it.page != tab) continue;
             const Colour c = it.r.getY() < 270 ? kPaper : kInk;
             String label = u8 (it.t.label);
+            if (it.line)      // oscillator 2: the value stands next to the name
+            {
+                if (it.t.kind == 0) label << "  " << static_cast<ParamWidget*> (it.w_)->param.getCurrentValueAsText().substring (0, 5);
+                text (label, { it.r.getX() + 2, it.r.getY(), 106, 20 }, 16.0f, c);
+                continue;
+            }
             if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
                 && (int) proc.apvts.getRawParameterValue ("drive_mode")->load() == 1)
                 label = u8 ("Hard: kein ADAA (2\xc3\x97 OS)");       // Hard has no closed-form antiderivative: ADAA is not applied, shown instead of silently ignored (Neon review part B)
@@ -912,10 +939,11 @@ struct DetailPage final : Component
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt." };
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
-            g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
+            if (tab == 0) g.drawFittedText (u8 (notes[tab]), { 180, 552, 740, 40 }, Justification::centredLeft, 2);
+            else g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
         }
     }
-    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; bool line; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
     static constexpr int kTabs = 6, kModTab = 2;

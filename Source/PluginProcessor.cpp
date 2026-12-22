@@ -164,7 +164,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_grit", 1 }, "Macro Grit", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_motion", 1 }, "Macro Motion", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             const StringArray srcNames { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch" };
-            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix" };
+            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width" };
             for (int k = 1; k <= wts::kNumModSlots; ++k)
             {
                 const String n (k);
@@ -228,6 +228,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         // core rebuild (docs/Messung-Kern.md): appended, neutral by default. The ids are repeated in PluginProcessor.h (kCoreIds), which caches, resets and dices them.
         auto unit = [&] (const char* id, const char* name, float def) { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.0f, 1.0f, 0.001f), def)); };
         unit ("svf_res_comp", "Filter Resonance Compensation", 0.5f);
+        unit ("osc2_level", "Osc 2 Level", 0.0f);
+        {
+            StringArray names { "Pulse", "Classic" };        // Pulse = two offset reads of the classic saw (osc2_pw), then the same tables as oscillator 1
+            for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc2_table", 1 }, "Osc 2 Table", names, 0));
+        }
+        unit ("osc2_pos", "Osc 2 Position", 0.667f);
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "osc2_semi", 1 }, "Osc 2 Semitones", -24, 24, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_fine", 1 }, "Osc 2 Fine (ct)", NormalisableRange<float> (-100.0f, 100.0f, 0.1f), 0.0f));
+        unit ("osc2_phase", "Osc 2 Phase", 0.0f);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_pw", 1 }, "Osc 2 Pulse Width", NormalisableRange<float> (0.05f, 0.95f, 0.001f), 0.5f));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc2_route", 1 }, "Osc 2 Route", StringArray { "Mix", "PM on Osc 1", "Ring", "Sync" }, 0));
     }
     return layout;
 }
@@ -331,6 +343,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
     p.driftMode = (int) pDriftMode->load(); p.voiceVar = pVoiceVar->load();
     p.svfResComp = pCore[cSvfResComp]->load();
+    p.osc2Level = pCore[cOsc2Level]->load(); p.osc2Pulse = (int) pCore[cOsc2Table]->load() == 0; p.osc2Pos = pCore[cOsc2Pos]->load();
+    p.osc2Semi = pCore[cOsc2Semi]->load(); p.osc2Fine = pCore[cOsc2Fine]->load(); p.osc2Phase = pCore[cOsc2Phase]->load(); p.osc2Pw = pCore[cOsc2Pw]->load(); p.osc2Route = (int) pCore[cOsc2Route]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
@@ -381,6 +395,30 @@ void WTSynthProcessor::selectWavetable (int index)
     }
     engine.publishSpareWavetables();
     wtBuilt = index;
+}
+
+// Oscillator 2: 0 = pulse and 1 = classic both read the shared classic set (no memory of its own), 2.. = generated tables, built only while the oscillator is in use
+void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
+{
+    index = std::max (0, std::min (index - 1, wts::wtgen::kNumTables));      // now as in selectWavetable: 0 = classic
+    if (index == wt2Built || (! inUse && index != 0)) return;
+    if (index == 0) engine.useClassicWavetables2();
+    else
+    {
+        std::vector<float> frames;
+        wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames);
+        engine.spareWavetables2().buildFromFrames (frames.data(), wts::wtgen::kFrames);
+        engine.publishSpareWavetables2();
+    }
+    wt2Built = index;
+}
+
+void WTSynthProcessor::syncWavetable()
+{
+    selectWavetable ((int) (pWtTable->load() + 0.5f));
+    bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
+    for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
+    selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
 }
 
 void WTSynthProcessor::regenerateIfNeeded()

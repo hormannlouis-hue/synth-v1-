@@ -17,7 +17,7 @@ namespace wts
 // 8 mod wheel, 9 macro Grit, 10 macro Motion. Targets: 0 off, 1 pitch (12 semitones per unit), 2 wavetable position (0.5), 3 warp+PM depth (1), 4 unison detune (50 ct),
 // 5 sub level (1), 6 click level (1), 7 cutoff (4 oct), 8 resonance (1), 9 pre-drive of filter 2 (1), 10 distortion drive (1), 11 echo send + feedback (1 / 0.5), 12 LFO 1 rate (2 oct).
 struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
-inline constexpr int kNumModSlots = 8, kNumModSources = 12, kNumModTargets = 22;
+inline constexpr int kNumModSlots = 8, kNumModSources = 12, kNumModTargets = 26;   // targets 22..25: oscillator 2 level, pitch, position, pulse width
 
 struct Params
 {
@@ -104,6 +104,11 @@ struct Params
     float f2Comp = 0.0f;       // ladder passband compensation 0..1
     float preSat = 0.0f;       // 0..1 per-voice saturation in front of filter 1: fastTanh (x * (1 + 3 amt)) / sqrt (1 + 3 amt), faded in over the first 0.1
     float svfResComp = 0.5f;   // 0..1 how much of the level rise by resonance filter 1 takes back (0.5 = the fixed value before the core rebuild)
+    // Oscillator 2 (core rebuild step 2): one instance per voice, no unison of its own, in front of filter 1. Level 0 = off, bit-identical.
+    float osc2Level = 0.0f, osc2Pos = 2.0f / 3.0f, osc2Semi = 0.0f, osc2Fine = 0.0f;   // level 0..1 (1 = as loud as oscillator 1), wavetable position, semitones +-24, cents +-100
+    float osc2Phase = 0.0f, osc2Pw = 0.5f;     // start phase in cycles against oscillator 1; pulse width 0.05..0.95 (only with osc2Pulse)
+    bool  osc2Pulse = true;                    // difference of two reads offset by the pulse width: a saw table becomes a band-limited pulse
+    int   osc2Route = 0;                       // 0 mix, 1 phase-modulates oscillator 1, 2 ring modulation, 3 mix with hard sync to oscillator 1
     bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
     int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
@@ -127,6 +132,7 @@ public:
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
+    static constexpr float kPulseGain = 0.6f;       // oscillator 2 pulse: a square (width 0.5) gets rms 0.5 like the other tables
     // Stage 1b level control (all unheard; each can be switched off on its own):
     static constexpr float kResComp = 0.5f;           // default of Params::svfResComp (parameter svf_res_comp): LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
     static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
@@ -188,6 +194,7 @@ public:
         lfoPhase = 0.0; lfoSm = 0.0f; lfoAmtCut = lfoAmtPit = lfoAmtWt = 0.0f; lfoCutOct = 0.0f; lfoWtPrev = 0.0f; subLevelCur = target.subLevel; subWaveCur = (float) target.subWave;
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
         noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
+        o2LvlCur = o2LvlPrev = target.osc2Level; o2PosCur = o2PosPrev = target.osc2Pos; o2PwCur = o2PwPrev = target.osc2Pw; o2PitCur = o2PitPrev = target.osc2Semi + 0.01f * target.osc2Fine;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -256,11 +263,12 @@ private:
         uint32_t seed = 1u; float varOct = 0.0f; double driftT = 0.0;
         float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
+        double ph2 = 0.0; float sdel2 = 0.0f, os2H[kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2: phase, pending sync step, 2x history
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false;
         float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f;   /* M01 voice variance */
@@ -275,10 +283,12 @@ private:
     }
     double startPhase (const Voice& v, int u) const noexcept { return target.uniRandPhase ? (double) hashF (v.seed, (uint32_t) u, 9u) : (u == 0 ? 0.0 : 0.2137 * u); }
 
+    double startPhase2 (const Voice& v) const noexcept { const double p = startPhase (v, 0) + (double) target.osc2Phase; return p - std::floor (p); }
+
     void resetOscExtras (Voice& v) noexcept
     {
         for (int u = 0; u < kMaxUnison; ++u) { v.sph[u] = 0.0; v.mph[u] = 0.0; v.rph[u] = 0.0; v.sdel[u] = 0.0f; }
-        v.syncWasOn = false; v.osLive = false;
+        v.syncWasOn = false; v.osLive = false; v.os2Live = false; v.sdel2 = 0.0f;
         v.seed = (uint32_t) (ageCounter * 2246822519u + 3266489917u); v.driftT = 0.0;
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
@@ -419,7 +429,7 @@ private:
         accumulate (&v, acc);
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
-        v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19];   // roadmap step 1b
+        v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f;   // roadmap step 1b
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
         {
@@ -520,7 +530,7 @@ private:
         v.age = ++ageCounter;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
         v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;   // (+ voice variance below)
-        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.ph2 = startPhase2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
@@ -545,7 +555,7 @@ private:
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
     {
-        resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
+        resetOscExtras (v); v.phase = startPhase (v, 0); v.ph2 = startPhase2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
@@ -818,6 +828,10 @@ private:
         noiseHpCur += (std::max (20.0f, target.noiseHp) - noiseHpCur) * smoothCoef;
         preSatCur += (target.preSat - preSatCur) * smoothCoef;
         resCompCur += (target.svfResComp - resCompCur) * smoothCoef;
+        o2LvlPrev = o2LvlCur; o2LvlCur += (target.osc2Level - o2LvlCur) * smoothCoef; if (std::abs (target.osc2Level - o2LvlCur) < 1.0e-6f) o2LvlCur = target.osc2Level;
+        o2PosPrev = o2PosCur; o2PosCur += (target.osc2Pos - o2PosCur) * smoothCoef;
+        o2PwPrev = o2PwCur; o2PwCur += (target.osc2Pw - o2PwCur) * smoothCoef;
+        o2PitPrev = o2PitCur; o2PitCur += (target.osc2Semi + 0.01f * target.osc2Fine - o2PitCur) * smoothCoef;
         { const float g = std::tan (3.14159265f * std::min (noiseHpCur, (float) (0.45 * sr)) / (float) sr); noiseHpG = g / (1.0f + g); }
         wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
@@ -903,6 +917,21 @@ private:
         return (double) midiToHz (pitch + 2.0f * bend) / sr;
     }
 
+    // frequency factor of the pitch drift: `walk` = column of the free-running walks, `id` = hash index of the per-note sines
+    double driftFactor (const Voice& v, int walk, uint32_t id) const noexcept
+    {
+        if (target.driftCents > 1.0e-4f && target.driftMode == 1)
+            return std::exp2 ((double) target.driftCents * (double) driftW[&v - &voices[0]][walk] / 1200.0);
+        if (target.driftCents > 1.0e-4f)
+        {
+            const double t = v.driftT, c = target.driftCents;
+            const double a = 0.6 * std::sin (6.283185307179586 * ((0.23 + 0.17 * hashF (v.seed, id, 1u)) * t + hashF (v.seed, id, 2u)));
+            const double b = 0.4 * std::sin (6.283185307179586 * ((0.71 + 0.40 * hashF (v.seed, id, 3u)) * t + hashF (v.seed, id, 4u)));
+            return std::exp2 (c * (a + b) / 1200.0);
+        }
+        return 1.0;
+    }
+
     // one sample of the note-on burst noise (white or pink), shared by the pre- and post-filter position
     float clickNoise (Voice& v) const noexcept
     {
@@ -941,6 +970,10 @@ private:
         float syncV = 1.0f, ampA = 1.0f, ampStep = 0.0f, panLA = 1.0f, panRA = 1.0f, panLStep = 0.0f, panRStep = 0.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
         AdsrCoefs aCoef, fCoef;
         bool panOn = false, warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
+        // oscillator 2: everything ramps linearly over the tick (previous -> current value incl. matrix)
+        const WavetableSet& tables2 = activeWavetables2();
+        bool o2On = false, o2Pm = false, o2Ring = false, o2Sync = false, o2Os = false; WavetableSet::Mip mip2 { 0, 1.0f };
+        float o2L = 0, o2LS = 0, o2P = 0, o2PS = 0, o2W = 0.5f, o2WS = 0; double o2R = 1.0, o2RS = 0, o2Drift = 1.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
@@ -966,24 +999,40 @@ private:
             warpOn = warpE > 1.0e-4f; pmOn = pmE > 1.0e-4f; syncOn = syncV > 1.0001f;
             if (syncOn && ! v.syncWasOn) { v.sph[0] = v.phase; for (int u = 1; u < kMaxUnison; ++u) v.sph[u] = v.uphase[u - 1]; }   // sync switched on (matrix): slaves start in phase with their masters
             v.syncWasOn = syncOn; ringOn = ringCur > 1.0e-4f;
+            {
+                auto unit = [] (float x) { return std::min (1.0f, std::max (0.0f, x)); };
+                const float la = unit (o2LvlPrev + v.modPrev.o2lvl), lb = unit (o2LvlCur + v.mod.o2lvl);
+                o2On = la > 0.0f || lb > 0.0f;
+                o2Pm = o2On && target.osc2Route == 1; o2Ring = o2On && target.osc2Route == 2; o2Sync = o2On && target.osc2Route == 3;
+                if (o2On)
+                {
+                    constexpr float k = 1.0f / (float) kControlPeriod;
+                    o2L = la; o2LS = (lb - la) * k;
+                    o2P = unit (o2PosPrev + v.modPrev.o2pos); o2PS = (unit (o2PosCur + v.mod.o2pos) - o2P) * k;
+                    auto width = [] (float x) { return std::min (0.95f, std::max (0.05f, x)); };
+                    o2W = width (o2PwPrev + v.modPrev.o2pw); o2WS = (width (o2PwCur + v.mod.o2pw) - o2W) * k;
+                    const float st = std::min (48.0f, std::max (-48.0f, o2PitCur + v.mod.o2pit)), st0 = std::min (48.0f, std::max (-48.0f, o2PitPrev + v.modPrev.o2pit));
+                    o2R = std::exp2 ((double) st0 / 12.0); const double rb = std::exp2 ((double) st / 12.0); o2RS = (rb - o2R) * (double) k;
+                    o2Drift = driftFactor (v, kMaxUnison - 1, 7u);          // its own slow drift, so the two oscillators never lock
+                    // as a modulator it is read two octaves darker: a bright phase modulator would only add aliasing
+                    mip2 = tables2.mipFor (std::max (incA * o2R, incB * rb) * o2Drift * (o2Pm ? 4.0 : 1.0));
+                    if (o2Sync && ! v.sync2Was) v.ph2 = v.phase;
+                }
+                v.sync2Was = o2Sync;
+            }
             const double warpW = 0.5 - 0.45 * (double) warpE;
-            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncV : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmE * pmRatioV : 1.0);
+            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncV : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmE * pmRatioV : 1.0)
+                  * (o2Pm ? 1.0 + 3.14159265 * (double) std::max (o2L, o2L + 16.0f * o2LS) * o2R : 1.0);
             // the mip level is chosen exactly as without oversampling (measured: 0.5x -> brighter but 20-40 dB more residue; 1x -> same table content, aliasing of the stretched kinks gone)
-            osOn = target.oscOs && (warpOn || pmOn || syncOn || ringOn);
+            osOn = target.oscOs && (warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring);
+            o2Os = target.oscOs && o2Sync;                                 // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
             if (osOn && ! v.osLive) { for (auto& hh : v.osH) for (auto& x : hh) x = 0.0f; v.osLive = true; }
             else if (! osOn) v.osLive = false;
+            if (o2Os && ! v.os2Live) for (auto& x : v.os2H) x = 0.0f;
+            v.os2Live = o2Os;
             for (int u = 0; u < U; ++u)
             {
-                double dm = 1.0;
-                if (target.driftCents > 1.0e-4f && target.driftMode == 1)
-                    dm = std::exp2 ((double) target.driftCents * (double) driftW[&v - &voices[0]][u] / 1200.0);
-                else if (target.driftCents > 1.0e-4f)
-                {
-                    const double t = v.driftT, c = target.driftCents;
-                    const double a = 0.6 * std::sin (6.283185307179586 * ((0.23 + 0.17 * hashF (v.seed, (uint32_t) u, 1u)) * t + hashF (v.seed, (uint32_t) u, 2u)));
-                    const double b = 0.4 * std::sin (6.283185307179586 * ((0.71 + 0.40 * hashF (v.seed, (uint32_t) u, 3u)) * t + hashF (v.seed, (uint32_t) u, 4u)));
-                    dm = std::exp2 (c * (a + b) / 1200.0);
-                }
+                const double dm = driftFactor (v, u, (uint32_t) u);
                 driftMul[u] = dm;
                 uRat[u] = U > 1 ? (v.mod.detune != 0.0f ? unisonRatio (u, std::min (100.0f, std::max (0.0f, detuneCur + v.mod.detune))) : uRatio[u]) : 1.0;
                 wtOff[u] = target.uniWtSpread > 1.0e-4f ? 0.15f * target.uniWtSpread * uPos[u] : 0.0f;
@@ -1014,16 +1063,57 @@ private:
             }
             const bool clickPreOn = target.clickPre && clickV > 1.0e-4f;
             const double inc = incA + incStep * (double) (tickPos + i);
-            const bool extras = warpOn || pmOn || syncOn || ringOn;   // osOn (2x oversampling) is only ever true while extras is
+            // oscillator 2: value(s) of this sample first (two half-steps when the 2x path runs), so oscillator 1 can use them as modulator
+            float o2s[2] { 0.0f, 0.0f }, o2Lv = 0.0f; double o2Phi = 0.0;
+            if (o2On)
+            {
+                const float k = (float) (tickPos + i);
+                o2Lv = o2L + o2LS * k; const float ps = o2P + o2PS * k; const double w = (double) (o2W + o2WS * k);
+                const double d2 = std::min (0.49, inc * (o2R + o2RS * (double) k) * o2Drift);
+                auto shape = [&] (double q) noexcept
+                {
+                    q -= std::floor (q);
+                    const float a = tables2.readMorphMip (q, ps, mip2);
+                    if (! target.osc2Pulse) return a;
+                    q += w; if (q >= 1.0) q -= 1.0;
+                    return kPulseGain * (a - tables2.readMorphMip (q, ps, mip2));
+                };
+                const int steps = o2Os || (osOn && (o2Pm || o2Ring)) ? 2 : 1; const double h = d2 / steps;
+                double pm = v.phase; const double hm = inc * uRat[0] * driftMul[0] / steps;      // the master of the sync is the first oscillator 1
+                for (int s2 = 0; s2 < steps; ++s2)
+                {
+                    float o = shape (v.ph2);
+                    bool wrap = false; double after = 0.0;
+                    if (o2Sync)
+                    {
+                        const double left = 1.0 - pm;                                             // master phase until its wrap
+                        if (left <= hm)                                                           // wraps within this step: step = value at the reset - value without it, both at the wrap
+                        {
+                            const double f = left / hm;
+                            v.sdel2 = shape (0.0) - shape (v.ph2 + f * h); o += 0.5f * v.sdel2 * polyBlep (pm, hm);
+                            wrap = true; after = (1.0 - f) * h;
+                        }
+                        else if (pm < hm) o += 0.5f * v.sdel2 * polyBlep (pm, hm);
+                        pm += hm; pm -= std::floor (pm);
+                    }
+                    o2s[s2] = o;
+                    if (wrap) v.ph2 = after; else { v.ph2 += h; v.ph2 -= std::floor (v.ph2); }
+                }
+                if (steps == 1) o2s[1] = o2s[0];
+                o2Phi = 0.7 * (double) o2Lv;                                                      // phase modulation: about +-0.5 cycles at level 1 with a sine
+            }
+            const bool extras = warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring;   // osOn (2x oversampling) is only ever true while extras is
             // one oscillator with the Paket 2 extras: p = master phase (advanced by the caller), dI = its increment
-            auto readExtras = [&] (int u, double p, double dI, float& out) noexcept
+            auto readExtras = [&] (int u, double p, double dI, float& out, int half = 0) noexcept
             {
                 const double sp = syncOn ? v.sph[u] - std::floor (v.sph[u]) : p;
                 double rp = sp;
                 if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; rp = rp < w ? 0.5 * rp / w : 0.5 + 0.5 * (rp - w) / (1.0 - w); }
                 if (pmOn)   { rp += 0.5 * (double) pmE * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
+                if (o2Pm)   { rp += o2Phi * (double) o2s[half]; rp -= std::floor (rp); }
                 float val = wavetables.readMorphMip (rp, wt + wtOff[u] + wtM, mip[u], nf);
                 if (ringOn) { const float rm = (float) std::sin (6.283185307179586 * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
+                if (o2Ring) val = val * (1.0f - o2Lv) + o2Lv * 2.0f * val * o2s[half];   // both at rms 0.5: the product is made up to the same level
                 if (syncOn)
                 {
                     if (p + dI >= 1.0)                                    // wrap ahead: slave restarts; step = (value after) - (value without reset)
@@ -1050,7 +1140,7 @@ private:
                 for (int s2 = 0; s2 < 2; ++s2)
                 {
                     float o = 0.0f;
-                    if (read) readExtras (u, ph, h, o);
+                    if (read) readExtras (u, ph, h, o, s2);
                     const double pOld = ph; ph += h; ph -= std::floor (ph); advanceExtras (u, h, ph < pOld, ph);
                     (s2 == 0 ? a : b) = o;
                 }
@@ -1098,7 +1188,19 @@ private:
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
-            if (osOn) v.osW += 2u;
+            if (o2On && ! o2Pm && ! o2Ring)                           // mix (with or without sync): centred, after the unison sum, its level does not depend on the number of oscillators
+            {
+                float o = o2s[0];
+                if (o2Os)
+                {
+                    float* hb = v.os2H; const unsigned w = v.osW, c = w + 1u - (unsigned) kOsC;
+                    hb[w & (kOsHist - 1)] = o2s[0]; hb[(w + 1) & (kOsHist - 1)] = o2s[1];
+                    o = osCentre * hb[c & (kOsHist - 1)];
+                    for (int k = 0; k < kOsK; ++k) { const unsigned j = (unsigned) (2 * k + 1); o += osK[k] * (hb[(c - j) & (kOsHist - 1)] + hb[(c + j) & (kOsHist - 1)]); }
+                }
+                osc += o * o2Lv; if (stereo) oscR += o * o2Lv;
+            }
+            if (osOn || o2Os) v.osW += 2u;
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float vg = amp * velG * kVoiceGain * resGain * (ampA + ampStep * (float) (tickPos + i));
@@ -1172,6 +1274,7 @@ private:
     {
         std::atomic<int> v { 0 };
         ActiveIdx() = default;
+        ActiveIdx (int k) : v (k) {}
         ActiveIdx (const ActiveIdx& o) : v (o.v.load()) {}
         ActiveIdx& operator= (const ActiveIdx& o) { v.store (o.v.load()); return *this; }
     };
@@ -1180,7 +1283,16 @@ public:
     const WavetableSet& activeWavetables() const noexcept { return wtSets[wtActiveIdx.v.load (std::memory_order_acquire)]; }
     WavetableSet& spareWavetables() noexcept { return wtSets[1 - wtActiveIdx.v.load (std::memory_order_acquire)]; }
     void publishSpareWavetables() noexcept { wtActiveIdx.v.store (1 - wtActiveIdx.v.load (std::memory_order_relaxed), std::memory_order_release); }
+    // Oscillator 2 has its own pair of sets, built only when it leaves the classic table (memory): index -1 = the shared classic set
+    const WavetableSet& activeWavetables2() const noexcept { const int k = wt2Idx.v.load (std::memory_order_acquire); return k < 0 ? *classic2 : wt2Sets[k]; }
+    WavetableSet& spareWavetables2() noexcept { return wt2Sets[wt2Idx.v.load (std::memory_order_acquire) == 0 ? 1 : 0]; }
+    void publishSpareWavetables2() noexcept { wt2Idx.v.store (wt2Idx.v.load (std::memory_order_relaxed) == 0 ? 1 : 0, std::memory_order_release); }
+    void useClassicWavetables2() noexcept { wt2Idx.v.store (-1, std::memory_order_release); }
 private:
+    static const WavetableSet& sharedClassic() { static const WavetableSet s; return s; }      // built by the first engine that is constructed (message thread), read-only afterwards
+    const WavetableSet* classic2 = &sharedClassic();
+    WavetableSet wt2Sets[2] { WavetableSet (false), WavetableSet (false) };
+    ActiveIdx wt2Idx { -1 };
     Params target;
     AdsrCoefs ampCoef, fltCoef;
     std::array<Voice, kNumVoices> voices;
@@ -1195,6 +1307,7 @@ private:
     FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
+    float o2LvlCur = 0.0f, o2LvlPrev = 0.0f, o2PosCur = 0.667f, o2PosPrev = 0.667f, o2PwCur = 0.5f, o2PwPrev = 0.5f, o2PitCur = 0.0f, o2PitPrev = 0.0f;   // oscillator 2, ramped over the tick
     float driftX[kNumVoices][kMaxUnison] {}, driftY[kNumVoices][kMaxUnison] {}, driftW[kNumVoices][kMaxUnison] {}, driftA = 0.0f, driftB = 0.0f, driftNorm = 1.0f;
     uint32_t driftRng[kNumVoices][kMaxUnison] {};
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
