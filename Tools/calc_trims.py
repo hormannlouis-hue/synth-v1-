@@ -67,7 +67,8 @@ for n in [n for n in by_res if n.endswith(' neu hell') and (only is None or n in
     if n[:-5] in by_res: moved(n, by_res[n[:-5]][1] - by_res[n][1])
 res = [(n, *by_res[n]) for n, _, _ in res]
 changed = max(abs(t - cur.get(n, 0.0)) for n, t, _ in res)
-out = [(n, round(t, 2)) for n, t, _ in res]
+measured = {n: round(t, 2) for n, t, _ in res}
+out = [(n, measured.get(n, v)) for n, v in cur.items()] + [(n, t) for n, t in measured.items() if n not in cur]   # presets that were not measured keep their trim
 open(sys.argv[2], 'w').write('# name out_trim_dB (Tools/calc_trims.py from a presets measurement at master -6 dB; reference %.1f LU momentary max; caps: single %.2f, dry C1-C3 %.2f, chord %.1f dBFS)\n' % (ref, SINGLE_CAP, DRY_CAP, CHORD_CAP) + '\n'.join(f'{n} {v}' for n, v in out) + '\n')
 outside = [(n, round(l - ref, 1)) for n, _, l in res if abs(l - ref) > 3.0]
 print(f'reference {ref} LU, {len(res) - len(outside)} of {len(res)} inside +-3 LU, outside: {outside}')

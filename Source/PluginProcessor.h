@@ -89,7 +89,7 @@ private:
     void applyFactory (int index);
     void pushUndo();
     void diceRelevel (int category, int cls);
-    DiceLevelInfo measureLevel (int category, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
+    DiceLevelInfo measureLevel (bool high, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
     void applyLevel (const DiceLevelInfo&);                                  // message thread
     void invalidateRelevel() noexcept { ++levelGeneration; levelCancel.store (true); }     // any thread
     void stopLevelThread() { levelCancel.store (true); if (levelThread.joinable()) levelThread.join(); levelJob = false; }   // message thread

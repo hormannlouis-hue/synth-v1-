@@ -7,5 +7,8 @@ struct FactoryParam { const char* id; float v; };
 struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; };
 extern const FactoryPreset kFactoryPresets[];
 extern const int kNumFactoryPresets;
-inline constexpr const char* kPresetCategories[12] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX" };
+inline constexpr int kNumPresetCategories = 13;
+inline constexpr const char* kPresetCategories[kNumPresetCategories] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern" };
+// Measuring note of the level calibration (C2 or C4) for a category; the category "Kern" holds basses next to leads, pads and plucks.
+inline bool playsHigh (int category, bool bass) noexcept { return category >= 9 && ! (category == 12 && bass); }
 }

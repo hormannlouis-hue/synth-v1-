@@ -130,3 +130,23 @@ ARP Raum neu 7.8
 ACD Bass alt 8.12
 ACD Bass neu 1.02
 ACD Bass neu hell 0.91
+BAS Leiter Tief 5.97
+BAS Knurr 3.37
+BAS Holzrohr 8.69
+BAS Stahlseil 4.71
+LED Stimme 3.88
+LED Zungenschlag 0.53
+LED Rohrblatt 5.24
+LED Glasdraht 2.87
+PAD Streicher Nah 3.09
+PAD Dunst -0.45
+PLK Zupfdraht 13.37
+PLK Metallstab 7.21
+BAS Paar Ladder alt 7.65
+BAS Paar Ladder neu 5.35
+BAS Paar Sallen-Key alt 5.6
+BAS Paar Sallen-Key neu 4.29
+LED Paar Einzelton alt 4.2
+LED Paar Einzelton neu 4.09
+LED Paar Osz alt 4.17
+LED Paar Osz neu 2.94

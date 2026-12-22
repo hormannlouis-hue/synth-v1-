@@ -24,7 +24,7 @@ struct Spec
 
 // Safe ranges are deliberately narrower than the parameter ranges (no silent patch at resonance 1, no 20 s decay, no pitch drops of 36 semitones ...).
 inline constexpr Spec kSpecs[] = {
-    { "wt_table", 0, kChoice, 0, 30, 0.10f, 0.25f },     { "wt_pos", 0, kFloat, 0, 1, 0.15f, 0.30f },
+    { "wt_table", 0, kChoice, 0, 52, 0.10f, 0.25f },     { "wt_pos", 0, kFloat, 0, 1, 0.15f, 0.30f },
     { "cutoff", 0, kLogFloat, 140, 3500, 0.12f, 0.20f }, { "resonance", 0, kFloat, 0, 0.85f, 0.12f, 0.22f },
     { "flt_env_amt", 0, kFloat, 0, 4.5f, 0.12f, 0.22f }, { "osc_warp", 0, kFloat, 0, 0.7f, 0.15f, 0.25f },
     { "pm_depth", 0, kFloat, 0, 0.6f, 0.15f, 0.25f },    { "pm_ratio", 0, kChoice, 0, 2, 0.15f, 0.30f },
@@ -35,7 +35,7 @@ inline constexpr Spec kSpecs[] = {
     { "spread", 0, kFloat, 0, 0.8f, 0.15f, 0.25f },      { "uni_shape", 0, kFloat, 0, 1, 0.15f, 0.30f },
     { "uni_wt_spread", 0, kFloat, 0, 1, 0.15f, 0.30f },  { "drift_cents", 0, kFloat, 0, 5, 0.15f, 0.30f },
     { "var_amt", 0, kFloat, 0, 1, 0.15f, 0.30f },
-    { "f2_type", 0, kChoice, 0, 2, 0.15f, 0.30f },       { "f2_cutoff", 0, kLogFloat, 150, 4000, 0.12f, 0.22f },
+    { "f2_type", 0, kChoice, 0, 4, 0.15f, 0.30f },       { "f2_cutoff", 0, kLogFloat, 150, 4000, 0.12f, 0.22f },
     { "f2_res", 0, kFloat, 0, 0.8f, 0.12f, 0.22f },      { "f2_drive", 0, kFloat, 0, 0.6f, 0.15f, 0.25f },
     { "f2_env", 0, kFloat, -1, 3, 0.12f, 0.22f },        { "f2_key", 0, kFloat, 0, 1, 0.15f, 0.30f },
     { "f2_accmem", kLockSeq, kFloat, 0, 1, 0.15f, 0.30f },
@@ -102,7 +102,7 @@ inline int classOfName (const char* name) noexcept
     if (is ("ARP ") || is ("SEQ ")) return kClsArp;
     if (is ("KEY ") || is ("BEL ") || is ("PLK ")) return kClsKeys;
     if (is ("FX ")) return kClsFx;
-    if (is ("808 ") || is ("SUB ") || is ("SAW ") || is ("RES ") || is ("ACD ") || is ("ECH ")) return kClsBass;
+    if (is ("808 ") || is ("BAS ") || is ("SUB ") || is ("SAW ") || is ("RES ") || is ("ACD ") || is ("ECH ")) return kClsBass;
     return kClsNone;
 }
 

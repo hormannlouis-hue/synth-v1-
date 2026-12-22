@@ -514,6 +514,21 @@ void measureDrift()
     row ("Classic (Saege)", 2.0f / 3.0f, {});
     for (int i = 0; i < wts::wtgen::kNumCore; ++i) row (wts::wtgen::coreName (i), 0.5f, [i] (wts::SynthEngine& e) { loadCore (e, i); });
 }
+
+// ------------------------------------------------------------------------------------------------ step 6: everything new together against off
+void measureCpu()
+{
+    std::puts ("Nur der Motor, Block 512, 48 kHz, ms je Sekunde Audio (10 ms = 1 % eines Kerns), bester von 3 Laeufen\n\n| Stimmen | Unisono | alles Neue aus | alter Filter 2 (Ladder) an | alles Neue an, Osz. 2 gemischt | alles Neue an, Osz. 2 als PM (2x) | nur Ladder v2 | nur Osz. 2 (Mix) | nur timbre_drift |\n|---|---|---|---|---|---|---|---|---|");
+    for (int notes : { 8, 16 }) for (int u : { 1, 7 })
+    {
+        auto base = plain(); base.unison = u; base.detuneCents = 15.0f; base.stereoSpread = 0.6f; base.cutoffHz = 6000.0f; base.filterEnvOct = 1.0f; base.preSat = 0.3f;
+        auto old = base; old.f2Type = 1; old.f2Hz = 2000.0f; old.f2Drive = 0.3f; old.f2Res = 0.3f;
+        auto all = old; all.f2Type = 3; all.osc2Level = 0.6f; all.osc2Semi = 7.0f; all.osc2Pos = 0.5f; all.timbreDrift = 0.7f; all.fltEnvStep = 2; all.fltAttackCurve = 2; all.envDecayShape = 0.4f; all.phaseMode = 3;
+        auto pm = all; pm.osc2Route = 1; auto lad = old; lad.f2Type = 3; auto o2 = base; o2.osc2Level = 0.6f; o2.osc2Semi = 7.0f; auto td = base; td.timbreDrift = 0.7f;
+        std::string s; for (const auto& p : { base, old, all, pm, lad, o2, td }) s += fmt (" %.0f |", cpuMs (p, notes));
+        std::printf ("| %d | %d |%s\n", notes, u, s.c_str()); std::fflush (stdout);
+    }
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -527,6 +542,7 @@ int main (int argc, char** argv)
         if (w == "tables") measureTables();
         if (w == "attack") measureAttack();
         if (w == "drift") measureDrift();
+        if (w == "cpu") measureCpu();
         return 0;
     }
     testFilter();

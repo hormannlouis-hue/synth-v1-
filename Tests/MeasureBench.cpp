@@ -807,7 +807,8 @@ static PresetMeas measureStereo (const Stereo& o, double attackSec, double holdS
     { double sq = 0, tot = 0; const int e = std::min (c1, (int) bl.size()); for (int i = c0; i < e; ++i) { sq += 0.5 * (bl[(size_t) i] * bl[(size_t) i] + br[(size_t) i] * br[(size_t) i]); tot += 0.5 * ((double) o.l[(size_t) i] * o.l[(size_t) i] + (double) o.r[(size_t) i] * o.r[(size_t) i]); } r.lowDb = db10 (sq / (tot + 1e-30)); }   // Anteil der Energie unter 150 Hz
     return r;
 }
-static const char* const kCatNames[12] = { "Init", "808/Sub", "Saw", "Reese", "Acid", "Echo", "Sequenced", "Pluck", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX" };
+static const char* const kCatNames[13] = { "Init", "808/Sub", "Saw", "Reese", "Acid", "Echo", "Sequenced", "Pluck", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern" };
+static bool isBass (const std::string& nm) { return wts::dice::classOfName (nm.c_str()) == wts::dice::kClsBass; }
 static bool isChordPreset (const std::string& nm) { for (const char* pf : { "PAD", "SPC", "KEY", "BEL" }) if (nm.rfind (pf, 0) == 0) return true; return false; }
 static void presetsReport (float masterDb, const char* csvPath)
 {
@@ -818,7 +819,8 @@ static void presetsReport (float masterDb, const char* csvPath)
         std::string nm; int cat = -1;
         { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
         if (prog >= 3) cat = wts::kFactoryPresets[prog - 3].category;
-        const int note = std::getenv ("WT_NOTE") != nullptr ? std::atoi (std::getenv ("WT_NOTE")) : (prog >= 3 && cat >= 9) ? 60 : 36;   // WT_NOTE: diagnosis only
+        if (std::getenv ("WT_CAT") != nullptr && cat != std::atoi (std::getenv ("WT_CAT"))) continue;      // one category only (calc_trims.py keeps the trims of the others)
+        const int note = std::getenv ("WT_NOTE") != nullptr ? std::atoi (std::getenv ("WT_NOTE")) : (prog >= 3 && wts::playsHigh (cat, isBass (nm))) ? 60 : 36;   // WT_NOTE: diagnosis only
         for (int pass = 0; pass < 2; ++pass)
         {
             if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;
@@ -846,7 +848,7 @@ static void presetsReport (float masterDb, const char* csvPath)
                 {
                     auto d = std::make_unique<WTSynthProcessor>(); d->setPlayConfigDetails (0, 2, kSr, 512); d->prepareToPlay (kSr, 512); d->setCurrentProgram (prog); setParam (*d, "arp_on", 0.0f); d->syncWavetable(); settle (*d);
                     setParam (*d, "echo_mix", 0.0f); setParam (*d, "chorus_mode", 0.0f); setParam (*d, "disp_amt", 0.0f); setParam (*d, "master", masterDb); settle (*d);
-                    const auto od = renderNote (*d, (prog >= 3 && cat >= 9) ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
+                    const auto od = renderNote (*d, (prog >= 3 && wts::playsHigh (cat, isBass (nm))) ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
                     float pk = 0; for (size_t i = 0; i < od.l.size(); ++i) pk = std::max (pk, std::max (std::abs (od.l[i]), std::abs (od.r[i])));
                     dryPeak = std::max (dryPeak, db20 (pk));
                 }
@@ -994,7 +996,7 @@ static void monoReport()
             {
                 auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);
                 setParam (*p, "echo_mix", 0.0f); setParam (*p, "chorus_mode", 0.0f); setParam (*p, "disp_amt", 0.0f); setParam (*p, "reverb_mix", mix * k); settle (*p);
-                const auto o = renderNote (*p, cat >= 9 ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
+                const auto o = renderNote (*p, wts::playsHigh (cat, isBass (name.toStdString())) ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
                 const int a = 2400 + (int) (aSlow * kSr), b = 24000 + (int) (aSlow * kSr);
                 std::vector<float> mono ((size_t) (b - a)); for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
                 worst = std::min (worst, rmsOf (mono, 0, b - a) / (0.5 * (rmsOf (o.l, a, b) + rmsOf (o.r, a, b)) + 1e-12));
@@ -1099,7 +1101,7 @@ static void driveMacroReport (float masterDb)
             settle (*p); settle (*p);
             trim = p->apvts.getRawParameterValue ("out_trim")->load();
             const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow, total = 4.5 + aSlow;
-            const int note = cat >= 9 ? 60 : 36;
+            const int note = wts::playsHigh (cat, isBass (nm)) ? 60 : 36;
             const auto o = chord ? renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512) : renderNote (*p, note, 110, hold, total, 512);
             const auto m = measureStereo (o, aSlow, hold); lu[v] = m.lu; pk[v] = m.peak; ml[v] = m.monoLoss;
         }

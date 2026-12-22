@@ -986,9 +986,10 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
     pr.regenerateIfNeeded();                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
     const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;
-    auto measure = [this, category, chord, aSlow, createMs, t0]
+    const bool high = wts::playsHigh (category, cls == wts::dice::kClsBass);
+    auto measure = [this, high, chord, aSlow, createMs, t0]
     {
-        auto r = measureLevel (category, chord, aSlow);
+        auto r = measureLevel (high, chord, aSlow);
         r.createMs = createMs;
         r.ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() - createMs;
         return r;
@@ -1020,13 +1021,13 @@ void WTSynthProcessor::applyLevel (const DiceLevelInfo& info)
     diceLevelInfo = info;
 }
 
-WTSynthProcessor::DiceLevelInfo WTSynthProcessor::measureLevel (int category, bool chord, double aSlow)
+WTSynthProcessor::DiceLevelInfo WTSynthProcessor::measureLevel (bool high, bool chord, double aSlow)
 {
     using namespace wts::loud;
     constexpr int kBlk = 512;
     auto& pr = *levelProbe; ProbeHead head;
     const int hold = (int) ((kHoldSec + aSlow) * kSampleRate);
-    const int note = category >= 9 ? 60 : 36;                                  // same measuring notes as the factory calibration
+    const int note = high ? 60 : 36;                                  // same measuring notes as the factory calibration
     juce::AudioBuffer<float> b (2, kBlk); juce::MidiBuffer m;
     auto render = [&] (const std::vector<int>& notes, std::vector<float>& L, std::vector<float>& R)
     {

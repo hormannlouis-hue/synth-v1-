@@ -7,6 +7,40 @@ Alles andere liegt als „gemessen, nicht gehört“ in `docs/Hoer-Checkliste-Ar
 Vorbereitung: Plugin in einen leeren Kanal, 140 BPM, Lautstärke am Interface einmal einstellen und dann lassen.
 Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App Control. Bitte melden, **nichts abschalten**.
 
+## Zuerst: Reiter „Kern“ (16 Punkte, alles ohne Hall, Echo, Chorus und Verzerrung)
+
+Einzelne Töne spielen und mindestens 4 Sekunden halten. Frage bei jedem: **Willst du diesen Ton länger hören?** Mod-Rad öffnet das Filter, Makro „Motion“ bewegt die Welle.
+
+**Vier Paare** (je „alt“ und „neu“, gleich laut, genau eine Sache ist anders). Notieren: neu / alt / egal, und warum.
+
+| Nr. | Paar | so spielen | was in „neu“ anders ist | Urteil |
+|---|---|---|---|---|
+| K1 | BAS Paar Ladder | C1 bis C3, kurz und lang | Ladder v2: Resonanz bleibt stehen, Drive macht Obertöne statt nur Lautstärke | |
+| K2 | BAS Paar Sallen-Key | C1 bis C3, kurz und lang | Sallen-Key v2: kräftigere Resonanz, dazu gerade Obertöne | |
+| K3 | LED Paar Einzelton | C4 mindestens 6 s halten | `timbre_drift` 1,0: die Klangfarbe wandert | |
+| K4 | LED Paar Osz | C3 bis C5 | zweiter Oszillator (Puls, eine Oktave tiefer, 5 ct daneben) | |
+
+**Zwölf Presets**
+
+| Nr. | Preset | so spielen | worauf achten | Urteil |
+|---|---|---|---|---|
+| K5 | BAS Leiter Tief | C1 bis G2 | rund und fest im Bass? | |
+| K6 | BAS Knurr | C1 bis G2 | knurrt es, ohne zu kratzen? | |
+| K7 | BAS Holzrohr | C1 bis C3, kurz | weicher Anschlag („wow“) statt Klick? | |
+| K8 | BAS Stahlseil | C1 bis G2, kurz | metallischer Anschlag, der ins Runde fällt? | |
+| K9 | LED Stimme | C4 bis C5, gebunden | hörst du Vokale? | |
+| K10 | LED Zungenschlag | C3 bis C5 | Sync-Fahrt im Anschlag: spannend oder nervig? | |
+| K11 | LED Rohrblatt | C4 bis C5, lang | nasal wie ein Blasinstrument, lebt der Ton? | |
+| K12 | LED Glasdraht | C4 bis C6 | schwebend oder verstimmt? | |
+| K13 | PAD Streicher Nah | Akkord, 5 s | trägt die Fläche ganz ohne Hall? | |
+| K14 | PAD Dunst | Akkord, 8 s | Bewegung angenehm oder phasig? | |
+| K15 | PLK Zupfdraht | C3 bis C5, laut und leise | reagiert es auf Anschlagstärke? | |
+| K16 | PLK Metallstab | C4 bis C6 | Glocke oder Blech? | |
+
+Danach zwei Regler im eigenen Klang probieren: **„Lebendig“** (Synth-Seite, neben „Wellenform“) von 0 bis 100 % und **„Startphase“** (Details > Spiel).
+
+## Weiter offen aus Runde 4
+
 - [ ] **1. Die sechs Paare** (Reiter „Showcase“, je „alt“ und „neu“, gleich laut abgeglichen; bei ACD Bass gibt es zusätzlich „neu hell“). Pro Paar notieren: neu besser / alt besser / egal, und warum.
   **Der Hall war bis zum 22.12. praktisch unhörbar** (rund 11 dB zu leise). Frühere Höreindrücke zu Hall gelten nicht mehr.
 

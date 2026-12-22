@@ -644,7 +644,7 @@ struct SoundPage final : Component
         proc.diceLevelInBackground = true;                  // the level measurement after a roll must not freeze the editor
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
-        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 11, proc.programCategory (proc.getCurrentProgram())); repaint(); });
+        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, wts::kNumPresetCategories - 1, proc.programCategory (proc.getCurrentProgram())); repaint(); });
         undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbc" "ck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
         targetBtn = std::make_unique<PencilButton> (as, [this] { return String (u8 ("Ziel: ")) + (proc.diceTarget() == 0 ? String ("Auto") : String (wts::dice::kClsNames[proc.diceTarget() - 1])); },
                                                     [this] { proc.setDiceTarget ((proc.diceTarget() + 1) % (wts::dice::kNumCls + 1)); repaint(); });
@@ -667,7 +667,7 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 40 + i * 74, 62, 71, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 38 + i * 68, 62, 66, 34 }; }
     // 4 columns; rows 40 px apart, closer when a category has more than 5 rows (the dice area starts at 318)
     Rectangle<int> cellRect (int k) const
     {
@@ -676,7 +676,7 @@ struct SoundPage final : Component
     }
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < 12; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
+        for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
         const auto progs = programsOf (cat);
         for (size_t k = 0; k < progs.size(); ++k)
             if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
@@ -687,7 +687,7 @@ struct SoundPage final : Component
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
         text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
-        for (int i = 0; i < 12; ++i)
+        for (int i = 0; i < wts::kNumPresetCategories; ++i)
         {
             const auto r = tabRect (i).toFloat().reduced (2.0f);
             if (i == cat) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
@@ -862,10 +862,12 @@ struct DetailPage final : Component
         }
         for (int i = 0; i < (int) std::size (kTilesOsc2); ++i)
         {
-            const Rectangle<int> r (36 + i * 112, 78, 0, 0);
-            Item it { kTilesOsc2[i], 0, r, 100, nullptr, true };
-            if (it.t.kind == 0) { auto* c = new PebbleSlider (prm (it.t.id), assets, false); put (c, { r.getX(), r.getY() + 20, 102, 26 }); it.w_ = c; }
-            else { auto* c = new ProfileButton (prm (it.t.id), assets); c->ink = kPaper; put (c, { r.getX(), r.getY() + 18, 106, 30 }); it.w_ = c; }
+            static const int xs[] = { 36, 136, 310, 424, 528, 632, 736, 840 }, ws[] = { 92, 164, 104, 96, 96, 96, 96, 96 };      // the table name needs room
+            static_assert (std::size (xs) == std::size (kTilesOsc2));
+            const Rectangle<int> r (xs[i], 78, 0, 0);
+            Item it { kTilesOsc2[i], 0, r, ws[i], nullptr, true };
+            if (it.t.kind == 0) { auto* c = new PebbleSlider (prm (it.t.id), assets, false); put (c, { r.getX(), r.getY() + 20, ws[i], 26 }); it.w_ = c; }
+            else { auto* c = new ProfileButton (prm (it.t.id), assets); c->ink = kPaper; put (c, { r.getX(), r.getY() + 18, ws[i], 30 }); it.w_ = c; }
             owned.add (it.w_); items.push_back (it);
         }
         for (int k = 0; k < wts::kNumModSlots; ++k)
@@ -903,12 +905,13 @@ struct DetailPage final : Component
         for (auto& it : items)
         {
             if (it.page != tab) continue;
-            const Colour c = it.r.getY() < 270 ? kPaper : kInk;
+            const Colour c2 = it.r.getY() < 270 ? kPaper : kInk;
+            const Colour c = tab == 0 && ! it.line && it.r.getY() >= 270 && it.r.getY() < 300 && it.r.getX() != 261 ? kPaper : c2;      // oscillator tab: the labels of the fourth row lie on the sea, except on the hill in the second column
             String label = u8 (it.t.label);
             if (it.line)      // oscillator 2: the value stands next to the name
             {
                 if (it.t.kind == 0) label << "  " << static_cast<ParamWidget*> (it.w_)->param.getCurrentValueAsText().substring (0, 5);
-                text (label, { it.r.getX() + 2, it.r.getY(), 106, 20 }, 16.0f, c);
+                text (label, { it.r.getX() + 2, it.r.getY(), it.w + 8, 20 }, 16.0f, c);
                 continue;
             }
             if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
@@ -918,7 +921,7 @@ struct DetailPage final : Component
             if (it.t.kind == 0)
             {
                 auto* pw = static_cast<ParamWidget*> (it.w_);
-                text (pw->param.getCurrentValueAsText().substring (0, 7), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c, Justification::centredLeft);
+                text (pw->param.getCurrentValueAsText().substring (0, 7), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c2, Justification::centredLeft);
             }
         }
         if (tab == kModTab)
@@ -1096,7 +1099,7 @@ struct WTSynthEditor::Content final : Component
         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);
 
         text ("Wellenform", { 40, 296, 120, 26 }, 22.0f, kInk, Justification::centredLeft);
-        text ("Lebendig", { 180, 296, 88, 26 }, 20.0f, kInk, Justification::centredRight);
+        text ("Lebendig  " + String (roundToInt (100.0f * proc.apvts.getRawParameterValue ("timbre_drift")->load())) + " %", { 150, 296, 118, 26 }, 20.0f, kInk, Justification::centredRight);
         const char* wts[4] = { "Sinus", "Dreieck", "S\xc3\xa4ge", "Rechteck" };
         for (int i = 0; i < 4; ++i)
             text (u8 (wts[i]), { 40 + 15 + (int) ((360 - 30) * i / 3.0) - 40, 352, 80, 22 }, 17.0f, kInk);

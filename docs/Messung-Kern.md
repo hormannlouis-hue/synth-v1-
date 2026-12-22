@@ -246,3 +246,45 @@ Mittel aus 8 Noten (kleinster-groesster Einzelton), C3, 4 s, 200-ms-Fenster, Tei
 | Reed Nasal | 0.50 | 0.00 | 0.53 (0.45-0.66) | 1.06 (0.90-1.30) |
 | Bowed String | 0.50 | 0.00 | 0.52 (0.44-0.65) | 1.03 (0.87-1.33) |
 | Spectral Glass | 0.50 | 0.00 | 0.54 (0.43-0.67) | 1.07 (0.85-1.33) |
+
+## 6. Presets „Kern“, Paare, CPU
+
+- *20 Presets* (Programme 134–153, Reiter „Kern“): 12 Klänge und 4 Paare „alt“/„neu“. Alle ohne Hall, Echo, Chorus, Disperser, Verzerrung und Arpeggiator (Test). Jeder der 12 nutzt mindestens zwei der neuen Bausteine (Test).
+- *Pegel:* alle 20 auf −22,5 LU, Spitzen höchstens −9,3 dBFS (Akkord). Bässe bei C2 gemessen, der Rest bei C4.
+- *Paare:* „alt“ und „neu“ unterscheiden sich nur in dem, was sie vergleichen (Test). So gespielt, wie sie gehört werden sollen, sind sie auf 0,1 LU gleich laut. Beide Ladder-Versionen haben „Bass halten“ auf 0,75, weil sie der alte Ladder in den Presets auch hat; ohne sie wäre „neu“ bei gleichen Reglern knapp 7 LU leiser.
+- *Würfel:* `wt_table` und `f2_type` reichen jetzt bis zu den neuen Einträgen. „BAS“ zählt als Bass. Paare sind wie bisher nie Vorbild.
+- *Geänderte Prüfung (bitte lesen):* Der Test „Würfel-Nachpegeln auf 0,5 LU genau“ fiel, weil derselbe Startwert durch die neuen Presets jetzt „PAD Crystal Glass“ trifft. Dieser Klang hat Zufallsphasen und liegt bei acht gleichen Noten bis zu 5 LU auseinander. Der Test schätzte diese Streuung aus zwei Noten, jetzt in solchen Fällen aus acht. Klänge ohne Zufall sind weiter an 0,5 LU gebunden. **Folge für dich:** bei solchen Klängen kann auch der Würfel selbst um 2–3 LU danebenliegen, weil er nur eine Note misst.
+
+| Preset | Material | out_trim | Spitze dBFS | RMS dBFS | Lautheit LU | Crest dB | Mono-Verlust dB |
+|---|---|---|---|---|---|---|---|
+| BAS Leiter Tief | Note 36 | +6.0 | -14.0 | -22.9 | -22.5 | 8.9 | 0.00 |
+| BAS Knurr | Note 36 | +3.4 | -15.8 | -23.3 | -22.5 | 7.5 | 0.00 |
+| BAS Holzrohr | Note 36 | +8.7 | -15.4 | -23.0 | -22.5 | 7.6 | 0.00 |
+| BAS Stahlseil | Note 36 | +4.7 | -15.2 | -25.6 | -22.5 | 10.4 | 0.00 |
+| LED Stimme | Note 60 | +3.9 | -18.5 | -26.7 | -22.5 | 8.2 | 0.00 |
+| LED Zungenschlag | Note 60 | +0.5 | -19.4 | -25.3 | -22.5 | 6.0 | 0.00 |
+| LED Rohrblatt | Note 60 | +5.2 | -19.4 | -27.0 | -22.5 | 7.6 | 0.00 |
+| LED Glasdraht | Note 60 | +2.9 | -16.2 | -26.5 | -22.5 | 10.3 | 0.00 |
+| PAD Streicher Nah | Note 60 | +3.1 | -18.1 | -26.0 | -22.5 | 7.9 | 0.30 |
+| PAD Streicher Nah | Akkord C3-E3-G3-B3 | +3.1 | -9.3 | -20.3 | -16.5 | 11.0 | 0.25 |
+| PAD Dunst | Note 60 | -0.4 | -18.9 | -27.0 | -22.5 | 8.1 | 0.37 |
+| PAD Dunst | Akkord C3-E3-G3-B3 | -0.4 | -9.6 | -19.8 | -17.4 | 10.2 | 0.21 |
+| PLK Zupfdraht | Note 60 | +13.4 | -13.1 | -29.7 | -22.5 | 16.7 | 0.00 |
+| PLK Metallstab | Note 60 | +7.2 | -14.4 | -29.5 | -22.5 | 15.2 | 0.00 |
+| BAS Paar Ladder alt | Note 36 | +7.6 | -15.3 | -23.0 | -22.5 | 7.7 | 0.00 |
+| BAS Paar Ladder neu | Note 36 | +5.4 | -12.2 | -23.6 | -22.5 | 11.3 | 0.00 |
+| BAS Paar Sallen-Key alt | Note 36 | +5.6 | -14.8 | -23.1 | -22.5 | 8.3 | 0.00 |
+| BAS Paar Sallen-Key neu | Note 36 | +4.3 | -12.1 | -23.5 | -22.5 | 11.3 | 0.00 |
+| LED Paar Einzelton alt | Note 60 | +4.2 | -21.2 | -24.9 | -22.5 | 3.7 | 0.00 |
+| LED Paar Einzelton neu | Note 60 | +4.1 | -20.8 | -25.0 | -22.5 | 4.1 | 0.00 |
+| LED Paar Osz alt | Note 60 | +4.2 | -20.5 | -24.9 | -22.5 | 4.4 | 0.00 |
+| LED Paar Osz neu | Note 60 | +2.9 | -19.5 | -25.9 | -22.5 | 6.4 | 0.00 |
+
+**CPU.** Nur der Motor, Block 512, 48 kHz, Millisekunden je Sekunde Audio (10 ms = 1 % eines Kerns). Kleinster Wert aus vier Durchläufen; der Container schwankt um rund ±25 %, einzelne Unterschiede unter 20 % sagen nichts. Richtwerte, nicht auf deinem Rechner gemessen.
+
+| Stimmen | Unisono | alles Neue aus | alter Filter 2 (Ladder) an | alles Neue an, Osz. 2 gemischt | alles Neue an, Osz. 2 als PM (2x) | nur Ladder v2 | nur Osz. 2 (Mix) | nur timbre_drift |
+|---|---|---|---|---|---|---|---|---|
+| 8 | 1 | 27 | 38 | 77 | 113 | 57 | 43 | 39 |
+| 8 | 7 | 75 | 89 | 177 | 324 | 103 | 86 | 115 |
+| 16 | 1 | 52 | 75 | 151 | 221 | 89 | 75 | 61 |
+| 16 | 7 | 134 | 178 | 337 | 647 | 204 | 166 | 222 |

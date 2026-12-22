@@ -6,6 +6,7 @@
 #include "Dice.h"
 #include "Loudness.h"
 #include "PluginEditor.h"
+#include <map>
 #include <set>
 #include <cstdlib>
 #include <cstdio>
@@ -280,7 +281,8 @@ int main()
         for (int pg = 2; pg <= 8; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-            p.setCurrentProgram (pg == 2 ? p.getNumPrograms() - 1 : 10);       // the sound page opens on the fullest tab (Showcase)
+            p.setCurrentProgram (pg == 2 ? p.getNumPrograms() - 1 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
+                  // the sound page opens on the fullest tab (Showcase)
             p.uiPage.store (pg);
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
             if (auto* we = dynamic_cast<WTSynthEditor*> (ed.get())) we->updateNow();
@@ -345,7 +347,7 @@ int main()
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 134 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..134 in total), all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 154 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..134 in total), all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -899,7 +901,8 @@ int main()
             const float mix = val ("reverb_mix", 0.0f), t = val ("reverb_time", 2.0f);
             const bool isOldReference = nm.size() > 4 && nm.compare (nm.size() - 4, 4, " alt") == 0;   // listening pairs: "alt" is the state before round 4 on purpose
             const bool wanted = nm.rfind ("PAD ", 0) == 0 || nm.rfind ("SPC ", 0) == 0 || nm.rfind ("LED ", 0) == 0 || nm.rfind ("KEY ", 0) == 0 || nm.rfind ("BEL ", 0) == 0;
-            if (wanted && ! isOldReference) { ++nRevWanted; if (mix > 0.0f) { ++nRev; revRange &= mix >= 0.12f - 1e-4f && mix <= 0.45f + 1e-4f && t >= 1.5f && t <= 6.0f; } if (nm.rfind ("PAD ", 0) == 0 && padIndex < 0) padIndex = k; }
+            if (wanted && ! isOldReference && fp.category != 12)      // the category Kern is dry on purpose
+                { ++nRevWanted; if (mix > 0.0f) { ++nRev; revRange &= mix >= 0.12f - 1e-4f && mix <= 0.45f + 1e-4f && t >= 1.5f && t <= 6.0f; } if (nm.rfind ("PAD ", 0) == 0 && padIndex < 0) padIndex = k; }
             if (wts::dice::classOfName (fp.name) == wts::dice::kClsBass && mix > 0.0f) { bassDry = false; std::printf ("    bass preset with reverb: %s\n", fp.name); }
             if ((nm.rfind ("ARP ", 0) == 0 || nm.rfind ("SPC ", 0) == 0) && val ("echo_mode", 0.0f) > 0.5f && val ("echo_mix", 0.0f) > 0.0f) ++nPing;
             if (nm.rfind ("ARP ", 0) == 0 && val ("arp_on", 0.0f) > 0.5f) ++nArp;
@@ -944,6 +947,27 @@ int main()
             check (std::abs (raw ("reverb_mix") - padMix) < 1e-4f, "Smart Dice with the FX lock keeps the reverb");
         }
     }
+    std::puts ("category Kern: one note without effects");
+    {
+        int n = 0, nPairs = 0; bool dry = true, two = true, pairOk = true; std::map<std::string, std::map<std::string, float>> byName;
+        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        {
+            const auto& fp = wts::kFactoryPresets[k]; if (fp.category != 12) continue; ++n; const std::string nm = fp.name;
+            auto& v = byName[nm]; for (int q = 0; q < fp.count; ++q) v[fp.params[q].id] = fp.params[q].v;
+            auto val = [&] (const char* id) { const auto it = v.find (id); return it == v.end() ? 0.0f : it->second; };
+            for (const char* id : { "reverb_mix", "echo_mix", "chorus_mode", "disp_amt", "drive", "arp_on" }) if (val (id) != 0.0f) { dry = false; std::printf ("    not dry: %s %s\n", fp.name, id); }
+            const int used = (val ("f2_type") >= 3.0f) + (val ("osc2_level") > 0.0f) + (val ("wt_table") >= 31.0f) + (val ("timbre_drift") > 0.0f) + (val ("phase_mode") > 0.0f || val ("env_decay_shape") != 0.0f || val ("flt_attack_curve") > 0.0f);
+            if (! wts::dice::isListeningCopy (fp.name)) { if (used < 2) { two = false; std::printf ("    only %d new blocks: %s\n", used, fp.name); } }
+        }
+        for (const auto& [nm, v] : byName)                                 // "alt" and "neu" differ only in the block that the pair is about (and in the level trim)
+        {
+            if (nm.size() < 4 || nm.compare (nm.size() - 4, 4, " alt") != 0) continue; ++nPairs;
+            auto a2 = v, b2 = byName[nm.substr (0, nm.size() - 4) + " neu"]; std::set<std::string> diff; for (const auto& [id, x] : a2) if (b2.count (id) == 0 || b2[id] != x) diff.insert (id); for (const auto& [id, x] : b2) if (a2.count (id) == 0 || a2[id] != x) diff.insert (id);
+            for (const auto& id : diff) { const bool okId = id == "out_trim" || (nm == "BAS Paar Ladder alt" ? id == "f2_type" : nm == "BAS Paar Sallen-Key alt" ? id == "f2_type" : nm == "LED Paar Einzelton alt" ? id == "timbre_drift" : id.rfind ("osc2_", 0) == 0); if (! okId) { pairOk = false; std::printf ("    %s: %s differs\n", nm.c_str(), id.c_str()); } }
+        }
+        char m[160]; std::snprintf (m, sizeof m, "%d presets, all without hall, echo, chorus, disperser, distortion and arpeggiator", n); check (n == 20 && dry, m);
+        check (two, "every one of them uses at least two of the new blocks"); std::snprintf (m, sizeof m, "%d pairs alt/neu differ only in what they compare", nPairs); check (nPairs == 4 && pairOk, m);
+    }
     std::puts ("round 4, step 4: listening pairs old / new, played the way they are meant to be heard");
     {
         struct Note { double on, off; int note; };
@@ -953,6 +977,8 @@ int main()
             { "LED Glide",   { { 0, 0.5, 60 }, { 0.6, 1.1, 72 }, { 1.2, 1.7, 63 }, { 1.8, 2.3, 70 }, { 2.4, 4.0, 67 } } },
             { "PAD Atem", chord }, { "PAD Raum", chord },
             { "ARP Raum", { { 0, 4, 48 }, { 0, 4, 52 }, { 0, 4, 55 } } },
+            { "BAS Paar Ladder",     { { 0, 0.4, 36 }, { 0.5, 0.9, 36 }, { 1.0, 1.8, 43 }, { 2.0, 4.0, 36 } } }, { "BAS Paar Sallen-Key", { { 0, 0.4, 36 }, { 0.5, 0.9, 36 }, { 1.0, 1.8, 43 }, { 2.0, 4.0, 36 } } },
+            { "LED Paar Einzelton",  { { 0, 4.0, 60 } } }, { "LED Paar Osz", { { 0, 1.0, 60 }, { 1.0, 2.0, 67 }, { 2.0, 4.0, 63 } } },
             { "ACD Bass",    { { 0, 0.3, 36 }, { 0.25, 0.6, 48 }, { 0.75, 1.0, 36 }, { 1.0, 1.4, 39 }, { 1.5, 1.8, 36 }, { 2.0, 2.3, 36 }, { 2.25, 2.6, 48 }, { 3.0, 3.4, 43 } } } };
         for (const auto& c : cases)
         {
@@ -1101,7 +1127,7 @@ int main()
         {
             Meas r; double sumDb = 0; r.peakDb = -200; r.monoRatio = 10.0; r.monoHall = 10.0;
             // wave 2 classes (Lead/Pad/Spacey/Arp/Keys/FX, categories 9..11) are played in the register they are made for: C3/C4/C5 (the roadmap's measurement notes), not C1..C3
-            const int* kNotes = (program >= 3 && wts::kFactoryPresets[program - 3].category >= 9) ? kPlayNotes : kBassNotes;
+            const int* kNotes = (program >= 3 && wts::playsHigh (wts::kFactoryPresets[program - 3].category, wts::dice::classOfName (wts::kFactoryPresets[program - 3].name) == wts::dice::kClsBass)) ? kPlayNotes : kBassNotes;
             for (int n = 0; n < 3; ++n)
             {
                 WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
@@ -1144,7 +1170,7 @@ int main()
         int nHarm = 0, nPerc = 0; double worstPeak = -200, worstMono = 10.0, worstMonoHall = 10.0, minLevel = 0; std::string worstHallName;
         bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
         std::set<std::string> seenNames;
-        int perCat[12] {}; std::vector<double> peakAll;
+        int perCat[wts::kNumPresetCategories] {}; std::vector<double> peakAll;
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
         {
             const auto& fp = wts::kFactoryPresets[k];
@@ -1157,7 +1183,7 @@ int main()
             if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
             else if (fp.category >= 9)
             {   // wave 2: Lead (LED) / Pad+Spacey (PAD, SPC) / Arp+Keys+FX (ARP, KEY, BEL, FX)
-                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" } };
+                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" } };
                 bool okp = false; for (const char* sp : okPre[(size_t) fp.category - 9]) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
             }
             else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
@@ -1175,10 +1201,10 @@ int main()
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (25: 12 + 6 listening pairs + 1 bright bass), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (7)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11]);
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (25: 12 + 6 listening pairs + 1 bright bass), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (7), Kern %d (20: 12 + 4 pairs)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12]);
         check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 25 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 7, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 134, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 25 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 7 && perCat[12] == 20, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 154, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1209,7 +1235,7 @@ int main()
                 WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (prog); setParam (p, "arp_on", 0.0f); p.syncWavetable(); settle (p);
                 nMaster += std::abs (p.apvts.getRawParameterValue ("master")->load() + 6.0f) < 1.0e-4f ? 1 : 0;
                 const double aS = p.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
-                const int note = wts::kFactoryPresets[k].category >= 9 ? 60 : 36;
+                const int note = wts::playsHigh (wts::kFactoryPresets[k].category, wts::dice::classOfName (wts::kFactoryPresets[k].name) == wts::dice::kClsBass) ? 60 : 36;
                 const auto o = renderNote (p, note, 110, 4.0 + aSlow, 6.0 + aSlow, 512);
                 const int to = (int) ((4.0 + aSlow) * 48000.0), blk = 19200, hop = 4800; KW kw; std::vector<double> e ((size_t) to); float pk = 0;
                 for (int i = 0; i < to; ++i) { const double l = kw.step (1, 0, kw.step (0, 0, o.l[(size_t) i])), r = kw.step (1, 1, kw.step (0, 1, o.r[(size_t) i])); e[(size_t) i] = l * l + r * r; pk = std::max (pk, std::max (std::abs (o.l[(size_t) i]), std::abs (o.r[(size_t) i]))); }
@@ -1437,9 +1463,17 @@ int main()
                     const auto o = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512);
                     // the same patch played a second time: random-per-note parts (phase, cutoff variance, LFO 2) make two notes differ, so no measurement can be closer than that
                     const auto o2 = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512);
-                    const double spread = std::abs (luOf (o, (int) ((4.0 + aSlow) * 48000.0)) - luOf (o2, (int) ((4.0 + aSlow) * 48000.0))); worstSpread = std::max (worstSpread, spread);
+                    double spread = std::abs (luOf (o, (int) ((4.0 + aSlow) * 48000.0)) - luOf (o2, (int) ((4.0 + aSlow) * 48000.0))); worstSpread = std::max (worstSpread, spread);
                     float pk = 0; for (size_t i = 0; i < o.l.size(); ++i) { finiteOk &= std::isfinite (o.l[i]) && std::isfinite (o.r[i]); pk = std::max (pk, std::max (std::abs (o.l[i]), std::abs (o.r[i]))); }
                     const double lu = luOf (o, (int) ((4.0 + aSlow) * 48000.0)), dev = lu - wts::loud::kRefLu;
+                    if (std::abs (dev) >= 0.5 + spread && spread > 0.02)
+                    {   // two notes are a poor estimate of the spread of a patch with random phases (PAD Crystal Glass: eight equal notes lie 5 LU apart): six more notes.
+                        // A patch without random parts (both notes equal) does not get here and stays bound to 0.5 LU.
+                        double lo = std::min (lu, luOf (o2, (int) ((4.0 + aSlow) * 48000.0))), hi = std::max (lu, luOf (o2, (int) ((4.0 + aSlow) * 48000.0)));
+                        for (int n = 0; n < 6; ++n) { const double x = luOf (renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512), (int) ((4.0 + aSlow) * 48000.0)); lo = std::min (lo, x); hi = std::max (hi, x); }
+                        std::printf ("    [info] re-level class %d roll %d: eight equal notes lie between %.1f and %.1f LU\n", cls, r, lo, hi);
+                        spread = dev > 0.0 ? lu - lo : hi - lu; worstSpread = std::max (worstSpread, spread);      // the reference has to lie inside this range (+- 0.5 LU)
+                    }
                     if (std::abs (dev) >= 0.5 + spread)
                     {   // diagnosis: the same note with the probe's conditions (trim 0, limiter off) must give the probe's loudness
                         const float t0 = a->apvts.getRawParameterValue ("out_trim")->load(), l0 = a->apvts.getRawParameterValue ("limiter")->load();
