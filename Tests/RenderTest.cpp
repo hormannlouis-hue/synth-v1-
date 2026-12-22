@@ -2058,6 +2058,49 @@ int main()
         }
     }
 
+
+    std::puts ("round 4, M03: noise layer in front of the filter, click before the filter");
+    {
+        char m[256];
+        wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.resonance = 0.0f; q.filterEnvOct = 0.0f; q.amp.sustain = 1.0f;
+        const int T = 44100; const std::vector<Ev> one { { 0, { 0x90, 69, 100 } } };
+        auto go = [&] (const wts::Params& x, int bs = 512) { return render (one, T, sr, x, [bs] { return bs; }); };
+        const auto plain = go (q);
+        auto minus = [&] (const std::vector<float>& a) { std::vector<float> d ((size_t) T); for (int i = 0; i < T; ++i) d[(size_t) i] = a[(size_t) i] - plain[(size_t) i]; return d; };
+        auto rms = [] (const std::vector<float>& v, int a, int b) { double e = 0; for (int i = a; i < b; ++i) e += (double) v[(size_t) i] * v[(size_t) i]; return std::sqrt (e / (b - a)); };
+        auto tilt = [&] (const std::vector<float>& v) { double hi = 0, all = 0; for (int i = 4411; i < T; ++i) { const double d = v[(size_t) i] - v[(size_t) i - 1]; hi += d * d; all += (double) v[(size_t) i] * v[(size_t) i]; } return hi / all; };   // 2 for white noise
+        wts::Params n = q; n.noiseLevel = 0.5f; const auto white = minus (go (n));
+        wts::Params k = n; k.noiseColor = 1.0f; const auto pink = minus (go (k));
+        wts::Params h = n; h.noiseHp = 4000.0f; const auto high = minus (go (h));
+        std::snprintf (m, sizeof m, "noise: white rms %.4f, pink %.4f (same level within 2 dB), difference energy %.2f / %.2f (white / pink)", rms (white, 4410, T), rms (pink, 4410, T), tilt (white), tilt (pink));
+        check (rms (white, 4410, T) > 0.02 && std::abs (20 * std::log10 (rms (pink, 4410, T) / rms (white, 4410, T))) < 2.0 && tilt (white) > 1.6 && tilt (pink) < 0.6, m);       // white noise would be 2 without the 20 kHz filter in the path
+        std::snprintf (m, sizeof m, "noise high-pass 4 kHz: rms %.4f (%.1f dB), brighter (%.2f)", rms (high, 4410, T), 20 * std::log10 (rms (high, 4410, T) / rms (white, 4410, T)), tilt (high));
+        check (rms (high, 4410, T) < 0.95 * rms (white, 4410, T) && tilt (high) > tilt (white), m);
+        {
+            wts::Params a = n, c = q; a.cutoffHz = c.cutoffHz = 400.0f;
+            const auto x = go (a), y = go (c); std::vector<float> d ((size_t) T); for (int i = 0; i < T; ++i) d[(size_t) i] = x[(size_t) i] - y[(size_t) i];
+            std::snprintf (m, sizeof m, "the noise goes through filter 1 (cutoff 400 Hz: %.1f dB against the open filter)", 20 * std::log10 (rms (d, 4410, T) / rms (white, 4410, T)));
+            check (rms (d, 4410, T) < 0.3 * rms (white, 4410, T), m);
+        }
+        {
+            wts::Params c = q; c.clickLevel = 0.8f; c.clickMs = 15.0f; wts::Params pre = c; pre.clickPre = true;
+            wts::Params cf = c, pf = pre, qf = q; cf.cutoffHz = pf.cutoffHz = qf.cutoffHz = 400.0f;
+            const auto q4 = go (qf), post4 = go (cf), pre4 = go (pf);
+            auto burst = [&] (const std::vector<float>& a, const std::vector<float>& b) { double e = 0; for (int i = 0; i < 1500; ++i) e += (double) (a[(size_t) i] - b[(size_t) i]) * (a[(size_t) i] - b[(size_t) i]); return std::sqrt (e / 1500); };
+            const double openPost = burst (go (c), plain), openPre = burst (go (pre), plain), lpPost = burst (post4, q4), lpPre = burst (pre4, q4);
+            std::snprintf (m, sizeof m, "click before the filter: open filter %.1f dB against after (amp attack 5 ms), at 400 Hz cutoff %.1f dB", 20 * std::log10 (openPre / openPost), 20 * std::log10 (lpPre / lpPost));
+            check (openPre > 0.2 * openPost && openPre < 1.5 * openPost && lpPre < 0.4 * lpPost, m);
+        }
+        {
+            wts::Params a = q; a.noiseLevel = 0.7f; a.noiseColor = 0.4f; a.noiseHp = 300.0f; a.clickLevel = 0.5f; a.clickPre = true; a.unison = 3; a.detuneCents = 10.0f; a.stereoSpread = 0.7f;
+            std::vector<Ev> evs { { 0, { 0x90, 60, 100 } }, { 9000, { 0x90, 60, 90 } } };
+            for (int k2 = 0; k2 < 20; ++k2) evs.push_back ({ 15000 + 10 * k2, { 0x90, (juce::uint8) (40 + k2), 80 } });
+            const auto x = render (evs, T, sr, a, [] { return 512; });
+            check (allFinite (x) && render (evs, T, sr, a, [] { return 1; }) == x && render (evs, T, sr, a, [] { return 17; }) == x && render (evs, T, sr, a, [] { return 64; }) == x && go (a) == go (a),
+                   "noise and pre-filter click with stereo unison and stealing: deterministic, bit-identical at blocks 1/17/64/512");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

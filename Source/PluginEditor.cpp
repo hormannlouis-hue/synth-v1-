@@ -730,6 +730,10 @@ static const DetailTile kTilesOsc[] = {
     { "xover_hz", "Weiche Verz./Raum", 0 },
     { "xover_dry", "Bassband trocken", 2 },
     { "limiter", "Begrenzer", 2 },
+    { "noise_level", "Rauschen", 0 },
+    { "noise_color", "Rauschfarbe", 0 },
+    { "noise_hp", "Rausch-Hochpass", 0 },
+    { "click_pre_flt", "Klick vor Filter", 2 },
 };
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
