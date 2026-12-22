@@ -349,6 +349,13 @@ private:
         }
         evalVoiceMod (v);
     }
+    static float ampGainOf (float a) noexcept { return a != 0.0f ? std::max (0.0f, 1.0f + a) : 1.0f; }
+    static void panGainsOf (float pan, float& l, float& r) noexcept     // constant-power balance, centre = unity on both channels
+    {
+        if (pan == 0.0f) { l = r = 1.0f; return; }
+        const float a = 0.78539816f * (1.0f + std::min (1.0f, std::max (-1.0f, pan)));
+        l = 1.41421356f * std::cos (a); r = 1.41421356f * std::sin (a);
+    }
     const Voice* newestVoice() const noexcept
     {
         const Voice* r = nullptr;
@@ -731,8 +738,8 @@ private:
         static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
         const double ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
         double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
-        float syncV = 1.0f, ampMul = 1.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
-        bool warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
+        float syncV = 1.0f, ampA = 1.0f, ampStep = 0.0f, panLA = 1.0f, panRA = 1.0f, panLStep = 0.0f, panRStep = 0.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
+        bool panOn = false, warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
@@ -743,7 +750,11 @@ private:
             incStep = (incB - incA) / (double) kControlPeriod;
             // warp / PM / sync stretch the phase: the table must be band-limited for the steepest slope (no oversampling needed this way)
             warpE = std::min (1.0f, std::max (0.0f, warpCur + v.mod.warp + v.mod.warpOnly)); pmE = std::min (1.0f, std::max (0.0f, pmCur + v.mod.warp + v.mod.pmOnly));   // Paket 3: target "warp + PM", step 1b: separate targets
-            syncV = std::min (4.0f, std::max (1.0f, syncCur + v.mod.sync)); ampMul = v.mod.amp != 0.0f ? std::max (0.0f, 1.0f + v.mod.amp) : 1.0f;
+            syncV = std::min (4.0f, std::max (1.0f, syncCur + v.mod.sync));
+            // matrix targets "amp" and "pan": linear ramp over the tick (previous -> current value), so they do not step on the 16-sample grid
+            ampA = ampGainOf (v.modPrev.amp); ampStep = (ampGainOf (v.mod.amp) - ampA) / (float) kControlPeriod;
+            panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f;
+            if (panOn) { float l1, r1; panGainsOf (v.modPrev.pan, panLA, panRA); panGainsOf (v.mod.pan, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
             wtMA = v.modPrev.wt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
             clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
@@ -879,7 +890,7 @@ private:
             if (osOn) v.osW += 2u;
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
-            const float vg = amp * velG * kVoiceGain * resGain * ampMul;
+            const float vg = amp * velG * kVoiceGain * resGain * (ampA + ampStep * (float) (tickPos + i));
             const auto f2t = (Filter2::Type) v.f2Type;
             const float fl = (f2t == Filter2::Off ? v.filter.template process<M> (osc) : v.f2.process (f2t, v.filter.template process<M> (osc))) * vg;                                      // OSC -> FILTER -> VCA
             float flL = fl, flR = fl;
@@ -893,10 +904,10 @@ private:
                 ++v.clickAge;
             }
             if (dstR != nullptr && stereo) flR = (f2t == Filter2::Off ? v.filterR.template process<M> (oscR) : v.f2R.process (f2t, v.filterR.template process<M> (oscR))) * vg;
-            if (v.mod.pan != 0.0f && dstR != nullptr)                  // matrix target "pan": constant-power balance, centre = unity on both channels
+            if (panOn && dstR != nullptr)                              // matrix target "pan" (gains ramped, see setupTick)
             {
-                const float a = 0.78539816f * (1.0f + std::min (1.0f, std::max (-1.0f, v.mod.pan)));
-                flL = fl * 1.41421356f * std::cos (a); flR *= 1.41421356f * std::sin (a);
+                const float k = (float) (tickPos + i);
+                flL = fl * (panLA + panLStep * k); flR *= panRA + panRStep * k;
             }
             dst[i] += flL; if (dstR != nullptr) dstR[i] += flR;
             if (subOn)                                                  // sub: after the filter, own level, mono, shaped by the amp envelope only

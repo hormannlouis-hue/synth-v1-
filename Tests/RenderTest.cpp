@@ -10,6 +10,7 @@
 #include "WtGen.h"
 #include "Fft.h"
 #include <algorithm>
+#include <array>
 #include <random>
 #include <string>
 #include <vector>
@@ -1715,6 +1716,53 @@ int main()
             const double off = sideLow (0.0f), on = sideLow (150.0f);
             std::snprintf (m, sizeof m, "side_mono_hz: C2 side/mid %.1f dB with the corner off, %.1f dB at 150 Hz", off, on);
             check (off > on + 6.0, m);
+        }
+    }
+
+    std::puts ("round 4, step 2: engine fixes");
+    {
+        char m[220];
+        using St = std::array<std::vector<float>, 2>;
+        auto stereo = [&] (const std::vector<Ev>& evs, int total, const wts::Params& q, int bs)
+        {
+            wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr);
+            St o { std::vector<float> ((size_t) total), std::vector<float> ((size_t) total) };
+            for (int done = 0; done < total; done += bs)
+            {
+                const int n = std::min (bs, total - done);
+                juce::AudioBuffer<float> b (2, n); b.clear(); juce::MidiBuffer mb;
+                for (auto& e : evs) if (e.t >= done && e.t < done + n) mb.addEvent (e.b, 3, e.t - done);
+                eng.setParams (q); eng.render (b, mb, 0, n);
+                for (int c = 0; c < 2; ++c) std::copy (b.getReadPointer (c), b.getReadPointer (c) + n, o[(size_t) c].begin() + done);
+            }
+            return o;
+        };
+        // amp and pan routes move inside the 16-sample tick: the gain against the unmodulated render has no steps
+        {
+            wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.amp.sustain = 1.0f; q.filterEnvOct = 0.0f; q.lfoShape = 2; q.lfoHz = 10.0f; q.sideMonoHz = 0.0f;   // square LFO 1 as the fast source; side high-pass off so that the output ratio is the pure gain
+            const std::vector<Ev> on { { 0, { 0x90, 84, 100 } } };
+            const int T = 24000;
+            const auto base = stereo (on, T, q, 512);
+            float pk = 0.0f; for (float x : base[0]) pk = std::max (pk, std::abs (x));
+            for (int dst : { 18, 19 })
+            {
+                auto r = q; r.slots[0] = { 3, dst, 0, 0.8f };
+                const auto o = stereo (on, T, r, 512);
+                double worst = 0.0, lo = 1.0e9, hi = -1.0e9;
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 4001; i < T; ++i)
+                    {
+                        const float a = base[(size_t) c][(size_t) i - 1], b = base[(size_t) c][(size_t) i];
+                        if (std::abs (a) < 0.3f * pk || std::abs (b) < 0.3f * pk) continue;
+                        const double g0 = o[(size_t) c][(size_t) i - 1] / (double) a, g1 = o[(size_t) c][(size_t) i] / (double) b;
+                        worst = std::max (worst, std::abs (g1 - g0)); lo = std::min (lo, g1); hi = std::max (hi, g1);
+                    }
+                std::snprintf (m, sizeof m, "%s route: gain moves %.2f..%.2f, largest step from one sample to the next %.3f (< 0.03: ramped, not stepped)", dst == 18 ? "amp" : "pan", lo, hi, worst);
+                check (hi - lo > 0.5 && worst < 0.03, m);
+                bool inv = true; for (int bs : { 1, 17, 64 }) inv &= stereo (on, T, r, bs) == o;
+                std::snprintf (m, sizeof m, "%s route: bit-identical at block sizes 1/17/64/512", dst == 18 ? "amp" : "pan");
+                check (inv, m);
+            }
         }
     }
 
