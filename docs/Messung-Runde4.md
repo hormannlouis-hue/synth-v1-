@@ -1,0 +1,49 @@
+# Messungen Runde 4
+
+Alles **gemessen, nicht gehört**. Werkzeug: `WTSynthMeasure <dir> presets -6`, Methode wie in `Messung-Paket4.md` (Master −6 dB, Velocity 110, Arp beim Messen aus). Lautheit = Momentan-Maximum, K-gewichtet.
+
+## Schritt 1: Hall, Ping-Pong, Arpeggiator in den Presets
+
+Vorher = `Messung-Paket4.md` (Stand vor Runde 4), nachher = mit den neuen Effekten und neu abgeglichenem `out_trim` (nur diese Presets; Gesamtabgleich folgt in Schritt 4, die Trims sind also vorläufig).
+
+| Preset | Material | out_trim dB | Spitze dBFS | Lautheit LU | Mono-Verlust dB | Korr. < 150 Hz |
+|---|---|---|---|---|---|---|
+| PAD Warm Analog | Einzelnote | +12.17 → +12.19 | -17.5 → -17.5 | -22.5 → -22.5 | 0.16 → 0.17 | 0.974 → 0.974 |
+| PAD Warm Analog | Vierklang | +12.17 → +12.19 | -9.7 → -9.4 | -19.1 → -18.9 | 1.23 → 1.18 | 0.636 → 0.646 |
+| LED Stack Saw | Einzelnote | +0.00 → -0.01 | -14.7 → -14.7 | -22.5 → -22.5 | 0.36 → 0.36 | 0.983 → 0.983 |
+| ARP Crisp Pluck | Einzelnote | +10.73 → +10.73 | -5.5 → -5.5 | -25.4 → -25.4 | 0.18 → 0.18 | 0.994 → 0.994 |
+| PAD Vowel Choir | Einzelnote | +8.01 → +7.80 | -13.5 → -13.8 | -22.5 → -22.5 | 1.37 → 1.47 | 0.829 → 0.823 |
+| PAD Vowel Choir | Vierklang | +8.01 → +7.80 | -6.0 → -5.6 | -13.8 → -13.8 | 1.46 → 1.55 | 0.586 → 0.580 |
+| SPC Ether Halo | Einzelnote | +8.51 → +8.34 | -14.8 → -14.0 | -22.5 → -22.5 | 2.20 → 2.23 | 0.213 → 0.226 |
+| SPC Ether Halo | Vierklang | +8.51 → +8.34 | -4.9 → -4.1 | -13.3 → -13.0 | 1.96 → 1.89 | 0.236 → 0.243 |
+| KEY Warm Tine | Einzelnote | -2.28 → -2.25 | -16.5 → -16.5 | -22.5 → -22.5 | 0.01 → 0.01 | 1.000 → 1.000 |
+| KEY Warm Tine | Vierklang | -2.28 → -2.25 | -9.3 → -9.3 | -17.4 → -17.3 | 0.08 → 0.08 | 0.983 → 0.984 |
+| LED Mono Glide | Einzelnote | +2.79 → +2.78 | -17.7 → -17.6 | -22.5 → -22.5 | 0.01 → 0.01 | 0.999 → 0.999 |
+| BEL Shimmer Chime | Einzelnote | +6.33 → +6.31 | -12.6 → -12.7 | -22.5 → -22.5 | 0.10 → 0.09 | 0.985 → 0.985 |
+| BEL Shimmer Chime | Vierklang | +6.33 → +6.31 | -3.5 → -3.6 | -14.5 → -14.5 | 0.35 → 0.38 | 0.991 → 0.992 |
+| LED Hollow Square | Einzelnote | -5.38 → -5.95 | -18.3 → -18.3 | -22.5 → -22.5 | 1.16 → 1.12 | 0.843 → 0.856 |
+| LED Sync Fifth | Einzelnote | +3.67 → +3.60 | -19.2 → -19.1 | -22.5 → -22.5 | 0.82 → 0.81 | 0.998 → 0.998 |
+| LED PM Brass | Einzelnote | -1.76 → -1.80 | -11.6 → -11.8 | -22.5 → -22.5 | 0.48 → 0.48 | 0.796 → 0.795 |
+| PAD Crystal Glass | Einzelnote | +4.28 → +3.99 | -17.6 → -17.8 | -22.5 → -22.5 | 1.16 → 1.46 | 0.585 → 0.600 |
+| PAD Crystal Glass | Vierklang | +4.28 → +3.99 | -10.2 → -10.2 | -18.7 → -18.8 | 1.24 → 1.30 | 0.626 → 0.634 |
+| PAD Bowed Strings | Einzelnote | +12.06 → +12.43 | -14.4 → -13.6 | -22.5 → -22.5 | 1.09 → 1.10 | 0.511 → 0.483 |
+| PAD Bowed Strings | Vierklang | +12.06 → +12.43 | -8.6 → -8.5 | -17.6 → -17.1 | 1.22 → 1.28 | 0.714 → 0.712 |
+| PAD Tape Soft | Einzelnote | -4.86 → -4.29 | -15.5 → -15.3 | -22.5 → -22.5 | 0.57 → 0.61 | 0.723 → 0.680 |
+| PAD Tape Soft | Vierklang | -4.86 → -4.29 | -11.8 → -11.3 | -20.7 → -20.2 | 0.49 → 0.48 | 0.820 → 0.826 |
+| SPC Slow Evolution | Einzelnote | +12.27 → +12.09 | -14.7 → -14.9 | -22.5 → -22.5 | 1.54 → 1.58 | 0.433 → 0.496 |
+| SPC Slow Evolution | Vierklang | +12.27 → +12.09 | -7.8 → -8.8 | -16.4 → -17.5 | 0.62 → 0.80 | 0.717 → 0.696 |
+| SPC Deep Drone | Einzelnote | +5.83 → +5.94 | -16.2 → -16.3 | -22.5 → -22.5 | 0.32 → 0.34 | 0.936 → 0.934 |
+| SPC Deep Drone | Vierklang | +5.83 → +5.94 | -5.9 → -5.8 | -14.9 → -14.8 | 0.18 → 0.18 | 0.990 → 0.990 |
+| SPC Glass Horizon | Einzelnote | +6.29 → +6.52 | -14.1 → -14.4 | -22.5 → -22.5 | 2.40 → 2.33 | 0.430 → 0.379 |
+| SPC Glass Horizon | Vierklang | +6.29 → +6.52 | -5.9 → -5.9 | -15.4 → -15.2 | 2.00 → 2.04 | 0.474 → 0.481 |
+| ARP Glass Bell | Einzelnote | +6.24 → +6.51 | -8.0 → -7.8 | -22.5 → -22.5 | 0.90 → 1.43 | 0.837 → 0.475 |
+| ARP Pulse Saw | Einzelnote | +10.90 → +10.96 | -5.4 → -5.3 | -22.5 → -22.5 | 0.79 → 0.98 | 0.820 → 0.734 |
+| KEY Clav Snap | Einzelnote | +6.50 → +6.47 | -10.3 → -10.3 | -22.5 → -22.5 | 0.00 → 0.01 | 1.000 → 1.000 |
+| KEY Clav Snap | Vierklang | +6.50 → +6.47 | -2.1 → -2.1 | -16.6 → -16.6 | 0.00 → 0.01 | 1.000 → 1.000 |
+| BEL Pure FM | Einzelnote | -0.61 → -0.67 | -17.5 → -17.6 | -22.5 → -22.5 | 0.00 → 0.06 | 1.000 → 1.000 |
+| BEL Pure FM | Vierklang | -0.61 → -0.67 | -7.7 → -7.7 | -17.0 → -16.9 | 0.00 → 0.06 | 1.000 → 1.000 |
+| ARP Tide Steps | Einzelnote | – → +14.06 | – → -5.2 | – → -22.5 | – → 0.96 | – → 0.720 |
+
+**Arpeggiator an** (Akkord C-E-G, 4 s, Test im HostContractTest): Spitzen ARP Crisp Pluck −1,6, Glass Bell −5,6, Pulse Saw −3,4, Tide Steps −4,3 dBFS. **ARP Crisp Pluck liegt mit −1,6 dBFS im Knie des Sicherheits-Begrenzers** (beginnt bei etwa −2,2 dBFS): kurze Spitzen werden dort weich begrenzt. Hörpunkt.
+
+Vierklang-Lautheit liegt bewusst nicht auf der Einzelnoten-Referenz (Akkorde werden nach Spitze gedeckelt, nicht nach Lautheit).
