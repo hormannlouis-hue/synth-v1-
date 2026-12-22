@@ -36,6 +36,21 @@ res = outcome(ref)
 if len(sys.argv) > 4:
     only = set(sys.argv[4].split(','))
     res = [(n, t, l) if n in only else (n, cur[n], l + (cur[n] - t)) for n, t, l in res]
+# listening pairs "X alt" / "X neu": the two must be equally loud, otherwise the louder one wins the comparison. A single note is matched by the rule above;
+# where the pair is also measured as a chord (pads), the middle of the single-note and the chord difference is split off. Only the louder one is lowered.
+base_t = {name: t0 for name, t0, _, _ in data}
+by_res = {n: (t, l) for n, t, l in res}
+for n in [n for n in by_res if n.endswith(' alt')]:
+    other = n[:-4] + ' neu'
+    if other not in by_res: continue
+    (ta, la), (tb, lb) = by_res[n], by_res[other]
+    diff = lb - la
+    if n in chord and other in chord:
+        diff = 0.5 * (diff + (float(chord[other][8]) + tb - base_t[other]) - (float(chord[n][8]) + ta - base_t[n]))
+    quieter = other if diff > 0 else n
+    t, l = by_res[quieter]
+    by_res[quieter] = (max(-12.0, t - abs(diff)), l - abs(diff))
+res = [(n, *by_res[n]) for n, _, _ in res]
 changed = max(abs(t - cur.get(n, 0.0)) for n, t, _ in res)
 out = [(n, round(t, 2)) for n, t, _ in res]
 open(sys.argv[2], 'w').write('# name out_trim_dB (Tools/calc_trims.py from a presets measurement at master -6 dB; reference %.1f LU momentary max; caps: single %.2f, dry C1-C3 %.2f, chord %.1f dBFS)\n' % (ref, SINGLE_CAP, DRY_CAP, CHORD_CAP) + '\n'.join(f'{n} {v}' for n, v in out) + '\n')

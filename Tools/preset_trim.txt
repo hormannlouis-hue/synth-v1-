@@ -117,3 +117,15 @@ BEL Pure FM -0.67
 FX Laser Drop -5.51
 FX Tension Riser 2.06
 ARP Tide Steps 14.06
+LED Vibrato alt -0.04
+LED Vibrato neu -0.03
+LED Glide alt -2.89
+LED Glide neu -2.89
+PAD Atem alt 11.92
+PAD Atem neu 7.79
+PAD Raum alt 7.63
+PAD Raum neu 7.76
+ARP Raum alt 12.87
+ARP Raum neu 13.11
+ACD Bass alt 8.12
+ACD Bass neu 1.02

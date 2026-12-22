@@ -100,3 +100,45 @@ Voreinstellung = wie vorher: Prüfsummen aller 121 Programme gleich (`Pruefsumme
 Selbstoszillation bei voller Resonanz: 0,04 mit jeder Kompensation; Vollaussteuerung-Rechteck mit Drive: höchstens 0,19 / 0,41 / 0,45 (comp 0 / 0,75 / 1).
 
 **CPU** (16 Noten, Unisono 7, Filter 2, Verzerrung, Echo, Chorus, Disperser): Voreinstellung 251–253 ms je Sekunde Audio (Binärdatei vor Schritt 3 im Wechsel gemessen: 252–256), `pre_sat` 1 +10 %, `noise_level` kaum messbar, freier Drift + Varianz etwa +11 ms gegenüber dem alten Drift.
+
+
+## Schritt 4 (Hörvergleich vorbereitet; alles ungehört)
+
+**Sechs Paare „alt“ / „neu“** im Reiter „Showcase“ (Programme 121–132, hinten angehängt; 133 Programme gesamt). „alt“ = Basis-Preset ohne das, was Runde 4
+dazugebracht hat (Hall, Ping-Pong, Ladder-Kompensation, neue Parameter); bei den beiden Leads bleibt der Hall in beiden, weil er nicht verglichen wird.
+Die Motor-Korrekturen aus Schritt 2 wirken in beiden. Ausnahmen, die man kennen muss: „PAD Atem neu“ setzt zusätzlich die Ladder-Kompensation,
+„LED Vibrato alt“ hat das Vibrato sofort an (nicht erst über das Mod-Rad wie das Basis-Preset).
+
+| Paar | out_trim alt / neu | Einzelnote LU alt / neu | Vierklang LU alt / neu | gespielt LU alt / neu | gespielt Spitze dBFS alt / neu |
+|---|---|---|---|---|---|
+| LED Vibrato | −0,04 / −0,03 | −22,5 / −22,5 | – | −21,3 / −21,3 | −13,0 / −13,1 |
+| LED Glide | −2,89 / −2,89 | −22,5 / −22,5 | – | −22,4 / −22,3 | −16,6 / −15,8 |
+| PAD Atem | 11,92 / 7,79 | −22,7 / −22,5 | −19,3 / −19,6 | −20,2 / −20,5 | −10,9 / −10,3 |
+| PAD Raum | 7,63 / 7,76 | −22,9 / −22,5 | −14,2 / −14,5 | −15,2 / −15,2 | −7,0 / −6,1 |
+| ARP Raum | 12,87 / 13,11 | −23,0 / −23,0 | – | −14,7 / −14,9 | −1,5 / −1,5 |
+| ACD Bass | 8,12 / 1,02 | −22,5 / −22,5 | – | −22,1 / −22,1 | −12,5 / −14,8 |
+
+„gespielt“ = kurze Phrase, Akkord oder Arp je Paar durch den Prozessor (Host-Test, Grenze Unterschied ≤ 0,5 LU). Bei den Pads halbiert
+`Tools/calc_trims.py` den Unterschied zwischen Einzelnote und Vierklang und senkt nur das lautere. „ARP Raum“ streift mit laufendem Arp und gehaltenem
+Dreiklang in **beiden** Fassungen den Sicherheits-Begrenzer (−1,5 dBFS, Knie ≈ −2,2).
+
+**Gesamtabgleich der Trims** (−22,5 LU, Spitzenkorridor −5 dBFS, `calc_trims.py` über alle 130 Werks-Presets bis zum Fixpunkt, letzte Änderung 0,005 dB):
+die 118 bisherigen Trims haben sich nicht geändert, neu sind nur die 12 Paar-Trims. 129 von 130 innerhalb ±3 LU, Ausnahme SEQ Rolling Offbeat (−10 LU) wie bisher.
+Die Prüfsummen der 121 bisherigen Programme sind gleich dem Stand von Schritt 3.
+
+**Niedrige Korrelation unter 150 Hz** (nur geprüft, nichts umgebaut; Korrelation L/R, Einzelnote, je eine Stufe abgeschaltet; der Diagnoseweg setzt
+vier stille Blöcke davor und weicht deshalb um einige Hundertstel von der Preset-Tabelle ab):
+
+| Einstellung | SPC Ether Halo | SPC Glass Horizon | FX Tension Riser |
+|---|---|---|---|
+| wie gebaut | 0,23 | 0,40 | 0,37 |
+| Chorus aus | **0,79** | 0,53 | 0,45 |
+| Disperser aus | 0,37 | 0,31 | 0,54 |
+| Chorus und Disperser aus | 0,88 | 0,50 | 0,61 |
+| Unisono-Breite 0 | 0,31 | 0,69 | 0,62 |
+| Weiche auf 300 Hz | 0,91 | 0,51 | 0,55 |
+| Anteil der Energie unter 150 Hz | −27,6 dB | −36,8 dB | −30,0 dB |
+
+Die Vermutung „Chorus ab `xover_hz`“ trifft für **SPC Ether Halo** zu. Bei **Glass Horizon** und **Tension Riser** ist der Chorus nicht die Hauptursache;
+keine einzelne Stufe erklärt es (Breite und Disperser wirken mit). Alle drei haben unter 150 Hz nur sehr wenig Energie (−28 bis −37 dB unter gesamt),
+die Zahl wiegt dort entsprechend wenig.

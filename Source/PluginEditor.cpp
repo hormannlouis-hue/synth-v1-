@@ -668,7 +668,12 @@ struct SoundPage final : Component
         return v;
     }
     Rectangle<int> tabRect (int i) const { return { 40 + i * 74, 62, 71, 34 }; }
-    Rectangle<int> cellRect (int k) const { return { 40 + (k % 4) * 222, 110 + (k / 4) * 40, 214, 34 }; }
+    // 4 columns; rows 40 px apart, closer when a category has more than 5 rows (the dice area starts at 318)
+    Rectangle<int> cellRect (int k) const
+    {
+        const int n = (int) programsOf (cat).size(), rows = juce::jmax (5, (n + 3) / 4), pitch = juce::jmin (40, 205 / rows);
+        return { 40 + (k % 4) * 222, 110 + (k / 4) * pitch, 214, pitch - (pitch >= 40 ? 6 : 3) };
+    }
     void mouseDown (const MouseEvent& e) override
     {
         for (int i = 0; i < 12; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
@@ -696,7 +701,7 @@ struct SoundPage final : Component
             const auto r = cellRect ((int) k);
             const bool cur = progs[k] == proc.getCurrentProgram();
             if (cur) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
-            text (proc.getProgramName (progs[k]), r.reduced (8, 0), 19.0f, kPaper);
+            text (proc.getProgramName (progs[k]), r.reduced (8, 0), r.getHeight() >= 34 ? 19.0f : 17.0f, kPaper);
         }
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);

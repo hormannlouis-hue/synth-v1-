@@ -824,10 +824,17 @@ static void presetsReport (float masterDb, const char* csvPath)
             if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;
             auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);   // level reference = one held note: arpeggiator off
             setParam (*p, "master", masterDb); settle (*p);
+            if (const char* extra = std::getenv ("WT_SET"))        // override settings, e.g. WT_SET="chorus_mode=0" (diagnosis only; without it the measurement is unchanged)
+            {
+                for (auto& kv : juce::StringArray::fromTokens (juce::String (extra), ",", ""))
+                    setParam (*p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+                settle (*p);
+            }
             const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
             const double hold = 4.0 + aSlow, total = 6.0 + aSlow;
             const auto o = pass == 0 ? renderNote (*p, note, 110, hold, total, 512) : renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512);
             const auto m = measureStereo (o, aSlow, hold);
+            if (std::getenv ("WT_SET") != nullptr) std::fprintf (stderr, "lowband,%s,%d,%.3f,%.1f\n", nm.c_str(), pass, m.corrLow, m.lowDb);
             const float trim = p->apvts.getRawParameterValue ("out_trim")->load(), mst = p->apvts.getRawParameterValue ("master")->load();
             const std::string mat = pass == 0 ? std::string ("Note ") + std::to_string (note) : std::string ("Akkord C3-E3-G3-B3");
             std::printf ("| %d | %s | %s | %s | %.1f | %+.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.2f | %.3f |\n", prog, nm.c_str(), cat < 0 ? "Legacy" : kCatNames[cat], mat.c_str(), (double) mst, (double) trim, m.peak, m.tp, m.rmsShort, m.lu, m.crest, m.monoLoss, m.corrLow);
