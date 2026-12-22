@@ -1005,6 +1005,50 @@ static void monoReport()
     }
 }
 
+// ---- Spitzen ohne Begrenzer (Knie bei -2,2 dBFS). "arppeak": ARP Raum alt/neu, alle Dur- und Moll-Dreiklaenge auf den Grundtoenen C2..C5, Velocity 127, 8 s.
+// "holdpeak": jedes Preset mit Hall, Akkorde lang gehalten (12 s), Velocity 110 ----
+static double peakNoLimiter (const char* name, const std::vector<int>& notes, int vel, double seconds)
+{
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+    p->setCurrentProgram (programByName (*p, name)); p->syncWavetable(); setParam (*p, "limiter", 0.0f); settle (*p);
+    FakeHead head; p->setPlayHead (&head);
+    juce::AudioBuffer<float> b (2, 512); float pk = 0.0f;
+    for (int at = 0; at < (int) (seconds * kSr); at += 512)
+    {
+        juce::MidiBuffer m; if (at == 0) for (int n : notes) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) vel), 0);
+        b.clear(); p->processBlock (b, m);
+        for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) pk = std::max (pk, std::abs (b.getSample (ch, i)));
+    }
+    p->setPlayHead (nullptr);
+    return 20.0 * std::log10 (pk + 1e-12);
+}
+static void arpPeakReport()
+{
+    for (const char* name : { "ARP Raum alt", "ARP Raum neu" })
+    {
+        double worst = -200.0, best = 200.0; std::string at; int n = 0, over = 0;
+        for (int root = 36; root <= 72; ++root)
+            for (int third : { 3, 4 })
+            {
+                const double db = peakNoLimiter (name, { root, root + third, root + 7 }, 127, 8.0); ++n; best = std::min (best, db);
+                if (db > -2.24) ++over;
+                if (db > worst) { worst = db; at = std::to_string (root) + (third == 4 ? " Dur" : " Moll"); }
+            }
+        std::printf ("%s: %d Dreiklaenge, Spitze %.2f .. %.2f dBFS (lautester: Grundton %s), ueber dem Knie: %d\n", name, n, best, worst, at.c_str(), over); std::fflush (stdout);
+    }
+}
+static void holdPeakReport()
+{
+    auto q = std::make_unique<WTSynthProcessor>();
+    for (int i = 3; i < q->getNumPrograms(); ++i)
+    {
+        q->setCurrentProgram (i); if (q->apvts.getRawParameterValue ("reverb_mix")->load() <= 0.0f) continue;
+        const juce::String name = q->getProgramName (i);
+        const double a = peakNoLimiter (name.toRawUTF8(), { 48, 52, 55, 59 }, 110, 12.0), b = peakNoLimiter (name.toRawUTF8(), { 60, 64, 67 }, 110, 12.0);
+        std::printf ("%-22s C3-E3-G3-B3 %6.1f   C4-E4-G4 %6.1f dBFS\n", name.toRawUTF8(), a, b); std::fflush (stdout);
+    }
+}
+
 // ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
 static void hashReport()
 {
@@ -1167,6 +1211,8 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "acd") { acdReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "mono") { monoReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "arppeak") { arpPeakReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "holdpeak") { holdPeakReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "drivemacro") { driveMacroReport (-6.0f); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }

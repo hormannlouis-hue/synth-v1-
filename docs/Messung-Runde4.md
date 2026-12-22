@@ -162,7 +162,8 @@ sonst C4) sind deshalb in hoher Lage einige dB lauter als ihr Basis-Preset; inne
 
 ## Nachtrag 22.12.: Hall-Pegel, Atemrauschen, ACD Bass, ARP Raum (alles ungehört)
 
-Dieser Nachtrag ersetzt bei den genannten Presets die Werte aus Schritt 4.
+Dieser Nachtrag ersetzt bei den genannten Presets die Werte aus Schritt 4. Die Preset-Tabellen weiter oben (Schritt 1) und in `Messung-Paket4.md` wurden
+nicht neu erzeugt: für die 26 geänderten Presets sind Trim, Spitze und Mono-Verlust dort veraltet.
 
 ### Hall (Faktor im Effekt 0,35 → 1,2)
 
@@ -199,7 +200,8 @@ aus der heutigen Messung umgerechnet (der Hallanteil skaliert exakt mit Faktor �
 | ARP Raum neu | 0,18 → 0,18 | −23,3 | **−12,6** | −12,1 | 13,11 → 7,80 |
 
 Ziel Leads/Arps (Keys wie Leads) −14 … −10 dB, Pads/Spacey (Glocken wie Pads) −9 … −4 dB: alle im Fenster außer **SPC Deep Drone**, dessen Attack 3,5 s
-dauert (nach 0,5 s −11 dB, eingeschwungen −6 dB). Gehaltene Pads und Glocken liegen weit über dem 0,5-s-Wert.
+dauert (nach 0,5 s −11 dB, eingeschwungen −6 dB) und dessen Mix schon an der Obergrenze 0,45 der Preset-Regel steht. Gehaltene Pads und Glocken liegen weit
+über dem 0,5-s-Wert.
 
 * **Startwert 1,4 nicht genommen:** mit dem Testklang des Auftrags (Mix 0,3, RT60 2 s, kurzer Akkord) ergibt 1,4 −5,4 dB und läge damit knapp außerhalb des
   verlangten Fensters −10 … −6. 1,2 ergibt −6,7 dB (Mix 1,0: +3,7 dB). Derselbe Test auf dem alten Faktor: −17,4 / −7,0 dB, er schlägt dort fehl.
@@ -208,12 +210,15 @@ dauert (nach 0,5 s −11 dB, eingeschwungen −6 dB). Gehaltene Pads und Glocken
 * **Tiefe Lage:** dieselbe Messung bei C2 (65 Hz): PAD Warm Analog −15, PAD Atem neu −16, ARP Raum neu −17, LED Stack Saw −16, PAD Tape Soft −14 dB
   (Tiefschnitt des Halls). Deshalb bleibt z. B. der Trim von PAD Warm Analog gleich (ausgepegelt wird dort bei C2).
 * **Presets ohne Hall:** bitgleich. Von den 133 bisherigen Programmen sind genau 26 geändert (die 25 mit Hall und ARP Raum alt), 107 unverändert (Prüfsummen).
-* **Spitzen:** Einzelnote/Akkord ohne laufenden Arp höchstens −2,4 dBFS (KEY Clav Snap, Vierklang), C1–C3 ≤ −5,1 dBFS.
+* **Spitzen:** C1–C3 ≤ −5,1 dBFS. Lang gehaltene Akkorde (12 s, C3-E3-G3-B3 und C4-E4-G4, Velocity 110, Begrenzer aus, alle 25 Hall-Presets): höchstens
+  −2,4 dBFS (KEY Clav Snap), sonst −2,8 (SPC Ether Halo) und tiefer; nichts erreicht den Begrenzer (Knie ≈ −2,2).
 
 **Mono-Summe mit dem lauteren Hall.** Ein dekorrelierter Hall zieht das Verhältnis Mono-Summe/Kanal gegen 0,71. Mit Hall liegen jetzt vier Presets unter
 0,85: SPC Glass Horizon 0,76, PAD Crystal Glass 0,81, PAD Bowed Strings 0,83, SPC Slow Evolution 0,83. **Die alte Prüfung (≥ 85 %) misst den Hall jetzt nicht
-mehr mit** (wie schon Echo, Chorus und Disperser); neu dazu: mit Hall ≥ 70 %. Weniger Mix hätte die Vorgabe zum Pegel verletzt (Glass Horizon bei 60 % des
-Mix: 0,82, Hallanteil dann unter dem Fenster).
+mehr mit** (wie schon Echo, Chorus und Disperser); neu dazu: mit Hall ≥ 70 % (das fängt praktisch nur Phasenfehler, weil dekorrelierter Hall allein
+schon 0,71 ergibt). Über weniger Mix: Glass Horizon, Crystal Glass und Bowed Strings erreichen 0,85 nur mit einem Hallanteil unter −9 dB, also unter dem
+Fenster. **SPC Slow Evolution** wäre mit Mix 0,30 statt 0,38 knapp bei 0,85 und noch im Fenster (≈ −8 dB); nicht umgestellt, weil die Prüfung den Hall nicht mehr
+mitmisst. Wenn die alte Regel mit Hall gelten soll, geht das nur mit weniger Hall bei diesen vier.
 
 ### Atemrauschen (PAD Atem neu)
 
@@ -242,7 +247,8 @@ Wie „neu“, nur `f2_cutoff` 500 → 880 Hz. Anteil am Gesamtklang (Akzent-Mus
 ### ARP Raum: Begrenzer wird nicht mehr berührt
 
 Trim gedeckelt (`CEILING` in `calc_trims.py`): alt 12,87 → 7,68, neu 13,11 → 7,80 dB. Lautester Dreiklang (Velocity 127, 8 s, Begrenzer aus): alt −3,3,
-neu −2,6 dBFS (Knie ≈ −2,2); vorher +1,9 / +2,7 dBFS. **Preis:** als Einzelnote ohne Arp liegen beide 5,7 LU unter −22,5 (mit Dreiklang gespielt −20 LU,
+neu −2,6 dBFS (Knie ≈ −2,2); vorher +1,9 / +2,7 dBFS. Zusätzlich alle 74 Dur- und Moll-Dreiklänge mit Grundton C2 bis C5 (Velocity 127): höchstens
+−2,5 (alt) bzw. −2,6 dBFS (neu), keiner über dem Knie. Andere Akkordformen (z. B. Vierklänge) sind damit nicht geprüft. **Preis:** als Einzelnote ohne Arp liegen beide 5,7 LU unter −22,5 (mit Dreiklang gespielt −20 LU,
 also im Bereich der anderen Paare). Die ±3-LU-Prüfung führt diese zwei Namen als Ausnahme (höchstens 8 LU darunter).
 
 ### Paare gespielt

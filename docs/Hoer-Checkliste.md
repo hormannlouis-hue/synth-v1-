@@ -16,7 +16,7 @@ Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App 
   | LED Glide | Melodie mit Sprüngen, auch abgesetzt | Gleiten 0,08 s von der letzten Note | |
   | PAD Atem | Akkord halten, loslassen | Hall, Atemrauschen (hell, ab etwa 4 kHz, leise; liegt jetzt hinter dem Filter), Stimmenvarianz, freier Drift, Ladder-Kompensation | |
   | PAD Raum | Akkord halten, loslassen | Hall, Varianz, freier Drift (sein Rauschen ist praktisch unhörbar: unter 1 dB in jedem Band) | |
-  | ARP Raum | Dreiklang halten (Arp läuft) | Ping-Pong, Hall, Varianz. Beide sind jetzt leiser ausgepegelt, der Begrenzer wird nicht mehr berührt | |
+  | ARP Raum | Dreiklang halten (Arp läuft) | Ping-Pong, Hall, Varianz. Beide sind jetzt leiser ausgepegelt; Dur- und Moll-Dreiklänge erreichen den Begrenzer nicht mehr | |
   | ACD Bass | kurze Töne mit Akzenten | Bass bleibt bei Resonanz, leichte Sättigung je Stimme. „neu“ hat weniger Höhen (1–4 kHz 6 dB unter „alt“), „neu hell“ dasselbe mit geöffnetem Filter | |
 
 - [ ] **2. Spielgefühl auf einem Lead.** Leise und hart anschlagen, Pitch-Bend, Aftertouch (falls dein Keyboard das kann); Reiter „Spiel“: Gleit-Art und
