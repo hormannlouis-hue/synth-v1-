@@ -157,6 +157,7 @@ private:
     std::atomic<float>* pLfo1Oneshot = nullptr; std::atomic<float>* pLfo1Phase = nullptr; std::atomic<float>* pLfo1Uni = nullptr; std::atomic<float>* pLfo2Sync = nullptr;
     std::atomic<float>* pMonoPrio = nullptr; std::atomic<float>* pGlideMode = nullptr; std::atomic<float>* pGlideFingered = nullptr; std::atomic<float>* pPolyGlide = nullptr;
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
+    std::atomic<float>* pNoisePost = nullptr;
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;

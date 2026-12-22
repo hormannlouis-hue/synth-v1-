@@ -16,6 +16,8 @@ class Reverb
 {
 public:
     static constexpr int kLines = 8;
+    // wet output gain per unit of reverb_mix. 0.35 until round 4 was inaudible (mix 0.3 sat 17 dB under the dry signal); 1.2 puts mix 0.3 at about -7 dB and mix 1.0 above dry.
+    static constexpr float kWetGain = 1.2f;
     static constexpr int kGrid = 16;
 
     void prepare (double sampleRate)
@@ -101,7 +103,7 @@ public:
 
             float wl = 0.0f, wr = 0.0f;                                         // decorrelated stereo taps (Hadamard-like sign patterns)
             for (int j = 0; j < kLines; ++j) { wl += kOutL[j] * v[j]; wr += kOutR[j] * v[j]; }
-            const float g = mixCur * 0.35f;
+            const float g = mixCur * kWetGain;
             l[i] += wl * g; if (r != nullptr) r[i] += wr * g;
         }
     }

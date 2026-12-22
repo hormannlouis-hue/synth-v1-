@@ -2082,6 +2082,18 @@ int main()
             std::snprintf (m, sizeof m, "the noise goes through filter 1 (cutoff 400 Hz: %.1f dB against the open filter)", 20 * std::log10 (rms (d, 4410, T) / rms (white, 4410, T)));
             check (rms (d, 4410, T) < 0.3 * rms (white, 4410, T), m);
         }
+        {   // the other position: behind the filters the low-pass does not take the noise away
+            wts::Params a = n, c = q; a.cutoffHz = c.cutoffHz = 400.0f; a.noisePost = true;
+            const auto x = go (a), y = go (c); std::vector<float> d ((size_t) T); for (int i = 0; i < T; ++i) d[(size_t) i] = x[(size_t) i] - y[(size_t) i];
+            std::snprintf (m, sizeof m, "noise behind the filter: at cutoff 400 Hz it stays at %.1f dB against the open filter, still white (%.2f)", 20 * std::log10 (rms (d, 4410, T) / rms (white, 4410, T)), tilt (d));
+            check (std::abs (20 * std::log10 (rms (d, 4410, T) / rms (white, 4410, T))) < 1.0 && tilt (d) > 1.6, m);
+            a.noiseColor = 0.4f; a.noiseHp = 300.0f; a.unison = 3; a.detuneCents = 10.0f; a.stereoSpread = 0.7f;
+            std::vector<Ev> evs { { 0, { 0x90, 60, 100 } }, { 9000, { 0x90, 60, 90 } } };
+            for (int k2 = 0; k2 < 20; ++k2) evs.push_back ({ 15000 + 10 * k2, { 0x90, (juce::uint8) (40 + k2), 80 } });
+            const auto z = render (evs, T, sr, a, [] { return 512; });
+            check (allFinite (z) && render (evs, T, sr, a, [] { return 1; }) == z && render (evs, T, sr, a, [] { return 17; }) == z && render (evs, T, sr, a, [] { return 64; }) == z,
+                   "noise behind the filters with stereo unison and stealing: bit-identical at blocks 1/17/64/512");
+        }
         {
             wts::Params c = q; c.clickLevel = 0.8f; c.clickMs = 15.0f; wts::Params pre = c; pre.clickPre = true;
             wts::Params cf = c, pf = pre, qf = q; cf.cutoffHz = pf.cutoffHz = qf.cutoffHz = 400.0f;
@@ -2294,6 +2306,7 @@ int main()
         auto same = [&] (const char* what, const std::function<void (wts::Params&)>& change) { wts::Params x = q; change (x); check (go (x) == plain, what); };
         same ("M03: noise colour and high-pass without level", [] (wts::Params& x) { x.noiseColor = 1.0f; x.noiseHp = 4000.0f; });
         same ("M03: click before the filter without a click", [] (wts::Params& x) { x.clickPre = true; });
+        same ("noise behind the filters without noise", [] (wts::Params& x) { x.noisePost = true; });
         same ("M02: ladder compensation without filter 2", [] (wts::Params& x) { x.f2Comp = 0.75f; });
         same ("M01: free drift mode without drift", [] (wts::Params& x) { x.driftMode = 1; });
         same ("M04: start phase with a free-running LFO, LFO delays without a routing", [] (wts::Params& x) { x.lfo1Phase = 0.25f; x.lfo2DelayMs = 500.0f; x.lfo2FadeMs = 500.0f; });

@@ -723,7 +723,7 @@ static void osReport()
     { wts::Params q; q.pmDepth = 1.0f; q.pmRatio = 0; cs.push_back ({ "PM 1:1 Tiefe 1,0", q, false }); }
     { wts::Params q; q.syncRatio = 2.0f; cs.push_back ({ "Hard Sync x2", q, false }); }
     { wts::Params q; q.ringMix = 1.0f; q.ringRatio = 2; cs.push_back ({ "Ring x2", q, false }); }
-    std::printf ("| Extra | Variante | C2 | C3 | C4 | C5 | C6 | schlechtester Bin C2..C4 |\n|---|---|---|---|---|---|---|---|\n");
+    std::printf ("| Extra | Variante | C2 | C3 | C4 | C5 | C6 | schlechtester Bin C2..C4 |\n|---|---|---|---|---|---|---|---|---|\n");
     for (auto& c : cs)
         for (int os = 0; os < 2; ++os)
         {
@@ -812,7 +812,7 @@ static bool isChordPreset (const std::string& nm) { for (const char* pf : { "PAD
 static void presetsReport (float masterDb, const char* csvPath)
 {
     std::FILE* csv = csvPath ? std::fopen (csvPath, "w") : nullptr;
-    std::printf ("| # | Preset | Kat. | Material | master | out_trim | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    std::printf ("| # | Preset | Kat. | Material | master | out_trim | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
     {
         std::string nm; int cat = -1;
@@ -858,6 +858,153 @@ static void presetsReport (float masterDb, const char* csvPath)
     if (csv) std::fclose (csv);
 }
 
+// ---- Hallanteil gegen trocken: Wet = Render mit Hall minus Render ohne (reverb_mix 0), Begrenzer/Echo/Rauschen aus, kurzer Akkord, RMS der ersten 0,5 s. ----
+// WT_RT=4 ueberschreibt die Hallzeit; WT_NOTES="48,52,55" Akkordtoene, WT_ARP=1 Arpeggiator wie im Preset (sonst aus), Zusatzspalte: Akkord bis Attack + 2 s gehalten, letzte Sekunde (eingeschwungen, fuer langsame Attacks).
+static void wetReport()
+{
+    std::vector<int> notes { 60, 64, 67 };
+    if (const char* n = std::getenv ("WT_NOTES")) { notes.clear(); for (auto& t : juce::StringArray::fromTokens (juce::String (n), ",", "")) notes.push_back (t.getIntValue()); }
+    const bool keepArp = std::getenv ("WT_ARP") != nullptr;
+    std::printf ("| # | Preset | reverb_mix | RT60 s | Hallanteil dB (0..0,5 s) | bei Mix 1,0 | eingeschwungen | Attack s |\n|---|---|---|---|---|---|---|---|\n");
+    for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
+    {
+        const std::string nm = std::make_unique<WTSynthProcessor>()->getProgramName (prog).toStdString();
+        float mix = 0.0f, rt = 0.0f; double aS = 0.0;
+        { auto q = std::make_unique<WTSynthProcessor>(); q->setCurrentProgram (prog); mix = q->apvts.getRawParameterValue ("reverb_mix")->load(); rt = q->apvts.getRawParameterValue ("reverb_time")->load(); aS = q->apvts.getRawParameterValue ("amp_a")->load(); }
+        if (mix <= 0.0f) continue;
+        auto render = [&] (float m, double hold, double total)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable();
+            if (! keepArp) setParam (*p, "arp_on", 0.0f);
+            if (const char* t = std::getenv ("WT_RT")) setParam (*p, "reverb_time", (float) std::atof (t));
+            setParam (*p, "limiter", 0.0f); setParam (*p, "echo_mix", 0.0f); setParam (*p, "noise_level", 0.0f); setParam (*p, "reverb_mix", m); settle (*p);
+            return renderNotes (*p, notes, 100, hold, total, 512);
+        };
+        auto share = [&] (const Stereo& w, const Stereo& d, double a, double b)
+        {
+            double ew = 0, ed = 0; for (int i = (int) (a * kSr); i < (int) (b * kSr); ++i)
+            { const double x = (double) w.l[(size_t) i] - d.l[(size_t) i], y = (double) w.r[(size_t) i] - d.r[(size_t) i]; ew += x * x + y * y; ed += (double) d.l[(size_t) i] * d.l[(size_t) i] + (double) d.r[(size_t) i] * d.r[(size_t) i]; }
+            return db10 (ew / (ed + 1e-30));
+        };
+        const auto dry = render (0.0f, 0.25, 0.5), wet = render (mix, 0.25, 0.5), full = render (1.0f, 0.25, 0.5), dryS = render (0.0f, aS + 2.0, aS + 2.0), wetS = render (mix, aS + 2.0, aS + 2.0);
+        std::printf ("| %d | %s | %.2f | %.1f | %.1f | %.1f | %.1f | %.2f |\n", prog, nm.c_str(), mix, rt, share (wet, dry, 0.0, 0.5), share (full, dry, 0.0, 0.5), share (wetS, dryS, aS + 1.0, aS + 2.0), aS);
+        std::fflush (stdout);
+    }
+}
+
+// ---- Rauschen: Oktavbaender eines Vierklangs gegen denselben Klang mit noise_level 0. WT_ONLY="PAD Atem neu" Preset, WT_VAR="a=1,b=2;a=3" zusaetzliche Varianten. ----
+static void noiseReport()
+{
+    const std::string preset = std::getenv ("WT_ONLY") != nullptr ? std::getenv ("WT_ONLY") : "PAD Atem neu";
+    auto render = [&] (const juce::String& set)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+        p->setCurrentProgram (programByName (*p, preset.c_str())); p->syncWavetable(); setParam (*p, "arp_on", 0.0f);
+        for (auto& kv : juce::StringArray::fromTokens (set, ",", "")) setParam (*p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+        settle (*p);
+        return renderNotes (*p, { 48, 52, 55, 59 }, 100, 4.0, 4.0, 512);
+    };
+    static const double edge[7] = { 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0 };
+    auto bands = [&] (const Stereo& o)
+    {
+        std::vector<double> e (7, 0.0);
+        for (const auto* ch : { &o.l, &o.r }) for (double t : { 1.0, 1.7, 2.4, 3.1 })
+        {
+            const auto a = ampSpec (*ch, (int) (t * kSr));
+            for (size_t i = 1; i < a.size(); ++i) { const double f = binHz ((int) i); for (int b = 0; b < 6; ++b) if (f >= edge[b] && f < edge[b + 1]) e[(size_t) b] += a[i] * a[i]; e[6] += a[i] * a[i]; }
+        }
+        return e;
+    };
+    const auto refO = render ("noise_level=0"); const auto ref = bands (refO); const double refLu = loudnessLU (refO, 0, (int) (4.0 * kSr));
+    std::printf ("%s, Vierklang: Band gegen noise_level 0 in dB (Referenz-Bandpegel in Klammern, dB re Gesamt)\n| Einstellung | 250-500 | 0,5-1k | 1-2k | 2-4k | 4-8k | 8-16k | Lautheit LU |\n|---|---|---|---|---|---|---|---|\n| Referenz |", preset.c_str());
+    for (int b = 0; b < 6; ++b) std::printf (" (%.1f) |", db10 (ref[(size_t) b] / ref[6]));
+    std::printf (" (%.1f) |\n", refLu);
+    juce::StringArray vars { "" };
+    if (const char* v = std::getenv ("WT_VAR")) vars.addTokens (juce::String (v), ";", "");
+    for (const auto& v : vars)
+    {
+        const auto o = render (v); const auto e = bands (o);
+        std::printf ("| %s |", v.isEmpty() ? "wie im Preset" : v.toRawUTF8());
+        for (int b = 0; b < 6; ++b) std::printf (" %+.1f |", db10 (e[(size_t) b] / (ref[(size_t) b] + 1e-30)));
+        std::printf (" %+.2f |\n", loudnessLU (o, 0, (int) (4.0 * kSr)) - refLu); std::fflush (stdout);
+    }
+}
+
+// ---- ACD-Muster (wie der Paar-Test): Anteil je Band an der Gesamtenergie. WT_VAR="a=1,b=2;..." Varianten auf "ACD Bass neu". ----
+static void acdReport()
+{
+    struct Note { double on, off; int note; };
+    static const Note pat[] = { { 0, 0.3, 36 }, { 0.25, 0.6, 48 }, { 0.75, 1.0, 36 }, { 1.0, 1.4, 39 }, { 1.5, 1.8, 36 }, { 2.0, 2.3, 36 }, { 2.25, 2.6, 48 }, { 3.0, 3.4, 43 } };
+    auto render = [&] (const char* preset, const juce::String& set)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+        p->setCurrentProgram (programByName (*p, preset)); p->syncWavetable();
+        for (auto& kv : juce::StringArray::fromTokens (set, ",", "")) setParam (*p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+        settle (*p);
+        FakeHead head; p->setPlayHead (&head);
+        Stereo o; juce::AudioBuffer<float> b (2, 512);
+        for (int at = 0; at < (int) (5 * kSr); at += 512)
+        {
+            juce::MidiBuffer m;
+            for (const auto& n : pat)
+            {
+                const int on = (int) (n.on * kSr), off = (int) (n.off * kSr);
+                if (on >= at && on < at + 512)   { const juce::uint8 d[3] = { 0x90, (juce::uint8) n.note, 100 }; m.addEvent (d, 3, on - at); }
+                if (off >= at && off < at + 512) { const juce::uint8 d[3] = { 0x80, (juce::uint8) n.note, 0 }; m.addEvent (d, 3, off - at); }
+            }
+            b.clear(); p->processBlock (b, m);
+            o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + 512);
+        }
+        p->setPlayHead (nullptr); return o;
+    };
+    static const double edge[6] = { 20.0, 250.0, 1000.0, 4000.0, 8000.0, 20000.0 };
+    auto line = [&] (const std::string& label, const char* preset, const juce::String& set)
+    {
+        const auto o = render (preset, set);
+        double e[6] {};
+        for (const auto* ch : { &o.l, &o.r }) for (int from = 0; from + kN <= (int) o.l.size(); from += kN / 2)
+        {
+            const auto a = ampSpec (*ch, from);
+            for (size_t i = 1; i < a.size(); ++i) { const double f = binHz ((int) i); for (int b = 0; b < 5; ++b) if (f >= edge[b] && f < edge[b + 1]) e[b] += a[i] * a[i]; e[5] += a[i] * a[i]; }
+        }
+        std::printf ("| %s | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f |\n", label.c_str(), db10 (e[0] / e[5]), db10 (e[1] / e[5]), db10 (e[2] / e[5]), db10 (e[3] / e[5]), db10 (e[4] / e[5]), loudnessLU (o, 0, (int) (4.0 * kSr)));
+        std::fflush (stdout);
+    };
+    std::printf ("| ACD-Muster | 20-250 | 0,25-1k | 1-4k | 4-8k | 8-20k (je dB re Gesamtenergie) | Lautheit LU |\n|---|---|---|---|---|---|---|\n");
+    line ("ACD Bass alt", "ACD Bass alt", "");
+    line ("ACD Bass neu", "ACD Bass neu", "");
+    { auto q = std::make_unique<WTSynthProcessor>(); if (programByName (*q, "ACD Bass neu hell") >= 0) line ("ACD Bass neu hell", "ACD Bass neu hell", ""); }
+    if (const char* v = std::getenv ("WT_VAR")) for (const auto& s : juce::StringArray::fromTokens (juce::String (v), ";", "")) line (s.toStdString(), "ACD Bass neu", s);
+}
+
+// ---- Mono-Summe wie der HostTest (ohne Echo/Chorus/Disperser, 0,05..0,5 s nach der Attack, kleinster Wert aus drei Noten) in Abhaengigkeit vom Hall-Mix. WT_ONLY="Name;Name" ----
+static void monoReport()
+{
+    for (const auto& name : juce::StringArray::fromTokens (juce::String (std::getenv ("WT_ONLY") != nullptr ? std::getenv ("WT_ONLY") : ""), ";", ""))
+    {
+        int prog = -1; float mix = 0.0f; int cat = 0; double aS = 0.0;
+        { auto q = std::make_unique<WTSynthProcessor>(); prog = programByName (*q, name.toRawUTF8()); if (prog < 3) continue; q->setCurrentProgram (prog); mix = q->apvts.getRawParameterValue ("reverb_mix")->load(); aS = q->apvts.getRawParameterValue ("amp_a")->load(); cat = wts::kFactoryPresets[prog - 3].category; }
+        const double aSlow = aS > 0.25 ? aS : 0.0;
+        std::printf ("%s (Mix %.2f):", name.toRawUTF8(), mix);
+        for (float k : { 0.0f, 1.0f, 0.9f, 0.8f, 0.7f, 0.6f })
+        {
+            double worst = 10.0;
+            static const int bassN[3] = { 24, 36, 48 }, playN[3] = { 48, 60, 72 };
+            for (int q = 0; q < 3; ++q)
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);
+                setParam (*p, "echo_mix", 0.0f); setParam (*p, "chorus_mode", 0.0f); setParam (*p, "disp_amt", 0.0f); setParam (*p, "reverb_mix", mix * k); settle (*p);
+                const auto o = renderNote (*p, cat >= 9 ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
+                const int a = 2400 + (int) (aSlow * kSr), b = 24000 + (int) (aSlow * kSr);
+                std::vector<float> mono ((size_t) (b - a)); for (int i = a; i < b; ++i) mono[(size_t) (i - a)] = 0.5f * (o.l[(size_t) i] + o.r[(size_t) i]);
+                worst = std::min (worst, rmsOf (mono, 0, b - a) / (0.5 * (rmsOf (o.l, a, b) + rmsOf (o.r, a, b)) + 1e-12));
+            }
+            std::printf ("  x%.1f=%.2f", k, worst); std::fflush (stdout);
+        }
+        std::printf ("\n");
+    }
+}
+
 // ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
 static void hashReport()
 {
@@ -890,7 +1037,7 @@ static void hashReport()
 // ---- Runde 4: Drive-Makro. Lautheitssprung bei Makro Grit 0 -> 1: (A) mit den eigenen Strecken des Presets, (B) mit zusaetzlicher Strecke Grit -> Dist Drive 0,8 ----
 static void driveMacroReport (float masterDb)
 {
-    std::printf ("| # | Preset | Material | out_trim | A: dLU | A: Spitze | B: dLU | B: Spitze | B: Mono-Verlust Makro 0 | Makro 1 |\n|---|---|---|---|---|---|---|---|---|---|\n");
+    std::printf ("| # | Preset | Material | out_trim | A: dLU | A: Spitze | B: dLU | B: Spitze | B: Mono-Verlust Makro 0 | Makro 1 |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
     double worstA = -100, worstB = -100; int overA = 0, overB = 0;
     for (int prog = 3, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
     {
@@ -934,7 +1081,7 @@ static void featReport()
         { "Hall", { { "Hall Mix 0,3, 2 s", { { "reverb_mix", 0.3f }, { "reverb_time", 2.0f } } }, { "Hall Mix 0,5, 6 s", { { "reverb_mix", 0.5f }, { "reverb_time", 6.0f } } }, { "Hall Mix 0,8, 12 s", { { "reverb_mix", 0.8f }, { "reverb_time", 12.0f } } } } },
         { "Arpeggiator", { { "Arp Up 1/16, Gate 0,6", { { "arp_on", 1 }, { "arp_mode", 0 }, { "arp_rate", 2 }, { "arp_gate", 0.6f } } }, { "Arp Random 1/16, 2 Oktaven", { { "arp_on", 1 }, { "arp_mode", 3 }, { "arp_rate", 2 }, { "arp_oct", 1 } } },
                            { "Arp Up-Down 1/32, 4 Oktaven", { { "arp_on", 1 }, { "arp_mode", 2 }, { "arp_rate", 0 }, { "arp_oct", 3 } } } } } };
-    std::printf("| Funktion | Referenz | Material | Variante | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+    std::printf("| Funktion | Referenz | Material | Variante | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (auto& g : groups)
         for (auto& r : refs)
         {
@@ -1016,6 +1163,10 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "acd") { acdReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "mono") { monoReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "drivemacro") { driveMacroReport (-6.0f); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }

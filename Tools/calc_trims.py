@@ -33,23 +33,38 @@ else:
         if best is None or n >= best[0]: best = (n, ref)
     ref = best[1]
 res = outcome(ref)
-if len(sys.argv) > 4:
-    only = set(sys.argv[4].split(','))
+only = set(sys.argv[4].split(',')) if len(sys.argv) > 4 else None
+if only is not None:
     res = [(n, t, l) if n in only else (n, cur[n], l + (cur[n] - t)) for n, t, l in res]
+# fixed ceilings on the trim of single presets, for what the single-note rule cannot see (the measurement runs with the arpeggiator off):
+# ARP Raum: a triad with the running arpeggiator at velocity 127 has to stay under the limiter (HostContractTest checks it; Louis, after round 4).
+CEILING = {"ARP Raum alt": 8.3, "ARP Raum neu": 7.8}
+res = [(n, min(t, CEILING.get(n, t)), l + min(t, CEILING.get(n, t)) - t) for n, t, l in res]
 # listening pairs "X alt" / "X neu": the two must be equally loud, otherwise the louder one wins the comparison. A single note is matched by the rule above;
-# where the pair is also measured as a chord (pads), the middle of the single-note and the chord difference is split off. Only the louder one is lowered.
+# where the pair is also measured as a chord (pads), the middle of the single-note and the chord difference is split off. Only the louder one is lowered;
+# if only one of the two is in the `only` list, that one follows the other (the other keeps its trim bit for bit).
 base_t = {name: t0 for name, t0, _, _ in data}
+cap_of = {name: t0 + cap for name, t0, _, cap in data}
 by_res = {n: (t, l) for n, t, l in res}
+def moved(name, delta):                      # trim of one preset moved by delta dB (up only inside its own peak caps)
+    t, l = by_res[name]
+    nt = max(-12.0, t + delta) if delta <= 0 else max(t, min(t + delta, cap_of[name], 24.0))
+    by_res[name] = (nt, l + nt - t)
 for n in [n for n in by_res if n.endswith(' alt')]:
     other = n[:-4] + ' neu'
     if other not in by_res: continue
+    fixed_a, fixed_b = only is not None and n not in only, only is not None and other not in only
+    if fixed_a and fixed_b: continue
     (ta, la), (tb, lb) = by_res[n], by_res[other]
     diff = lb - la
     if n in chord and other in chord:
         diff = 0.5 * (diff + (float(chord[other][8]) + tb - base_t[other]) - (float(chord[n][8]) + ta - base_t[n]))
-    quieter = other if diff > 0 else n
-    t, l = by_res[quieter]
-    by_res[quieter] = (max(-12.0, t - abs(diff)), l - abs(diff))
+    if fixed_a: moved(other, -diff)          # only one of the two is being recalculated: it follows the other
+    elif fixed_b: moved(n, diff)
+    else: moved(other if diff > 0 else n, -abs(diff))
+# a third version "X neu hell" takes the loudness of "X neu" (only itself is moved, inside its own peak caps)
+for n in [n for n in by_res if n.endswith(' neu hell') and (only is None or n in only)]:
+    if n[:-5] in by_res: moved(n, by_res[n[:-5]][1] - by_res[n][1])
 res = [(n, *by_res[n]) for n, _, _ in res]
 changed = max(abs(t - cur.get(n, 0.0)) for n, t, _ in res)
 out = [(n, round(t, 2)) for n, t, _ in res]

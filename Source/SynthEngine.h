@@ -96,6 +96,7 @@ struct Params
     float noiseColor = 0.0f;   // 0 white .. 1 pink (same level)
     float noiseHp = 20.0f;     // one-pole high-pass of the noise in Hz; <= 20 = off
     bool  clickPre = false;    // click before filter 1 (then filtered and shaped by the amp envelope)
+    bool  noisePost = false;   // noise behind the filters (amp envelope and velocity only) instead of in front of filter 1, where a low-pass takes it away again
     // Round 4 (M01), neutral = bit-identical
     int   driftMode = 0;       // 0: two slow sines per oscillator, restarted with every note (as before); 1: slow random walk per voice and oscillator that runs on across notes
     float voiceVar = 0.0f;     // 0..1: extra per-note variance: filter 2 cutoff +-0.12 oct, decay times +-8 %, pitch +-3 ct, pan +-0.12, wavetable position +-0.03
@@ -1112,7 +1113,7 @@ private:
                 osc = saturate (osc, 0);
                 if (stereo) oscR = saturate (oscR, 1);
             }
-            if (noiseOn)                                              // continuous noise, mixed in before the filters
+            if (noiseOn && ! target.noisePost)                        // continuous noise, mixed in before the filters
             {
                 osc += noiseSample (v, 0) * noiseLvl;
                 if (stereo) oscR += noiseSample (v, 1) * noiseLvl;
@@ -1123,7 +1124,13 @@ private:
                 osc += cx; if (stereo) oscR += cx;
                 ++v.clickAge;
             }
-            const float fl = (f2t == Filter2::Off ? v.filter.template process<M> (osc) : v.f2.process (f2t, v.filter.template process<M> (osc))) * vg;                                      // OSC -> FILTER -> VCA
+            float fl = (f2t == Filter2::Off ? v.filter.template process<M> (osc) : v.f2.process (f2t, v.filter.template process<M> (osc))) * vg;                                      // OSC -> FILTER -> VCA
+            float noiseR = 0.0f;
+            if (noiseOn && target.noisePost)                          // continuous noise behind the filters, level and amp envelope through the same voice gain
+            {
+                fl += noiseSample (v, 0) * noiseLvl * vg;
+                if (stereo) noiseR = noiseSample (v, 1) * noiseLvl * vg;
+            }
             float flL = fl, flR = fl;
             if (! clickPreOn && clickV > 1.0e-4f && v.clickAge < clickSamples)       // note-on noise burst, after the filter, shaped by the velocity only
             {
@@ -1132,7 +1139,7 @@ private:
                 dst[i] += cx; if (dstR != nullptr) dstR[i] += cx;
                 ++v.clickAge;
             }
-            if (dstR != nullptr && stereo) flR = (f2t == Filter2::Off ? v.filterR.template process<M> (oscR) : v.f2R.process (f2t, v.filterR.template process<M> (oscR))) * vg;
+            if (dstR != nullptr && stereo) flR = (f2t == Filter2::Off ? v.filterR.template process<M> (oscR) : v.f2R.process (f2t, v.filterR.template process<M> (oscR))) * vg + noiseR;
             if (panOn && dstR != nullptr)                              // matrix target "pan" (gains ramped, see setupTick)
             {
                 const float k = (float) (tickPos + i);

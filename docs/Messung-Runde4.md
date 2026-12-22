@@ -159,3 +159,101 @@ Der Pool ist damit derselbe wie vor Schritt 4.
 
 **Lage der Paare:** im Reiter „Showcase“ werden sie wie alle Showcase-Presets bei C2 ausgepegelt. Die Paare auf Lead-/Pad-/Arp-Basis (Kategorien 9 bis 11,
 sonst C4) sind deshalb in hoher Lage einige dB lauter als ihr Basis-Preset; innerhalb eines Paars spielt das keine Rolle.
+
+## Nachtrag 22.12.: Hall-Pegel, Atemrauschen, ACD Bass, ARP Raum (alles ungehört)
+
+Dieser Nachtrag ersetzt bei den genannten Presets die Werte aus Schritt 4.
+
+### Hall (Faktor im Effekt 0,35 → 1,2)
+
+Messgröße „Hallanteil“: (Preset mit Hall − Preset mit `reverb_mix` 0) gegen das trockene Preset, Energie beider Kanäle, Dreiklang C4-E4-G4 250 ms,
+erste 0,5 s; Begrenzer, Echo und Rauschen aus, RT60 aus dem Preset. „gehalten“ = Ton bis Attack + 2 s, letzte Sekunde. „vorher“ ist der Stand 4642ee7,
+aus der heutigen Messung umgerechnet (der Hallanteil skaliert exakt mit Faktor × Mix).
+
+| Preset | reverb_mix | Hallanteil vorher | **jetzt** | gehalten | out_trim dB |
+|---|---|---|---|---|---|
+| PAD Warm Analog | 0,28 → 0,34 | −20,4 | **−8,0** | −1,8 | 8,98 → 8,98 |
+| LED Stack Saw | 0,14 → 0,22 | −26,9 | **−12,3** | −11,5 | −0,01 → −0,12 |
+| PAD Vowel Choir | 0,35 → 0,35 | −16,9 | **−6,2** | +0,4 | 7,80 → 5,35 |
+| SPC Ether Halo | 0,42 → 0,42 | −17,3 | **−6,6** | +2,4 | 8,34 → 4,29 |
+| KEY Warm Tine | 0,18 → 0,18 | −23,1 | **−12,4** | −11,2 | −2,25 → −2,21 |
+| LED Mono Glide | 0,16 → 0,16 | −23,6 | **−12,9** | −13,7 | −0,72 → −0,75 |
+| BEL Shimmer Chime | 0,35 → 0,30 | −16,0 | **−6,6** | +3,3 | 6,31 → 6,27 |
+| LED Hollow Square | 0,18 → 0,20 | −23,9 | **−12,3** | −11,9 | −5,95 → −7,46 |
+| LED Sync Fifth | 0,12 → 0,18 | −26,6 | **−12,4** | −11,8 | 3,60 → 2,77 |
+| LED PM Brass | 0,14 → 0,18 | −24,9 | **−12,0** | −11,9 | −1,80 → −2,40 |
+| PAD Crystal Glass | 0,40 → 0,40 | −17,8 | **−7,1** | +2,0 | 3,99 → 0,88 |
+| PAD Bowed Strings | 0,28 → 0,28 | −18,3 | **−7,6** | −3,2 | 10,19 → 9,03 |
+| PAD Tape Soft | 0,22 → 0,36 | −23,0 | **−8,0** | −3,3 | −4,29 → −4,05 |
+| SPC Slow Evolution | 0,38 → 0,38 | −16,9 | **−6,2** | +0,1 | 12,09 → 9,09 |
+| SPC Deep Drone | 0,35 → 0,45 | −24,1 | **−11,2** | −6,0 | 2,35 → 1,96 |
+| SPC Glass Horizon | 0,40 → 0,40 | −17,6 | **−6,9** | +0,7 | 6,52 → 2,94 |
+| KEY Clav Snap | 0,12 → 0,20 | −27,4 | **−12,3** | −12,0 | 6,47 → 6,18 |
+| BEL Pure FM | 0,30 → 0,26 | −15,6 | **−6,1** | +5,7 | −0,67 → −1,14 |
+| LED Vibrato alt | 0,14 → 0,22 | −26,5 | **−11,9** | −11,9 | −0,04 → −0,14 |
+| LED Vibrato neu | 0,14 → 0,22 | −26,9 | **−12,3** | −11,9 | −0,03 → −0,14 |
+| LED Glide alt | 0,18 → 0,20 | −23,9 | **−12,3** | −11,9 | −2,89 → −2,95 |
+| LED Glide neu | 0,18 → 0,20 | −24,4 | **−12,8** | −11,9 | −2,89 → −2,95 |
+| PAD Atem neu | 0,28 → 0,34 | −20,1 | **−7,7** | −1,7 | 7,79 → 7,14 |
+| PAD Raum neu | 0,38 → 0,33 | −16,0 | **−6,5** | +1,6 | 7,76 → 5,35 |
+| ARP Raum neu | 0,18 → 0,18 | −23,3 | **−12,6** | −12,1 | 13,11 → 7,80 |
+
+Ziel Leads/Arps (Keys wie Leads) −14 … −10 dB, Pads/Spacey (Glocken wie Pads) −9 … −4 dB: alle im Fenster außer **SPC Deep Drone**, dessen Attack 3,5 s
+dauert (nach 0,5 s −11 dB, eingeschwungen −6 dB). Gehaltene Pads und Glocken liegen weit über dem 0,5-s-Wert.
+
+* **Startwert 1,4 nicht genommen:** mit dem Testklang des Auftrags (Mix 0,3, RT60 2 s, kurzer Akkord) ergibt 1,4 −5,4 dB und läge damit knapp außerhalb des
+  verlangten Fensters −10 … −6. 1,2 ergibt −6,7 dB (Mix 1,0: +3,7 dB). Derselbe Test auf dem alten Faktor: −17,4 / −7,0 dB, er schlägt dort fehl.
+* **Abweichung zu deiner Messung:** ARP Raum neu bei Mix 0,3 ergibt hier −8,2 dB (mit 1,4: −6,8, deine ≈ −7), PAD Atem neu −8,8 dB (mit 1,4: −7,5, deine ≈ −5,5).
+  Bei PAD Atem lese ich 2 dB weniger als du; die Ursache habe ich nicht gefunden.
+* **Tiefe Lage:** dieselbe Messung bei C2 (65 Hz): PAD Warm Analog −15, PAD Atem neu −16, ARP Raum neu −17, LED Stack Saw −16, PAD Tape Soft −14 dB
+  (Tiefschnitt des Halls). Deshalb bleibt z. B. der Trim von PAD Warm Analog gleich (ausgepegelt wird dort bei C2).
+* **Presets ohne Hall:** bitgleich. Von den 133 bisherigen Programmen sind genau 26 geändert (die 25 mit Hall und ARP Raum alt), 107 unverändert (Prüfsummen).
+* **Spitzen:** Einzelnote/Akkord ohne laufenden Arp höchstens −2,4 dBFS (KEY Clav Snap, Vierklang), C1–C3 ≤ −5,1 dBFS.
+
+**Mono-Summe mit dem lauteren Hall.** Ein dekorrelierter Hall zieht das Verhältnis Mono-Summe/Kanal gegen 0,71. Mit Hall liegen jetzt vier Presets unter
+0,85: SPC Glass Horizon 0,76, PAD Crystal Glass 0,81, PAD Bowed Strings 0,83, SPC Slow Evolution 0,83. **Die alte Prüfung (≥ 85 %) misst den Hall jetzt nicht
+mehr mit** (wie schon Echo, Chorus und Disperser); neu dazu: mit Hall ≥ 70 %. Weniger Mix hätte die Vorgabe zum Pegel verletzt (Glass Horizon bei 60 % des
+Mix: 0,82, Hallanteil dann unter dem Fenster).
+
+### Atemrauschen (PAD Atem neu)
+
+Ursache bestätigt: das Rauschen lief vor dem Filter und wurde weggefiltert (selbst `noise_level` 1,0: nur +5 dB bei 1–2 kHz). Neu: Schalter `noise_post`
+„Rauschen nach Filter“ (hinten angehängt, Standard aus = bitgleich), in diesem Preset an, Pegel 0,05 → 0,03 (ohne Filter davor liegt er frei).
+
+| Band | 1–2 kHz | 2–4 kHz | 4–8 kHz | 8–16 kHz | Lautheit |
+|---|---|---|---|---|---|
+| gegen `noise_level` 0 | +0,0 dB | +0,7 dB | +14,5 dB | +49,3 dB | +0,01 LU |
+
+Absolut liegt das Rauschen bei 4–16 kHz rund 33–37 dB unter dem Gesamtpegel des Akkords: leise, aber da. **PAD Raum neu hat denselben Fehler** (höchstens
++0,8 dB in jedem Band); nicht geändert, weil nicht beauftragt.
+
+### ACD Bass: dritte Fassung „neu hell“
+
+Wie „neu“, nur `f2_cutoff` 500 → 880 Hz. Anteil am Gesamtklang (Akzent-Muster):
+
+| Fassung | 20–250 Hz | 0,25–1 kHz | 1–4 kHz | 4–8 kHz | 8–20 kHz | Lautheit LU |
+|---|---|---|---|---|---|---|
+| alt | −0,5 | −9,5 | −28,0 | −68,0 | −91,1 | −22,1 |
+| neu | −0,2 | −13,6 | −34,1 | −71,9 | −93,6 | −22,1 |
+| neu hell | −0,3 | −12,0 | **−28,0** | −56,6 | −88,1 | −22,1 |
+
+Über 4 kHz ist „neu hell“ heller als „alt“ (auf sehr niedrigem Pegel). Der Cutoff von Filter 1 hat hier keine Wirkung, das Leiterfilter bestimmt die Höhen.
+
+### ARP Raum: Begrenzer wird nicht mehr berührt
+
+Trim gedeckelt (`CEILING` in `calc_trims.py`): alt 12,87 → 7,68, neu 13,11 → 7,80 dB. Lautester Dreiklang (Velocity 127, 8 s, Begrenzer aus): alt −3,3,
+neu −2,6 dBFS (Knie ≈ −2,2); vorher +1,9 / +2,7 dBFS. **Preis:** als Einzelnote ohne Arp liegen beide 5,7 LU unter −22,5 (mit Dreiklang gespielt −20 LU,
+also im Bereich der anderen Paare). Die ±3-LU-Prüfung führt diese zwei Namen als Ausnahme (höchstens 8 LU darunter).
+
+### Paare gespielt
+
+| Paar | gespielt LU alt / neu | Spitze dBFS alt / neu |
+|---|---|---|
+| LED Vibrato | −20,8 / −20,9 | −12,6 / −12,6 |
+| LED Glide | −22,5 / −22,4 | −16,8 / −15,1 |
+| PAD Atem | −20,2 / −19,8 | −10,9 / −10,2 |
+| PAD Raum | −15,2 / −15,4 | −7,0 / −6,2 |
+| ARP Raum | −19,9 / −20,0 | −6,6 / −6,7 |
+| ACD Bass (alt / neu / neu hell) | −22,1 / −22,1 / −22,1 | −12,5 / −14,8 / −14,8 |
+
+Größter Unterschied 0,4 LU (Grenze 0,5).

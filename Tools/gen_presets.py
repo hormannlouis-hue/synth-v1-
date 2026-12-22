@@ -294,15 +294,17 @@ neon("ARP Tide Steps", -8, cat=AKF, wt_pos=0.50, cutoff=900, resonance=0.30, flt
      echo_mix=0.30, echo_sync=3, echo_fb=0.45, echo_lp=6000, echo_hp=350)
 
 # hall: name -> (mix, time s, damping, pre-delay ms, low cut Hz). Pad, spacey, lead and keys/bell presets only; bass presets stay dry.
+# The mixes are set by measurement (WTSynthMeasure wet: short chord, hall against dry over the first 0.5 s): lead, arp and keys -14..-10 dB,
+# pad, spacey and bells -9..-4 dB. SPC Deep Drone has a 3.5 s attack and is judged on the settled tone (docs/Messung-Runde4.md).
 HALL = {
-    "PAD Warm Analog": (0.28, 3.2, 0.50, 20, 200), "PAD Vowel Choir": (0.35, 4.0, 0.45, 30, 220), "PAD Crystal Glass": (0.40, 5.0, 0.25, 25, 250),
-    "PAD Bowed Strings": (0.28, 2.8, 0.45, 15, 200), "PAD Tape Soft": (0.22, 2.2, 0.65, 10, 200),
+    "PAD Warm Analog": (0.34, 3.2, 0.50, 20, 200), "PAD Vowel Choir": (0.35, 4.0, 0.45, 30, 220), "PAD Crystal Glass": (0.40, 5.0, 0.25, 25, 250),
+    "PAD Bowed Strings": (0.28, 2.8, 0.45, 15, 200), "PAD Tape Soft": (0.36, 2.2, 0.65, 10, 200),
     "SPC Ether Halo": (0.42, 6.0, 0.30, 40, 250), "SPC Glass Horizon": (0.40, 5.5, 0.30, 40, 250), "SPC Slow Evolution": (0.38, 5.0, 0.40, 35, 220),
-    "SPC Deep Drone": (0.35, 6.0, 0.60, 30, 300),
-    "LED Stack Saw": (0.14, 1.8, 0.45, 20, 250), "LED Mono Glide": (0.16, 2.0, 0.45, 25, 250), "LED PM Brass": (0.14, 1.6, 0.50, 15, 200),
-    "LED Hollow Square": (0.18, 2.2, 0.40, 20, 250), "LED Sync Fifth": (0.12, 1.6, 0.45, 15, 250),
-    "KEY Warm Tine": (0.18, 2.0, 0.45, 10, 200), "KEY Clav Snap": (0.12, 1.5, 0.50, 5, 250),
-    "BEL Shimmer Chime": (0.35, 4.5, 0.30, 20, 250), "BEL Pure FM": (0.30, 4.0, 0.30, 15, 200),
+    "SPC Deep Drone": (0.45, 6.0, 0.60, 30, 300),
+    "LED Stack Saw": (0.22, 1.8, 0.45, 20, 250), "LED Mono Glide": (0.16, 2.0, 0.45, 25, 250), "LED PM Brass": (0.18, 1.6, 0.50, 15, 200),
+    "LED Hollow Square": (0.20, 2.2, 0.40, 20, 250), "LED Sync Fifth": (0.18, 1.6, 0.45, 15, 250),
+    "KEY Warm Tine": (0.18, 2.0, 0.45, 10, 200), "KEY Clav Snap": (0.20, 1.5, 0.50, 5, 250),
+    "BEL Shimmer Chime": (0.30, 4.5, 0.30, 20, 250), "BEL Pure FM": (0.26, 4.0, 0.30, 15, 200),
 }
 PINGPONG = ["ARP Glass Bell", "ARP Pulse Saw", "ARP Tide Steps", "SPC Slow Evolution", "SPC Glass Horizon"]
 # arpeggiator: name -> (mode 0 Up/1 Down/2 Up-Down/3 Random/4 As Played, rate index 1/32,1/16T,1/16,1/8T,1/8,3/16,1/4,1/2, gate, swing %, octave index)
@@ -324,7 +326,7 @@ for d in by_name.values():
 # --------------------------------------------------------------------------------------- round 4, step 4: listening pairs "alt" / "neu" (Showcase, appended)
 # "alt" = the base preset without everything round 4 added (reverb, ping-pong, ladder compensation, the new settings); "neu" = the same plus what is named.
 # Engine fixes of round 4 step 2 are in both. Own values, unheard.
-NEW_IN_ROUND4 = {"reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset", "ladder_comp", "pre_sat", "noise_level", "noise_color", "noise_hp",
+NEW_IN_ROUND4 = {"reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset", "ladder_comp", "pre_sat", "noise_level", "noise_color", "noise_hp", "noise_post",
                  "click_pre_flt", "drift_mode", "voice_var", "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync",
                  "mono_prio", "glide_mode", "glide_fingered", "poly_glide"}
 
@@ -347,14 +349,17 @@ pair("LED Vibrato", "LED Stack Saw", dict(lfo1_retrig=1, lfo_rate=5.6, m1_src=3,
 pair("LED Glide", "LED Hollow Square", {}, dict(poly_glide=1, glide=0.08), hall_in_both=True)
 # 3 pad: hall, a little breath noise, variance and free drift
 pair("PAD Atem", "PAD Warm Analog", {},
-     dict(noise_level=0.05, noise_color=0.7, noise_hp=1500, voice_var=0.8, drift_mode=1, drift_cents=5, ladder_comp=0.75, **hall(0.28, 3.2, 0.50, 20, 200)))
+     dict(noise_level=0.03, noise_color=0.7, noise_hp=1500, noise_post=1, voice_var=0.8, drift_mode=1, drift_cents=5, ladder_comp=0.75, **hall(0.34, 3.2, 0.50, 20, 200)))
 # 4 pad
 pair("PAD Raum", "PAD Vowel Choir", {},
-     dict(noise_level=0.06, noise_color=0.4, noise_hp=2500, voice_var=1.0, drift_mode=1, **hall(0.38, 4.5, 0.40, 35, 220)))
+     dict(noise_level=0.06, noise_color=0.4, noise_hp=2500, voice_var=1.0, drift_mode=1, **hall(0.33, 4.5, 0.40, 35, 220)))
 # 5 arp: ping-pong, hall, variance
 pair("ARP Raum", "ARP Pulse Saw", {}, dict(echo_mode=1, voice_var=0.8, **hall(0.18, 1.8, 0.45, 20, 300)))
 # 6 ladder bass: the resonance keeps the bass, a little saturation in front of the filter
 pair("ACD Bass", "ACD Ladder", {}, dict(ladder_comp=0.75, pre_sat=0.35))
+# 6b: with compensation and saturation the highs (1-4 kHz) sit about 6 dB under "alt": a third version with the ladder opened until they are level again
+assert presets[-1][0] == "ACD Bass neu"
+mk(8, "ACD Bass neu hell", dict(presets[-1][2], f2_cutoff=880))
 
 # --------------------------------------------------------------------------------------- output
 masters = {}
