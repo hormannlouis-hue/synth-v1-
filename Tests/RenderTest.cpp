@@ -1809,6 +1809,26 @@ int main()
             b.process (y.data(), nullptr, 500, 0, 0.7f, 0.0f, 150.0f); b.reset(); std::copy (z.begin(), z.end(), y.begin()); b.process (y.data(), nullptr, 2000, 1, 0.7f, 0.0f, 150.0f);
             check (x == y, "space reset(): a history with the stage off leaves no fade behind");
         }
+        // polyphonic aftertouch (0xA0) belongs to its key; channel pressure (0xD0) to all voices
+        {
+            wts::Params q; q.wtPos = 0.5f; q.cutoffHz = 3000.0f; q.amp.sustain = 1.0f; q.filterEnvOct = 0.0f; q.slots[0] = { 11, 18, 0, 0.8f };
+            const int T = 12000;
+            const Ev a { 0, { 0x90, 48, 100 } }, b { 100, { 0x90, 55, 100 } }, onB { 3001, { 0xA0, 55, 127 } };
+            const auto fix = [] { return 512; };
+            const auto both = render ({ a, b, onB }, T, sr, q, fix), soloA = render ({ a }, T, sr, q, fix), soloB = render ({ b, onB }, T, sr, q, fix), plain = render ({ a, b }, T, sr, q, fix);
+            double worst = 0.0, moved = 0.0; for (int k = 0; k < T; ++k) { worst = std::max (worst, (double) std::abs (both[(size_t) k] - soloA[(size_t) k] - soloB[(size_t) k])); moved = std::max (moved, (double) std::abs (both[(size_t) k] - plain[(size_t) k])); }
+            std::snprintf (m, sizeof m, "poly aftertouch on one key of a chord changes only that voice (difference to the sum of the single notes %.1e, effect %.2f)", worst, moved);
+            check (worst < 1.0e-4 && moved > 0.02, m);
+            check (render ({ a, { 3001, { 0xA0, 60, 127 } } }, T, sr, q, fix) == soloA, "poly aftertouch for a key that is not sounding changes nothing");
+            check (render ({ a, b, { 3001, { 0xD0, 127, 0 } } }, T, sr, q, fix) != plain, "channel pressure still acts");
+            bool inv = true; for (int bs : { 1, 17, 64 }) inv &= render ({ a, b, onB }, T, sr, q, [bs] { return bs; }) == both;
+            check (inv, "poly aftertouch in the middle of a block: bit-identical at block sizes 1/17/64/512");
+            const auto again = render ({ a, { 2000, { 0xA0, 48, 127 } }, { 3000, { 0x80, 48, 0 } }, { 7000, { 0x90, 48, 100 } } }, T, sr, q, fix);
+            const auto fresh = render ({ a, { 3000, { 0x80, 48, 0 } }, { 7000, { 0x90, 48, 100 } } }, T, sr, q, fix);
+            double tailDiff = 0.0; for (int k = 10000; k < T; ++k) tailDiff = std::max (tailDiff, (double) std::abs (again[(size_t) k] - fresh[(size_t) k]));
+            std::snprintf (m, sizeof m, "a new note starts without the pressure of the old one (difference %.1e)", tailDiff);
+            check (tailDiff < 2.0e-2, m);
+        }
     }
 
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);

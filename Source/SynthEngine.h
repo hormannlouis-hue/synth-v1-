@@ -237,6 +237,7 @@ private:
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
@@ -295,7 +296,7 @@ private:
             case 8:  return wheelSm;
             case 9:  return gritCur;
             case 10: return motionCur;
-            case 11: return aftertouchSm;
+            case 11: return v != nullptr ? std::max (aftertouchSm, v->polyAtSm) : aftertouchSm;   // channel pressure for all, poly pressure per key (the larger one counts)
             default: return 0.0f;
         }
     }
@@ -333,6 +334,7 @@ private:
     void advanceVoiceMod (Voice& v) noexcept
     {
         v.modPrev = v.mod;
+        v.polyAtSm += (v.polyAt - v.polyAtSm) * smoothCoef;
         if (target.lfo2Voice)                                                   // per-voice LFO 2 (same shapes as the global one)
         {
             v.lfo2Ph += target.lfo2Hz * (float) kControlPeriod / (float) sr;
@@ -405,6 +407,7 @@ private:
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
+        v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
         if (target.lfo1Retrig) { v.lfoPh = 0.0f; v.lfoSm = 0.0f; }
         if (target.lfo2Voice) { v.lfo2Ph = 0.0f; v.lfo2Rng = 0x2545F491u ^ ((uint32_t) note * 2654435761u); v.lfo2A = randBipolar (v.lfo2Rng); v.lfo2B = randBipolar (v.lfo2Rng); v.lfo2Out = v.lfo2A; }
@@ -418,7 +421,7 @@ private:
     void beginPending (Voice& v) noexcept
     {
         resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
-        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f;
+        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
@@ -441,7 +444,7 @@ private:
             beginNote (v, note, vel, ! wasSounding);
             if (wasSounding && target.glideSec > 0.0005f) { v.pitchGl = oldPitch; v.pitchCur = v.pitchPrev = oldPitch + v.penv; }   // glide from where we are
         }
-        else { v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); }        // legato: envelopes keep running
+        else { v.note = note; v.polyAt = 0.0f; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); }        // legato: envelopes keep running
     }
 
     void monoNoteOn (int note, float vel) noexcept
@@ -534,14 +537,15 @@ private:
         else if ((type == 0x80 || type == 0x90) && n >= 2)
             noteOff (d[1]);
         else if (type == 0xD0 && n >= 2) aftertouch = (float) d[1] / 127.0f;                // channel pressure
-        else if (type == 0xA0 && n >= 3) aftertouch = (float) d[2] / 127.0f;                // polyphonic pressure: treated as channel pressure (one value for all voices)
+        else if (type == 0xA0 && n >= 3)                                                    // polyphonic pressure: only the voices of that key
+        { for (auto& v : voices) if (v.active && v.gate && ! v.pending && v.note == d[1]) v.polyAt = (float) d[2] / 127.0f; }
         else if (type == 0xE0 && n >= 3)
             pitchBend = ((float) (d[1] | (d[2] << 7)) - 8192.0f) / 8192.0f;
         else if (type == 0xB0 && n >= 3)
         {
             if (d[1] == 64)  setSustainPedal (d[2] >= 64);
             else if (d[1] == 1) modWheel = (float) d[2] / 127.0f;
-            else if (d[1] == 121) { pitchBend = 0.0f; modWheel = 0.0f; aftertouch = 0.0f; setSustainPedal (false); }          // reset all controllers
+            else if (d[1] == 121) { pitchBend = 0.0f; modWheel = 0.0f; aftertouch = 0.0f; for (auto& v : voices) v.polyAt = 0.0f; setSustainPedal (false); }          // reset all controllers
             else if (d[1] == 120 || d[1] == 123)                                           // all sound / all notes off
             {
                 nHeld = 0;
