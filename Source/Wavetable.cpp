@@ -86,6 +86,7 @@ void WavetableSet::buildClassic()
             }
         }
     }
+    measureMotion();
 }
 }
 
@@ -140,8 +141,51 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
     double g = tableMedianRms > 1e-9 ? kTableRefRms / tableMedianRms : 1.0;
     g = std::min (2.0, std::max (0.5, g));
     tableGain = keepLevels ? 1.0f : (float) g;
+    measureMotion();
     if (keepLevels) return;
     for (auto& v : data)   v *= tableGain;
     for (auto& v : dataNF) v *= tableGain;
+}
+}
+
+namespace wts
+{
+void WavetableSet::measureMotion()
+{
+    const double pi = 3.14159265358979323846; std::vector<std::array<double, 13>> lv ((size_t) numFrames); std::vector<double> top ((size_t) numFrames, 0.0);
+    for (int f = 0; f < numFrames; ++f)
+    {
+        const float* t = table (f, 0); double hi = 1e-12, sum = 0; int n = 0;
+        for (int h = 1; h <= 12; ++h)
+        {
+            double re = 0, im = 0;
+            for (int k = 0; k < kFrameSize; ++k) { const double a = 2.0 * pi * (double) ((h * k) & kMask) / kFrameSize; re += t[k] * std::cos (a); im += t[k] * std::sin (a); }
+            lv[(size_t) f][(size_t) h] = std::sqrt (re * re + im * im); hi = std::max (hi, lv[(size_t) f][(size_t) h]);
+        }
+        top[(size_t) f] = 20.0 * std::log10 (hi);
+        for (int h = 1; h <= 12; ++h)
+        {
+            double& v = lv[(size_t) f][(size_t) h]; v = 20.0 * std::log10 (v / hi + 1e-12);           // dB below the strongest
+            if (v > -50.0) { sum += std::abs (std::cos (2.0 * pi * h * kRippleShift)); ++n; }
+        }
+        rippleOf[(size_t) f] = (float) (sum / std::max (1, n));
+    }
+    std::array<float, kMaxFrames> raw {};
+    for (int f = 0; f + 1 < numFrames; ++f)
+    {
+        double s2 = 0; int n = 0;
+        for (int h = 1; h <= 12; ++h)
+        {
+            const double a = lv[(size_t) f][(size_t) h], b = lv[(size_t) f + 1][(size_t) h]; if (a < -50.0 && b < -50.0) continue;
+            const double d = std::max (a, -60.0) - std::max (b, -60.0) + top[(size_t) f] - top[(size_t) f + 1]; s2 += d * d; ++n;      // absolute levels
+        }
+        raw[(size_t) f] = (float) (std::sqrt (s2 / std::max (1, n)) * (numFrames - 1));
+    }
+    const int reach = std::max (0, (int) std::lround (0.08 * (numFrames - 1)));      // the walk reaches into the neighbours: the liveliest of them counts
+    for (int f = 0; f + 1 < numFrames; ++f)
+    {
+        float m = 0; for (int k = std::max (0, f - reach); k <= std::min (numFrames - 2, f + reach); ++k) m = std::max (m, raw[(size_t) k]);
+        moveDb[(size_t) f] = m;
+    }
 }
 }

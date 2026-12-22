@@ -47,6 +47,7 @@ struct Params
     float envDecayShape = 0.0f;   // -1..1, both envelopes (Adsr.h); 0 = exponential
     int   phaseMode = 0;       // oscillator phase at note-on: 0 as before (uniRandPhase), 1 reset to phaseAngle, 2 random, 3 free-running
     float phaseAngle = 0.0f;   // in cycles, only with phaseMode 1
+    float timbreDrift = 0.0f;  // 0..1: slow aperiodic wander of the timbre of every voice (position / partial levels, saturation bias, +-1.5 ct); about 1 dB of partial movement at 1
     int   fltEnvStep = 16;     // how often the filter follows its envelope (samples): 16 = control grid as before, 2 = flt_env_fine; must divide 16
     float velAmp = 1.0f;       // velocity sensitivity of the amplitude: 0 = every note equally loud, 1 = linear (as before)
     bool  lfo2Voice = false;   // LFO 2 runs per voice (restarts at note-on)
@@ -137,6 +138,7 @@ public:
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
+    static constexpr float kTimbreDb = 1.35f;       // rms movement of the partial levels at timbre_drift 1 (docs/Messung-Kern.md, section 5)
     static constexpr float kPulseGain = 0.6f;       // oscillator 2 pulse: a square (width 0.5) gets rms 0.5 like the other tables
     // Stage 1b level control (all unheard; each can be switched off on its own):
     static constexpr float kResComp = 0.5f;           // default of Params::svfResComp (parameter svf_res_comp): LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
@@ -344,8 +346,31 @@ private:
             }
     }
 
+    // Timbre drift: four walks per voice of their own (position, ripple, bias, pitch), rms 1, limited to about +-2. Two one-pole low-passes at 0.4 and 1.6 Hz.
+    void advanceTimbre() noexcept
+    {
+        for (int vi = 0; vi < kNumVoices; ++vi)
+            for (int k = 0; k < 4; ++k)
+            {
+                tdX[vi][k] += tdA * (randBipolar (tdRng[vi][k]) - tdX[vi][k]); tdY[vi][k] += tdB * (tdX[vi][k] - tdY[vi][k]);
+                tdPrev[vi][k] = tdW[vi][k]; tdW[vi][k] = 2.0f * std::tanh (0.6f * tdY[vi][k] * tdNorm);
+            }
+    }
+    void resetTimbre() noexcept
+    {
+        const double fT = sr / (double) kControlPeriod, a = 1.0 - std::exp (-6.283185307179586 * 0.4 / fT), b = 1.0 - std::exp (-6.283185307179586 * 1.6 / fT), p = 1.0 - a, q = 1.0 - b;
+        tdA = (float) a; tdB = (float) b; tdNorm = (float) (1.0 / std::sqrt ((1.0 / 3.0) * a * a * b * b * (1.0 + p * q) / ((1.0 - p * p) * (1.0 - q * q) * (1.0 - p * q))));
+        for (int vi = 0; vi < kNumVoices; ++vi)
+            for (int k = 0; k < 4; ++k)
+            {
+                tdRng[vi][k] = 0x3C6EF372u ^ (uint32_t) ((vi * 4 + k + 1) * 0x9E3779B1u); float z = 0.0f; for (int n = 0; n < 12; ++n) z += randBipolar (tdRng[vi][k]);
+                tdX[vi][k] = tdY[vi][k] = 0.5f * z / tdNorm; tdPrev[vi][k] = tdW[vi][k] = 2.0f * std::tanh (0.6f * tdY[vi][k] * tdNorm);
+            }
+    }
+
     void resetDrift() noexcept
     {
+        resetTimbre(); tdCur = tdPrevAmt = target.timbreDrift;
         const double fT = sr / (double) kControlPeriod, a = 1.0 - std::exp (-6.283185307179586 * 0.15 / fT), b = 1.0 - std::exp (-6.283185307179586 * 1.5 / fT), p = 1.0 - a, q = 1.0 - b;
         const double var = (1.0 / 3.0) * a * a * b * b * (1.0 + p * q) / ((1.0 - p * p) * (1.0 - q * q) * (1.0 - p * q));   // of the second low-pass output
         driftA = (float) a; driftB = (float) b; driftNorm = (float) (1.0 / std::sqrt (var));
@@ -891,6 +916,8 @@ private:
         if (target.uniShape > 1.0e-4f && unisonCur > 1) { float s2 = 0; for (int u = 0; u < unisonCur; ++u) s2 += uW[u] * uW[u]; const float k = std::sqrt ((float) unisonCur / s2); for (int u = 0; u < unisonCur; ++u) uW[u] *= k; }
         if (unisonCur == 1) uW[0] = 1.0f;
         if (target.driftMode == 1) advanceDrift();
+        tdPrevAmt = tdCur; tdCur += (target.timbreDrift - tdCur) * smoothCoef; if (std::abs (target.timbreDrift - tdCur) < 1.0e-6f) tdCur = target.timbreDrift;
+        if (tdCur > 0.0f || tdPrevAmt > 0.0f) advanceTimbre();
         const float glideTick = target.glideSec > 0.0005f ? (float) (1.0 - std::exp (-(double) kControlPeriod / ((double) target.glideSec * sr))) : 1.0f;
         for (auto& v : voices)
         {
@@ -906,6 +933,7 @@ private:
             }
             if (v.active) advanceVoiceMod (v);
             v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v) + v.varPitch;
+            if (tdCur > 0.0f) v.pitchCur += 0.0075f * tdCur * tdW[&v - &voices[0]][3];      // at most +-1.5 ct
             v.penv *= penvDecay;
         }
         ampCoef = AdsrCoefs::make (target.amp, sr, target.envDecayShape);
@@ -998,6 +1026,7 @@ private:
         const WavetableSet& tables2 = activeWavetables2();
         bool o2On = false, o2Pm = false, o2Ring = false, o2Sync = false, o2Os = false; WavetableSet::Mip mip2 { 0, 1.0f };
         float o2L = 0, o2LS = 0, o2P = 0, o2PS = 0, o2W = 0.5f, o2WS = 0; double o2R = 1.0, o2RS = 0, o2Drift = 1.0;
+        bool ripOn = false; float ripA = 0.0f, ripS = 0.0f; double satBias = 0.0;                    // timbre drift: ripple partner read (ramped over the tick) and saturation bias
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
         auto setupTick = [&]
@@ -1016,6 +1045,24 @@ private:
             aCoef = ampCoef; fCoef = fltCoef;
             if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { aCoef.decay = v.ampDec; fCoef.decay = v.fltDec; aCoef.shapeR = v.ampShR; fCoef.shapeR = v.fltShR; }
             wtMA = v.modPrev.wt + v.varWt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
+            ripOn = tdCur > 0.0f || tdPrevAmt > 0.0f;
+            if (ripOn)
+            {
+                // The wanted movement is kTimbreDb * amount. The morph position gives up to 0.6 of it (depth scaled by what this table does at this position, at most 0.05),
+                // the ripple gives the rest: a second read shifted by kRippleShift raises some partials and lowers others, without a comb that moves.
+                const int vi = (int) (&v - &voices[0]); const float base = wtBase + v.varWt + v.mod.wt; const auto mo = wavetables.motionAt (base);
+                auto parts = [&] (float amt, const float* w, float& pos, float& rip)
+                {
+                    const float want = kTimbreDb * amt, dp = std::min (0.05f, 0.6f * want / std::max (mo.perPos, 1.0f)), got = std::min (0.6f * want, dp * mo.perPos);
+                    pos = dp * w[0]; if (base + pos < 0.0f || base + pos > 1.0f) pos = -pos;
+                    rip = std::sqrt (std::max (0.0f, want * want - got * got)) / (8.686f * std::max (0.35f, mo.ripple)) * w[1];
+                };
+                float p0, p1, r1; parts (tdPrevAmt, tdPrev[vi], p0, ripA); parts (tdCur, tdW[vi], p1, r1);
+                ripS = (r1 - ripA) / (float) kControlPeriod; wtMA += p0; wtMStep += (p1 - p0) / (float) kControlPeriod;
+                satBias = 0.03 * (double) tdCur * (double) tdW[vi][2];
+            }
+            else satBias = 0.0;
+            v.f2.biasAdd = v.f2R.biasAdd = satBias;
             clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
             subOn = subL > 1.0e-5f; subLvl = subL * kVoiceGain * 0.9f;
@@ -1129,6 +1176,13 @@ private:
                 if (steps == 1) o2s[1] = o2s[0];
                 o2Phi = 0.7 * (double) o2Lv;                                                      // phase modulation: about +-0.5 cycles at level 1 with a sine
             }
+            const float rip = ripA + ripS * (float) (tickPos + i);
+            auto tone = [&] (double q, int u) noexcept
+            {
+                const float ps = wt + wtOff[u] + wtM, a = wavetables.readMorphMip (q, ps, mip[u], nf); if (! ripOn) return a;
+                q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0;
+                return a + rip * wavetables.readMorphMip (q, ps, mip[u], nf);
+            };
             const bool extras = warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring;   // osOn (2x oversampling) is only ever true while extras is
             // one oscillator with the Paket 2 extras: p = master phase (advanced by the caller), dI = its increment
             auto readExtras = [&] (int u, double p, double dI, float& out, int half = 0) noexcept
@@ -1138,7 +1192,7 @@ private:
                 if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; rp = rp < w ? 0.5 * rp / w : 0.5 + 0.5 * (rp - w) / (1.0 - w); }
                 if (pmOn)   { rp += 0.5 * (double) pmE * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
                 if (o2Pm)   { rp += o2Phi * (double) o2s[half]; rp -= std::floor (rp); }
-                float val = wavetables.readMorphMip (rp, wt + wtOff[u] + wtM, mip[u], nf);
+                float val = tone (rp, u);
                 if (ringOn) { const float rm = (float) std::sin (6.283185307179586 * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
                 if (o2Ring) val = val * (1.0f - o2Lv) + o2Lv * 2.0f * val * o2s[half];   // both at rms 0.5: the product is made up to the same level
                 if (syncOn)
@@ -1146,7 +1200,7 @@ private:
                     if (p + dI >= 1.0)                                    // wrap ahead: slave restarts; step = (value after) - (value without reset)
                     {
                         const double pNew = p + dI - 1.0;
-                        auto at = [&] (double q) { q -= std::floor (q); if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; q = q < w ? 0.5 * q / w : 0.5 + 0.5 * (q - w) / (1.0 - w); } return wavetables.readMorphMip (q, wt + wtOff[u] + wtM, mip[u], nf); };
+                        auto at = [&] (double q) { q -= std::floor (q); if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; q = q < w ? 0.5 * q / w : 0.5 + 0.5 * (q - w) / (1.0 - w); } return tone (q, u); };
                         v.sdel[u] = at (0.0) - at (v.sph[u] + (1.0 - p) * (double) syncV);   // limit values AT the reset instant (slave phase 0 vs. the unreset slave at wrap), not mid-flank at the end of the sample (Neon review 1.A.4)
                         val += 0.5f * v.sdel[u] * polyBlep (p, dI);
                     }
@@ -1181,7 +1235,7 @@ private:
             };
             float osc = 0.0f;
             if (osOn) osc = osStep (0, v.phase, inc * uRat[0] * driftMul[0], ! mute[0]);
-            else if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * uRat[0] * driftMul[0], osc); else osc = wavetables.readMorphMip (v.phase, wt + wtOff[0] + wtM, mip[0], nf); }
+            else if (! mute[0]) { if (extras) readExtras (0, v.phase, inc * uRat[0] * driftMul[0], osc); else osc = tone (v.phase, 0); }
             float oscR = 0.0f;
             osc *= uW[0];
             if (stereo) { oscR = osc * gR[0]; osc *= gL[0]; }
@@ -1206,7 +1260,7 @@ private:
                     if (! mute[u])
                     {
                         float o;
-                        if (extras) readExtras (u, ph, inc * uRat[u] * driftMul[u], o); else o = wavetables.readMorphMip (ph, wt + wtOff[u] + wtM, mip[u], nf);
+                        if (extras) readExtras (u, ph, inc * uRat[u] * driftMul[u], o); else o = tone (ph, u);
                         o *= uW[u];
                         if (stereo) { osc += o * gL[u]; oscR += o * gR[u]; } else osc += o;
                     }
@@ -1232,14 +1286,15 @@ private:
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float vg = amp * velG * kVoiceGain * resGain * (ampA + ampStep * (float) (tickPos + i));
             const auto f2t = (Filter2::Type) v.f2Type;
+            const double satDc = satBias != 0.0 ? Filter2::fastTanh (satBias) : 0.0;
             if (satOn)                                                // saturation of the oscillator sum, before noise and click
             {
                 auto saturate = [&] (float x, int ch) noexcept
                 {
-                    const double u = satG * (double) x, F = Filter2::fastTanhInt (u), du = u - v.satX[ch];
+                    const double u = satG * (double) x + satBias, F = Filter2::fastTanhInt (u), du = u - v.satX[ch];
                     const double y = (target.preSatAdaa && std::abs (du) > 1.0e-5) ? (F - v.satF[ch]) / du : Filter2::fastTanh (target.preSatAdaa ? 0.5 * (u + v.satX[ch]) : u);
                     v.satX[ch] = u; v.satF[ch] = F;
-                    return x + satMix * ((float) (y * satNorm) - x);
+                    return x + satMix * ((float) ((y - satDc) * satNorm) - x);
                 };
                 osc = saturate (osc, 0);
                 if (stereo) oscR = saturate (oscR, 1);
@@ -1335,6 +1390,7 @@ private:
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
     float o2LvlCur = 0.0f, o2LvlPrev = 0.0f, o2PosCur = 0.667f, o2PosPrev = 0.667f, o2PwCur = 0.5f, o2PwPrev = 0.5f, o2PitCur = 0.0f, o2PitPrev = 0.0f;   // oscillator 2, ramped over the tick
+    float tdX[kNumVoices][4] {}, tdY[kNumVoices][4] {}, tdW[kNumVoices][4] {}, tdPrev[kNumVoices][4] {}, tdA = 0.0f, tdB = 0.0f, tdNorm = 1.0f, tdCur = 0.0f, tdPrevAmt = 0.0f; uint32_t tdRng[kNumVoices][4] {};
     float driftX[kNumVoices][kMaxUnison] {}, driftY[kNumVoices][kMaxUnison] {}, driftW[kNumVoices][kMaxUnison] {}, driftA = 0.0f, driftB = 0.0f, driftNorm = 1.0f;
     uint32_t driftRng[kNumVoices][kMaxUnison] {};
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,

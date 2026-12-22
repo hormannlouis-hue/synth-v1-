@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -104,7 +105,22 @@ public:
 
     std::array<int, kNumLevels> maxHarmonics {};
 
+    // For the timbre drift: how much the levels of the audible partials 1..12 move around morph position `pos`, in dB rms per unit of position,
+    // and how strongly they answer to the ripple partner read (see kRippleShift): mean |cos (2 pi h shift)|. Per table and position, so that the drift is as strong everywhere.
+    static constexpr double kRippleShift = 0.21;
+    struct Motion { float perPos, ripple; };
+    Motion motionAt (float pos) const noexcept
+    {
+        pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
+        const float x = pos * (float) (numFrames - 1), y = std::max (0.0f, x - 0.5f);
+        const int f = std::min ((int) x, numFrames - 2), i = std::min ((int) y, numFrames - 2), j = std::min (i + 1, numFrames - 2);
+        const float a = std::min (1.0f, y - (float) i), b = x - (float) f;
+        return { moveDb[(size_t) i] + (moveDb[(size_t) j] - moveDb[(size_t) i]) * a, rippleOf[(size_t) f] + (rippleOf[(size_t) f + 1] - rippleOf[(size_t) f]) * b };
+    }
+
 private:
+    void measureMotion();
+    std::array<float, kMaxFrames> moveDb {}, rippleOf {};
     std::vector<float> data, dataNF;
 };
 }

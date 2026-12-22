@@ -742,6 +742,7 @@ static const DetailTile kTilesOsc[] = {
     { "click_pre_flt", "Klick vor Filter", 2 },
     { "drift_mode", "Drift-Art", 1 },
     { "voice_var", "Varianz: Klang/Raum", 0 },
+    { "timbre_drift", "Lebendiger Einzelton", 0 },
 };
 // one line of its own at the top of the oscillator tab
 static const DetailTile kTilesOsc2[] = {
@@ -975,6 +976,7 @@ struct WTSynthEditor::Content final : Component
 
         auto* wt = sliders.add (new PebbleSlider (prm ("wt_pos"), assets, true)); addAndMakeVisible (wt); wt->setBounds (40, 326, 360, 24);
         labels.push_back ({ "wt_pos", "", { 40, 326, 360, 24 } });
+        auto* alive = sliders.add (new PebbleSlider (prm ("timbre_drift"), assets, false)); addAndMakeVisible (alive); alive->setBounds (272, 298, 128, 24);   // next to the waveform: how much a held note lives
 
         for (int i = 0; i < 3; ++i)
         {
@@ -1093,7 +1095,8 @@ struct WTSynthEditor::Content final : Component
         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);
 
-        text ("Wellenform", { 40, 296, 360, 26 }, 22.0f, kInk, Justification::centredLeft);
+        text ("Wellenform", { 40, 296, 120, 26 }, 22.0f, kInk, Justification::centredLeft);
+        text ("Lebendig", { 180, 296, 88, 26 }, 20.0f, kInk, Justification::centredRight);
         const char* wts[4] = { "Sinus", "Dreieck", "S\xc3\xa4ge", "Rechteck" };
         for (int i = 0; i < 4; ++i)
             text (u8 (wts[i]), { 40 + 15 + (int) ((360 - 30) * i / 3.0) - 40, 352, 80, 22 }, 17.0f, kInk);

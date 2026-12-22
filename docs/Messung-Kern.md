@@ -207,3 +207,42 @@ CPU (16 Stimmen, Unisono 1, ms je s Audio)
 | alle 16 | alle 4 | jedes Sample |
 |---|---|---|
 | 52 | 53 | 58 |
+
+## 5. Lebendiger Einzelton (Neon M4): `timbre_drift`
+
+Vier langsame, nicht periodische Zufallsläufe je Stimme (zwei Einpol-Tiefpässe, 0,4 und 1,6 Hz, laufen über Noten hinweg weiter, Start deterministisch):
+
+1. *Wavetable-Position:* höchstens ±0,05 (Effektivwert), je Tabelle und Stelle so skaliert, dass sie bis zu 60 % der gewünschten Bewegung liefert. Wie stark die Teiltöne dort auf die Position antworten, misst `WavetableSet` beim Bauen der Tabelle (`motionAt`).
+2. *Pegelkräuselung:* den Rest liefert ein zweiter, leiser Lesezugriff, 0,21 Perioden versetzt. Er hebt einige Teiltöne an und senkt andere, unabhängig von der Tabelle. Das ist der Ersatz für `osc_warp`, das von 0 aus nicht negativ werden kann.
+3. *Sättigungs-Vorspannung:* ±0,06 höchstens, vor `pre_sat` und vor den Filtertypen 3 und 4, der Gleichanteil wird wieder abgezogen. Wirkt nur, wenn dort gesättigt wird.
+4. *Tonhöhe:* höchstens ±1,5 Cent.
+
+Ziel war 0,4–0,6 dB bei 0,5 und 0,8–1,2 dB bei 1,0 (Teiltöne 1–12, 200-ms-Fenster, 4 s, C3). **Im Mittel über die Noten halten das alle 22 Core-Tabellen und die alte Säge ein.** Ein einzelner Ton streut stärker (Klammern): In 4 Sekunden kommt ein langsamer Zufallslauf mal weiter und mal weniger weit. Gemessen wird bei Position 0,5, an anderen Positionen kann der Wert abweichen.
+
+Mittel aus 8 Noten (kleinster-groesster Einzelton), C3, 4 s, 200-ms-Fenster, Teiltoene 1-12, dB
+
+| Tabelle | Position | 0 | 0,5 | 1,0 |
+|---|---|---|---|---|
+| Classic (Saege) | 0.67 | 0.00 | 0.44 (0.35-0.60) | 0.89 (0.70-1.20) |
+| Basic Shapes | 0.50 | 0.00 | 0.46 (0.37-0.60) | 0.91 (0.72-1.19) |
+| Tilt Open | 0.50 | 0.00 | 0.55 (0.45-0.67) | 1.10 (0.89-1.35) |
+| Formant A-O | 0.50 | 0.00 | 0.54 (0.44-0.67) | 1.08 (0.87-1.33) |
+| Formant E-I | 0.50 | 0.00 | 0.54 (0.45-0.67) | 1.07 (0.90-1.35) |
+| Saw to Square | 0.50 | 0.00 | 0.54 (0.45-0.67) | 1.09 (0.91-1.33) |
+| Square to Hollow | 0.50 | 0.00 | 0.52 (0.44-0.65) | 1.04 (0.87-1.30) |
+| Pulse Narrowing | 0.50 | 0.00 | 0.47 (0.38-0.62) | 0.94 (0.75-1.24) |
+| PM 1-2 | 0.50 | 0.00 | 0.50 (0.42-0.65) | 1.01 (0.86-1.31) |
+| PM 2-3 | 0.50 | 0.00 | 0.47 (0.37-0.61) | 0.93 (0.73-1.23) |
+| Comb 2 | 0.50 | 0.00 | 0.53 (0.43-0.66) | 1.06 (0.87-1.31) |
+| Comb 4 | 0.50 | 0.00 | 0.55 (0.45-0.68) | 1.09 (0.90-1.34) |
+| Morph B | 0.50 | 0.00 | 0.54 (0.45-0.67) | 1.06 (0.90-1.34) |
+| Phase Dispersed Saw | 0.50 | 0.00 | 0.56 (0.45-0.69) | 1.13 (0.90-1.39) |
+| Analog Warmth | 0.50 | 0.00 | 0.54 (0.46-0.66) | 1.07 (0.91-1.31) |
+| Vocal A-E-I-O-U | 0.50 | 0.00 | 0.44 (0.36-0.59) | 0.88 (0.71-1.18) |
+| Wavefold Smooth | 0.50 | 0.00 | 0.47 (0.38-0.60) | 0.93 (0.75-1.19) |
+| Comb Glide | 0.50 | 0.00 | 0.51 (0.41-0.64) | 1.01 (0.82-1.29) |
+| Harmonic Stack | 0.50 | 0.00 | 0.50 (0.42-0.62) | 0.97 (0.78-1.19) |
+| Metallic Bell | 0.50 | 0.00 | 0.52 (0.44-0.66) | 1.04 (0.87-1.31) |
+| Reed Nasal | 0.50 | 0.00 | 0.53 (0.45-0.66) | 1.06 (0.90-1.30) |
+| Bowed String | 0.50 | 0.00 | 0.52 (0.44-0.65) | 1.03 (0.87-1.33) |
+| Spectral Glass | 0.50 | 0.00 | 0.54 (0.43-0.67) | 1.07 (0.85-1.33) |

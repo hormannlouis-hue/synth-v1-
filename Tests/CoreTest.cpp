@@ -455,6 +455,65 @@ void measureAttack()
     std::puts ("\nCPU (16 Stimmen, Unisono 1, ms je s Audio)\n\n| alle 16 | alle 4 | jedes Sample |\n|---|---|---|");
     std::string s; for (int st : { 16, 4, 1 }) s += fmt (" %.0f |", cpuMs (snap (0.001f, st), 16)); std::printf ("|%s\n", s.c_str());
 }
+
+// ------------------------------------------------------------------------------------------------ step 5: a single note that lives
+// Movement of a held C3 as in docs/Messung-Herz.md, section 3: standard deviation of the level of partials 1..12 over 4 s in 200 ms windows, mean of the partials
+// (those within 50 dB of the strongest); one value per note, `notes` notes one after the other.
+std::vector<double> movement (wts::Params p, int notes, const std::function<void (wts::SynthEngine&)>& setup = {}, int nr = 48)
+{
+    p.amp.release = 0.01f; std::vector<Ev> e; const int len = 211200; for (int k = 0; k < notes; ++k) { e.push_back ({ k * len, { 0x90, (juce::uint8) nr, 100 } }); e.push_back ({ k * len + 204000, { 0x80, (juce::uint8) nr, 0 } }); }
+    const auto o = render (p, e, notes * len, [] { return 512; }, kFs, setup).l; std::vector<double> out;
+    for (int k = 0; k < notes; ++k)
+    {
+        double hi = -300; std::vector<std::vector<double>> lv (12); std::vector<double> mean (12, 0.0);
+        for (int h = 0; h < 12; ++h) { for (int w = 0; w < 20; ++w) lv[(size_t) h].push_back (dB (amp (o, hzOf (nr) * (h + 1), k * len + 9600 + w * 9600, 9600))); for (double x : lv[(size_t) h]) mean[(size_t) h] += x / 20; hi = std::max (hi, mean[(size_t) h]); }
+        double s = 0; int n = 0; for (int h = 0; h < 12; ++h) if (mean[(size_t) h] > hi - 50.0) { double v = 0; for (double x : lv[(size_t) h]) v += (x - mean[(size_t) h]) * (x - mean[(size_t) h]); s += std::sqrt (v / 20); ++n; }
+        out.push_back (s / n);
+    }
+    return out;
+}
+double meanOf (const std::vector<double>& v) { double s = 0; for (double x : v) s += x; return s / (double) v.size(); }
+void loadCore (wts::SynthEngine& e, int i) { std::vector<float> fr; const int n = wts::wtgen::generateCore (i, fr); e.spareWavetables().buildFromFrames (fr.data(), n, true); e.publishSpareWavetables(); }
+wts::Params alive (float amount, float pos) { auto p = plain(); p.wtPos = pos; p.timbreDrift = amount; return p; }
+
+void testDrift()
+{
+    std::puts ("step 5: timbre drift");
+    {
+        auto p = plain(); p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.6f; p.preSat = 0.4f; p.f2Type = 3; p.f2Drive = 0.4f; p.osc2Level = 0.4f; p.cutoffHz = 3000.0f; p.timbreDrift = 0.8f; p.warpAmt = 0.2f;
+        check (blockInvariant (p, busy(), 24000), "with unison, saturation, ladder v2, warp, oscillator 2 and stealing: bit-identical at all block sizes");
+    }
+    double lo5 = 1e9, hi5 = 0, lo1 = 1e9, hi1 = 0; std::string l5, h5, l1, h1;
+    for (int i = -1; i < wts::wtgen::kNumCore; ++i)
+    {
+        const std::function<void (wts::SynthEngine&)> set = i < 0 ? std::function<void (wts::SynthEngine&)>() : [i] (wts::SynthEngine& e) { loadCore (e, i); }; const float pos = i < 0 ? 2.0f / 3.0f : 0.5f; const std::string nm = i < 0 ? "Classic saw" : wts::wtgen::coreName (i);
+        const double a = meanOf (movement (alive (0.5f, pos), 6, set)), b = meanOf (movement (alive (1.0f, pos), 6, set));
+        if (a < lo5) { lo5 = a; l5 = nm; } if (a > hi5) { hi5 = a; h5 = nm; } if (b < lo1) { lo1 = b; l1 = nm; } if (b > hi1) { hi1 = b; h1 = nm; }
+    }
+    check (lo5 >= 0.4 && hi5 <= 0.6, fmt ("timbre_drift 0.5, every Core table: partials move by %.2f (%s) to %.2f dB (%s), wanted 0.4 to 0.6", lo5, l5.c_str(), hi5, h5.c_str()));
+    check (lo1 >= 0.8 && hi1 <= 1.2, fmt ("timbre_drift 1.0, every Core table: %.2f (%s) to %.2f dB (%s), wanted 0.8 to 1.2", lo1, l1.c_str(), hi1, h1.c_str()));
+    check (meanOf (movement (alive (0.0f, 0.667f), 1)) < 0.01, "timbre_drift 0: a held saw does not move");
+    {   // loudness and pitch stay put
+        const auto o = render (alive (1.0f, 2.0f / 3.0f), note (48), 48000 * 6).l; double a = 1e9, b = 0; for (int i = 9600; i + 9600 < (int) o.size(); i += 9600) { const double r = rms (o, i, i + 9600); a = std::min (a, r); b = std::max (b, r); }
+        check (dB (b / a) < 2.0, fmt ("at 1.0 the loudness of the held note stays within %.1f dB", dB (b / a)));
+    }
+    {   // saturation bias: a pure sine through the saturation has no second partial unless the bias moves
+        auto p = plain(); p.wtPos = 0.0f; p.preSat = 1.0f; const auto a = render (p, note (48), 48000).l; p.timbreDrift = 1.0f; const auto b = render (p, note (48), 48000).l; const double f = hzOf (48);
+        const double h0 = dB (amp (a, 2 * f, 24000, 24000) / amp (a, f, 24000, 24000)), h1b = dB (amp (b, 2 * f, 24000, 24000) / amp (b, f, 24000, 24000));
+        check (h1b > h0 + 10.0, fmt ("saturated sine, second partial: %.0f dB at 0, %.0f dB at 1", h0, h1b));
+    }
+}
+void measureDrift()
+{
+    std::puts ("Mittel aus 8 Noten (kleinster-groesster Einzelton), C3, 4 s, 200-ms-Fenster, Teiltoene 1-12, dB\n\n| Tabelle | Position | 0 | 0,5 | 1,0 |\n|---|---|---|---|---|");
+    auto row = [] (const char* name, float pos, const std::function<void (wts::SynthEngine&)>& set)
+    {
+        std::string s; for (float a : { 0.0f, 0.5f, 1.0f }) { const auto m = movement (alive (a, pos), a == 0.0f ? 1 : 8, set); s += a == 0.0f ? fmt (" %.2f |", meanOf (m)) : fmt (" %.2f (%.2f-%.2f) |", meanOf (m), *std::min_element (m.begin(), m.end()), *std::max_element (m.begin(), m.end())); }
+        std::printf ("| %s | %.2f |%s\n", name, pos, s.c_str());
+    };
+    row ("Classic (Saege)", 2.0f / 3.0f, {});
+    for (int i = 0; i < wts::wtgen::kNumCore; ++i) row (wts::wtgen::coreName (i), 0.5f, [i] (wts::SynthEngine& e) { loadCore (e, i); });
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -467,12 +526,14 @@ int main (int argc, char** argv)
         if (w == "osc2") measureOsc2();
         if (w == "tables") measureTables();
         if (w == "attack") measureAttack();
+        if (w == "drift") measureDrift();
         return 0;
     }
     testFilter();
     testOsc2();
     testTables();
     testAttack();
+    testDrift();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

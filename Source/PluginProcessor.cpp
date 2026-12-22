@@ -247,6 +247,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "env_decay_shape", 1 }, "Env Decay Shape", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "phase_mode", 1 }, "Osc Phase Mode", StringArray { "Classic", "Reset", "Random", "Free Run" }, 0));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "phase_angle", 1 }, "Osc Phase Angle", NormalisableRange<float> (0.0f, 360.0f, 0.1f), 0.0f));
+        unit ("timbre_drift", "Timbre Drift", 0.0f);
     }
     return layout;
 }
@@ -354,6 +355,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.osc2Semi = pCore[cOsc2Semi]->load(); p.osc2Fine = pCore[cOsc2Fine]->load(); p.osc2Phase = pCore[cOsc2Phase]->load(); p.osc2Pw = pCore[cOsc2Pw]->load(); p.osc2Route = (int) pCore[cOsc2Route]->load();
     p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
     p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
+    p.timbreDrift = pCore[cTimbreDrift]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;

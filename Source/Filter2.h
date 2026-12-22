@@ -26,6 +26,7 @@ public:
         return x * (27.0 + x2) / (27.0 + 9.0 * x2);
     }
 
+    double biasAdd = 0.0;       // timbre drift: slow wander of the saturation bias (types 3 and 4), its offset is taken out again
     void reset() noexcept { for (auto& v : s) v = 0.0; hp = 0.0; satP = 0.0; dcX = dcY = 0.0; }
 
     // antiderivative of fastTanh (for ADAA): x^2/18 + 4/3 ln (3 + x^2) inside |x| <= 3, linear outside
@@ -101,7 +102,7 @@ private:
 
     double processLadderV2 (double xin) noexcept
     {
-        const double x = kHeadroom * driveV2 (xin, 0.0), k = 4.1 * r;
+        const double x = kHeadroom * driveV2 (xin, biasAdd), k = 4.1 * r;
         const double G2 = G * G, G4 = G2 * G2, one = 1.0 - G;
         const double S = G2 * G * one * s[0] + G2 * one * s[1] + G * one * s[2] + one * s[3];
         const double u = (x * inGain - k * S) / (1.0 + k * G4);
@@ -118,7 +119,7 @@ private:
     // delay-free loop, solved with two Newton steps from the previous output). Small-signal gain of the clipper is 1.
     double processSallenKeyV2 (double xin) noexcept
     {
-        double d = driveV2 (xin, kSkBias);                                       // biased saturation: even harmonics; the offset it makes is taken out here
+        double d = driveV2 (xin, kSkBias + biasAdd);                                       // biased saturation: even harmonics; the offset it makes is taken out here
         dcY = d - dcX + dcR * dcY; dcX = d; d = dcY;
         const double x = kHeadroom * d, k = 2.05 * r, one = 1.0 - G;
         const double v1 = (x - s[0]) * G; const double y1 = v1 + s[0]; s[0] = y1 + v1;
