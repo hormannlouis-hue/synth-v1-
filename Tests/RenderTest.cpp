@@ -2228,6 +2228,16 @@ int main()
             std::snprintf (m, sizeof m, "free drift runs on across notes: with or without an earlier note the same (diff %.1e), and it moves (%.2f ct over 5 s)", d, pp);
             check (d < 1.0e-3 && pp > 0.3, m);
         }
+        {   // two voices wander independently: the second note sits on voice 1 once the first one is gone
+            wts::Params a = f; a.amp.release = 0.01f;
+            const auto b = centsTrack (render ({ { 0, { 0x90, 50, 100 } }, { 0, { 0x90, 69, 100 } }, { 100, { 0x80, 50, 0 } } }, longT, sr, a, [] { return 512; }), 4410);
+            double ma = 0, mb = 0, ab = 0, aa = 0, bb = 0; const size_t n = std::min (track.size(), b.size());
+            for (size_t i = 0; i < n; ++i) { ma += track[i] / (double) n; mb += b[i] / (double) n; }
+            for (size_t i = 0; i < n; ++i) { ab += (track[i] - ma) * (b[i] - mb); aa += (track[i] - ma) * (track[i] - ma); bb += (b[i] - mb) * (b[i] - mb); }
+            const double r = ab / std::sqrt (aa * bb);
+            std::snprintf (m, sizeof m, "free drift of voice 0 and voice 1 is unrelated (correlation %.2f over 120 s)", r);
+            check (std::abs (r) < 0.3, m);
+        }
         {   // voice variance: 24 notes one after the other
             const int gap = 44100, T = gap * 24;
             wts::Params a = q; a.driftCents = 0.0f; a.voiceVar = 1.0f; a.amp.decay = 1.0f; a.amp.sustain = 0.0f; a.amp.release = 0.005f;
@@ -2271,6 +2281,23 @@ int main()
             check (allFinite (x) && render (evs, T, sr, a, [] { return 1; }) == x && render (evs, T, sr, a, [] { return 17; }) == x && render (evs, T, sr, a, [] { return 64; }) == x && render (evs, T, sr, a, [] { return 512; }) == x,
                    "free drift and voice variance with unison, filter 2 and stealing: deterministic, bit-identical at blocks 1/17/64/512");
         }
+    }
+
+
+    std::puts ("round 4: new settings are neutral while their amount is zero");
+    {
+        wts::Params q; q.wtPos = 0.6f; q.cutoffHz = 2500.0f; q.resonance = 0.3f; q.unison = 3; q.detuneCents = 10.0f; q.stereoSpread = 0.6f; q.clickLevel = 0.0f; q.driftCents = 0.0f; q.varAmt = 0.5f;
+        const std::vector<Ev> ev { { 0, { 0x90, 60, 100 } }, { 3000, { 0x90, 64, 120 } }, { 12000, { 0x80, 60, 0 } } };
+        const int T = 33075;
+        auto go = [&] (const wts::Params& x) { return render (ev, T, sr, x, [] { return 512; }); };
+        const auto plain = go (q);
+        auto same = [&] (const char* what, const std::function<void (wts::Params&)>& change) { wts::Params x = q; change (x); check (go (x) == plain, what); };
+        same ("M03: noise colour and high-pass without level", [] (wts::Params& x) { x.noiseColor = 1.0f; x.noiseHp = 4000.0f; });
+        same ("M03: click before the filter without a click", [] (wts::Params& x) { x.clickPre = true; });
+        same ("M02: ladder compensation without filter 2", [] (wts::Params& x) { x.f2Comp = 0.75f; });
+        same ("M01: free drift mode without drift", [] (wts::Params& x) { x.driftMode = 1; });
+        same ("M04: start phase with a free-running LFO, LFO delays without a routing", [] (wts::Params& x) { x.lfo1Phase = 0.25f; x.lfo2DelayMs = 500.0f; x.lfo2FadeMs = 500.0f; });
+        same ("M05: note priority and glide modes in poly mode", [] (wts::Params& x) { x.monoPrio = 2; x.glideMode = 1; x.glideFingered = true; x.glideSec = 0.2f; });
     }
 
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
