@@ -69,7 +69,7 @@ struct Params
     float driftCents = 0.0f;   // 0..6: slow independent pitch drift per oscillator (cents)
     float varAmt = 0.0f;       // 0..1: per-note cutoff variance (+-0.15 octave)
     // Paket 2 second filter (after the SVF; Off = bit-identical to before)
-    int   f2Type = 0;          // 0 off, 1 ladder (4-pole), 2 Sallen-Key (2-pole)
+    int   f2Type = 0;          // 0 off, 1 ladder (4-pole), 2 Sallen-Key (2-pole), 3 ladder v2, 4 Sallen-Key v2 (core rebuild, Filter2.h)
     float f2Hz = 1200.0f;      // cutoff
     float f2Res = 0.3f;        // 0..1
     float f2Drive = 0.0f;      // 0..1 pre-filter drive
@@ -103,6 +103,7 @@ struct Params
     // Round 4 (M02), neutral = bit-identical
     float f2Comp = 0.0f;       // ladder passband compensation 0..1
     float preSat = 0.0f;       // 0..1 per-voice saturation in front of filter 1: fastTanh (x * (1 + 3 amt)) / sqrt (1 + 3 amt), faded in over the first 0.1
+    float svfResComp = 0.5f;   // 0..1 how much of the level rise by resonance filter 1 takes back (0.5 = the fixed value before the core rebuild)
     bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
     int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
@@ -127,7 +128,7 @@ public:
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
     // Stage 1b level control (all unheard; each can be switched off on its own):
-    static constexpr float kResComp = 0.5f;           // LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
+    static constexpr float kResComp = 0.5f;           // default of Params::svfResComp (parameter svf_res_comp): LP/HP output * sqrt(k/sqrt2) = 1/sqrt(Q/Q0) (Q0 = 0.707); 0 = off, 1 = full square-root rule
     static constexpr bool  kDcBlock = true;           // 1-pole DC blocker behind the voice sum
     static constexpr double kDcHz = wts::DcBlocker::kDcBlockHz;   // shared 10 Hz (was 5 Hz, Neon review part B)
     static constexpr double kCutoffSmoothSec = 0.012; // cutoff glides multiplicatively (log domain) over ~12 ms (fixed one-pole, used when kDynSmooth is false)
@@ -186,7 +187,7 @@ public:
         pitchBend = bendSm = bendCur = bendPrev = 0.0f;
         lfoPhase = 0.0; lfoSm = 0.0f; lfoAmtCut = lfoAmtPit = lfoAmtWt = 0.0f; lfoCutOct = 0.0f; lfoWtPrev = 0.0f; subLevelCur = target.subLevel; subWaveCur = (float) target.subWave;
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
-        noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat;
+        noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -816,6 +817,7 @@ private:
         noiseCur += (target.noiseLevel - noiseCur) * smoothCoef; noiseColCur += (target.noiseColor - noiseColCur) * smoothCoef;
         noiseHpCur += (std::max (20.0f, target.noiseHp) - noiseHpCur) * smoothCoef;
         preSatCur += (target.preSat - preSatCur) * smoothCoef;
+        resCompCur += (target.svfResComp - resCompCur) * smoothCoef;
         { const float g = std::tan (3.14159265f * std::min (noiseHpCur, (float) (0.45 * sr)) / (float) sr); noiseHpG = g / (1.0f + g); }
         wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
@@ -960,7 +962,7 @@ private:
             clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
             subOn = subL > 1.0e-5f; subLvl = subL * kVoiceGain * 0.9f;
-            resGain = (kResComp > 0.0f && M != Svf::Bandpass) ? (float) std::pow (resonanceToDamping (v.resEff) / 1.41421356, 0.5 * (double) kResComp) : 1.0f;   // constant within a tick
+            resGain = (resCompCur > 0.0f && M != Svf::Bandpass) ? (float) std::pow (resonanceToDamping (v.resEff) / 1.41421356, 0.5 * (double) resCompCur) : 1.0f;   // constant within a tick
             warpOn = warpE > 1.0e-4f; pmOn = pmE > 1.0e-4f; syncOn = syncV > 1.0001f;
             if (syncOn && ! v.syncWasOn) { v.sph[0] = v.phase; for (int u = 1; u < kMaxUnison; ++u) v.sph[u] = v.uphase[u - 1]; }   // sync switched on (matrix): slaves start in phase with their masters
             v.syncWasOn = syncOn; ringOn = ringCur > 1.0e-4f;
@@ -1192,7 +1194,7 @@ private:
     float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f;
     FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
-    float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f;
+    float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
     float driftX[kNumVoices][kMaxUnison] {}, driftY[kNumVoices][kMaxUnison] {}, driftW[kNumVoices][kMaxUnison] {}, driftA = 0.0f, driftB = 0.0f, driftNorm = 1.0f;
     uint32_t driftRng[kNumVoices][kMaxUnison] {};
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,

@@ -158,6 +158,10 @@ private:
     std::atomic<float>* pMonoPrio = nullptr; std::atomic<float>* pGlideMode = nullptr; std::atomic<float>* pGlideFingered = nullptr; std::atomic<float>* pPolyGlide = nullptr;
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
     std::atomic<float>* pNoisePost = nullptr;
+    // parameters of the core rebuild: one table for caching, for the reset by the legacy programs and for Smart Dice (order = enum)
+    enum CoreParam { cSvfResComp, kNumCoreParams };
+    static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp" };
+    std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;

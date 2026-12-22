@@ -86,6 +86,17 @@ if(WTSYNTH_BUILD_TESTS)
     if(MSVC)   # SynthEngine grew by the 2x-oversampling history (~29 KB per engine); main() holds many engines in one frame, MSVC does not overlap them
         target_link_options(WTSynthTests PRIVATE /STACK:33554432)
     endif()
+    # Core rebuild: engine-level tests of the new filter types, second oscillator, Core tables, attack and timbre drift, plus their measurement tables.
+    juce_add_console_app(WTSynthCoreTests PRODUCT_NAME "WTSynthCoreTests")
+    target_sources(WTSynthCoreTests PRIVATE Tests/CoreTest.cpp ${WTSYNTH_DSP_SOURCES})
+    target_include_directories(WTSynthCoreTests PRIVATE Source)
+    target_compile_definitions(WTSynthCoreTests PRIVATE ${WTSYNTH_DEFS})
+    target_link_libraries(WTSynthCoreTests PRIVATE
+        juce::juce_audio_basics juce::juce_core juce::juce_dsp
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    if(MSVC)
+        target_link_options(WTSynthCoreTests PRIVATE /STACK:33554432)
+    endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
@@ -116,4 +127,5 @@ if(WTSYNTH_BUILD_TESTS)
     add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
     add_test(NAME host_contract COMMAND WTSynthHostTests)
     add_test(NAME offline_render COMMAND WTSynthTests)
+    add_test(NAME core_engine COMMAND WTSynthCoreTests)
 endif()

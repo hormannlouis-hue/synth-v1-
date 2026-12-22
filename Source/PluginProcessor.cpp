@@ -138,7 +138,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "var_amt", 1 }, "Voice Variance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         }
         {   // Paket 2 second filter (appended; Off = no change to the sound)
-            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "f2_type", 1 }, "Filter 2", StringArray { "Off", "Ladder 4-pole", "Sallen-Key 2-pole" }, 0));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "f2_type", 1 }, "Filter 2", StringArray { "Off", "Ladder 4-pole", "Sallen-Key 2-pole", "Ladder v2", "Sallen-Key v2" }, 0));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_cutoff", 1 }, "Filter 2 Cutoff", NormalisableRange<float> (20.0f, 20000.0f, 0.0f, 0.3f), 1200.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_res", 1 }, "Filter 2 Resonance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.3f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "f2_drive", 1 }, "Filter 2 Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
@@ -225,6 +225,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "drift_mode", 1 }, "Drift Mode", StringArray { "Per Note", "Free Running" }, 0));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "voice_var", 1 }, "Voice Variance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "noise_post", 1 }, "Noise After Filter", false));
+        // core rebuild (docs/Messung-Kern.md): appended, neutral by default. The ids are repeated in PluginProcessor.h (kCoreIds), which caches, resets and dices them.
+        auto unit = [&] (const char* id, const char* name, float def) { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.0f, 1.0f, 0.001f), def)); };
+        unit ("svf_res_comp", "Filter Resonance Compensation", 0.5f);
     }
     return layout;
 }
@@ -233,6 +236,7 @@ WTSynthProcessor::WTSynthProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
     pMaster = apvts.getRawParameterValue ("master");
     pWtPos  = apvts.getRawParameterValue ("wt_pos");
     pMode   = apvts.getRawParameterValue ("filter_mode");
@@ -326,6 +330,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
     p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
     p.driftMode = (int) pDriftMode->load(); p.voiceVar = pVoiceVar->load();
+    p.svfResComp = pCore[cSvfResComp]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
@@ -629,6 +634,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("noise_level", 0.0f); set ("noise_color", 0.0f); set ("noise_hp", 20.0f); set ("click_pre_flt", 0.0f); set ("noise_post", 0.0f);   // M03: neutral
     set ("ladder_comp", 0.0f); set ("pre_sat", 0.0f);   // M02: neutral
     set ("drift_mode", 0.0f); set ("voice_var", 0.0f);   // M01: neutral
+    for (const char* id : kCoreIds) if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));   // core rebuild: neutral
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
@@ -848,6 +854,13 @@ void WTSynthProcessor::diceSmart()
                 put (id, v);
             }
     for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync", "noise_level", "noise_color", "noise_hp", "click_pre_flt", "noise_post", "ladder_comp", "pre_sat", "drift_mode", "voice_var" })   // M04, M03, M02, M01: like the reverb, taken from the archetype
+        if (auto* prm = apvts.getParameter (id))
+        {
+            float v = prm->convertFrom0to1 (prm->getDefaultValue());
+            for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
+            put (id, v);
+        }
+    for (const char* id : kCoreIds)   // core rebuild: not in the dice vector, taken from the archetype as well
         if (auto* prm = apvts.getParameter (id))
         {
             float v = prm->convertFrom0to1 (prm->getDefaultValue());

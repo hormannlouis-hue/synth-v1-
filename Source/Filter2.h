@@ -11,10 +11,13 @@ namespace wts
 //   SallenKey : two one-pole low-pass stages, feedback through a one-pole high-pass of the second stage (2-pole, -12 dB/oct,
 //               the Sallen-Key / "35" family); no loss of base level with resonance, edgier.
 // State in double. Always bounded: saturation sits inside the loop.
+//   LadderV2 / SallenKeyV2 (core rebuild, docs/Messung-Kern.md): the two types above squash the signal at the input (drive only makes them louder)
+//   and flatten their own resonance. The new ones run at half level inside (headroom, made up at the output), so the resonance can stand 24 dB
+//   above the passband; the drive is a level-matched saturation in front of the loop, first-order antiderivative anti-aliased.
 class Filter2
 {
 public:
-    enum Type { Off = 0, Ladder = 1, SallenKey = 2 };
+    enum Type { Off = 0, Ladder = 1, SallenKey = 2, LadderV2 = 3, SallenKeyV2 = 4 };
 
     static double fastTanh (double x) noexcept          // rational approximation, |error| < 0.003, odd, bounded by 1
     {
@@ -23,7 +26,7 @@ public:
         return x * (27.0 + x2) / (27.0 + 9.0 * x2);
     }
 
-    void reset() noexcept { for (auto& v : s) v = 0.0; hp = 0.0; }
+    void reset() noexcept { for (auto& v : s) v = 0.0; hp = 0.0; satP = 0.0; dcX = dcY = 0.0; }
 
     // antiderivative of fastTanh (for ADAA): x^2/18 + 4/3 ln (3 + x^2) inside |x| <= 3, linear outside
     static double fastTanhInt (double x) noexcept
@@ -44,11 +47,15 @@ public:
         inGain = 1.0 + std::min (std::max (comp01, 0.0), 1.0) * kLadder;      // 1 + k would cancel the DC loss 1 / (1 + k) completely
         kSk = 2.0 * r;                                    // measured: this loop starts to self-oscillate at k = 2 (tanh bounds it)
         pre = 1.0 + 7.0 * std::min (std::max (drive01, 0.0), 1.0);
+        preNorm = std::sqrt ((1.0 + pre * pre / 22.4) / (1.0 + 1.0 / 22.4)) / pre;    // v2 types: fitted to the measured gain of the saturation, level within about +-1 dB over the whole drive range
+        dcR = 1.0 - 2.0 * 3.14159265358979323846 * 10.0 / sr;
     }
 
     float process (Type t, float xin) noexcept
     {
         if (t == Off) return xin;
+        if (t == LadderV2) return (float) processLadderV2 ((double) xin);
+        if (t == SallenKeyV2) return (float) processSallenKeyV2 ((double) xin);
         const double x = fastTanh (pre * (double) xin) / (pre > 1.0 ? std::sqrt (pre) : 1.0);   // input saturation, level partly restored
         if (t == Ladder)
         {
@@ -79,6 +86,69 @@ public:
     }
 
 private:
+    static constexpr double kHeadroom = 0.5;       // v2: level inside the loop
+    static constexpr double kSatV = 2.0;           // v2: knee of the input saturation
+    static constexpr double kStageV = 2.0;         // v2 ladder: knee of the four stages
+
+    // V * (tanh (pre x / V + bias) - tanh (bias)) * level match, averaged over the step from the last sample (first-order ADAA)
+    double driveV2 (double x, double bias) noexcept
+    {
+        const double p = pre * x / kSatV, z = p + bias, z1 = satP + bias, dz = z - z1;
+        const double y = std::abs (dz) < 1.0e-4 ? fastTanh (0.5 * (z + z1)) : (fastTanhInt (z) - fastTanhInt (z1)) / dz;
+        satP = p;
+        return kSatV * (y - fastTanh (bias)) * preNorm;
+    }
+
+    double processLadderV2 (double xin) noexcept
+    {
+        const double x = kHeadroom * driveV2 (xin, 0.0), k = 4.1 * r;
+        const double G2 = G * G, G4 = G2 * G2, one = 1.0 - G;
+        const double S = G2 * G * one * s[0] + G2 * one * s[1] + G * one * s[2] + one * s[3];
+        const double u = (x * inGain - k * S) / (1.0 + k * G4);
+        double in = kStageV * fastTanh (u / kStageV);
+        for (int i = 0; i < 4; ++i)
+        {
+            const double v = (in - s[i]) * G; const double y = v + s[i]; s[i] = y + v;
+            in = (i < 3) ? kStageV * fastTanh (y / kStageV) : y;
+        }
+        return in / kHeadroom;
+    }
+
+    // Two one-pole stages, the feedback is the high-pass of the output through an asymmetric clipper (own derivation: the clipper sits in the
+    // delay-free loop, solved with two Newton steps from the previous output). Small-signal gain of the clipper is 1.
+    double processSallenKeyV2 (double xin) noexcept
+    {
+        double d = driveV2 (xin, kSkBias);                                       // biased saturation: even harmonics; the offset it makes is taken out here
+        dcY = d - dcX + dcR * dcY; dcX = d; d = dcY;
+        const double x = kHeadroom * d, k = 2.05 * r, one = 1.0 - G;
+        const double v1 = (x - s[0]) * G; const double y1 = v1 + s[0]; s[0] = y1 + v1;
+        double y2 = s[1] + G * (y1 - s[1]), dv = 0.0;
+        const double base = G * y1 + one * s[1];
+        for (int it = 0; it < 2; ++it)
+        {
+            const double z = (one * (y2 - s[2]) + kClipA) / kClipD;
+            double f, df;
+            if (std::abs (z) >= 3.0) { f = z > 0.0 ? 1.0 : -1.0; df = 0.0; }
+            else { const double z2 = z * z, q = 3.0 + z2, t9 = 9.0 - z2; f = z * (27.0 + z2) / (27.0 + 9.0 * z2); df = t9 * t9 / (9.0 * q * q); }
+            dv = kClipD * (f - kClipF0) / kClipS0;
+            const double slope = df / kClipS0 * one;
+            y2 -= (y2 - base - G * k * dv) / (1.0 - G * k * slope);
+        }
+        const double z = (one * (y2 - s[2]) + kClipA) / kClipD;
+        dv = kClipD * (fastTanh (z) - kClipF0) / kClipS0;
+        const double v2 = (y1 + k * dv - s[1]) * G;
+        const double y = v2 + s[1]; s[1] = y + v2;
+        const double v3 = (y - s[2]) * G; s[2] = (v3 + s[2]) + v3;
+        return y / kHeadroom;
+    }
+
+    static constexpr double kSkBias = 0.15;
+    static constexpr double kClipD = 2.5, kClipA = 0.30;
+    static constexpr double kClipU = kClipA / kClipD;
+    static constexpr double kClipF0 = kClipU * (27.0 + kClipU * kClipU) / (27.0 + 9.0 * kClipU * kClipU);
+    static constexpr double kClipS0 = (9.0 - kClipU * kClipU) * (9.0 - kClipU * kClipU) / (9.0 * (3.0 + kClipU * kClipU) * (3.0 + kClipU * kClipU));
+
+    double satP = 0.0, dcX = 0.0, dcY = 0.0, dcR = 0.9987, preNorm = 1.0;
     double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0, inGain = 1.0;
 };
 }
