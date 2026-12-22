@@ -848,6 +848,35 @@ static void presetsReport (float masterDb, const char* csvPath)
     if (csv) std::fclose (csv);
 }
 
+// ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
+static void hashReport()
+{
+    for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
+    {
+        const std::string nm = std::make_unique<WTSynthProcessor>()->getProgramName (prog).toStdString();
+        uint64_t h = 1469598103934665603ull;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable(); settle (*p);
+            if (pass == 1) { setParam (*p, "macro_grit", 1.0f); setParam (*p, "macro_motion", 1.0f); settle (*p); }
+            struct E { int at; uint8_t b[3]; };
+            const int s = (int) kSr;
+            const E ev[] = { { 0, { 0x90, 48, 100 } }, { s / 4, { 0x90, 55, 127 } }, { s / 3, { 0xB0, 1, 90 } }, { s / 2, { 0xA0, 55, 100 } }, { s * 6 / 10, { 0x80, 48, 0 } }, { s * 7 / 10, { 0x90, 60, 60 } },
+                             { s * 8 / 10, { 0xE0, 0, 96 } }, { s * 9 / 10, { 0xD0, 80, 0 } }, { s, { 0x80, 55, 0 } }, { s * 11 / 10, { 0x80, 60, 0 } }, { s * 12 / 10, { 0x90, 36, 120 } }, { s * 12 / 10, { 0x90, 36 + 12, 110 } },
+                             { s * 13 / 10, { 0x90, 52, 110 } }, { s * 13 / 10, { 0x90, 59, 110 } }, { s * 18 / 10, { 0x80, 36, 0 } }, { s * 18 / 10, { 0x80, 48, 0 } }, { s * 18 / 10, { 0x80, 52, 0 } }, { s * 18 / 10, { 0x80, 59, 0 } } };
+            juce::AudioBuffer<float> b (2, 512);
+            for (int pos = 0; pos < s * 5 / 2; pos += 512)
+            {
+                b.clear(); juce::MidiBuffer m;
+                for (const auto& e : ev) if (e.at >= pos && e.at < pos + 512) m.addEvent (e.b, (e.b[0] & 0xF0) == 0xD0 ? 2 : 3, e.at - pos);
+                p->processBlock (b, m);
+                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
+            }
+        }
+        std::printf ("%d,%s,%016llx\n", prog, nm.c_str(), (unsigned long long) h); std::fflush (stdout);
+    }
+}
+
 // ---- Runde 4: Drive-Makro. Lautheitssprung bei Makro Grit 0 -> 1: (A) mit den eigenen Strecken des Presets, (B) mit zusaetzlicher Strecke Grit -> Dist Drive 0,8 ----
 static void driveMacroReport (float masterDb)
 {
@@ -976,6 +1005,7 @@ int main (int argc, char** argv)
         extReport (progs); return 0;
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "hash") { hashReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "drivemacro") { driveMacroReport (-6.0f); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "dice") { diceReport (argc > 3 ? argv[3] : nullptr); return 0; }
