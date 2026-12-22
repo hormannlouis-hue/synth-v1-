@@ -63,3 +63,5 @@ Poly-Aftertouch: ein Tastendruck im Akkord ändert nur diese Stimme (Differenz z
 
 
 Preset-Messung nach Schritt 2: alle 134 Zeilen (121 Programme, Einzelnote und Vierklang) gleich wie davor (Spitze, Lautheit, RMS, Mono-Verlust, Korrelation).
+
+Zur Drive-Strecke (Voll-Scan, Makro 1): mit den eigenen Strecken liegt 1 Preset über −2,2 dBFS (Knie des Begrenzers; KEY Clav Snap −2,1), mit der zusätzlichen Strecke sind es 3 Akkord-Fälle (BEL Shimmer Chime −0,5, SPC Ether Halo −0,7, KEY Clav Snap −2,0; Sprung dort höchstens 4 LU). Der Begrenzer kann bei diesen dreien einen Teil des Sprungs wegnehmen. Stereobild (breite Presets, Mono-Verlust Makro 0 → 1 mit zusätzlicher Strecke): Änderung höchstens 0,09 dB, obwohl jeder Kanal seinen eigenen Pegeldetektor hat.

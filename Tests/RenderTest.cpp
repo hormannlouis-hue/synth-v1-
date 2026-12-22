@@ -1834,7 +1834,7 @@ int main()
         {
             auto driveMod = [&] (const std::vector<Ev>& evs, int total, int bs)
             {
-                wts::Params q; q.wtPos = 0.5f; q.amp.attack = 0.05f; q.amp.sustain = 1.0f; q.slots[0] = { 5, 10, 0, 1.0f };      // velocity -> distortion drive; 50 ms attack: the new note fades in, so must its share
+                wts::Params q; q.wtPos = 0.5f; q.amp.sustain = 1.0f; q.slots[0] = { 5, 10, 0, 1.0f };      // velocity -> distortion drive
                 wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr);
                 std::vector<float> d ((size_t) total), e ((size_t) total), f ((size_t) total);
                 for (int done = 0; done < total; done += bs)

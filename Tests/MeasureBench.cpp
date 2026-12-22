@@ -851,7 +851,7 @@ static void presetsReport (float masterDb, const char* csvPath)
 // ---- Runde 4: Drive-Makro. Lautheitssprung bei Makro Grit 0 -> 1: (A) mit den eigenen Strecken des Presets, (B) mit zusaetzlicher Strecke Grit -> Dist Drive 0,8 ----
 static void driveMacroReport (float masterDb)
 {
-    std::printf ("| # | Preset | Material | out_trim | A: dLU | A: Spitze | B: dLU | B: Spitze |\n|---|---|---|---|---|---|---|---|\n");
+    std::printf ("| # | Preset | Material | out_trim | A: dLU | A: Spitze | B: dLU | B: Spitze | B: Mono-Verlust Makro 0 | Makro 1 |\n|---|---|---|---|---|---|---|---|---|---|\n");
     double worstA = -100, worstB = -100; int overA = 0, overB = 0;
     for (int prog = 3, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
     {
@@ -859,7 +859,7 @@ static void driveMacroReport (float masterDb)
         const int cat = wts::kFactoryPresets[prog - 3].category;
         const bool chord = isChordPreset (nm);
         if (const char* only = std::getenv ("WT_ONLY")) if (std::string (only).find (nm) == std::string::npos) continue;
-        double lu[4], pk[4], trim = 0;
+        double lu[4], pk[4], ml[4], trim = 0;
         for (int v = 0; v < 4; ++v)       // 0: grit 0, 1: grit 1 (own routes), 2: grit 0 + added route, 3: grit 1 + added route
         {
             auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);
@@ -871,10 +871,10 @@ static void driveMacroReport (float masterDb)
             const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0, hold = 4.0 + aSlow, total = 4.5 + aSlow;
             const int note = cat >= 9 ? 60 : 36;
             const auto o = chord ? renderNotes (*p, { 48, 52, 55, 59 }, 110, hold, total, 512) : renderNote (*p, note, 110, hold, total, 512);
-            const auto m = measureStereo (o, aSlow, hold); lu[v] = m.lu; pk[v] = m.peak;
+            const auto m = measureStereo (o, aSlow, hold); lu[v] = m.lu; pk[v] = m.peak; ml[v] = m.monoLoss;
         }
         const double a = lu[1] - lu[0], b = lu[3] - lu[2];
-        std::printf ("| %d | %s | %s | %+.1f | %+.1f | %.1f | %+.1f | %.1f |\n", prog, nm.c_str(), chord ? "Akkord" : "Note", trim, a, pk[1], b, pk[3]); std::fflush (stdout);
+        std::printf ("| %d | %s | %s | %+.1f | %+.1f | %.1f | %+.1f | %.1f | %.2f | %.2f |\n", prog, nm.c_str(), chord ? "Akkord" : "Note", trim, a, pk[1], b, pk[3], ml[2], ml[3]); std::fflush (stdout);
         worstA = std::max (worstA, a); worstB = std::max (worstB, b); overA += a > 6.0; overB += b > 6.0;
     }
     std::printf ("\nschlechtester Sprung A %+.1f LU (%d Presets ueber +6), B %+.1f LU (%d Presets ueber +6)\n", worstA, overA, worstB, overB);
