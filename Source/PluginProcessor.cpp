@@ -208,6 +208,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo1_uni", 1 }, "LFO 1 Unipolar", false));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo2_sync", 1 }, "LFO 2 Sync",
                     StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 0));
+        // Round 4 (M05), appended: mono note priority and glide modes
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mono_prio", 1 }, "Mono Note Priority", StringArray { "Zuletzt", "Tiefste", String::fromUTF8 ("H\xc3\xb6" "chste") }, 0));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "glide_mode", 1 }, "Glide Mode", StringArray { "Gleiche Zeit", "Gleiches Tempo", "Linear" }, 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "glide_fingered", 1 }, "Glide Fingered", false));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "poly_glide", 1 }, "Poly Glide", false));
     }
     return layout;
 }
@@ -243,6 +248,7 @@ WTSynthProcessor::WTSynthProcessor()
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck"); pOscOs = apvts.getRawParameterValue ("osc_os"); pOutTrim = apvts.getRawParameterValue ("out_trim");
     pLfo1Delay = apvts.getRawParameterValue ("lfo1_delay"); pLfo1Fade = apvts.getRawParameterValue ("lfo1_fade"); pLfo2Delay = apvts.getRawParameterValue ("lfo2_delay"); pLfo2Fade = apvts.getRawParameterValue ("lfo2_fade");
+    pMonoPrio = apvts.getRawParameterValue ("mono_prio"); pGlideMode = apvts.getRawParameterValue ("glide_mode"); pGlideFingered = apvts.getRawParameterValue ("glide_fingered"); pPolyGlide = apvts.getRawParameterValue ("poly_glide");
     pLfo1Oneshot = apvts.getRawParameterValue ("lfo1_oneshot"); pLfo1Phase = apvts.getRawParameterValue ("lfo1_phase"); pLfo1Uni = apvts.getRawParameterValue ("lfo1_uni"); pLfo2Sync = apvts.getRawParameterValue ("lfo2_sync");
     pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table"); pBendRange = apvts.getRawParameterValue ("bend_range"); pSideMono = apvts.getRawParameterValue ("side_mono_hz"); pAttackCurve = apvts.getRawParameterValue ("attack_curve"); pVelAmp = apvts.getRawParameterValue ("vel_amp"); pLfo2Voice = apvts.getRawParameterValue ("lfo2_voice");
     pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
@@ -304,6 +310,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
     p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
     p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
+    p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
     p.lfo1Oneshot = pLfo1Oneshot->load() > 0.5f; p.lfo1Phase = pLfo1Phase->load(); p.lfo1Uni = pLfo1Uni->load() > 0.5f;
     p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
@@ -600,6 +607,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
     set ("mod_vel_cut", 0.0f); set ("mod_key_cut", 0.0f); set ("mod_env_pitch", 0.0f); set ("mod_lfo1_cut", 0.0f); set ("menv_a", 2.0f); set ("menv_d", 200.0f);
     for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync" }) set (id, 0.0f);   // M04: neutral
+    for (const char* id : { "mono_prio", "glide_mode", "glide_fingered", "poly_glide" }) set (id, 0.0f);   // M05: neutral
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
@@ -825,6 +833,14 @@ void WTSynthProcessor::diceSmart()
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
+    if ((effectiveDiceLocks() & wts::dice::kLockSubMono) == 0)
+        for (const char* id : { "mono_prio", "glide_mode", "glide_fingered", "poly_glide" })   // M05: from the archetype, under the sub/mono lock
+            if (auto* prm = apvts.getParameter (id))
+            {
+                float v = prm->convertFrom0to1 (prm->getDefaultValue());
+                for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
+                put (id, v);
+            }
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
     { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // start from the trim of the archetype; the re-level below replaces it
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)

@@ -795,6 +795,10 @@ static const DetailTile kTilesPlay[] = {
     { "lfo2_fade", "LFO 2 Einblenden (ms)", 0 },
     { "lfo2_sync", "LFO 2 Takt", 1 },
     { "lfo1_uni", "LFO 1 nur positiv", 2 },
+    { "mono_prio", "Mono: welche Taste", 1 },
+    { "glide_mode", "Gleit-Art", 1 },
+    { "glide_fingered", "Gleiten nur gebunden", 2 },
+    { "poly_glide", "Gleiten auch Poly", 2 },
 };
 
 struct DetailPage final : Component

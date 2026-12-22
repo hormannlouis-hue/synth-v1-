@@ -1980,6 +1980,84 @@ int main()
         }
     }
 
+
+    std::puts ("round 4, M05: mono note priority, glide modes, fingered and poly glide");
+    {
+        char m[256];
+        wts::Params q; q.wtPos = 0.0f; q.cutoffHz = 20000.0f; q.amp.sustain = 1.0f; q.amp.release = 0.05f; q.glideSec = 0.2f;
+        const int T = 44100;
+        auto go = [&] (const wts::Params& x, const std::vector<Ev>& e, int bs = 512) { return render (e, T, sr, x, [bs] { return bs; }); };
+        // pitch (MIDI note) from the positive-going zero crossings of a sine around time t
+        auto noteAt = [&] (const std::vector<float>& o, double t)
+        {
+            std::vector<double> z; const int c = (int) (t * sr);
+            for (int i = std::max (1, c - 700); i < std::min ((int) o.size(), c + 700); ++i) if (o[(size_t) i - 1] < 0.0f && o[(size_t) i] >= 0.0f) z.push_back (i - 1 + (double) -o[(size_t) i - 1] / (o[(size_t) i] - o[(size_t) i - 1]));
+            if (z.size() < 3) return 0.0;
+            size_t k = 0; while (k + 2 < z.size() && 0.5 * (z[k] + z[k + 1]) < c - 0.5 * (z[k + 1] - z[k])) ++k;
+            return 69.0 + 12.0 * std::log2 (sr / (z[k + 1] - z[k]) / 440.0);
+        };
+        const Ev on48 { 0, { 0x90, 48, 100 } }, off48 { 4410, { 0x80, 48, 0 } };
+        auto on = [] (int t, int n) { return Ev { t, { 0x90, (juce::uint8) n, 100 } }; };
+
+        // priority: which key sounds
+        auto sounding = [&] (int prio, int first, int second)
+        {
+            wts::Params x = q; x.voiceMode = 2; x.monoPrio = prio; Rig r (x, sr);
+            r.block (512, { { 0, { 0x90, (juce::uint8) first, 100 } } }); r.block (512, { { 0, { 0x90, (juce::uint8) second, 100 } } });
+            const int both = r.e.isNoteSounding (first) ? first : second;
+            r.block (512, { { 0, { 0x80, (juce::uint8) both, 0 } } });
+            return std::pair<int, int> (both, r.e.isNoteSounding (first) ? first : second);
+        };
+        using P2 = std::pair<int, int>;
+        check (sounding (0, 60, 72) == P2 (72, 60) && sounding (0, 72, 60) == P2 (60, 72), "last-note priority: the newest key sounds, release returns to the held one");
+        check (sounding (1, 60, 72) == P2 (60, 72) && sounding (1, 72, 60) == P2 (60, 72), "lowest-note priority: the lower key sounds in both orders, then the other");
+        check (sounding (2, 60, 72) == P2 (72, 60) && sounding (2, 72, 60) == P2 (72, 60), "highest-note priority: the higher key sounds in both orders, then the other");
+
+        // glide modes, legato from 48 to 72 (two octaves) with glide 0.2 s
+        {
+            wts::Params x = q; x.voiceMode = 2;
+            const std::vector<Ev> e { on48, on (4410, 72) };
+            const auto et = go (x, e); x.glideMode = 1; const auto rt = go (x, e); const auto rt1 = go (x, { on48, on (4410, 60) }); x.glideMode = 2; const auto ln = go (x, e); const auto ln1 = go (x, { on48, on (4410, 60) });
+            std::snprintf (m, sizeof m, "constant time: %.1f after 0.2 s (exponential, 63.2)", noteAt (et, 0.3));
+            check (std::abs (noteAt (et, 0.3) - 63.2) < 0.6, m);
+            std::snprintf (m, sizeof m, "constant rate: 2 octaves %.1f / %.1f / %.1f at 0.1 / 0.3 / 0.45 s (54, 66, 72), 1 octave %.1f at 0.25 s (60)", noteAt (rt, 0.2), noteAt (rt, 0.4), noteAt (rt, 0.55), noteAt (rt1, 0.35));
+            check (std::abs (noteAt (rt, 0.2) - 54) < 0.6 && std::abs (noteAt (rt, 0.4) - 66) < 0.6 && std::abs (noteAt (rt, 0.55) - 72) < 0.1 && std::abs (noteAt (rt1, 0.35) - 60) < 0.1, m);
+            std::snprintf (m, sizeof m, "linear: 2 octaves %.1f at 0.1 s (60) and %.1f at 0.25 s (72), 1 octave %.1f at 0.1 s (54)", noteAt (ln, 0.2), noteAt (ln, 0.35), noteAt (ln1, 0.2));
+            check (std::abs (noteAt (ln, 0.2) - 60) < 0.7 && std::abs (noteAt (ln, 0.35) - 72) < 0.1 && std::abs (noteAt (ln1, 0.2) - 54) < 0.6, m);
+        }
+        // fingered glide: only while another key is held (mono and legato); a release tail does not count
+        for (int mode : { 1, 2 })
+        {
+            wts::Params x = q; x.voiceMode = mode; x.amp.release = 1.0f;
+            wts::Params f = x; f.glideFingered = true;
+            const std::vector<Ev> apart { on48, off48, on (8820, 72) }, tied { on48, on (8820, 72) };
+            std::snprintf (m, sizeof m, "%s fingered: separate notes start at %.1f (72; always-glide %.1f), tied notes glide from %.1f", mode == 1 ? "mono" : "legato",
+                           noteAt (go (f, apart), 0.23), noteAt (go (x, apart), 0.23), noteAt (go (f, tied), 0.23));
+            check (std::abs (noteAt (go (f, apart), 0.23) - 72) < 0.3 && noteAt (go (x, apart), 0.23) < 60 && noteAt (go (f, tied), 0.23) < 60, m);
+        }
+        // poly glide: from the last played note
+        {
+            wts::Params x = q; x.polyGlide = true; x.glideMode = 2;
+            const std::vector<Ev> apart { on48, off48, on (22050, 72) };
+            wts::Params plain = q, f = x; f.glideFingered = true;
+            std::snprintf (m, sizeof m, "poly glide: the next note passes %.1f at 0.1 s of its glide (60); off %.1f, fingered with no key held %.1f (72)", noteAt (go (x, apart), 0.6), noteAt (go (plain, apart), 0.6), noteAt (go (f, apart), 0.6));
+            check (std::abs (noteAt (go (x, apart), 0.6) - 60) < 0.7 && std::abs (noteAt (go (plain, apart), 0.6) - 72) < 0.1 && std::abs (noteAt (go (f, apart), 0.6) - 72) < 0.1, m);
+            check (go (x, { on48 }) == go (plain, { on48 }), "poly glide: the first note does not glide");
+        }
+        {   // block sizes: all modes, stealing (poly glide), priority changes in mono
+            std::vector<Ev> salvo { on48 }; for (int k = 0; k < 24; ++k) salvo.push_back (on (3000 + 37 * k, 40 + k)); for (int k = 0; k < 8; ++k) salvo.push_back ({ 9000 + 301 * k, { 0x80, (juce::uint8) (63 - k), 0 } });
+            bool same = true;
+            for (int mode : { 0, 1, 2 })
+                for (int gm : { 1, 2 })
+                {
+                    wts::Params x = q; x.voiceMode = mode; x.glideMode = gm; x.polyGlide = true; x.glideFingered = gm == 2; x.monoPrio = gm; x.amp.release = 0.3f;
+                    const auto a = go (x, salvo);
+                    same = same && allFinite (a) && go (x, salvo, 1) == a && go (x, salvo, 17) == a && go (x, salvo, 64) == a;
+                }
+            check (same, "M05 with stealing and key releases: finite, bit-identical at blocks 1/17/64/512 in poly, mono and legato");
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

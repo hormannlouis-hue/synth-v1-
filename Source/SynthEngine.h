@@ -91,6 +91,10 @@ struct Params
     float lfo1DelayMs = 0.0f, lfo1FadeMs = 0.0f, lfo2DelayMs = 0.0f, lfo2FadeMs = 0.0f;
     bool  lfo1Oneshot = false, lfo1Uni = false;   // one-shot: one cycle per note, then hold; unipolar: 0..1 instead of -1..1
     float lfo1Phase = 0.0f;    // 0..1 start phase of the per-voice LFO 1 (retrigger or one-shot)
+    // Round 4 (M05), all neutral = bit-identical
+    int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
+    int   glideMode = 0;       // 0 constant time (exponential, time constant = glide), 1 constant rate (12 semitones per glide time), 2 linear (arrives after glide time)
+    bool  glideFingered = false, polyGlide = false;   // fingered: glide only while another key is held; polyGlide: poly voices glide from the last played note
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -171,7 +175,7 @@ public:
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
-        nHeld = 0; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
+        nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
         sustainPedal = false;
         modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
@@ -242,7 +246,7 @@ private:
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -455,7 +459,7 @@ private:
         v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
         v.age = ++ageCounter;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
-        v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv;
+        v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
@@ -483,6 +487,7 @@ private:
         resetOscExtras (v); v.phase = startPhase (v, 0); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
+        if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (lfo1Shaped() || target.lfo2DelayMs > 0.0f || target.lfo2FadeMs > 0.0f)   // silent voice: LFO fade and start value without a ramp
         {
@@ -500,7 +505,8 @@ private:
             if (held[i].note == note) { for (int j = i; j < nHeld - 1; ++j) held[j] = held[j + 1]; --nHeld; return; }
     }
 
-    void takeNote (Voice& v, int note, float vel, bool retrigger) noexcept
+    void glideFrom (Voice& v, float from) noexcept { v.pitchGl = from; v.pitchCur = v.pitchPrev = from + v.penv; v.glideNote = -1; }
+    void takeNote (Voice& v, int note, float vel, bool retrigger, bool glide) noexcept      // glide: false only for "fingered" without a second held key
     {
         v.pending = false; v.pendingSustained = false;
         if (retrigger || ! (v.active && v.gate))
@@ -508,17 +514,28 @@ private:
             const bool wasSounding = v.active;
             const float oldPitch = v.pitchGl;
             beginNote (v, note, vel, ! wasSounding);
-            if (wasSounding && target.glideSec > 0.0005f) { v.pitchGl = oldPitch; v.pitchCur = v.pitchPrev = oldPitch + v.penv; }   // glide from where we are
+            if (wasSounding && glide && target.glideSec > 0.0005f) glideFrom (v, oldPitch);   // glide from where we are
         }
-        else { v.note = note; v.polyAt = 0.0f; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); }        // legato: envelopes keep running
+        else { v.note = note; v.polyAt = 0.0f; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); if (! glide) v.pitchGl = (float) note; }        // legato: envelopes keep running
     }
 
+    int prioIndex() const noexcept      // which held key sounds (nHeld > 0)
+    {
+        int best = nHeld - 1;
+        if (target.monoPrio != 0)
+            for (int i = 0; i < nHeld; ++i)
+                if (target.monoPrio == 1 ? held[i].note < held[best].note : held[i].note > held[best].note) best = i;
+        return best;
+    }
     void monoNoteOn (int note, float vel) noexcept
     {
         removeHeld (note);
         if (nHeld == kMaxHeld) { for (int j = 0; j < nHeld - 1; ++j) held[j] = held[j + 1]; --nHeld; }
         held[nHeld++] = { note, vel };
-        takeNote (voices[0], note, vel, target.voiceMode == 1);
+        const Held h = held[prioIndex()];
+        Voice& v = voices[0];
+        if (h.note != note && v.active && v.gate && ! v.sustained && v.note == h.note) return;      // the new key has no priority: the sounding one stays
+        takeNote (v, h.note, h.vel, target.voiceMode == 1, ! target.glideFingered || nHeld > 1);
     }
 
     void monoNoteOff (int note) noexcept
@@ -527,17 +544,30 @@ private:
         Voice& v = voices[0];
         if (! v.active || v.note != note || ! v.gate || v.sustained) return;      // a held key that is not sounding: nothing to do
         if (sustainPedal) { v.sustained = true; return; }
-        if (nHeld > 0) takeNote (v, held[nHeld - 1].note, held[nHeld - 1].vel, target.voiceMode == 1);   // back to the previous key
+        if (nHeld > 0) { const Held h = held[prioIndex()]; takeNote (v, h.note, h.vel, target.voiceMode == 1, true); }   // back to the previous (or lowest/highest) held key
         else releaseVoice (v);
     }
 
+    // poly glide: the note the next voice starts from (-1 = no glide). "Fingered": only while another key is held.
+    int polyGlideSource (int note) const noexcept
+    {
+        if (! target.polyGlide || target.glideSec <= 0.0005f || lastPolyNote < 0 || lastPolyNote == note) return -1;
+        if (target.glideFingered)
+        {
+            bool other = false;
+            for (auto& v : voices) other = other || (v.active && ((v.gate && ! v.sustained && v.note != note) || (v.pending && v.pendingNote != note)));
+            if (! other) return -1;
+        }
+        return lastPolyNote;
+    }
     void noteOn (int note, float vel) noexcept
     {
         if (target.voiceMode != 0) { monoNoteOn (note, vel); return; }
+        const int from = polyGlideSource (note); lastPolyNote = note;
         for (auto& v : voices)                                    // same key again: retrigger in place
-            if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); return; }
+            if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); if (from >= 0) glideFrom (v, (float) from); return; }
         for (auto& v : voices)                                    // free voice
-            if (! v.active) { beginNote (v, note, vel, true); return; }
+            if (! v.active) { beginNote (v, note, vel, true); if (from >= 0) glideFrom (v, (float) from); return; }
 
         Voice* victim = nullptr;                                  // steal: quietest releasing voice,
         for (auto& v : voices)                                    // else oldest held voice
@@ -550,7 +580,7 @@ private:
             for (auto& v : voices)
                 if (victim == nullptr || v.age < victim->age) victim = &v;
 
-        victim->pendingNote = note; victim->pendingVel = vel; victim->pendingSustained = false;
+        victim->pendingNote = note; victim->pendingVel = vel; victim->pendingSustained = false; victim->pendingFrom = from;
         victim->age = ++ageCounter;                               // newest request: the next salvo note takes another slot
         if (! victim->pending)
         {
@@ -760,7 +790,15 @@ private:
         for (auto& v : voices)
         {
             v.pitchPrev = v.pitchCur; v.driftT += (double) kControlPeriod / sr;
-            v.pitchGl = (target.voiceMode == 0 || glideTick >= 1.0f) ? (float) v.note : v.pitchGl + ((float) v.note - v.pitchGl) * glideTick;
+            if ((target.voiceMode == 0 && ! target.polyGlide) || glideTick >= 1.0f) v.pitchGl = (float) v.note;
+            else if (target.glideMode == 0) v.pitchGl = v.pitchGl + ((float) v.note - v.pitchGl) * glideTick;
+            else                                                    // constant rate / linear: fixed step per tick, clamped at the target
+            {
+                const float perTick = (float) ((double) kControlPeriod / ((double) target.glideSec * sr)), d = (float) v.note - v.pitchGl;
+                if (v.glideNote != v.note) { v.glideNote = v.note; v.glideStep = std::abs (d) * perTick; }   // linear: the step is fixed when the target changes
+                const float step = target.glideMode == 1 ? 12.0f * perTick : v.glideStep;
+                v.pitchGl = std::abs (d) <= step * 1.0001f ? (float) v.note : v.pitchGl + (d > 0.0f ? step : -step);
+            }
             if (v.active) advanceVoiceMod (v);
             v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v);
             v.penv *= penvDecay;
@@ -1029,7 +1067,7 @@ private:
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
     struct Held { int note; float vel; };
-    Held held[kMaxHeld] {}; int nHeld = 0;
+    Held held[kMaxHeld] {}; int nHeld = 0, lastPolyNote = -1;
     float uW[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uPos[kMaxUnison] {};
     int unisonCur = 1; double uRatio[kMaxUnison] { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 }; float detuneCur = 0.0f;
     float spreadCur = 0.0f, penvDecay = 1.0f, gL[kMaxUnison] {}, gR[kMaxUnison] {}, xoverCur = 150.0f, sideAmt = 1.0f; Lr4 sideLr; DynSmooth cutDyn;
