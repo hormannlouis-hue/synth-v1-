@@ -1309,6 +1309,70 @@ int main()
             a->setDiceLocks (0);
         }
     }
+    std::puts ("round 4, step 2: the level after a dice roll is measured off the calling thread");
+    {
+        char m[260];
+        auto make = [] (bool background)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+            p->diceLevelInBackground = background; return p;
+        };
+        auto trimOf = [] (WTSynthProcessor& p) { return p.apvts.getRawParameterValue ("out_trim")->load(); };
+        auto wait = [] (WTSynthProcessor& p) { for (int i = 0; i < 4000 && p.diceLevelPending(); ++i) { p.diceLevelPoll(); if (p.diceLevelPending()) juce::Thread::sleep (5); } return ! p.diceLevelPending(); };
+        auto roll = [] (WTSynthProcessor& p, int program, uint32_t seed) { if (program >= 0) p.setCurrentProgram (program); p.setDiceTarget (1 + wts::dice::kClsPad); p.diceSeed (seed); p.diceSmart(); };
+        auto ms = [] (auto&& fn) { const auto t0 = juce::Time::getMillisecondCounterHiRes(); fn(); return juce::Time::getMillisecondCounterHiRes() - t0; };
+        const int start = 3 + 20;
+        {
+            auto a = make (false), b = make (true);
+            const double syncMs = ms ([&] { roll (*a, start, 41); });
+            roll (*b, start, 40); const bool waited = wait (*b);           // first roll of b builds its probe; not timed
+            roll (*b, start, 40); wait (*b);
+            const double asyncMs = ms ([&] { roll (*b, start, 41); });
+            const bool pendingAfterCall = b->diceLevelPending(); const float before = trimOf (*b);
+            const bool done = wait (*b);
+            std::snprintf (m, sizeof m, "background roll returns at once: %.0f ms against %.0f ms when measured on the calling thread, result still open (trim %+.2f)", asyncMs, syncMs, (double) before);
+            check (waited && pendingAfterCall && asyncMs < 0.5 * syncMs, m);
+            bool same = true; for (auto* pa : a->getParameters()) if (auto* ra = dynamic_cast<juce::RangedAudioParameter*> (pa)) if (ra->paramID != "out_trim") same &= std::abs (ra->getValue() - b->apvts.getParameter (ra->paramID)->getValue()) < 1.0e-7f;
+            std::snprintf (m, sizeof m, "background result arrives: trim %+.2f, same sound measured on the calling thread %+.2f, all other parameters identical", (double) trimOf (*b), (double) trimOf (*a));
+            check (done && same && b->diceLevelInfo.ran && std::abs (trimOf (*b) - trimOf (*a)) < 0.3f, m);   // the probes have played different notes before: random-per-note parts differ a little
+        }
+        {   // results that must be dropped
+            auto p = make (true); roll (*p, start, 1); wait (*p);
+            auto settleJob = [&p] { for (int i = 0; i < 1200; ++i) { p->diceLevelPoll(); juce::Thread::sleep (5); } };    // 6 s: longer than any probe
+            p->setCurrentProgram (start); roll (*p, -1, 2); p->setCurrentProgram (3 + 40); const float ofProgram = trimOf (*p); const bool open1 = p->diceLevelPending();
+            roll (*p, start, 3); p->diceUndo(); const float undone = trimOf (*p); const bool open2 = p->diceLevelPending();
+            p->setCurrentProgram (start); roll (*p, -1, 4); setParam (*p, "out_trim", 7.0f); const float manual = trimOf (*p);
+            settleJob();
+            std::snprintf (m, sizeof m, "an outdated result is not applied: hand-set trim stays %+.2f (now %+.2f)", (double) manual, (double) trimOf (*p));
+            check (std::abs (trimOf (*p) - manual) < 1.0e-5f && ! open1 && ! open2, m);
+            p->setCurrentProgram (start); roll (*p, -1, 2); p->setCurrentProgram (3 + 40); settleJob();
+            std::snprintf (m, sizeof m, "program change during the measurement: the program's own trim stays (%+.2f, %+.2f)", (double) ofProgram, (double) trimOf (*p));
+            check (std::abs (trimOf (*p) - ofProgram) < 1.0e-5f, m);
+            p->setCurrentProgram (start); const float before = trimOf (*p); roll (*p, -1, 3); p->diceUndo(); settleJob();
+            std::snprintf (m, sizeof m, "undo during the measurement: the trim from before the roll stays (%+.2f, %+.2f)", (double) before, (double) trimOf (*p));
+            check (std::abs (trimOf (*p) - before) < 1.0e-5f && std::abs (undone - before) < 1.0e-5f, m);
+            juce::MemoryBlock state; p->setCurrentProgram (3 + 40); p->getStateInformation (state); p->setCurrentProgram (start); roll (*p, -1, 5); p->setStateInformation (state.getData(), (int) state.getSize()); settleJob();
+            std::snprintf (m, sizeof m, "state load during the measurement: the loaded trim stays (%+.2f, %+.2f)", (double) ofProgram, (double) trimOf (*p));
+            check (std::abs (trimOf (*p) - ofProgram) < 1.0e-5f, m);
+        }
+        {   // two quick rolls, then undo: the first roll's sound gets its level measured again
+            auto a = make (false), b = make (true);
+            roll (*a, start, 11); const float first = trimOf (*a); const float firstCut = a->apvts.getRawParameterValue ("cutoff")->load();
+            roll (*b, start, 11); roll (*b, -1, 12); wait (*b); b->diceUndo(); const bool again = b->diceLevelPending(); wait (*b);
+            std::snprintf (m, sizeof m, "two quick rolls + undo: first roll's sound with its own level (%+.2f, measured directly %+.2f)", (double) trimOf (*b), (double) first);
+            check (again && std::abs (trimOf (*b) - first) < 1.0f && std::abs (b->apvts.getRawParameterValue ("cutoff")->load() - firstCut) < 0.01f, m);
+        }
+        {
+            double destroyMs = 0;
+            { auto p = make (true); roll (*p, start, 21); wait (*p); roll (*p, start, 22); auto* raw = p.release(); destroyMs = ms ([raw] { delete raw; }); }
+            std::snprintf (m, sizeof m, "deleting the plugin while it measures: ends cleanly after %.0f ms", destroyMs);
+            check (destroyMs < 500.0, m);
+        }
+        {
+            auto p = make (false); std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+            check (p->diceLevelInBackground, "the editor switches the dice to background measuring");
+        }
+    }
     std::puts ("master stage (roadmap 1e): no soft clip in front of the master gain");
     {
         char m[220];

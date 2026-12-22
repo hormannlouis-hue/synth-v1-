@@ -641,6 +641,7 @@ struct SoundPage final : Component
 {
     SoundPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
     {
+        proc.diceLevelInBackground = true;                  // the level measurement after a roll must not freeze the editor
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
         smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, 11, proc.programCategory (proc.getCurrentProgram())); repaint(); });

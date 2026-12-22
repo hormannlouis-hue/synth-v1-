@@ -9,6 +9,7 @@
 #include "Effects.h"
 #include "Dice.h"
 #include "Loudness.h"
+#include <thread>
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
@@ -16,7 +17,7 @@ public:
     void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
     void syncWavetable() { selectWavetable ((int) (pWtTable->load() + 0.5f)); }       // message thread: allocates, hands the pattern over lock-free
     WTSynthProcessor();
-    ~WTSynthProcessor() override { stopTimer(); }
+    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -69,10 +70,16 @@ public:
     int  diceArchetype = -1;                                 // index into kFactoryPresets of the last Smart-Dice archetype (diagnostics, measurement)
     int  diceTarget() const noexcept { return diceTargetCls.load(); }                 // 0 = auto (class of the current preset), 1.. = Bass, Lead, Pad, Spacey, Arp, Keys, FX
     void setDiceTarget (int t) noexcept { diceTargetCls.store (std::max (0, std::min ((int) wts::dice::kNumCls, t))); }
-    // Level after the dice: renders the rolled sound offline (own processor at 48 kHz, message thread, ~0.2-0.6 s) and sets `out_trim` only, so that it
+    // Level after the dice: renders the rolled sound offline (own processor at 48 kHz, ~0.2-0.6 s, up to ~3 s with a slow attack) and sets `out_trim` only, so that it
     // sits at the reference of the factory presets (wts::loud::kRefLu at master -6 dB) inside the same peak caps. Locked groups are respected by
     // measuring the final parameter set; no sound parameter is touched. `diceLevel` = false: the dice keeps the trim of its archetype (old behaviour).
     bool diceLevel = true;
+    // false: the roll measures on the calling thread and returns levelled (tests, measuring bench). true (set by the editor): the roll returns at once,
+    // a worker thread measures, and the message thread applies `out_trim` later (timer). A result is dropped when the sound was replaced meanwhile
+    // (new roll, undo, program change, state load) or when something else moved `out_trim`.
+    bool diceLevelInBackground = false;
+    bool diceLevelPending() const noexcept { return levelJob && levelGeneration.load() == levelJobGeneration; }
+    void diceLevelPoll();                                    // message thread: applies a finished background result (the processor's timer calls it)
     struct DiceLevelInfo { bool ran = false, peakCapped = false, clamped = false, silent = false; double lu0 = -200, peak0 = -200, chordPeak0 = -200, trim = 0, ms = 0, createMs = 0; int note = 0; bool chord = false; };
     DiceLevelInfo diceLevelInfo;                             // result of the last re-level (diagnostics, measurement)
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
@@ -81,7 +88,21 @@ private:
     void applyFactory (int index);
     void pushUndo();
     void diceRelevel (int category, int cls);
-    std::unique_ptr<WTSynthProcessor> levelProbe;            // created on first use, message thread only
+    DiceLevelInfo measureLevel (int category, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
+    void applyLevel (const DiceLevelInfo&);                                  // message thread
+    void invalidateRelevel() noexcept { ++levelGeneration; levelCancel.store (true); }     // any thread
+    void stopLevelThread() { levelCancel.store (true); if (levelThread.joinable()) levelThread.join(); levelJob = false; }   // message thread
+    std::unique_ptr<WTSynthProcessor> levelProbe;            // created on first use (message thread); rendered by one thread at a time
+    std::thread levelThread;
+    std::atomic<bool> levelCancel { false }, levelDone { false };
+    std::atomic<uint32_t> levelGeneration { 0 };
+    uint32_t levelJobGeneration = 0;
+    float levelJobTrim = 0.0f;                               // out_trim (normalised) when the job started
+    bool levelJob = false;                                   // a background job was started and not yet collected
+    int levelJobCategory = -1, levelJobClass = -1;
+    DiceLevelInfo levelResult;                               // written by the worker before levelDone
+    struct UndoLevel { bool pending = false; int category = -1, cls = -1; };
+    std::array<UndoLevel, kUndoDepth> undoLevel;             // a snapshot taken while its level was still being measured is measured again after undo
     void readDiceValues (wts::dice::Values&) const;
     void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
     std::atomic<int> diceLockMask { 0 }, diceTargetCls { 0 };
@@ -90,7 +111,7 @@ private:
     int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
     std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void timerCallback() override { regenerateIfNeeded(); }
+    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); }
     void regenerateIfNeeded();
     wts::Params readParams() const noexcept;
 

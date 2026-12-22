@@ -553,6 +553,7 @@ const juce::String WTSynthProcessor::getProgramName (int i)
 void WTSynthProcessor::setCurrentProgram (int i)
 {
     if (i < 0 || i >= getNumPrograms()) return;
+    invalidateRelevel();
     currentProgram = i;
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
@@ -648,6 +649,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
     // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
     (void) version;
+    invalidateRelevel();
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
     apvts.replaceState (tree);
@@ -700,11 +702,13 @@ void WTSynthProcessor::applyFactory (int index)
 void WTSynthProcessor::pushUndo()
 {
     auto& snap = undoStack[(size_t) undoHead];
+    undoLevel[(size_t) undoHead] = { diceLevelPending(), levelJobCategory, levelJobClass };
     snap.clear();
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
             if (! prm->paramID.startsWith ("gen_")) snap.push_back (prm->getValue());
     undoHead = (undoHead + 1) % kUndoDepth; undoCount = std::min (kUndoDepth, undoCount + 1);
+    invalidateRelevel();                                     // a roll follows: a result for the sound before it must not be applied
 }
 
 bool WTSynthProcessor::diceUndo()
@@ -720,6 +724,9 @@ bool WTSynthProcessor::diceUndo()
                 const float v = snap[k++];
                 if (std::abs (prm->getValue() - v) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v); prm->endChangeGesture(); }
             }
+    invalidateRelevel();
+    const auto again = undoLevel[(size_t) undoHead];
+    if (again.pending && diceLevel) diceRelevel (again.category, again.cls);
     return true;
 }
 
@@ -835,15 +842,19 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
     const auto t0 = std::chrono::steady_clock::now();
     using namespace wts::loud;
     constexpr int kBlk = 512;
+    stopLevelThread();                                       // one probe: a running job is superseded
+    levelCancel.store (false); levelDone.store (false);
+    diceLevelInfo = {};
     double createMs = 0.0;
     if (levelProbe == nullptr)
     {
         levelProbe = std::make_unique<WTSynthProcessor>();
+        levelProbe->stopTimer();                             // nothing may touch the probe while a worker renders it
         levelProbe->setPlayConfigDetails (0, 2, kSampleRate, kBlk);
         levelProbe->prepareToPlay (kSampleRate, kBlk);
         createMs = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();   // first use only: building the second processor
     }
-    auto& pr = *levelProbe; ProbeHead head; pr.setPlayHead (&head);
+    auto& pr = *levelProbe;
     // the probe plays exactly the parameter set that the dice has just written (locks are already applied in it), with the level and generator parts neutral:
     // master at the reference value (-6 dB, what the factory trims are defined at), no trim, limiter off (only the NaN guard: the measurement stays linear in the gain), no arpeggiator, no generator
     for (auto* q : getParameters())
@@ -851,10 +862,49 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
             if (auto* dst = pr.apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());   // not setValue: the APVTS raw value is updated by the listener call
     auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
     force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
-    pr.syncWavetable();
+    pr.regenerateIfNeeded();                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
-    const int hold = (int) ((kHoldSec + aSlow) * kSampleRate);
     const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;
+    auto measure = [this, category, chord, aSlow, createMs, t0]
+    {
+        auto r = measureLevel (category, chord, aSlow);
+        r.createMs = createMs;
+        r.ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() - createMs;
+        return r;
+    };
+    if (! diceLevelInBackground) { applyLevel (measure()); return; }
+    levelJobGeneration = levelGeneration.load(); levelJobCategory = category; levelJobClass = cls;
+    if (auto* prm = apvts.getParameter ("out_trim")) levelJobTrim = prm->getValue();
+    levelJob = true;
+    levelThread = std::thread ([this, measure] { levelResult = measure(); levelDone.store (true, std::memory_order_release); });
+}
+
+void WTSynthProcessor::diceLevelPoll()
+{
+    if (! levelJob || ! levelDone.load (std::memory_order_acquire)) return;
+    const bool current = levelGeneration.load() == levelJobGeneration;
+    stopLevelThread();
+    auto* prm = apvts.getParameter ("out_trim");
+    if (current && prm != nullptr && std::abs (prm->getValue() - levelJobTrim) < 1.0e-6f) applyLevel (levelResult);
+}
+
+void WTSynthProcessor::applyLevel (const DiceLevelInfo& info)
+{
+    if (! info.ran) return;
+    if (auto* prm = apvts.getParameter ("out_trim"))
+    {
+        const float n = prm->convertTo0to1 ((float) info.trim);
+        if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
+    }
+    diceLevelInfo = info;
+}
+
+WTSynthProcessor::DiceLevelInfo WTSynthProcessor::measureLevel (int category, bool chord, double aSlow)
+{
+    using namespace wts::loud;
+    constexpr int kBlk = 512;
+    auto& pr = *levelProbe; ProbeHead head;
+    const int hold = (int) ((kHoldSec + aSlow) * kSampleRate);
     const int note = category >= 9 ? 60 : 36;                                  // same measuring notes as the factory calibration
     juce::AudioBuffer<float> b (2, kBlk); juce::MidiBuffer m;
     auto render = [&] (const std::vector<int>& notes, std::vector<float>& L, std::vector<float>& R)
@@ -864,7 +914,7 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
         for (int i = 0; i < 12; ++i) { b.clear(); pr.processBlock (b, m); }     // settles the smoothers (master, fx, cutoff) on the new values
         pr.setPlayHead (&head);
         L.assign ((size_t) hold, 0.0f); R.assign ((size_t) hold, 0.0f);
-        for (int pos = 0; pos < hold; pos += kBlk)
+        for (int pos = 0; pos < hold && ! levelCancel.load(); pos += kBlk)
         {
             m.clear();
             if (pos == 0) for (int n : notes) { const juce::uint8 on[3] = { 0x90, (juce::uint8) n, 110 }; m.addEvent (on, 3, 0); }
@@ -878,13 +928,9 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
     render ({ note }, L, R);
     const double lu0 = momentaryMaxLu (L.data(), R.data(), hold), pk0 = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold)));
     double chordPk = -200.0;
-    if (chord) { render ({ 48, 52, 55, 59 }, L, R); chordPk = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold))); }
-    const auto res = solveTrim (lu0, pk0, chordPk, -12.0, 24.0);
-    if (auto* prm = apvts.getParameter ("out_trim"))
-    {
-        const float n = prm->convertTo0to1 ((float) res.trim);
-        if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
-    }
+    if (chord && ! levelCancel.load()) { render ({ 48, 52, 55, 59 }, L, R); chordPk = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold))); }
     pr.setPlayHead (nullptr);
-    diceLevelInfo = { true, res.peakCapped, res.clamped, res.silent, lu0, pk0, chordPk, res.trim, std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() - createMs, createMs, note, chord };
+    if (levelCancel.load()) return {};
+    const auto res = solveTrim (lu0, pk0, chordPk, -12.0, 24.0);
+    return { true, res.peakCapped, res.clamped, res.silent, lu0, pk0, chordPk, res.trim, 0.0, 0.0, note, chord };
 }
