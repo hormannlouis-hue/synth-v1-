@@ -786,14 +786,25 @@ static const DetailTile kTilesMod[] = {
     { "macro_motion", "Makro Motion", 0 },
 };
 
+static const DetailTile kTilesPlay[] = {
+    { "lfo1_delay", "LFO 1 Delay (ms)", 0 },
+    { "lfo1_fade", "LFO 1 Einblenden (ms)", 0 },
+    { "lfo1_phase", "LFO 1 Startphase", 0 },
+    { "lfo1_oneshot", "LFO 1 nur einmal", 2 },
+    { "lfo2_delay", "LFO 2 Delay (ms)", 0 },
+    { "lfo2_fade", "LFO 2 Einblenden (ms)", 0 },
+    { "lfo2_sync", "LFO 2 Takt", 1 },
+    { "lfo1_uni", "LFO 1 nur positiv", 2 },
+};
+
 struct DetailPage final : Component
 {
     DetailPage (WTSynthProcessor& p, const Assets& as, std::function<void (int)> go) : proc (p), assets (as), goPage (std::move (go))
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr) };
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay) };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -821,11 +832,11 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Oszillator", "Filter / FX", "Modulation", "Arp", "Ausdruck" };
+        static const char* const tabNames[kTabs] = { "Oszillator", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel" };
         for (int t = 0; t < kTabs; ++t)
         {
             tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (272 + t * 133, 10, 126, 38);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (272 + t * 111, 10, 106, 38);
         }
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
@@ -879,7 +890,8 @@ struct DetailPage final : Component
                 "Hall-Anteil 0 = Hall aus. Echo-Menge, Zeit und R\xc3\xbc" "ckkopplung stehen auf der Synth-Seite.",
                 "",
                 "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
-                "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein." };
+                "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
+                "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt." };
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
             g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
         }
@@ -887,7 +899,7 @@ struct DetailPage final : Component
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 5, kModTab = 2;
+    static constexpr int kTabs = 6, kModTab = 2;
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
 };
 

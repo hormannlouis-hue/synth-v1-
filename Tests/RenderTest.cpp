@@ -1887,6 +1887,99 @@ int main()
         }
     }
 
+
+    std::puts ("round 4, M04: LFO delay / fade-in / one-shot / start phase / unipolar");
+    {
+        char m[256];
+        wts::Params base; base.wtPos = 0.667f; base.cutoffHz = 20000.0f; base.amp.sustain = 1.0f; base.lfoHz = 4.0f;
+        const int T = 88200, at300 = (int) (0.3 * sr);
+        const std::vector<Ev> one { { 0, { 0x90, 69, 100 } } };
+        auto go = [&] (const wts::Params& q, int bs, const std::vector<Ev>& evs) { return render (evs, T, sr, q, [bs] { return bs; }); };
+        // gain of q against the same patch without the route (the matrix "amp" target multiplies the voice behind the filter)
+        const auto ref = go (base, 512, one);
+        auto gain = [&] (const std::vector<float>& o, double tSec) { const size_t a = (size_t) (tSec * sr) - 220; double x = 0, y = 0; for (size_t i = a; i < a + 441; ++i) { x += (double) o[i] * o[i]; y += (double) ref[i] * ref[i]; } return std::sqrt (x / y); };
+        auto amp = [&] (int src) { wts::Params q = base; q.slots[0] = { src, 18, 0, 0.5f }; return q; };
+        auto same = [] (const std::vector<float>& a, const std::vector<float>& b, int from, int to) { for (int i = from; i < to; ++i) if (a[(size_t) i] != b[(size_t) i]) return false; return true; };
+        auto maxDiff = [] (const std::vector<float>& a, const std::vector<float>& b, int from, int to) { float d = 0; for (int i = from; i < to; ++i) d = std::max (d, std::abs (a[(size_t) i] - b[(size_t) i])); return d; };
+
+        for (int src : { 3, 4 })
+        {
+            wts::Params full = amp (src); full.lfo2Hz = 4.0f;
+            wts::Params del = full; (src == 3 ? del.lfo1DelayMs : del.lfo2DelayMs) = 300.0f;
+            const auto a = go (full, 512, one), b = go (del, 512, one);
+            const float after = maxDiff (b, a, at300 + 8820, T - 1);       // the 10 Hz DC blocker behind the voice sum still remembers the first 300 ms
+            std::snprintf (m, sizeof m, "LFO %d delay 300 ms: bit-identical to no route before, like the undelayed LFO afterwards (difference %.1e)", src == 3 ? 1 : 2, after);
+            check (same (b, ref, 0, at300 - 20) && after < 1.0e-5f && maxDiff (a, ref, 0, at300) > 0.05f, m);
+        }
+        {
+            wts::Params full = amp (3); full.lfoShape = 2;                        // square: +-0.5 gain change, constant within a half cycle
+            wts::Params fade = full; fade.lfo1DelayMs = 300.0f; fade.lfo1FadeMs = 1000.0f;
+            const auto o = go (fade, 512, one), f = go (full, 512, one);
+            auto share = [&] (double t) { return (gain (o, t) - 1.0) / (gain (f, t) - 1.0); };
+            const double a = share (0.56), b = share (0.81), c = share (1.06), d = share (1.56);   // fade 25 % / 50 % / 75 % / done
+            std::snprintf (m, sizeof m, "LFO 1 fade-in 1 s: depth %.2f / %.2f / %.2f / %.2f at 25, 50, 75 %% and after (smoothstep 0.16, 0.50, 0.84, 1)", a, b, c, d);
+            check (std::abs (a - 0.156) < 0.06 && std::abs (b - 0.5) < 0.06 && std::abs (c - 0.844) < 0.06 && std::abs (d - 1.0) < 0.02, m);
+        }
+        {
+            wts::Params q = amp (3); q.lfoShape = 3; q.lfo1Oneshot = true; q.lfoHz = 2.0f;   // falling saw, one cycle of 0.5 s
+            const auto o = go (q, 512, one);
+            wts::Params u = q; u.lfo1Uni = true; const auto ou = go (u, 512, one);
+            std::snprintf (m, sizeof m, "one-shot saw: gain %.2f at the start, holds %.2f / %.2f after the cycle (1.5 -> 0.5); unipolar %.2f -> %.2f (1.5 -> 1)", gain (o, 0.02), gain (o, 0.8), gain (o, 1.7), gain (ou, 0.02), gain (ou, 1.7));
+            check (std::abs (gain (o, 0.02) - 1.47) < 0.05 && std::abs (gain (o, 0.8) - 0.5) < 0.02 && std::abs (gain (o, 1.7) - 0.5) < 0.02 && std::abs (gain (ou, 0.02) - 1.48) < 0.05 && std::abs (gain (ou, 1.7) - 1.0) < 0.02, m);
+        }
+        {
+            wts::Params q = amp (3); q.lfo1Retrig = true; q.lfoHz = 0.5f; wts::Params ph = q; ph.lfo1Phase = 0.25f;
+            const auto a = go (q, 512, one), b = go (ph, 512, one);
+            std::snprintf (m, sizeof m, "start phase: sine at 0 starts at gain %.2f, phase 0.25 at %.2f (1 and 1.5)", gain (a, 0.02), gain (b, 0.02));
+            check (std::abs (gain (a, 0.02) - 1.03) < 0.05 && std::abs (gain (b, 0.02) - 1.5) < 0.03, m);
+        }
+        {
+            wts::Params q = amp (3); q.lfoShape = 2; q.lfo1Uni = true; const auto o = go (q, 512, one);
+            double lo = 9, hi = 0; for (double t = 0.05; t < 1.9; t += 0.0125) { lo = std::min (lo, gain (o, t)); hi = std::max (hi, gain (o, t)); }
+            std::snprintf (m, sizeof m, "unipolar square: gain stays between %.2f and %.2f (1 .. 1.5)", lo, hi);
+            check (lo > 0.97 && std::abs (hi - 1.5) < 0.03, m);
+        }
+        // the LFO destination block (global) also waits: cutoff, pitch, wave
+        for (int dest : { 1, 2, 3 })
+        {
+            wts::Params plain = base; plain.cutoffHz = 900.0f; plain.wtPos = 0.5f;
+            wts::Params full = plain; full.lfoDest = dest; full.lfoDepth = 0.8f;
+            wts::Params del = full; del.lfo1DelayMs = 300.0f;
+            const auto a = go (plain, 512, one), b = go (full, 512, one), c = go (del, 512, one);
+            const float before = maxDiff (c, a, 0, at300 - 20), after = maxDiff (c, a, at300 + 200, T - 1), was = maxDiff (b, a, 0, at300 - 20);
+            std::snprintf (m, sizeof m, "LFO destination %d with delay: difference to no LFO %.1e before (undelayed %.2f), %.2f after", dest, before, was, after);
+            check (before < 2.0e-3f && was > 0.05f && after > 0.05f, m);
+            wts::Params rt = del; rt.lfo1Retrig = true; rt.lfo1Phase = 0.25f;
+            check (go (rt, 512, one) == go (rt, 17, one) && allFinite (go (rt, 512, one)), "  destination block with delay, retrigger and phase: finite, block-size independent");
+        }
+        {   // everything on, with a same-key retrigger, a stolen-voice salvo and legato
+            wts::Params q = amp (3); q.slots[1] = { 4, 7, 0, 0.4f }; q.slots[2] = { 3, 1, 3, 0.1f };
+            q.lfo1DelayMs = 50.0f; q.lfo1FadeMs = 200.0f; q.lfo2DelayMs = 30.0f; q.lfo2FadeMs = 100.0f; q.lfo1Oneshot = true; q.lfo1Uni = true; q.lfo1Phase = 0.3f; q.lfo2Voice = true; q.lfoDest = 2; q.lfoDepth = 0.3f;
+            std::vector<Ev> evs { { 0, { 0x90, 60, 100 } }, { 9000, { 0x90, 60, 90 } } };
+            for (int k = 0; k < 20; ++k) evs.push_back ({ 15000 + 10 * k, { 0x90, (juce::uint8) (40 + k), 80 } });
+            const auto a = go (q, 512, evs);
+            check (allFinite (a) && go (q, 1, evs) == a && go (q, 17, evs) == a && go (q, 64, evs) == a, "M04 with retrigger and voice stealing: finite, bit-identical at blocks 1/17/64/512");
+        }
+        {   // retrigger of a sounding voice: the depth goes back smoothly; legato does not restart it
+            wts::Params q = amp (3); q.lfoShape = 2; q.lfoHz = 0.05f; q.lfo1FadeMs = 100.0f;     // square stays at +1 for the whole render
+            wts::Params qs = q, bs0 = base; qs.wtPos = bs0.wtPos = 0.0f;           // sine: the sample-wise gain ratio is clean
+            const std::vector<Ev> re { { 0, { 0x90, 69, 100 } }, { 22050, { 0x90, 69, 100 } } };
+            const auto o = go (qs, 512, re), oref = go (bs0, 512, re);
+            float pkRef = 0; for (int i = 15000; i < 21000; ++i) pkRef = std::max (pkRef, std::abs (oref[(size_t) i]));
+            float worst = 0, low = 9; double prev = -1; int prevAt = -9;
+            for (int i = 21000; i < 30000; ++i) if (std::abs (oref[(size_t) i]) > 0.5f * pkRef) { const double g = o[(size_t) i] / oref[(size_t) i]; if (prev >= 0) worst = std::max (worst, (float) (std::abs (g - prev) / (i - prevAt))); prev = g; prevAt = i; low = std::min (low, (float) g); }
+            std::snprintf (m, sizeof m, "retrigger restarts the fade without a step (gain falls to %.2f, at most %.4f per sample)", low, worst);
+            check (low < 1.1f && worst < 0.005f, m);
+            q.voiceMode = 2; base.voiceMode = 2;
+            const std::vector<Ev> leg { { 0, { 0x90, 69, 100 } }, { 22050, { 0x90, 72, 100 } } };
+            const auto l = go (q, 512, leg), lr = go (base, 512, leg);
+            double x = 0, y = 0; for (int i = 22100; i < 23000; ++i) { x += (double) l[(size_t) i] * l[(size_t) i]; y += (double) lr[(size_t) i] * lr[(size_t) i]; }
+            std::snprintf (m, sizeof m, "legato note: the LFO keeps its full depth (gain %.2f, no restart)", std::sqrt (x / y));
+            check (std::abs (std::sqrt (x / y) - 1.5) < 0.05, m);
+            base.voiceMode = 0;
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

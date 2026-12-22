@@ -200,6 +200,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "arp_latch", 1 }, "Arp Latch", false));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "osc_os", 1 }, "Osc 2x Oversampling", true));   // Neon follow-up, appended: A/B switch for the oscillator extras
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "out_trim", 1 }, "Output Trim (dB)", NormalisableRange<float> (-12.0f, 24.0f, 0.01f), 0.0f));   // fixed gain behind the master, set by the preset (level matching), not part of the control path
+        // Round 4 (M04), appended: LFO onset, one-shot, start phase, polarity, LFO 2 tempo sync. All neutral by default
+        auto lfoMs = [&layout] (const char* id, const char* name) { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.0f, 4000.0f, 0.1f, 0.4f), 0.0f)); };
+        lfoMs ("lfo1_delay", "LFO 1 Delay (ms)"); lfoMs ("lfo1_fade", "LFO 1 Fade-in (ms)"); lfoMs ("lfo2_delay", "LFO 2 Delay (ms)"); lfoMs ("lfo2_fade", "LFO 2 Fade-in (ms)");
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo1_oneshot", 1 }, "LFO 1 One-Shot", false));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo1_phase", 1 }, "LFO 1 Start Phase", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lfo1_uni", 1 }, "LFO 1 Unipolar", false));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo2_sync", 1 }, "LFO 2 Sync",
+                    StringArray { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte", "4 Takte", "8 Takte" }, 0));
     }
     return layout;
 }
@@ -234,6 +242,8 @@ WTSynthProcessor::WTSynthProcessor()
     pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck"); pOscOs = apvts.getRawParameterValue ("osc_os"); pOutTrim = apvts.getRawParameterValue ("out_trim");
+    pLfo1Delay = apvts.getRawParameterValue ("lfo1_delay"); pLfo1Fade = apvts.getRawParameterValue ("lfo1_fade"); pLfo2Delay = apvts.getRawParameterValue ("lfo2_delay"); pLfo2Fade = apvts.getRawParameterValue ("lfo2_fade");
+    pLfo1Oneshot = apvts.getRawParameterValue ("lfo1_oneshot"); pLfo1Phase = apvts.getRawParameterValue ("lfo1_phase"); pLfo1Uni = apvts.getRawParameterValue ("lfo1_uni"); pLfo2Sync = apvts.getRawParameterValue ("lfo2_sync");
     pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table"); pBendRange = apvts.getRawParameterValue ("bend_range"); pSideMono = apvts.getRawParameterValue ("side_mono_hz"); pAttackCurve = apvts.getRawParameterValue ("attack_curve"); pVelAmp = apvts.getRawParameterValue ("vel_amp"); pLfo2Voice = apvts.getRawParameterValue ("lfo2_voice");
     pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
     pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
@@ -293,7 +303,9 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.f2Type = (int) pF2Type->load(); p.f2Hz = pF2Hz->load(); p.f2Res = pF2Res->load(); p.f2Drive = pF2Drive->load(); p.f2EnvOct = pF2Env->load(); p.f2Key = pF2Key->load(); p.f2AccMem = pF2Acc->load();
     p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
     p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
-    p.lfo2Hz = pLfo2Rate->load(); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
+    p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
+    p.lfo1Oneshot = pLfo1Oneshot->load() > 0.5f; p.lfo1Phase = pLfo1Phase->load(); p.lfo1Uni = pLfo1Uni->load() > 0.5f;
+    p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
@@ -587,6 +599,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("echo_mode", 0.0f); set ("echo_offset", 0.0f); set ("reverb_mix", 0.0f); set ("reverb_time", 2.0f); set ("reverb_damp", 0.4f); set ("reverb_pre", 15.0f); set ("reverb_low", 200.0f);
     set ("chorus_mode", 0.0f); set ("chorus_mix", 0.5f); set ("disp_amt", 0.0f);
     set ("mod_vel_cut", 0.0f); set ("mod_key_cut", 0.0f); set ("mod_env_pitch", 0.0f); set ("mod_lfo1_cut", 0.0f); set ("menv_a", 2.0f); set ("menv_d", 200.0f);
+    for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync" }) set (id, 0.0f);   // M04: neutral
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
@@ -665,7 +678,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 7, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 8, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
@@ -805,6 +818,13 @@ void WTSynthProcessor::diceSmart()
                 for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
                 put (id, v);
             }
+    for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync" })   // M04: like the reverb, taken from the archetype
+        if (auto* prm = apvts.getParameter (id))
+        {
+            float v = prm->convertFrom0to1 (prm->getDefaultValue());
+            for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
+            put (id, v);
+        }
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
     { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // start from the trim of the archetype; the re-level below replaces it
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)

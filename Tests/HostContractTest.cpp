@@ -272,12 +272,12 @@ int main()
             }
         }
     }
-    std::puts ("sound and detail pages (editor pages 2..5)");
+    std::puts ("sound and detail pages (editor pages 2..8)");
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[6] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr" };
+        const char* names[7] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play" };
         bool allOk = true;
-        for (int pg = 2; pg <= 7; ++pg)
+        for (int pg = 2; pg <= 8; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (10);
@@ -294,7 +294,7 @@ int main()
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the five detail pages render");
+        check (allOk, "sound page and the six detail pages render");
         {
             WTSynthProcessor p;
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
@@ -316,6 +316,21 @@ int main()
         juce::MemoryBlock mb; a.getStateInformation (mb);
         WTSynthProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
         check (b.uiPage.load() == 7, "detail page index survives the state round trip");
+    }
+    std::puts ("round 4, M04: LFO 2 tempo sync");
+    {
+        auto run = [&] (int sync, float rate)
+        {
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
+            setParam (p, "lfo2_sync", (float) sync); setParam (p, "lfo2_rate", rate); setParam (p, "m1_src", 4.0f); setParam (p, "m1_dst", 7.0f); setParam (p, "m1_amt", 0.8f); setParam (p, "cutoff", 600.0f);
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb; mb.addEvent (juce::MidiMessage::noteOn (1, 48, 0.8f), 0);
+            std::vector<float> o;
+            for (int k = 0; k < 100; ++k) { b.clear(); p.processBlock (b, mb); mb.clear(); o.insert (o.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); }
+            return o;
+        };
+        const auto synced = run (4, 7.3f), free2 = run (0, 2.0f), free73 = run (0, 7.3f);      // 1/4 without a playhead: 120 BPM = 2 Hz, the free rate is ignored
+        float d2 = 0, d73 = 0; for (size_t i = 0; i < synced.size(); ++i) { d2 = std::max (d2, std::abs (synced[i] - free2[i])); d73 = std::max (d73, std::abs (synced[i] - free73[i])); }
+        check (d2 < 1.0e-5f && d73 > 0.01f, ("LFO 2 sync 1/4 at 120 BPM = 2 Hz (difference to free 2 Hz " + juce::String (d2, 8) + ", to 7.3 Hz " + juce::String (d73, 3) + ")").toRawUTF8());   // the free knob snaps 2.0 to a rounded float
     }
     std::puts ("midi export");
     {

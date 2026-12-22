@@ -87,6 +87,10 @@ struct Params
     float lfo2Hz = 1.0f;       // LFO 2 (global, free): smooth random or sample & hold
     int   lfo2Shape = 0;       // 0 smooth random, 1 sample & hold
     float macroGrit = 0.0f, macroMotion = 0.0f;   // 0..1 macro knobs (sources 9 and 10)
+    // Round 4 (M04), all neutral = bit-identical. Delay/fade act per voice (age since its note-on); one-shot, phase and unipolar belong to LFO 1
+    float lfo1DelayMs = 0.0f, lfo1FadeMs = 0.0f, lfo2DelayMs = 0.0f, lfo2FadeMs = 0.0f;
+    bool  lfo1Oneshot = false, lfo1Uni = false;   // one-shot: one cycle per note, then hold; unipolar: 0..1 instead of -1..1
+    float lfo1Phase = 0.0f;    // 0..1 start phase of the per-voice LFO 1 (retrigger or one-shot)
     EnvParams amp;             // 5 ms / 300 ms / 0.7 / 200 ms
     EnvParams flt { 0.001f, 0.4f, 0.2f, 0.3f };
 };
@@ -238,7 +242,7 @@ private:
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -282,14 +286,35 @@ private:
     }
     float randBipolar (uint32_t& st) noexcept { st = st * 1664525u + 1013904223u; return (float) (st >> 8) * (2.0f / 16777216.0f) - 1.0f; }
 
-    float srcValue (int s, const Voice* v) const noexcept
+    // --- LFO shaping per voice (M04) ---------------------------------------------------------------------------------------------
+    bool lfo1PerVoice() const noexcept { return target.lfo1Retrig || target.lfo1Oneshot; }
+    float lfo1Start() const noexcept { const float p = target.lfo1Phase; return p > 0.0f && p < 1.0f ? p : 0.0f; }
+    bool lfo1Shaped() const noexcept { return target.lfo1DelayMs > 0.0f || target.lfo1FadeMs > 0.0f || target.lfo1Oneshot || target.lfo1Uni || (lfo1PerVoice() && lfo1Start() > 0.0f); }
+    float lfoGainAt (int ageTicks, float delayMs, float fadeMs) const noexcept   // 0 during the delay, smoothstep over the fade, then 1
+    {
+        if (delayMs <= 0.0f && fadeMs <= 0.0f) return 1.0f;
+        const float ms = (float) ((double) ageTicks * kControlPeriod * 1000.0 / sr);
+        if (ms < delayMs) return 0.0f;
+        if (fadeMs <= 0.0f) return 1.0f;
+        const float x = std::min (1.0f, (ms - delayMs) / fadeMs);
+        return x * x * (3.0f - 2.0f * x);
+    }
+    void followFade (float& g, float to) const noexcept { g = to >= g ? to : g + (to - g) * smoothCoef; }   // downwards (retrigger of a sounding voice) is smoothed
+    float lfo1Of (const Voice* v, bool withFade) const noexcept
+    {
+        float x = (v != nullptr && lfo1PerVoice()) ? v->lfoSm : lfoSm;
+        if (target.lfo1Uni) x = 0.5f + 0.5f * x;
+        return (v != nullptr && withFade) ? x * v->lfoFade1 : x;
+    }
+
+    float srcValue (int s, const Voice* v, bool withFade = true) const noexcept
     {
         switch (s)
         {
             case 1:  return v != nullptr ? v->fltEnv.value() : 0.0f;
             case 2:  return v != nullptr ? v->menv : 0.0f;
-            case 3:  return (v != nullptr && target.lfo1Retrig) ? v->lfoSm : lfoSm;
-            case 4:  return (v != nullptr && target.lfo2Voice) ? v->lfo2Out : lfo2Out;
+            case 3:  return lfo1Of (v, withFade);
+            case 4:  { const float x = (v != nullptr && target.lfo2Voice) ? v->lfo2Out : lfo2Out; return (v != nullptr && withFade) ? x * v->lfoFade2 : x; }
             case 5:  return v != nullptr ? v->velocity : 0.0f;
             case 6:  return v != nullptr ? v->keyVal : 0.0f;
             case 7:  return v != nullptr ? v->rnd : 0.0f;
@@ -300,27 +325,28 @@ private:
             default: return 0.0f;
         }
     }
-    float viaScale (int s, const Voice* v) const noexcept
+    float viaScale (int s, const Voice* v, bool withFade) const noexcept
     {
         if (s <= 0) return 1.0f;
-        const float x = srcValue (s, v);
-        return (s == 3 || s == 4 || s == 6 || s == 7) ? 0.5f + 0.5f * x : x;      // bipolar sources scale as 0..1
+        const float x = srcValue (s, v, withFade);
+        const bool bipolar = (s == 3 && ! target.lfo1Uni) || s == 4 || s == 6 || s == 7;
+        return bipolar ? 0.5f + 0.5f * x : x;      // bipolar sources scale as 0..1
     }
-    void accumulate (const Voice* v, float* acc) const noexcept
+    void accumulate (const Voice* v, float* acc, bool withFade = true) const noexcept
     {
         for (int t = 0; t < kNumModTargets; ++t) acc[t] = 0.0f;
         for (int k = 0; k < kNumModSlots; ++k)
         {
             const ModSlot& sl = target.slots[k];
             if (sl.src <= 0 || sl.src >= kNumModSources || sl.dst <= 0 || sl.dst >= kNumModTargets || slotDepth[k] == 0.0f) continue;
-            acc[sl.dst] += slotDepth[k] * srcValue (sl.src, v) * viaScale (sl.via, v);
+            acc[sl.dst] += slotDepth[k] * srcValue (sl.src, v, withFade) * viaScale (sl.via, v, withFade);
         }
         for (int k = 0; k < kNumModSlots; ++k)                  // outgoing routes of re-wired slots
         {
             if (fadeDepth[k] == 0.0f) continue;
             const int fs = fadeKey[k] & 255, fd = (fadeKey[k] >> 8) & 255, fv = fadeKey[k] >> 16;
             if (fs <= 0 || fs >= kNumModSources || fd <= 0 || fd >= kNumModTargets) continue;
-            acc[fd] += fadeDepth[k] * srcValue (fs, v) * viaScale (fv, v);
+            acc[fd] += fadeDepth[k] * srcValue (fs, v, withFade) * viaScale (fv, v, withFade);
         }
     }
     void evalVoiceMod (Voice& v) const noexcept
@@ -330,11 +356,22 @@ private:
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
         v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19];   // roadmap step 1b
+        v.lfo1Fix = 0.0f;
+        if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
+        {
+            v.lfo1Fix = lfo1Of (&v, true) - lfoSm;
+            v.mod.cut += 2.0f * v.lfo1Fix * lfoAmtCut;
+            v.mod.wt  += 0.5f * v.lfo1Fix * lfoAmtWt;
+        }
     }
+    float lfoPitchFix (const Voice& v) const noexcept { return 2.0f * v.lfo1Fix * lfoAmtPit; }   // semitones (the global LFO pitch is in bend units of 2 st)
     void advanceVoiceMod (Voice& v) noexcept
     {
         v.modPrev = v.mod;
         v.polyAtSm += (v.polyAt - v.polyAtSm) * smoothCoef;
+        if (v.lfoAge < (1 << 28)) ++v.lfoAge;
+        followFade (v.lfoFade1, lfoGainAt (v.lfoAge, target.lfo1DelayMs, target.lfo1FadeMs));
+        followFade (v.lfoFade2, lfoGainAt (v.lfoAge, target.lfo2DelayMs, target.lfo2FadeMs));
         if (target.lfo2Voice)                                                   // per-voice LFO 2 (same shapes as the global one)
         {
             v.lfo2Ph += target.lfo2Hz * (float) kControlPeriod / (float) sr;
@@ -344,9 +381,10 @@ private:
         }
         if (! v.menvDecay) { v.menv += (float) kControlPeriod / ((float) sr * std::max (0.0005f, target.menvAttackMs * 0.001f)); if (v.menv >= 1.0f) { v.menv = 1.0f; v.menvDecay = true; } }
         else v.menv *= menvDecayCoef;
-        if (target.lfo1Retrig)
+        if (lfo1PerVoice())
         {
-            v.lfoPh += lfo1Inc; v.lfoPh -= std::floor (v.lfoPh);
+            if (target.lfo1Oneshot) { v.lfoRun = std::min (1.0, v.lfoRun + (double) lfo1Inc); float p = lfo1Start() + (float) v.lfoRun; if (p > 1.0f) p -= 1.0f; v.lfoPh = p; }   // one cycle, then it stays at the end
+            else { v.lfoPh += lfo1Inc; v.lfoPh -= std::floor (v.lfoPh); }
             v.lfoSm += (lfoShapeValue (target.lfoShape, v.lfoPh) - v.lfoSm) * smoothCoef;
         }
         evalVoiceMod (v);
@@ -365,14 +403,14 @@ private:
     {
         const Voice* only = nullptr; int count = 0;
         for (auto& v : voices) if (v.active) { only = &v; ++count; }
-        if (count <= 1) { accumulate (only, acc); return; }                       // one voice: exactly its own value
+        if (count <= 1) { accumulate (only, acc, false); return; }                // one voice: exactly its own value (LFO delay/fade is per note and does not apply to global targets)
         float sum[kNumModTargets] {}, one[kNumModTargets], wSum = 0.0f;
         for (auto& v : voices)
         {
             if (! v.active) continue;
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float w = v.ampEnv.value() * velG + 1.0e-6f;                    // the floor gives a plain mean while all voices are still at zero
-            accumulate (&v, one);
+            accumulate (&v, one, false);
             for (int t = 0; t < kNumModTargets; ++t) sum[t] += w * one[t];
             wSum += w;
         }
@@ -423,10 +461,18 @@ private:
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
         v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
-        if (target.lfo1Retrig) { v.lfoPh = 0.0f; v.lfoSm = 0.0f; }
+        v.lfoAge = 0;
+        if (fresh) { v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs); }
+        if (lfo1PerVoice())
+        {
+            v.lfoRun = 0.0; v.lfoPh = lfo1Start();
+            if (! lfo1Shaped()) v.lfoSm = 0.0f;
+            else if (fresh) v.lfoSm = lfoShapeValue (target.lfoShape, v.lfoPh);      // a shaped LFO starts at its start value instead of gliding up from zero
+        }
         if (target.lfo2Voice) { v.lfo2Ph = 0.0f; v.lfo2Rng = 0x2545F491u ^ ((uint32_t) note * 2654435761u); v.lfo2A = randBipolar (v.lfo2Rng); v.lfo2B = randBipolar (v.lfo2Rng); v.lfo2Out = v.lfo2A; }
         v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note);
         evalVoiceMod (v); v.modPrev = v.mod;
+        if (lfo1Shaped()) v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v);
         setFilter (v);
     }
 
@@ -438,6 +484,12 @@ private:
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
+        if (lfo1Shaped() || target.lfo2DelayMs > 0.0f || target.lfo2FadeMs > 0.0f)   // silent voice: LFO fade and start value without a ramp
+        {
+            v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs);
+            if (lfo1PerVoice()) v.lfoSm = lfoShapeValue (target.lfoShape, v.lfoPh);
+            evalVoiceMod (v); v.modPrev = v.mod; v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v); setFilter (v);
+        }
         if (v.pendingSustained) { v.sustained = true; v.pendingSustained = false; }   // key was released while pedal down
     }
 
@@ -710,7 +762,7 @@ private:
             v.pitchPrev = v.pitchCur; v.driftT += (double) kControlPeriod / sr;
             v.pitchGl = (target.voiceMode == 0 || glideTick >= 1.0f) ? (float) v.note : v.pitchGl + ((float) v.note - v.pitchGl) * glideTick;
             if (v.active) advanceVoiceMod (v);
-            v.pitchCur = v.pitchGl + v.penv + v.mod.pitch;
+            v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v);
             v.penv *= penvDecay;
         }
         ampCoef = AdsrCoefs::make (target.amp, sr);
