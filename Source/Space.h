@@ -25,6 +25,7 @@ public:
         wpos = 0; lfoPh = 0.0; fastPh = 0.0; count = 0; hzCur = hzTarget; cmCur = 0.0f; dispCur = 0.0f;
         xl.reset(); xr.reset(); xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr);
         for (auto& z : apL) z = 0.0; for (auto& z : apR) z = 0.0;
+        fadePos = 0.0f; wasActive = false; seenOff = false;
     }
     bool isActive (int mode, float disp) const noexcept { return mode != 0 || disp > 1.0e-3f; }
 
@@ -32,8 +33,14 @@ public:
     void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz, const float* mixMod = nullptr) noexcept
     {
         hzTarget = xoverHz;
-        if (! isActive (mode, disp)) { wasActive = false; return; }
-        if (! wasActive) { reset(); wasActive = true; }
+        // Switching the stage on or off is a ~5 ms crossfade against the untouched input (the LR4 split shifts the phase, so a hard switch jumps).
+        // The very first block after reset() has nothing to fade from and starts at full level.
+        const bool want = isActive (mode, disp);
+        if (! want && ! wasActive) { seenOff = true; return; }
+        if (want && ! wasActive) { const bool midStream = seenOff; reset(); wasActive = true; fadePos = midStream ? -2.0f : 1.0f; }   // mid-stream: 10 ms warm-up first (longest chorus delay), so the delayed copy does not start with a step
+        if (want) { lastMode = mode; lastDisp = disp; }
+        else { mode = lastMode; disp = lastDisp; }                                       // fading out: keep the last sound
+        const float fadeStep = (float) (1.0 / (0.005 * sr)) * (want ? 1.0f : -1.0f);
         const double rate1 = mode == 1 ? 0.513 : (mode == 2 ? 0.863 : (mode == 4 ? 0.55 : 9.75));               // Hz
         const double depthMs = mode == 3 ? 0.5 : 1.75, centreMs = 3.5;
         const double dInc = rate1 / sr;
@@ -42,6 +49,8 @@ public:
         const double b[6] { fc (330.0), fc (800.0), fc (1900.0), fc (4300.0), fc (8200.0), fc (13000.0) };
         for (int i = 0; i < n; ++i)
         {
+            if (! want && fadePos <= 0.0f) { wasActive = false; seenOff = true; break; }     // faded out: the rest of the block stays as it came in
+            const float inL = l[i], inR = r != nullptr ? r[i] : 0.0f;
             if (count == 0) { hzCur += (hzTarget - hzCur) * xoCoef; xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr); const float tm = std::min (1.0f, std::max (0.0f, mix + (mixMod != nullptr ? mixMod[i] : 0.0f))); cmCur += (tm - cmCur) * mixCoef; dispCur += (disp - dispCur) * mixCoef; }
             count = (count + 1) & 15;
             float lo, hiL, hiR = 0.0f, loR = 0.0f;
@@ -85,6 +94,13 @@ public:
             }
             l[i] = lo + hl;
             if (r != nullptr) r[i] = loR + hr;
+            if (fadePos < 1.0f || fadeStep < 0.0f)
+            {
+                fadePos = std::min (1.0f, fadePos + fadeStep);
+                const float c = std::max (0.0f, fadePos), w = c * c * (3.0f - 2.0f * c);
+                l[i] = inL + (l[i] - inL) * w;
+                if (r != nullptr) r[i] = inR + (r[i] - inR) * w;
+            }
         }
     }
 
@@ -103,7 +119,7 @@ private:
     std::vector<float> buf[2];
     size_t size = 0, wpos = 0;
     double sr = 44100.0, lfoPh = 0.0, fastPh = 0.0, apL[6] {}, apR[6] {};
-    float hzCur = 150.0f, hzTarget = 150.0f, cmCur = 0.0f, dispCur = 0.0f; int count = 0; bool wasActive = false;
+    float hzCur = 150.0f, hzTarget = 150.0f, cmCur = 0.0f, dispCur = 0.0f; int count = 0; bool wasActive = false, seenOff = false; float fadePos = 0.0f, lastDisp = 0.0f; int lastMode = 0;
     Lr4 xl, xr;
 };
 }

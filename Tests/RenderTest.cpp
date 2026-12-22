@@ -9,6 +9,7 @@
 #include "DynSmooth.h"
 #include "WtGen.h"
 #include "Fft.h"
+#include "Space.h"
 #include <algorithm>
 #include <array>
 #include <random>
@@ -1763,6 +1764,50 @@ int main()
                 std::snprintf (m, sizeof m, "%s route: bit-identical at block sizes 1/17/64/512", dst == 18 ? "amp" : "pan");
                 check (inv, m);
             }
+        }
+        // switching the chorus / disperser on while a tone runs does not click (the stage is faded in); switching point swept over a period of the tone
+        {
+            auto run = [&] (int onAt, int offAt, int mode, float disp, int bs, int total)
+            {
+                wts::Space sp; sp.prepare (48000.0);
+                std::vector<float> l ((size_t) total), r ((size_t) total);
+                for (int i = 0; i < total; ++i) l[(size_t) i] = r[(size_t) i] = 0.5f * (float) std::sin (6.283185307179586 * 220.0 * i / 48000.0);
+                int done = 0;
+                while (done < total)
+                {
+                    int n = std::min (bs, total - done);
+                    if (done < onAt) n = std::min (n, onAt - done); else if (done < offAt) n = std::min (n, offAt - done);
+                    const bool on = done >= onAt && done < offAt;
+                    sp.process (l.data() + done, r.data() + done, n, on ? mode : 0, 0.7f, on ? disp : 0.0f, 150.0f);
+                    done += n;
+                }
+                return l;
+            };
+            const double dryStep = 0.5 * 6.283185307179586 * 220.0 / 48000.0;
+            double worstOn = 0.0, worstOff = 0.0;
+            for (int cfg = 0; cfg < 3; ++cfg)
+            {
+                const int mode = cfg == 0 ? 1 : (cfg == 1 ? 4 : 0); const float disp = cfg == 2 ? 1.0f : 0.0f;
+                for (int ph = 0; ph < 218; ph += 9)
+                {
+                    const auto o = run (4800 + ph, 1 << 30, mode, disp, 64, 9600);
+                    for (int i = 4800 + ph; i < 4800 + ph + 1200; ++i) worstOn = std::max (worstOn, (double) std::abs (o[(size_t) i] - o[(size_t) i - 1]));
+                    const auto x = run (0, 4800 + ph, mode, disp, 64, 9600);
+                    for (int i = 4800 + ph; i < 4800 + ph + 480; ++i) worstOff = std::max (worstOff, (double) std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+                }
+            }
+            std::snprintf (m, sizeof m, "space stage switched on: largest step %.3f (tone alone %.3f, < 2x)", worstOn, dryStep);
+            check (worstOn < 2.0 * dryStep, m);
+            std::snprintf (m, sizeof m, "space stage switched off: largest step %.3f (tone alone %.3f, < 2x)", worstOff, dryStep);
+            check (worstOff < 2.0 * dryStep, m);
+            bool inv = true; const auto ref = run (4801, 7003, 1, 0.5f, 4096, 9600), back = run (4801, 5400, 1, 0.5f, 4096, 9600);
+            for (int bs : { 1, 17, 64, 512 }) inv &= run (4801, 7003, 1, 0.5f, bs, 9600) == ref && run (4801, 5400, 1, 0.5f, bs, 9600) == back;
+            check (inv, "space fade in/out (also when switched off during the fade-in): bit-identical at block sizes 1/17/64/512/4096");
+            wts::Space a, b; a.prepare (48000.0); b.prepare (48000.0);
+            std::vector<float> x (2000, 0.3f), y = x, z = x;
+            a.process (x.data(), nullptr, 2000, 1, 0.7f, 0.0f, 150.0f);
+            b.process (y.data(), nullptr, 500, 0, 0.7f, 0.0f, 150.0f); b.reset(); std::copy (z.begin(), z.end(), y.begin()); b.process (y.data(), nullptr, 2000, 1, 0.7f, 0.0f, 150.0f);
+            check (x == y, "space reset(): a history with the stage off leaves no fade behind");
         }
     }
 
