@@ -810,7 +810,7 @@ static void presetsReport (float masterDb, const char* csvPath)
 {
     std::FILE* csv = csvPath ? std::fopen (csvPath, "w") : nullptr;
     std::printf ("| # | Preset | Kat. | Material | master | out_trim | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
-    for (int prog = 0; prog < 120; ++prog)
+    for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
     {
         std::string nm; int cat = -1;
         { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
@@ -819,7 +819,7 @@ static void presetsReport (float masterDb, const char* csvPath)
         for (int pass = 0; pass < 2; ++pass)
         {
             if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;
-            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable(); settle (*p);
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); p->syncWavetable(); settle (*p);   // level reference = one held note: arpeggiator off
             setParam (*p, "master", masterDb); settle (*p);
             const double aS = p->apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
             const double hold = 4.0 + aSlow, total = 6.0 + aSlow;
@@ -834,7 +834,7 @@ static void presetsReport (float masterDb, const char* csvPath)
                 static const int bassN[3] = { 24, 36, 48 }, playN[3] = { 48, 60, 72 };
                 for (int q = 0; q < 3; ++q)
                 {
-                    auto d = std::make_unique<WTSynthProcessor>(); d->setPlayConfigDetails (0, 2, kSr, 512); d->prepareToPlay (kSr, 512); d->setCurrentProgram (prog); d->syncWavetable(); settle (*d);
+                    auto d = std::make_unique<WTSynthProcessor>(); d->setPlayConfigDetails (0, 2, kSr, 512); d->prepareToPlay (kSr, 512); d->setCurrentProgram (prog); setParam (*d, "arp_on", 0.0f); d->syncWavetable(); settle (*d);
                     setParam (*d, "echo_mix", 0.0f); setParam (*d, "chorus_mode", 0.0f); setParam (*d, "disp_amt", 0.0f); setParam (*d, "master", masterDb); settle (*d);
                     const auto od = renderNote (*d, (prog >= 3 && cat >= 9) ? playN[q] : bassN[q], 100, 1.0 + aSlow, 1.4 + aSlow, 512);
                     float pk = 0; for (size_t i = 0; i < od.l.size(); ++i) pk = std::max (pk, std::max (std::abs (od.l[i]), std::abs (od.r[i])));

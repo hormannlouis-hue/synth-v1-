@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Level matching of the factory presets (Neon follow-up, CLAUDE.md section 32). Incremental: run it on a measurement of the CURRENT presets
 until it reports a fixed point (no trim changes by more than 0.05 dB).
-Usage: calc_trims.py <presets.csv> <Tools/preset_trim.txt (read and rewritten)> [ref_LU|auto]
+Usage: calc_trims.py <presets.csv> <Tools/preset_trim.txt (read and rewritten)> [ref_LU|auto] [only: comma-separated preset names; all others keep their trim]
 Input : CSV from `WTSynthMeasure <dir> presets -6 <csv>` (master -6 dB, the out_trim stored in the presets).
         Columns: prog,name,category,pass(0 single/1 chord),out_trim,peak dBFS,true peak dBTP,rms dB,momentary-max LU,crest,mono loss,corr<150Hz,dry peak (C1/C2/C3, FX off, vel 100)
 Rule  : new trim = current trim + (ref - LU), limited so that the single note stays <= SINGLE_CAP dBFS (full chain), the dry C1/C2/C3 peak (what the HostTest
@@ -33,6 +33,9 @@ else:
         if best is None or n >= best[0]: best = (n, ref)
     ref = best[1]
 res = outcome(ref)
+if len(sys.argv) > 4:
+    only = set(sys.argv[4].split(','))
+    res = [(n, t, l) if n in only else (n, cur[n], l + (cur[n] - t)) for n, t, l in res]
 changed = max(abs(t - cur.get(n, 0.0)) for n, t, _ in res)
 out = [(n, round(t, 2)) for n, t, _ in res]
 open(sys.argv[2], 'w').write('# name out_trim_dB (Tools/calc_trims.py from a presets measurement at master -6 dB; reference %.1f LU momentary max; caps: single %.2f, dry C1-C3 %.2f, chord %.1f dBFS)\n' % (ref, SINGLE_CAP, DRY_CAP, CHORD_CAP) + '\n'.join(f'{n} {v}' for n, v in out) + '\n')

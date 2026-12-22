@@ -329,7 +329,7 @@ int main()
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 120 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..120 in total), all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 121 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..121 in total), all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -872,6 +872,60 @@ int main()
             check (z.l == base.l && z.r == base.r, m);
         }
     }
+    std::puts ("round 4, step 1: reverb, ping-pong and arpeggiator in the factory presets");
+    {
+        int nRevWanted = 0, nRev = 0, nPing = 0, nArp = 0; bool revRange = true, bassDry = true; std::string firstPad; int padIndex = -1;
+        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        {
+            const auto& fp = wts::kFactoryPresets[k]; const std::string nm = fp.name;
+            auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
+            const float mix = val ("reverb_mix", 0.0f), t = val ("reverb_time", 2.0f);
+            const bool wanted = nm.rfind ("PAD ", 0) == 0 || nm.rfind ("SPC ", 0) == 0 || nm.rfind ("LED ", 0) == 0 || nm.rfind ("KEY ", 0) == 0 || nm.rfind ("BEL ", 0) == 0;
+            if (wanted) { ++nRevWanted; if (mix > 0.0f) { ++nRev; revRange &= mix >= 0.12f - 1e-4f && mix <= 0.45f + 1e-4f && t >= 1.5f && t <= 6.0f; } if (nm.rfind ("PAD ", 0) == 0 && padIndex < 0) padIndex = k; }
+            if (wts::dice::classOfName (fp.name) == wts::dice::kClsBass && mix > 0.0f) { bassDry = false; std::printf ("    bass preset with reverb: %s\n", fp.name); }
+            if ((nm.rfind ("ARP ", 0) == 0 || nm.rfind ("SPC ", 0) == 0) && val ("echo_mode", 0.0f) > 0.5f && val ("echo_mix", 0.0f) > 0.0f) ++nPing;
+            if (nm.rfind ("ARP ", 0) == 0 && val ("arp_on", 0.0f) > 0.5f) ++nArp;
+        }
+        char m[240];
+        std::snprintf (m, sizeof m, "reverb in every Pad/Spacey/Lead/Keys preset (%d of %d), mix 0.12..0.45, time 1.5..6 s", nRev, nRevWanted); check (nRev == nRevWanted && nRevWanted >= 15 && revRange, m);
+        check (bassDry, "bass presets stay dry (no reverb)");
+        std::snprintf (m, sizeof m, "ping-pong echo in several Arp/Spacey presets (%d)", nPing); check (nPing >= 3, m);
+        std::snprintf (m, sizeof m, "arpeggiator switched on in at least 4 ARP presets (%d)", nArp); check (nArp >= 4, m);
+        // with the arpeggiator on and a chord held, the ARP presets stay below the limiter and are audible
+        bool okArp = true; double worstPk = -200.0;
+        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        {
+            const std::string nm = wts::kFactoryPresets[k].name;
+            if (nm.rfind ("ARP ", 0) != 0) continue;
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (3 + k); p.syncWavetable(); settle (p);
+            if (p.apvts.getRawParameterValue ("arp_on")->load() < 0.5f) continue;
+            juce::AudioBuffer<float> b (2, 512); float pk = 0.0f; bool fin = true;
+            for (int blk = 0; blk < 376; ++blk)
+            {
+                b.clear(); juce::MidiBuffer mm;
+                if (blk == 0) for (int n : { 48, 52, 55 }) { const juce::uint8 on[3] = { 0x90, (juce::uint8) n, 110 }; mm.addEvent (on, 3, 0); }
+                p.processBlock (b, mm);
+                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) { const float v = b.getReadPointer (ch)[i]; fin &= std::isfinite (v); pk = std::max (pk, std::abs (v)); }
+            }
+            const double db = 20.0 * std::log10 (pk + 1e-9); worstPk = std::max (worstPk, db);
+            std::printf ("    [info] %s with arp, chord C-E-G held 4 s: peak %.1f dBFS\n", nm.c_str(), db);
+            okArp &= fin && db > -40.0 && db <= -0.3;
+        }
+        std::snprintf (m, sizeof m, "ARP presets with the arpeggiator running: finite, audible, peak <= -0.3 dBFS (worst %.1f)", worstPk); check (okArp, m);
+        {   // presets set the arpeggiator: every program change brings it to the preset's state (also the three legacy programs)
+            WTSynthProcessor p; setParam (p, "arp_on", 1.0f); p.setCurrentProgram (0);
+            check (p.apvts.getRawParameterValue ("arp_on")->load() < 0.5f, "legacy program switches the arpeggiator off");
+        }
+        {   // Smart Dice takes reverb and echo mode from its archetype (a bass roll after a pad must be dry); the FX lock keeps them; arp_on is never touched
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.diceLevel = false;
+            auto raw = [&] (const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+            p.setCurrentProgram (3 + padIndex); const float padMix = raw ("reverb_mix");
+            p.setDiceTarget (1 + wts::dice::kClsBass); setParam (p, "arp_on", 1.0f); p.diceSmart();
+            check (padMix > 0.1f && raw ("reverb_mix") == 0.0f && raw ("echo_mode") == 0.0f && raw ("arp_on") > 0.5f, "Smart Dice (Bass) after a pad with reverb: dry again, arpeggiator switch unchanged");
+            p.setCurrentProgram (3 + padIndex); p.setDiceLocks (wts::dice::kLockFx); p.diceSmart();
+            check (std::abs (raw ("reverb_mix") - padMix) < 1e-4f, "Smart Dice with the FX lock keeps the reverb");
+        }
+    }
     std::puts ("factory presets and sound dice (Paket 4)");
     {
         // ---- measurement: dry (no echo/chorus/disperser), notes C1/C2/C3, velocity 100, level window 0.05 .. 0.5 s
@@ -885,7 +939,7 @@ int main()
             for (int n = 0; n < 3; ++n)
             {
                 WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
-                p.setCurrentProgram (program); p.syncWavetable(); settle (p);
+                p.setCurrentProgram (program); setParam (p, "arp_on", 0.0f); p.syncWavetable(); settle (p);
                 r.perc = p.apvts.getRawParameterValue ("amp_s")->load() < 0.3f && p.apvts.getRawParameterValue ("amp_d")->load() < 0.6f;     // percussive: level is set by the peak (RMS over 0.05-0.5 s would only measure the tail)
                 setParam (p, "echo_mix", 0.0f); setParam (p, "chorus_mode", 0.0f); setParam (p, "disp_amt", 0.0f);
                 if (useMaster) setParam (p, "master", masterOverride);
@@ -938,10 +992,10 @@ int main()
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (12), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (6)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11]);
+        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (12), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (7)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11]);
         check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 12 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 6, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory = the roadmap target of 120", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 120, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 12 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 7, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120 plus one appended ARP preset)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 121, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -967,7 +1021,7 @@ int main()
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
             {
                 const int prog = 3 + k;
-                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (prog); p.syncWavetable(); settle (p);
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (prog); setParam (p, "arp_on", 0.0f); p.syncWavetable(); settle (p);
                 nMaster += std::abs (p.apvts.getRawParameterValue ("master")->load() + 6.0f) < 1.0e-4f ? 1 : 0;
                 const double aS = p.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
                 const int note = wts::kFactoryPresets[k].category >= 9 ? 60 : 36;

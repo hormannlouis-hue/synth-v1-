@@ -570,6 +570,8 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("master", p.master); set ("wt_pos", p.wtPos); set ("filter_mode", p.mode); set ("cutoff", p.cutoff);
     set ("resonance", p.res); set ("flt_env_amt", p.envAmt); set ("drive", p.drive);
     set ("lfo_dest", 0.0f);                                                          // presets start without LFO
+    for (const char* id : { "arp_on", "arp_mode", "arp_rate", "arp_gate", "arp_swing", "arp_oct", "arp_latch" })      // like the factory presets: a program change brings the arpeggiator back to its default (off)
+        if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));
     set ("voice_mode", (float) p.voiceMode); set ("glide", p.glide);
     set ("sub_level", p.subLevel); set ("sub_wave", (float) p.subWave); set ("sub_oct", (float) p.subOct); set ("sub_bypass", (float) p.subBypass);
     set ("spread", p.spread); set ("pitch_env_amt", p.pitchAmt); set ("pitch_env_ms", p.pitchMs); set ("tone", p.tone);
@@ -788,6 +790,14 @@ void WTSynthProcessor::diceSmart()
         if (auto* prm = apvts.getParameter (id)) { const float n = prm->convertTo0to1 (plain); if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); } }
     };
     writeDiceValues (out, nullptr);
+    if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)   // reverb and echo mode are not in the dice vector: they come from the archetype, so a bass roll is dry even after a pad
+        for (const char* id : { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset" })
+            if (auto* prm = apvts.getParameter (id))
+            {
+                float v = prm->convertFrom0to1 (prm->getDefaultValue());
+                for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
+                put (id, v);
+            }
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
     { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // start from the trim of the archetype; the re-level below replaces it
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)

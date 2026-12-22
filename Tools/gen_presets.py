@@ -288,6 +288,34 @@ neon("FX Tension Riser", -12, cat=AKF, wt_table=27, wt_pos=0.2, filter_mode=2, c
      unison=6, detune=45, spread=1.0, drift_cents=6.0, amp_a=4.0, amp_d=4.0, amp_s=1.0, amp_r=2.5, chorus_mode=3, chorus_mix=0.90, disp_amt=0.90,
      m1_src=2, m1_dst=1, m1_amt=1.0, menv_a=2000, menv_d=5000)
 
+# --------------------------------------------------------------------------------------- round 4, step 1 (own values, unheard)
+neon("ARP Tide Steps", -8, cat=AKF, wt_pos=0.50, cutoff=900, resonance=0.30, flt_env_amt=3.0, unison=2, detune=9, spread=0.5,
+     amp_a=0.002, amp_d=0.35, amp_s=0.15, amp_r=0.2, flt_a=0.001, flt_d=0.22, flt_s=0.10, mod_vel_cut=1.2,
+     echo_mix=0.30, echo_sync=3, echo_fb=0.45, echo_lp=6000, echo_hp=350)
+
+# hall: name -> (mix, time s, damping, pre-delay ms, low cut Hz). Pad, spacey, lead and keys/bell presets only; bass presets stay dry.
+HALL = {
+    "PAD Warm Analog": (0.28, 3.2, 0.50, 20, 200), "PAD Vowel Choir": (0.35, 4.0, 0.45, 30, 220), "PAD Crystal Glass": (0.40, 5.0, 0.25, 25, 250),
+    "PAD Bowed Strings": (0.28, 2.8, 0.45, 15, 200), "PAD Tape Soft": (0.22, 2.2, 0.65, 10, 200),
+    "SPC Ether Halo": (0.42, 6.0, 0.30, 40, 250), "SPC Glass Horizon": (0.40, 5.5, 0.30, 40, 250), "SPC Slow Evolution": (0.38, 5.0, 0.40, 35, 220),
+    "SPC Deep Drone": (0.35, 6.0, 0.60, 30, 300),
+    "LED Stack Saw": (0.14, 1.8, 0.45, 20, 250), "LED Mono Glide": (0.16, 2.0, 0.45, 25, 250), "LED PM Brass": (0.14, 1.6, 0.50, 15, 200),
+    "LED Hollow Square": (0.18, 2.2, 0.40, 20, 250), "LED Sync Fifth": (0.12, 1.6, 0.45, 15, 250),
+    "KEY Warm Tine": (0.18, 2.0, 0.45, 10, 200), "KEY Clav Snap": (0.12, 1.5, 0.50, 5, 250),
+    "BEL Shimmer Chime": (0.35, 4.5, 0.30, 20, 250), "BEL Pure FM": (0.30, 4.0, 0.30, 15, 200),
+}
+PINGPONG = ["ARP Glass Bell", "ARP Pulse Saw", "ARP Tide Steps", "SPC Slow Evolution", "SPC Glass Horizon"]
+# arpeggiator: name -> (mode 0 Up/1 Down/2 Up-Down/3 Random/4 As Played, rate index 1/32,1/16T,1/16,1/8T,1/8,3/16,1/4,1/2, gate, swing %, octave index)
+ARP = {"ARP Crisp Pluck": (0, 2, 0.55, 50, 1), "ARP Glass Bell": (2, 4, 0.80, 50, 1), "ARP Pulse Saw": (4, 2, 0.50, 58, 0), "ARP Tide Steps": (0, 5, 0.65, 50, 2)}
+by_name = {n: d for n, _, d in presets}
+for n, (mix, t, damp, pre, low) in HALL.items():
+    by_name[n].update(reverb_mix=mix, reverb_time=t, reverb_damp=damp, reverb_pre=pre, reverb_low=low)
+for n in PINGPONG:
+    assert by_name[n].get("echo_mix", 0) > 0, n
+    by_name[n]["echo_mode"] = 1
+for n, (mode, rate, gate, swing, octv) in ARP.items():
+    by_name[n].update(arp_on=1, arp_mode=mode, arp_rate=rate, arp_gate=gate, arp_swing=swing, arp_oct=octv)
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
