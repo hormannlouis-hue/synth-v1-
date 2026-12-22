@@ -107,7 +107,8 @@ Selbstoszillation bei voller Resonanz: 0,04 mit jeder Kompensation; Vollaussteue
 **Sechs Paare „alt“ / „neu“** im Reiter „Showcase“ (Programme 121–132, hinten angehängt; 133 Programme gesamt). „alt“ = Basis-Preset ohne das, was Runde 4
 dazugebracht hat (Hall, Ping-Pong, Ladder-Kompensation, neue Parameter); bei den beiden Leads bleibt der Hall in beiden, weil er nicht verglichen wird.
 Die Motor-Korrekturen aus Schritt 2 wirken in beiden. Ausnahmen, die man kennen muss: „PAD Atem neu“ setzt zusätzlich die Ladder-Kompensation,
-„LED Vibrato alt“ hat das Vibrato sofort an (nicht erst über das Mod-Rad wie das Basis-Preset).
+„LED Vibrato alt“ hat das Vibrato sofort an (nicht erst über das Mod-Rad wie das Basis-Preset), „ARP Raum alt“ läuft mit Arpeggiator, obwohl
+Preset-Arps erst mit Runde 4 kamen (verglichen werden Hall, Ping-Pong und Varianz).
 
 | Paar | out_trim alt / neu | Einzelnote LU alt / neu | Vierklang LU alt / neu | gespielt LU alt / neu | gespielt Spitze dBFS alt / neu |
 |---|---|---|---|---|---|
@@ -139,6 +140,22 @@ vier stille Blöcke davor und weicht deshalb um einige Hundertstel von der Prese
 | Weiche auf 300 Hz | 0,91 | 0,51 | 0,55 |
 | Anteil der Energie unter 150 Hz | −27,6 dB | −36,8 dB | −30,0 dB |
 
-Die Vermutung „Chorus ab `xover_hz`“ trifft für **SPC Ether Halo** zu. Bei **Glass Horizon** und **Tension Riser** ist der Chorus nicht die Hauptursache;
-keine einzelne Stufe erklärt es (Breite und Disperser wirken mit). Alle drei haben unter 150 Hz nur sehr wenig Energie (−28 bis −37 dB unter gesamt),
-die Zahl wiegt dort entsprechend wenig.
+**Die Lage entscheidet.** Die Preset-Tabelle misst Kategorien ab 9 bei C4 (262 Hz), dort liegt kein Teilton unter 150 Hz; die Zahl beschreibt dann nur
+den Ausläufer des Analyse-Tiefpasses. Nachgemessen bei C2:
+
+| Einstellung, Note C2 | SPC Glass Horizon | FX Tension Riser |
+|---|---|---|
+| wie gebaut | 0,56 | **0,96** |
+| Chorus aus | 0,74 | 0,95 |
+| Unisono-Breite 0 | 0,65 | 0,99 |
+| Disperser aus | 0,46 | 0,96 |
+
+Ergebnis je Preset: **SPC Ether Halo** (bei C2 gemessen): Chorus ab `xover_hz` 80 ist die Hauptursache, Vermutung bestätigt. **SPC Glass Horizon**:
+der Chorus trägt bei C2 bei (0,56 → 0,74), erklärt aber nicht alles; unter 150 Hz liegen nur −29 dB der Energie. **FX Tension Riser**: in tiefer Lage
+unauffällig (0,96), die niedrige Zahl stammte von der Messnote C4; Vermutung hier nicht zutreffend.
+
+**Smart Dice und die Paare:** die 12 Paar-Presets sind kein Vorbild für den Würfel (vorher, mit ihnen im Pool: 89 von 600 Würfen; Test im Host-Test).
+Der Pool ist damit derselbe wie vor Schritt 4.
+
+**Lage der Paare:** im Reiter „Showcase“ werden sie wie alle Showcase-Presets bei C2 ausgepegelt. Die Paare auf Lead-/Pad-/Arp-Basis (Kategorien 9 bis 11,
+sonst C4) sind deshalb in hoher Lage einige dB lauter als ihr Basis-Preset; innerhalb eines Paars spielt das keine Rolle.

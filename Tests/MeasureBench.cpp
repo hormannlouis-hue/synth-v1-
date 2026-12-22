@@ -818,7 +818,7 @@ static void presetsReport (float masterDb, const char* csvPath)
         std::string nm; int cat = -1;
         { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
         if (prog >= 3) cat = wts::kFactoryPresets[prog - 3].category;
-        const int note = (prog >= 3 && cat >= 9) ? 60 : 36;
+        const int note = std::getenv ("WT_NOTE") != nullptr ? std::atoi (std::getenv ("WT_NOTE")) : (prog >= 3 && cat >= 9) ? 60 : 36;   // WT_NOTE: diagnosis only
         for (int pass = 0; pass < 2; ++pass)
         {
             if (pass == 1 && ! (prog >= 3 && isChordPreset (nm))) break;

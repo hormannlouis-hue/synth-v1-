@@ -85,6 +85,13 @@ inline int indexOf (const char* id) noexcept
 enum Cls { kClsNone = -1, kClsBass = 0, kClsLead, kClsPad, kClsSpacey, kClsArp, kClsKeys, kClsFx, kNumCls };
 inline constexpr const char* kClsNames[kNumCls] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
 
+// "X alt" / "X neu": the two versions of a listening pair (Showcase). Smart Dice does not take them as an archetype.
+inline bool isListeningCopy (const char* name) noexcept
+{
+    const size_t n = std::strlen (name);
+    return n > 4 && (std::strcmp (name + n - 4, " alt") == 0 || std::strcmp (name + n - 4, " neu") == 0);
+}
+
 // Class of a factory preset, from the name prefix (names are "<PREFIX> <words>"); INIT presets and unknown names get no class (plain kSpecs ranges).
 inline int classOfName (const char* name) noexcept
 {

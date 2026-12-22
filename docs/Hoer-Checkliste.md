@@ -14,8 +14,8 @@ Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App 
   | LED Vibrato | lange Töne (≥ 2 s) | Vibrato setzt nach ≈ 0,35 s ein und blendet 0,6 s ein | |
   | LED Glide | Melodie mit Sprüngen, auch abgesetzt | Gleiten 0,08 s von der letzten Note | |
   | PAD Atem | Akkord halten, loslassen | Hall, Atemrauschen, Stimmenvarianz, freier Drift, Ladder-Kompensation | |
-  | PAD Raum | Akkord halten, loslassen | mehr Hall, Rauschen, Varianz, freier Drift | |
-  | ARP Raum | Dreiklang halten (Arp läuft) | Ping-Pong, Hall, Varianz | |
+  | PAD Raum | Akkord halten, loslassen | Hall, Rauschen, Varianz, freier Drift | |
+  | ARP Raum | Dreiklang halten (Arp läuft) | Ping-Pong, Hall, Varianz. Nach jedem Umschalten Master auf −9 dB, sonst streifen beide den Begrenzer | |
   | ACD Bass | kurze Töne mit Akzenten | Bass bleibt bei Resonanz, leichte Sättigung je Stimme | |
 
 - [ ] **2. Spielgefühl auf einem Lead.** Leise und hart anschlagen, Pitch-Bend, Aftertouch (falls dein Keyboard das kann); Reiter „Spiel“: Gleit-Art und

@@ -332,9 +332,10 @@ Alle neuen Parameter sind hinten angehängt und in der Voreinstellung neutral. B
 
 ## 37. Runde 4, Schritt 4 (Hörvergleich): gebaut, Tests lokal grün, **ungehört**; danach Halt
 - **12 Presets angehängt** (Programme 121–132, Showcase 24, gesamt **133** = 3 Legacy + 130 Factory): sechs Paare „alt“/„neu“ (`pair()` in `gen_presets.py`, steht **nach** der Ladder-Schleife, sonst bekäme „alt“ die Kompensation). Raster der Klänge-Seite rückt bei mehr als 5 Zeilen enger zusammen. Zahlen in `docs/Messung-Runde4.md`.
+- **Smart Dice** nimmt Presets mit Endung „ alt“/„ neu“ nie als Vorbild (`isListeningCopy` in `Dice.h`; Test zuerst: vorher 89 von 600 Würfen). Der Pool ist derselbe wie vor Schritt 4. „ARP Raum alt“ behält den Arp an, „PAD Atem neu“ setzt auch `ladder_comp`, „LED Vibrato alt“ hat das Vibrato sofort.
 - **Paar-Abgleich:** `calc_trims.py` senkt je „X alt“/„X neu“ nur das lautere (bei Pads Mittel aus Einzelnote und Vierklang). Host-Test spielt jedes Paar (Phrase/Akkord/Arp): Unterschied ≤ 0,5 LU (gemessen ≤ 0,3), Spitze ≤ −0,3 dBFS, Ausgaben verschieden.
 - **Ausnahme in einer Prüfung (begründet):** „Hall in jedem Pad/Spacey/Lead/Keys-Preset“ zählt Presets mit Endung „ alt“ nicht mit; „PAD … alt“ ist absichtlich der Stand ohne Hall.
 - **Trims:** Gesamtabgleich am Ende von Runde 4 (Auftrag): die 118 bisherigen Werte unverändert, neu nur die 12 Paar-Trims. **Messmethode beachten:** zusätzliche stille Blöcke vor der Note verschieben freie LFOs und damit die Messung (bis 0,34 dB Trim); `WT_SET` in `presets` läuft deshalb nur bei gesetzter Variable mit Zusatz-`settle`.
-- **Tiefbass-Korrelation** (SPC Ether Halo, SPC Glass Horizon, FX Tension Riser): nur gemessen. Chorus ist nur bei Ether Halo die Hauptursache.
+- **Tiefbass-Korrelation** (SPC Ether Halo, SPC Glass Horizon, FX Tension Riser): nur gemessen. Ether Halo: Chorus ist die Hauptursache; Glass Horizon: Chorus trägt bei; Tension Riser: bei C2 0,96, die niedrige Zahl kam von der Messnote C4 (`WT_NOTE` in `presets` nur zur Diagnose).
 - **Hör-Checkliste:** auf 10 Punkte gekürzt, die 28 alten liegen unverändert in `docs/Hoer-Checkliste-Archiv.md`; Punktnummern in früheren Abschnitten meinen das Archiv. Nichts Neues (Signatur-Effekte, Hall-Freeze, Formel-Modulation) bis Louis gehört hat.
 

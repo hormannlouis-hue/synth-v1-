@@ -810,14 +810,14 @@ void WTSynthProcessor::diceSmart()
     pushUndo();
     wts::dice::Rng rng (diceRngCounter++);
     // archetype first: weighted choice of a sound class (Bass 30, Lead 20, Pad 18, Arp 12, Keys 10, Spacey 7, FX 3 per cent) unless the target is set,
-    // then one of the factory presets of that class as the centre of the distributions
+    // then one of the factory presets of that class as the centre of the distributions (the listening pairs "alt"/"neu" are comparison copies, never a centre)
     using namespace wts::dice;
     static const int classes[] = { kClsBass, kClsLead, kClsPad, kClsArp, kClsKeys, kClsSpacey, kClsFx }; static const int w[] = { 30, 20, 18, 12, 10, 7, 3 };
     int cls = classes[0];
     if (diceTargetCls.load() > 0) cls = diceTargetCls.load() - 1;
     else { int pick = rng.below (100); for (int k = 0; k < 7; ++k) { if (pick < w[k]) { cls = classes[k]; break; } pick -= w[k]; } }
     std::vector<int> pool;
-    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (classOfName (wts::kFactoryPresets[i].name) == cls) pool.push_back (i);
+    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (classOfName (wts::kFactoryPresets[i].name) == cls && ! isListeningCopy (wts::kFactoryPresets[i].name)) pool.push_back (i);
     if (pool.empty()) for (int i = 0; i < wts::kNumFactoryPresets; ++i) pool.push_back (i);
     const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
     const int cat = fp.category;

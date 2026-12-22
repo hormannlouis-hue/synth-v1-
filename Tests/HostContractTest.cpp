@@ -987,6 +987,17 @@ int main()
             check (std::abs (lu[1] - lu[0]) <= 0.5 && pk[0] <= -0.3 && pk[1] <= -0.3 && out[0] != out[1], m);
         }
     }
+    {   // the listening pairs are comparison copies: Smart Dice never takes one of them as its centre (its pool is what it was before they were added)
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.diceLevel = false; p.diceSeed (1u);
+        int nPair = 0; const int rolls = 600;
+        for (int i = 0; i < rolls; ++i)
+        {
+            p.setDiceTarget (1 + i % wts::dice::kNumCls); p.diceSmart();
+            const juce::String n = p.getProgramName (3 + p.diceArchetype);
+            if (n.endsWith (" alt") || n.endsWith (" neu")) ++nPair;
+        }
+        char m[160]; std::snprintf (m, sizeof m, "Smart Dice never centres on a listening pair (%d of %d rolls did)", nPair, rolls); check (nPair == 0, m);
+    }
     std::puts ("round 4, step 2: the drive macro cannot push a preset more than 6 LU");
     {
         // Neon's case: a route "macro Grit -> distortion drive 0.8" added to a preset, macro from 0 to full
