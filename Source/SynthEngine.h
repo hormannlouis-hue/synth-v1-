@@ -358,11 +358,25 @@ private:
         const float a = 0.78539816f * (1.0f + std::min (1.0f, std::max (-1.0f, pan)));
         l = 1.41421356f * std::cos (a); r = 1.41421356f * std::sin (a);
     }
-    const Voice* newestVoice() const noexcept
+    // Global targets (distortion drive, echo send and time, space mix, LFO 1 rate) have one value for the whole instrument. Global sources are
+    // the same for every voice anyway; per-note sources are averaged over the sounding voices, weighted by their level (amp envelope x
+    // velocity gain), so a new quiet note does not take over the effect of a held chord and nothing jumps when a note starts or ends.
+    void accumulateGlobal (float* acc) const noexcept
     {
-        const Voice* r = nullptr;
-        for (auto& v : voices) if (v.active && ! v.pending && (r == nullptr || v.age > r->age)) r = &v;
-        return r;
+        const Voice* only = nullptr; int count = 0;
+        for (auto& v : voices) if (v.active) { only = &v; ++count; }
+        if (count <= 1) { accumulate (only, acc); return; }                       // one voice: exactly its own value
+        float sum[kNumModTargets] {}, one[kNumModTargets], wSum = 0.0f;
+        for (auto& v : voices)
+        {
+            if (! v.active) continue;
+            const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
+            const float w = v.ampEnv.value() * velG + 1.0e-6f;                    // the floor gives a plain mean while all voices are still at zero
+            accumulate (&v, one);
+            for (int t = 0; t < kNumModTargets; ++t) sum[t] += w * one[t];
+            wSum += w;
+        }
+        for (int t = 0; t < kNumModTargets; ++t) acc[t] = sum[t] / wSum;
     }
     double unisonRatio (int u, float cents) const noexcept
     {
@@ -602,7 +616,7 @@ private:
     void startTick() noexcept
     {
         xoverCur += (std::max (20.0f, target.sideMonoHz) - xoverCur) * smoothCoef; sideLr.setFreq (xoverCur, sr); sideAmt += ((target.sideMonoHz >= 20.0f ? 1.0f : 0.0f) - sideAmt) * smoothCoef;   // crossover frequency glides on the control grid
-        // Paket 3: smoothed matrix inputs, LFO 2, then the global targets (from the previous tick's sources; the newest voice supplies the per-note sources)
+        // Paket 3: smoothed matrix inputs, LFO 2, then the global targets (from the previous tick's sources; per-note sources are level-weighted over the voices)
         {
             wheelSm += (modWheel - wheelSm) * smoothCoef; aftertouchSm += (aftertouch - aftertouchSm) * smoothCoef; gritCur += (target.macroGrit - gritCur) * smoothCoef; motionCur += (target.macroMotion - motionCur) * smoothCoef;
             const float fx[4] { target.modVelCut, target.modKeyCut, target.modEnvPitch, target.modLfo1Cut };
@@ -624,7 +638,7 @@ private:
             if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
             float acc[kNumModTargets];
-            accumulate (newestVoice(), acc);
+            accumulateGlobal (acc);
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
             fxEchoTime = acc[20]; fxSpaceMix = acc[21];
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;

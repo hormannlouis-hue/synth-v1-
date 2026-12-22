@@ -1829,6 +1829,34 @@ int main()
             std::snprintf (m, sizeof m, "a new note starts without the pressure of the old one (difference %.1e)", tailDiff);
             check (tailDiff < 2.0e-2, m);
         }
+        // global targets (drive, echo, space, LFO 1 rate) from per-note sources: a new quiet note must not take over the effect of the held loud one
+        {
+            auto driveMod = [&] (const std::vector<Ev>& evs, int total, int bs)
+            {
+                wts::Params q; q.wtPos = 0.5f; q.amp.attack = 0.05f; q.amp.sustain = 1.0f; q.slots[0] = { 5, 10, 0, 1.0f };      // velocity -> distortion drive; 50 ms attack: the new note fades in, so must its share
+                wts::SynthEngine eng; eng.setParams (q); eng.prepare (sr);
+                std::vector<float> d ((size_t) total), e ((size_t) total), f ((size_t) total);
+                for (int done = 0; done < total; done += bs)
+                {
+                    const int n = std::min (bs, total - done); juce::AudioBuffer<float> b (2, n); b.clear(); juce::MidiBuffer mb;
+                    for (auto& ev2 : evs) if (ev2.t >= done && ev2.t < done + n) mb.addEvent (ev2.b, 3, ev2.t - done);
+                    wts::SynthEngine::FxModOut fx { d.data() + done, e.data() + done, f.data() + done, false };
+                    eng.setParams (q); eng.render (b, mb, 0, n, nullptr, nullptr, &fx);
+                }
+                return d;
+            };
+            const Ev loud { 0, { 0x90, 48, 127 } }, quiet { 4000, { 0x90, 55, 13 } };
+            const auto one = driveMod ({ loud }, 12000, 512), two = driveMod ({ loud, quiet }, 12000, 512);
+            const float before = two[3900];
+            float low = 2.0f; for (int k = 4000; k < 12000; ++k) low = std::min (low, two[(size_t) k]);
+            std::snprintf (m, sizeof m, "velocity -> drive: %.2f with the loud note alone, lowest %.2f after a quiet note joins (>= 0.85 x)", before, low);
+            check (before > 0.95f && low >= 0.85f * before && low < before, m);
+            check (std::abs (one[11000] - 1.0f) < 1.0e-6f, "with one voice the global target is that voice's value");
+            float step = 0.0f; for (int k = 3000; k < 12000; ++k) step = std::max (step, std::abs (two[(size_t) k] - two[(size_t) k - 1]));
+            std::snprintf (m, sizeof m, "no jump when the second note starts (largest step of the modulation %.3f)", step);
+            check (step < 0.02f, m);
+            check (driveMod ({ loud, quiet }, 12000, 1) == two && driveMod ({ loud, quiet }, 12000, 17) == two, "global path: bit-identical at block sizes 1/17/512");
+        }
     }
 
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
