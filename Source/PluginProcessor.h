@@ -160,8 +160,9 @@ private:
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
     std::atomic<float>* pNoisePost = nullptr;
     // parameters of the core rebuild: one table for caching, for the reset by the legacy programs and for Smart Dice (order = enum)
-    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, kNumCoreParams };
-    static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route" };
+    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, kNumCoreParams };
+    static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route",
+        "flt_env_fine", "flt_attack_curve", "env_decay_shape", "phase_mode", "phase_angle" };
     std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;

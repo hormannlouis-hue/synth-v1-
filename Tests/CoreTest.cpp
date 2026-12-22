@@ -381,6 +381,80 @@ void testTables()
     check (aliasMax <= -80.0, fmt ("C6 through the engine: worst inharmonic bin of all tables %.0f dB (%s)", aliasMax, aliasName.c_str()));
 }
 
+// ------------------------------------------------------------------------------------------------ step 4: attack
+wts::Params snap (float atk, int step) { auto p = plain(); p.cutoffHz = 100.0f; p.resonance = 0.4f; p.filterEnvOct = 5.0f; p.amp = { 0.0005f, 0.3f, 1.0f, 0.1f }; p.flt = { atk, 0.3f, 0.2f, 0.1f }; p.fltEnvStep = step; return p; }
+double errDb (const Vec& a, const Vec& ref, int from, int to) { double d = 0, e = 0; for (int i = from; i < to; ++i) { d += ((double) a[(size_t) i] - ref[(size_t) i]) * ((double) a[(size_t) i] - ref[(size_t) i]); e += (double) ref[(size_t) i] * ref[(size_t) i]; } return 10.0 * std::log10 (d / e + 1e-30); }
+double halfTime (const Vec& x, double part)       // ms until the running peak of the difference signal (brightness) reaches `part` of its maximum in the first 30 ms
+{
+    double top = 0; for (int i = 1; i < 1440; ++i) top = std::max (top, (double) std::abs (x[(size_t) i] - x[(size_t) i - 1]));
+    for (int i = 1; i < 1440; ++i) if (std::abs (x[(size_t) i] - x[(size_t) i - 1]) >= part * top) return i / 48.0; return 30.0;
+}
+double centroid (const Vec& x, int from, int n) { std::vector<Cx> a (2048, Cx (0, 0)); for (int i = 0; i < n; ++i) a[(size_t) i] = { x[(size_t) (from + i)] * (0.5 - 0.5 * std::cos (2 * kPi * i / n)), 0.0 }; wts::fft (a, false); double s = 0, w = 0; for (int k = 1; k < 1024; ++k) { const double m = std::norm (a[(size_t) k]); s += m; w += m * k * kFs / 2048; } return s > 0 ? w / s : 0; }
+
+// time in ms until the level (rms over one period) has fallen by `down` dB from the start of the decay
+double fallTime (float shape, double down)
+{
+    auto p = plain(); p.wtPos = 0.0f; p.amp = { 0.0005f, 0.4f, 0.0f, 0.1f }; p.envDecayShape = shape; const auto o = render (p, note (81), 24000).l; const int per = 55; double top = 0;
+    for (int i = 0; i + per < 24000; i += per / 5) { const double e = rms (o, i, i + per); top = std::max (top, e); if (e < top * std::pow (10.0, -down / 20.0)) return i / 48.0; } return 500.0;
+}
+// mean correlation of the first 10 ms between notes that are struck again and again (the attack transient)
+double repeatCorr (int mode, int unison = 1)
+{
+    auto p = plain(); p.phaseMode = mode; p.unison = unison; p.detuneCents = 0.0f; p.amp.release = 0.005f; std::vector<Ev> e; const int gap = 9001;
+    for (int k = 0; k < 12; ++k) { e.push_back ({ k * gap, { 0x90, 48, 100 } }); e.push_back ({ k * gap + 4000, { 0x80, 48, 0 } }); }
+    const auto o = render (p, e, 12 * gap).l; double s = 0; int n = 0;
+    for (int a = 0; a < 12; ++a) for (int b = a + 1; b < 12; ++b, ++n) { double xy = 0, xx = 0, yy = 0; for (int i = 0; i < 480; ++i) { const double x = o[(size_t) (a * gap + i)], y = o[(size_t) (b * gap + i)]; xy += x * y; xx += x * x; yy += y * y; } s += xy / std::sqrt (xx * yy); }
+    return s / n;
+}
+void testAttack()
+{
+    std::puts ("step 4: attack");
+    {
+        const auto ref = render (snap (0.001f, 1), note (48), 4800).l; const double coarse = errDb (render (snap (0.001f, 16), note (48), 4800).l, ref, 0, 480), fine = errDb (render (snap (0.001f, 2), note (48), 4800).l, ref, 0, 480);
+        check (coarse > -20.0 && fine < coarse - 15.0, fmt ("flt_env_fine, 1 ms / +5 octaves: error against per-sample tracking %.1f dB off, %.1f dB on", coarse, fine));
+    }
+    {
+        auto p = snap (0.030f, 16); p.fltAttackCurve = 1; const auto a = render (p, note (48), 4800).l; p.fltAttackCurve = 2; const auto b = render (p, note (48), 4800).l; p.fltAttackCurve = 0; const auto c = render (p, note (48), 4800).l;
+        check (a == c && diffDb (a, b, 0) > -15.0, fmt ("flt_attack_curve: 0 follows the amp curve bit for bit, analog against S-curve differ by %.1f dB re signal", diffDb (a, b, 0)));
+        p.attackCurve = 1; const auto d = render (p, note (48), 4800).l; p.fltAttackCurve = 2; check (d == render (p, note (48), 4800).l, "flt_attack_curve 0 follows an S-shaped amp attack as well");
+    }
+    {
+        const double m = fallTime (-1.0f, 6.0), z = fallTime (0.0f, 6.0), o = fallTime (1.0f, 6.0), end = fallTime (1.0f, 40.0);
+        check (m < 0.6 * z && o > 4.0 * z && end <= 410.0, fmt ("env_decay_shape at 400 ms decay: -6 dB after %.0f / %.0f / %.0f ms at -1 / 0 / +1, +1 is 40 dB down after %.0f ms", m, z, o, end));
+        auto p = plain(); p.amp = { 0.002f, 0.4f, 0.3f, 0.1f }; p.envDecayShape = 0.7f; const auto x = render (p, note (60), 48000).l; double jump = 0; for (size_t i = 1; i < x.size(); ++i) jump = std::max (jump, (double) std::abs (x[i] - x[i - 1]));
+        const double level = rms (x, 40000, 48000) / rms (render ([&] { auto q = p; q.envDecayShape = 0.0f; return q; }(), note (60), 48000).l, 40000, 48000);
+        check (std::abs (level - 1.0) < 0.01, fmt ("a shaped decay ends at the same sustain level (ratio %.3f)", level));
+    }
+    {
+        const double c0 = repeatCorr (0), c1 = repeatCorr (1), c2 = repeatCorr (2), c3 = repeatCorr (3);
+        check (c0 > 0.99 && c1 > 0.99 && std::abs (c2) < 0.5 && std::abs (c3) < 0.5, fmt ("phase_mode, correlation of repeated attacks: as before %.2f, reset %.2f, random %.2f, free-running %.2f", c0, c1, c2, c3));
+        auto p = plain(); p.phaseMode = 1; p.wtPos = 0.0f; p.amp.attack = 0.0005f; const auto a = render (p, note (36), 2400).l; p.phaseAngle = 0.25f; const auto b = render (p, note (36), 2400).l;
+        check (diffDb (a, b, 0) > -6.0 && std::abs (b[40]) > 2.0 * std::abs (a[40]), fmt ("phase_angle 0 against 90 degrees: %.1f dB re signal, level after 0.8 ms %.3f against %.3f", diffDb (a, b, 0), std::abs (a[40]), std::abs (b[40])));
+    }
+    for (int mode = 1; mode < 4; ++mode)
+    {
+        auto p = plain(); p.phaseMode = mode; p.phaseAngle = 0.3f; p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.6f; p.osc2Level = 0.5f; p.osc2Semi = 7.0f; p.cutoffHz = 400.0f; p.filterEnvOct = 4.0f; p.fltEnvStep = 2; p.fltAttackCurve = 2; p.envDecayShape = mode - 2.0f + 0.3f; p.voiceVar = 0.5f;
+        check (blockInvariant (p, busy(), 24000), fmt ("phase mode %d with fine filter envelope, shaped decay, oscillator 2 and stealing: bit-identical at all block sizes", mode));
+    }
+}
+void measureAttack()
+{
+    std::puts ("Filterhuellkurve: Fehler gegen Nachfuehrung in jedem Sample (dB re Signal), Cutoff 100 Hz, +5 Oktaven, Saege.\n");
+    std::puts ("| Anstieg | Note | Fenster | alle 16 (heute) | alle 8 | alle 4 | alle 2 |\n|---|---|---|---|---|---|---|");
+    for (float atk : { 0.001f, 0.003f, 0.010f }) for (int n : { 36, 60 })
+    {
+        const int to = 480; const auto ref = render (snap (atk, 1), note (n), 9600).l; std::string s;
+        for (int st : { 16, 8, 4, 2 }) s += fmt (" %.1f |", errDb (render (snap (atk, st), note (n), 9600).l, ref, 0, to));
+        std::printf ("| %.0f ms | %d | 0-10 ms |%s\n", atk * 1000, n, s.c_str());
+    }
+    std::puts ("\n| Anstieg 1 ms, Note | Helligkeit (Schwerpunkt 0-4 ms) alle 16 | alle 4 | jedes Sample |\n|---|---|---|---|");
+    for (int n : { 36, 48, 60 }) { std::string s; for (int st : { 16, 4, 1 }) s += fmt (" %.0f Hz |", centroid (render (snap (0.001f, st), note (n), 4800).l, 0, 192)); std::printf ("| %d |%s\n", n, s.c_str()); }
+    std::puts ("\n| Abfall-Form (Decay 400 ms, Sustain 0) | -6 dB nach | -12 dB nach | -40 dB nach |\n|---|---|---|---|");
+    for (float sh : { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f }) std::printf ("| %+.1f | %.0f ms | %.0f ms | %.0f ms |\n", sh, fallTime (sh, 6.0), fallTime (sh, 12.0), fallTime (sh, 40.0));
+    std::puts ("\n| Startphase | Korrelation wiederholter Anschlaege (10 ms, C3-Saege, 12 Noten) |\n|---|---|"); const char* const pm[4] = { "wie bisher", "Reset", "Zufall", "frei laufend" }; for (int m = 0; m < 4; ++m) std::printf ("| %s | %.2f |\n", pm[m], repeatCorr (m));
+    std::puts ("\nCPU (16 Stimmen, Unisono 1, ms je s Audio)\n\n| alle 16 | alle 4 | jedes Sample |\n|---|---|---|");
+    std::string s; for (int st : { 16, 4, 1 }) s += fmt (" %.0f |", cpuMs (snap (0.001f, st), 16)); std::printf ("|%s\n", s.c_str());
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -392,11 +466,13 @@ int main (int argc, char** argv)
         if (w == "filter") measureFilter();
         if (w == "osc2") measureOsc2();
         if (w == "tables") measureTables();
+        if (w == "attack") measureAttack();
         return 0;
     }
     testFilter();
     testOsc2();
     testTables();
+    testAttack();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

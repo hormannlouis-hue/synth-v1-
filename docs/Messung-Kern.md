@@ -162,3 +162,48 @@ Teiltöne 1–64, Boden 80 dB unter dem stärksten, Paarabstand wie in `Messung-
 | 19 | Reed Nasal | 32 | 23.6 | 25 | 1.1 | 13 | 3.3-3.8 | 0.50-0.50 | -0.0 | Analog Warmth | 6.4 |
 | 20 | Bowed String | 32 | 20.9 | 90 | 3.3 | 13 | 3.2-3.5 | 0.50-0.50 | -0.0 | Spectral Glass | 7.8 |
 | 21 | Spectral Glass | 64 | 30.6 | 113 | 4.3 | 15 | 3.0-6.8 | 0.45-0.50 | -0.0 | Formant A-O | 7.0 |
+
+## 4. Anschlag (Neon M3)
+
+- *Filterhüllkurve feiner nachführen:* bringt messbar etwas. Bei 1 ms Attack und +5 Oktaven liegt der Fehler des 16er-Rasters nur 9–13 dB unter dem Signal, mit Nachführung alle 2 Samples bei −31 bis −35 dB. Der Anschlag wird dabei etwas dunkler und glatter (Schwerpunkt der ersten 4 ms 179 → 159 Hz bei C2), weil die Stufen selbst Höhen erzeugen. Gebaut als Schalter `flt_env_fine` (Standard aus, sonst wären alte Presets nicht mehr bitgleich). Eine ruhende Hüllkurve kostet nichts.
+- *`flt_attack_curve`:* wie Amp / Analog / S-Kurve.
+- *`env_decay_shape`* (−1 bis +1, beide Hüllkurven, nur Decay): −1 fällt schneller, 0 ist die bisherige Kurve, etwa +0,6 ist linear, +1 hält und fällt spät.
+- *`phase_mode`:* wie bisher / Reset mit Winkel (`phase_angle`) / Zufall / frei laufend. „Frei laufend“ rechnet die Phase aus der Zeit seit dem Start, ist also bei jeder Blockgröße gleich.
+
+Filterhuellkurve: Fehler gegen Nachfuehrung in jedem Sample (dB re Signal), Cutoff 100 Hz, +5 Oktaven, Saege.
+
+| Anstieg | Note | Fenster | alle 16 (heute) | alle 8 | alle 4 | alle 2 |
+|---|---|---|---|---|---|---|
+| 1 ms | 36 | 0-10 ms | -8.9 | -15.0 | -22.0 | -31.5 |
+| 1 ms | 60 | 0-10 ms | -13.0 | -18.8 | -25.8 | -35.2 |
+| 3 ms | 36 | 0-10 ms | -11.2 | -18.3 | -25.5 | -35.0 |
+| 3 ms | 60 | 0-10 ms | -15.5 | -22.4 | -29.6 | -39.1 |
+| 10 ms | 36 | 0-10 ms | -16.0 | -23.5 | -30.8 | -40.4 |
+| 10 ms | 60 | 0-10 ms | -16.2 | -24.3 | -31.7 | -41.3 |
+
+| Anstieg 1 ms, Note | Helligkeit (Schwerpunkt 0-4 ms) alle 16 | alle 4 | jedes Sample |
+|---|---|---|---|
+| 36 | 179 Hz | 162 Hz | 159 Hz |
+| 48 | 241 Hz | 212 Hz | 206 Hz |
+| 60 | 400 Hz | 363 Hz | 354 Hz |
+
+| Abfall-Form (Decay 400 ms, Sustain 0) | -6 dB nach | -12 dB nach | -40 dB nach |
+|---|---|---|---|
+| -1.0 | 16 ms | 32 ms | 103 ms |
+| -0.5 | 23 ms | 45 ms | 149 ms |
+| +0.0 | 41 ms | 81 ms | 267 ms |
+| +0.5 | 135 ms | 238 ms | 391 ms |
+| +1.0 | 334 ms | 373 ms | 399 ms |
+
+| Startphase | Korrelation wiederholter Anschlaege (10 ms, C3-Saege, 12 Noten) |
+|---|---|
+| wie bisher | 1.00 |
+| Reset | 1.00 |
+| Zufall | 0.09 |
+| frei laufend | -0.04 |
+
+CPU (16 Stimmen, Unisono 1, ms je s Audio)
+
+| alle 16 | alle 4 | jedes Sample |
+|---|---|---|
+| 52 | 53 | 58 |

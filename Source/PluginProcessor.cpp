@@ -242,6 +242,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         unit ("osc2_phase", "Osc 2 Phase", 0.0f);
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_pw", 1 }, "Osc 2 Pulse Width", NormalisableRange<float> (0.05f, 0.95f, 0.001f), 0.5f));
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc2_route", 1 }, "Osc 2 Route", StringArray { "Mix", "PM on Osc 1", "Ring", "Sync" }, 0));
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "flt_env_fine", 1 }, "Filter Env Fine", false));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "flt_attack_curve", 1 }, "Filter Attack Curve", StringArray { "As Amp", "Analog", "S-Curve" }, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "env_decay_shape", 1 }, "Env Decay Shape", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "phase_mode", 1 }, "Osc Phase Mode", StringArray { "Classic", "Reset", "Random", "Free Run" }, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "phase_angle", 1 }, "Osc Phase Angle", NormalisableRange<float> (0.0f, 360.0f, 0.1f), 0.0f));
     }
     return layout;
 }
@@ -347,6 +352,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.svfResComp = pCore[cSvfResComp]->load();
     p.osc2Level = pCore[cOsc2Level]->load(); p.osc2Pulse = (int) pCore[cOsc2Table]->load() == 0; p.osc2Pos = pCore[cOsc2Pos]->load();
     p.osc2Semi = pCore[cOsc2Semi]->load(); p.osc2Fine = pCore[cOsc2Fine]->load(); p.osc2Phase = pCore[cOsc2Phase]->load(); p.osc2Pw = pCore[cOsc2Pw]->load(); p.osc2Route = (int) pCore[cOsc2Route]->load();
+    p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
+    p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;

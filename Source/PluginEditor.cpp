@@ -825,6 +825,11 @@ static const DetailTile kTilesPlay[] = {
     { "glide_mode", "Gleit-Art", 1 },
     { "glide_fingered", "Gleiten nur gebunden", 2 },
     { "poly_glide", "Gleiten auch Poly", 2 },
+    { "phase_mode", "Startphase", 1 },
+    { "phase_angle", "Winkel (nur Reset)", 0 },
+    { "env_decay_shape", "Abfall: Form", 0 },
+    { "flt_attack_curve", "Filter: Anstiegsform", 1 },
+    { "flt_env_fine", "Filterh\xc3\xbcllkurve fein", 2 },
 };
 
 struct DetailPage final : Component

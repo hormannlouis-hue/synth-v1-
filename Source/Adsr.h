@@ -8,9 +8,12 @@ struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release 
 
 struct AdsrCoefs
 {
-    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f, attackStep = 0.0f;   // attackStep: linear progress per sample of the S-curve attack
+    float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f, attackStep = 0.0f;
+    float shapeA = 0.0f, shapeR = 0.0f; bool shaped = false;   // shaped decay: y += (shapeA - y) * shapeR with y = 1 .. 0 over the decay time; off = plain exponential   // attackStep: linear progress per sample of the S-curve attack
 
-    static AdsrCoefs make (const EnvParams& p, double sr) noexcept
+    // decayShape -1..1: 0 = the exponential decay as ever; +1 bends it over linear (about 0.6) to a hold that falls late, -1 falls faster at the start.
+    // All shapes are down (-60 dB or less) after `decay` seconds.
+    static AdsrCoefs make (const EnvParams& p, double sr, float decayShape = 0.0f) noexcept
     {
         auto tc = [sr] (double seconds, double decades60dB) {
             return (float) std::exp (-decades60dB / (std::max (seconds, 0.0005) * sr));
@@ -22,6 +25,14 @@ struct AdsrCoefs
         c.release = tc (p.release, 6.9078);  // -60 dB in `release` s
         c.sustain = std::min (std::max (p.sustain, 0.0f), 1.0f);
         c.susSmooth = (float) (1.0 - std::exp (-1.0 / (0.005 * sr)));   // sustain level follows automation with ~5 ms
+        if (decayShape != 0.0f)
+        {
+            double a = 6.9078 * (1.0 - 1.6 * (double) std::min (1.0f, std::max (-1.0f, decayShape)));     // curvature: 6.9 = exponential, 0 = linear, negative = concave
+            if (std::abs (a) < 0.05) a = 0.05;
+            c.shaped = true;
+            c.shapeA = (float) (1.0 / (1.0 - std::exp (a)));                                                // where the exponential segment is heading
+            c.shapeR = (float) (1.0 - std::exp (-a / (std::max ((double) p.decay, 0.0005) * sr)));
+        }
 
         return c;
     }
@@ -63,6 +74,14 @@ public:
             case Decay:
                 // Approach the (possibly moving) sustain level from either side: raising sustain during
                 // the decay glides up instead of jumping.
+                if (c.shaped && value_ > c.sustain)
+                {
+                    const float span = std::max (1.0f - c.sustain, 0.001f); float y = (value_ - c.sustain) / span;
+                    y += (c.shapeA - y) * c.shapeR;
+                    if (y <= 0.001f) { value_ = c.sustain + std::max (0.0f, y) * span; state = Sustain; break; }
+                    value_ = c.sustain + y * span;
+                    break;
+                }
                 value_ = c.sustain + (value_ - c.sustain) * c.decay;
                 if (std::abs (value_ - c.sustain) <= 0.001f * std::max (1.0f - c.sustain, 0.05f)) { value_ = c.sustain; state = Sustain; }   // within -60 dB of the target
                 break;

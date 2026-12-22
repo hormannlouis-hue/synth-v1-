@@ -43,6 +43,11 @@ struct Params
     float pitchEnvSemis = 0.0f; // pitch envelope: starts this many semitones above the note and decays exponentially to it (808 drop)
     float pitchEnvMs = 60.0f;   // time constant of that decay
     int   attackCurve = 0;     // 0 analog (convex), 1 S-curve; both envelopes
+    int   fltAttackCurve = 0;  // filter envelope: 0 as attackCurve, 1 analog, 2 S-curve
+    float envDecayShape = 0.0f;   // -1..1, both envelopes (Adsr.h); 0 = exponential
+    int   phaseMode = 0;       // oscillator phase at note-on: 0 as before (uniRandPhase), 1 reset to phaseAngle, 2 random, 3 free-running
+    float phaseAngle = 0.0f;   // in cycles, only with phaseMode 1
+    int   fltEnvStep = 16;     // how often the filter follows its envelope (samples): 16 = control grid as before, 2 = flt_env_fine; must divide 16
     float velAmp = 1.0f;       // velocity sensitivity of the amplitude: 0 = every note equally loud, 1 = linear (as before)
     bool  lfo2Voice = false;   // LFO 2 runs per voice (restarts at note-on)
     int   bendRange = 0;       // pitch-bend wheel range: 0 = +-2 st, 1 = +-7 st, 2 = +-12 st
@@ -185,7 +190,7 @@ public:
     void reset() noexcept
     {
         for (auto& v : voices) v = {};
-        ageCounter = 0;
+        ageCounter = 0; sampleClock = clockAt = 0;
         countdown = 0;
         wtCur = wtBase = wtNext = target.wtPos;
         cutoffLog2Cur = std::log2 (std::max (target.cutoffHz, 10.0f)); cutDyn.setup (kDynBaseHz, kDynSens, sr / (double) kControlPeriod); cutDyn.setState ((double) cutoffLog2Cur);
@@ -271,7 +276,7 @@ private:
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false;
-        float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f;   /* M01 voice variance */
+        float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
         float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
@@ -281,9 +286,25 @@ private:
         uint32_t x = seed ^ (a * 0x9E3779B1u) ^ (b * 0x85EBCA77u); x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
         return (float) (x >> 8) * (1.0f / 16777216.0f);
     }
-    double startPhase (const Voice& v, int u) const noexcept { return target.uniRandPhase ? (double) hashF (v.seed, (uint32_t) u, 9u) : (u == 0 ? 0.0 : 0.2137 * u); }
+    double startPhase (const Voice& v, int u) const noexcept
+    {
+        switch (target.phaseMode)
+        {
+            case 1: return (double) target.phaseAngle - std::floor ((double) target.phaseAngle);
+            case 2: return (double) hashF (v.seed, (uint32_t) u, 9u);
+            case 3:                                                    // where an oscillator of this voice would be if it had been running at this pitch all along
+            {
+                const uint32_t slot = (uint32_t) (&v - &voices[0]);
+                const double p = (double) hashF (slot * 7919u + 1u, (uint32_t) u, 21u) + (double) clockAt * incrementFor (v, (float) v.note, bendCur) * (1.0 + 0.0007 * (double) (hashF (slot * 7919u + 1u, (uint32_t) u, 22u) - 0.5f));
+                return p - std::floor (p);
+            }
+            default: break;
+        }
+        return legacyPhase (v, u);
+    }
+    double legacyPhase (const Voice& v, int u) const noexcept { return target.uniRandPhase ? (double) hashF (v.seed, (uint32_t) u, 9u) : (u == 0 ? 0.0 : 0.2137 * u); }
 
-    double startPhase2 (const Voice& v) const noexcept { const double p = startPhase (v, 0) + (double) target.osc2Phase; return p - std::floor (p); }
+    double startPhase2 (const Voice& v) const noexcept { const double p = startPhase (v, target.phaseMode >= 2 ? kMaxUnison : 0) + (double) target.osc2Phase; return p - std::floor (p); }
 
     void resetOscExtras (Voice& v) noexcept
     {
@@ -301,12 +322,13 @@ private:
         auto bip = [&v, vv] (uint32_t k) { return vv * (2.0f * hashF (v.seed, k, 11u) - 1.0f); };
         v.varF2 = 0.12f * bip (1u); v.varPitch = 0.03f * bip (2u); v.varPan = 0.12f * bip (3u); v.varWt = 0.03f * bip (4u);
         v.decAmpExp = 1.0f / (1.0f + 0.08f * bip (5u)); v.decFltExp = 1.0f / (1.0f + 0.08f * bip (6u));      // decay coefficient ^ (1 / time factor)
-        if (vv > 0.0f) setVarDecay (v, AdsrCoefs::make (target.amp, sr), AdsrCoefs::make (target.flt, sr));
+        if (vv > 0.0f) setVarDecay (v, AdsrCoefs::make (target.amp, sr, target.envDecayShape), AdsrCoefs::make (target.flt, sr, target.envDecayShape));
     }
 
     static void setVarDecay (Voice& v, const AdsrCoefs& a, const AdsrCoefs& f) noexcept
     {
         v.ampDec = std::pow (a.decay, v.decAmpExp); v.fltDec = std::pow (f.decay, v.decFltExp);
+        v.ampShR = a.shaped ? 1.0f - std::pow (1.0f - a.shapeR, v.decAmpExp) : 0.0f; v.fltShR = f.shaped ? 1.0f - std::pow (1.0f - f.shapeR, v.decFltExp) : 0.0f;
     }
 
     // M01 free drift: white noise through two one-pole low-passes (0.15 and 1.5 Hz) on the control grid, scaled to unit variance and soft-limited;
@@ -505,6 +527,7 @@ private:
 
     void setFilter (Voice& v) noexcept
     {
+        v.envAtFilter = v.fltEnv.value();
         const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value() + (double) v.varOct + (double) v.mod.cut;
         v.resEff = std::min (1.0f, std::max (0.0f, resCur + v.mod.res));
         v.filter.setCoefficients (std::exp2 (oct), resonanceToDamping (v.resEff), sr);
@@ -533,7 +556,7 @@ private:
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.ph2 = startPhase2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
-        v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.attackCurve == 1);
+        v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.fltAttackCurve == 0 ? target.attackCurve == 1 : target.fltAttackCurve == 2);
         v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
         v.lfoAge = 0;
@@ -741,6 +764,7 @@ private:
                 if (fxEchoMix != 0.0f) fxOut->echoUsed = true;
             }
             for (auto& v : voices) renderVoice (v, dst, dstR, sub, m, kControlPeriod - countdown);
+            sampleClock += (uint64_t) m; clockAt = sampleClock;
             if constexpr (kDcBlock)
                 for (int i = 0; i < m; ++i)
                 {
@@ -884,8 +908,8 @@ private:
             v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v) + v.varPitch;
             v.penv *= penvDecay;
         }
-        ampCoef = AdsrCoefs::make (target.amp, sr);
-        fltCoef = AdsrCoefs::make (target.flt, sr);
+        ampCoef = AdsrCoefs::make (target.amp, sr, target.envDecayShape);
+        fltCoef = AdsrCoefs::make (target.flt, sr, target.envDecayShape);
         for (auto& v : voices) if (v.active && (v.decAmpExp != 1.0f || v.decFltExp != 1.0f)) setVarDecay (v, ampCoef, fltCoef);
         for (auto& v : voices) if (v.active) { v.accentCur += (v.accent - v.accentCur) * smoothCoef; setFilter (v); }
         countdown = kControlPeriod;
@@ -990,7 +1014,7 @@ private:
             panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f || v.varPan != 0.0f;
             if (panOn) { float l1, r1; panGainsOf (v.modPrev.pan + v.varPan, panLA, panRA); panGainsOf (v.mod.pan + v.varPan, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
             aCoef = ampCoef; fCoef = fltCoef;
-            if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { aCoef.decay = v.ampDec; fCoef.decay = v.fltDec; }
+            if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { aCoef.decay = v.ampDec; fCoef.decay = v.fltDec; aCoef.shapeR = v.ampShR; fCoef.shapeR = v.fltShR; }
             wtMA = v.modPrev.wt + v.varWt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
             clickV = std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
@@ -1056,9 +1080,12 @@ private:
             const float wtM = wtMA + wtMStep * (float) (tickPos + i);
             const float amp = v.ampEnv.next (aCoef, fastCoef);
             v.fltEnv.next (fCoef, fastCoef);
+            if (target.fltEnvStep < kControlPeriod && (tickPos + i + 1) % target.fltEnvStep == 0 && v.fltEnv.value() != v.envAtFilter) setFilter (v);   // a resting envelope costs nothing
             if (v.pending && amp < 1.0e-4f)                               // stolen voice is silent: start new note
             {
+                clockAt = sampleClock + (uint64_t) i;
                 beginPending (v);
+                clockAt = sampleClock;
                 setupTick();
             }
             const bool clickPreOn = target.clickPre && clickV > 1.0e-4f;
@@ -1296,7 +1323,7 @@ private:
     Params target;
     AdsrCoefs ampCoef, fltCoef;
     std::array<Voice, kNumVoices> voices;
-    unsigned ageCounter = 0;
+    unsigned ageCounter = 0; uint64_t sampleClock = 0, clockAt = 0;      // samples since reset; clockAt: the sample a note starts at (free-running phases)
     bool sustainPedal = false;
     double sr = 44100.0;
     // Paket 3 state
