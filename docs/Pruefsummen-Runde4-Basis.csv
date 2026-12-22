@@ -1,0 +1,122 @@
+# program checksums of the build before round 4 step 3 (WTSynthMeasure <dir> hash), measured locally on Linux/GCC; compare only on the same platform
+0,Fat Saw Bass,51efbf411035143a
+1,Echo Bass,454c9a31ebc1b013
+2,Sub 808,0e63bca5d6ce9f9f
+3,INIT Saw,f94a18f16b08a4bb
+4,INIT Sine,6fb89ba4a4e2293f
+5,INIT Square,988e10b2a7f3613f
+6,INIT Triangle,5649e6bf297ad2bb
+7,INIT Table,78e719d653b0713f
+8,808 Classic,f8ed0916ae6718e3
+9,808 Long,9ebfe11b6cc3040f
+10,808 Short Punch,b375921d541efc47
+11,808 Dirty,5acf4b3b25c2c5e3
+12,808 Glide,79a74b04e0a641ff
+13,808 Fold,31e2caa5a414db4b
+14,808 Click,cc500b102aeb2157
+15,808 Boom,aef4e9b11a727423
+16,SUB Pure,a9af2972121c70fb
+17,SUB Round,d70e6da4b064ee33
+18,SUB Square,3c1313a8beb1c187
+19,SUB Deep,3ba4e229c1362df7
+20,SUB Warm,1334dafcfb36ddaf
+21,SUB Pump,8fd8a4a4d6113a3b
+22,SUB Hollow,b8d2a92840b865d3
+23,SAW Fat,cde24801238a9b9a
+24,SAW Tight,5bd893f7b1593deb
+25,SAW Wide Stack,c2fc6b6273614a6e
+26,SAW Dirty Hard,067d7180b3d546ad
+27,SAW Fold Grit,4076f9e24e240b34
+28,SAW Square Growl,01cd689b3a676cff
+29,SAW Warp,581a2224bfbf7e8a
+30,SAW Sync Bite,ab403c60994ab787
+31,SAW Ring Edge,2d32ca55bff662f0
+32,SAW Formant Talk,eb025da3aa4ce8a5
+33,SAW Neuro Bite,eb58df685ef7ba82
+34,SAW Mono Stab,d12be4ea45e52141
+35,SAW Chorus Wide,9666ba6b0821ec59
+36,SAW Detune Beast,b5fb9642a56ceefe
+37,SAW Rasp,443c4562910a30b2
+38,SAW Soft Round,961274e55f5ab442
+39,RES Classic,19d73179b6e4be84
+40,RES Deep,701090c9ca7ee6c1
+41,RES Phase,c65ee218bb6a36e8
+42,RES Dark Drift,05224d003f42eeb7
+43,RES Moving,c2b79f262575db4e
+44,RES Wide Chorus,321b06945c1d7627
+45,RES Growl,73849874bfadeb8a
+46,RES Sub Heavy,223c653841ade77a
+47,RES Fold,c1ae85b59ab31f17
+48,RES Hollow,5ad993bd3ed18bd4
+49,RES Neuro Formant,7c08d63cf822cd5d
+50,RES Slow Swell,791934a5197748ad
+51,ACD Classic,35df27a013cb4d2b
+52,ACD Squelch,8920db80077abc9b
+53,ACD Square,8f411b409913b787
+54,ACD Slide,876a50f6ed6eaa43
+55,ACD Ladder,e56c0aa4d4cae65b
+56,ACD Sallen,b397a6b66551b76b
+57,ACD Dirty,7f354263cc60a5db
+58,ACD Deep,a9246cb81624e88f
+59,ACD Rubber,d163e53e8127486f
+60,ACD Bite,01452214f23d4333
+61,ECH Dub Roller,763cd4be8f7ee177
+62,ECH Tape Slap,3ea0ee150ebb6feb
+63,ECH Dotted Dub,ec6cfdbdb18e86e7
+64,ECH Wide Space,22d93d084da8e933
+65,ECH Short,ca91146713febd7b
+66,ECH Long Tail,0cf3d3b6e4773967
+67,ECH Sub Dub,2506453122539ff7
+68,ECH Skank,91733ce316743af7
+69,ECH Dark Drift,8854567967d2e8b3
+70,SEQ Peak Pulse,06b9fa3da6976543
+71,SEQ Detroit Long,7ac2d59066db58db
+72,SEQ Acid Run,970f39ef2026a2bf
+73,SEQ Hard Drone,2af07dfa62edf19a
+74,SEQ Louis Drone,ea261e3b8a0152da
+75,SEQ Melodic,c01ef0052227962c
+76,SEQ Free,83afb0fd1783ee96
+77,SEQ Rolling Offbeat,44e6f9c31a5cfe3a
+78,SEQ Deep Offbeat,629093ca1f499751
+79,SEQ Growl Drone,3013f8a859517b48
+80,SEQ Auto Build,756af940be859b88
+81,SEQ Dub Long,dd30caafda7d5bbb
+82,PLK Short Saw,658f23ae946b3ea7
+83,PLK Square Pluck,1202999dff609c17
+84,PLK PM Bell,8b217a0d728f1e17
+85,PLK Mallet,7072fef93936ee07
+86,PLK Perc Click,704f5789e75ceb17
+87,PLK Rubber,312c181b79360c07
+88,PLK Pizz,d820859df3db84db
+89,PAD Warm Analog,8b76f0ceec5534bf
+90,LED Stack Saw,90c7173f723626a1
+91,808 Tight Punch,d09ff9faf0d9df1f
+92,ARP Crisp Pluck,37a553f954bb7116
+93,PAD Vowel Choir,6869dea214eb7678
+94,SAW Tight Core,e77a7311d3ab44dd
+95,SPC Ether Halo,f80b57e6e4b3193d
+96,KEY Warm Tine,d056db5764e6a3c5
+97,ACD Ladder Pulse,4d5379ac98e474db
+98,LED Mono Glide,fb8a36d969987e74
+99,BEL Shimmer Chime,1cdaeca64ca8b1e8
+100,RES Dark Drift Fold,1d5cda7460eec966
+101,808 Classic Allround,bfca23170a6ac17f
+102,808 Long Tail,ab1703969a988de7
+103,SAW Wide Core,b3f5869111be0c1d
+104,SAW Split 250,d6db2df498c06182
+105,LED Hollow Square,65c91a9898cb001b
+106,LED Sync Fifth,91d8a40512486c4d
+107,LED PM Brass,cde0e87f5beda86e
+108,PAD Crystal Glass,c870bdb039b13c0c
+109,PAD Bowed Strings,5a8ec536f6a2d7c7
+110,PAD Tape Soft,258de709c66da652
+111,SPC Slow Evolution,0a21e88e10726b6c
+112,SPC Deep Drone,afdc18235fbd5de5
+113,SPC Glass Horizon,c17e35ac03d1afc5
+114,ARP Glass Bell,4a07b0e79f9036f3
+115,ARP Pulse Saw,104a461ce435b23a
+116,KEY Clav Snap,c3d0b1031dce6af7
+117,BEL Pure FM,dbb56537419a9122
+118,FX Laser Drop,4e90246e9a58a4e1
+119,FX Tension Riser,17aa5a658c0b4d1f
+120,ARP Tide Steps,83bbab03585a7cf4

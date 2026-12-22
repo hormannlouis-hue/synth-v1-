@@ -65,3 +65,38 @@ Poly-Aftertouch: ein Tastendruck im Akkord ändert nur diese Stimme (Differenz z
 Preset-Messung nach Schritt 2: alle 134 Zeilen (121 Programme, Einzelnote und Vierklang) gleich wie davor (Spitze, Lautheit, RMS, Mono-Verlust, Korrelation).
 
 Zur Drive-Strecke (Voll-Scan, Makro 1): mit den eigenen Strecken liegt 1 Preset über −2,2 dBFS (Knie des Begrenzers; KEY Clav Snap −2,1), mit der zusätzlichen Strecke sind es 3 Akkord-Fälle (BEL Shimmer Chime −0,5, SPC Ether Halo −0,7, KEY Clav Snap −2,0; Sprung dort höchstens 4 LU). Der Begrenzer kann bei diesen dreien einen Teil des Sprungs wegnehmen. Stereobild (breite Presets, Mono-Verlust Makro 0 → 1 mit zusätzlicher Strecke): Änderung höchstens 0,09 dB, obwohl jeder Kanal seinen eigenen Pegeldetektor hat.
+
+## Schritt 3: Neon M01–M05 (alle neuen Regler stehen in der Voreinstellung auf aus)
+
+Voreinstellung = wie vorher: Prüfsummen aller 121 Programme gleich (`Pruefsummen-Runde4-Basis.csv`). Ausnahme: die 10 Ladder-Presets, bei denen die Kompensation gesetzt wurde.
+
+| Maßnahme | Messgröße | Ergebnis |
+|---|---|---|
+| M04 Fade-in 1 s | Tiefe bei 25 / 50 / 75 % / danach | 0,17 / 0,52 / 0,85 / 1,00 |
+| M04 Delay 300 ms | Differenz vorher zu „kein LFO“ | 0 |
+| M05 Gleiches Tempo, 2 Oktaven | Tonhöhe nach 0,1 / 0,3 / 0,45 s (MIDI) | 53,9 / 66,1 / 72,0 (Soll 54 / 66 / 72) |
+| M03 Rauschen 0,5 | rms weiß / rosa | 0,0646 / 0,0642 |
+| M03 Klick vor statt nach dem Filter | Filter offen / Cutoff 400 Hz | −8,1 / −22,2 dB |
+| M01 Drift 6 ct, 120 s | rms / Spitze, alt → frei laufend | 2,9 / 5,7 → 3,3 / 5,7 ct |
+| M01 freier Drift, zwei Stimmen | Korrelation | −0,03 |
+| M01 Varianz 1,0, 24 Noten | Tonhöhe / Abfall nach 0,4 s | −2,9 … +2,9 ct / −25,8 … −22,5 dB (ohne: −24,0) |
+
+**M02 Sättigung je Stimme** (Säge, Filter offen, schlechtester nicht-harmonischer Bin gegen stärksten Teilton, C4 / C5 / C6 / C7):
+
+| pre_sat | ohne ADAA | mit ADAA (gebaut) |
+|---|---|---|
+| 0,5 | −54,5 / −48,9 / −42,0 / −36,2 | −62,1 / −56,8 / −50,1 / −44,9 |
+| 1,0 | −49,5 / −43,9 / −37,4 / −31,8 | −56,4 / −50,9 / −44,4 / −39,2 |
+
+**M02 Ladder-Kompensation** (65-Hz-Säge, Cutoff 2 kHz, Pegel der Grundwelle gegen Resonanz 0, Resonanz 0,3 / 0,5 / 0,7 / 0,9):
+
+| comp | normaler Pegel | sehr leise (linear) |
+|---|---|---|
+| 0,00 | −5,3 / −7,9 / −9,9 / −11,6 | −6,9 / −9,6 / −11,6 / −13,3 |
+| 0,50 | −1,6 / −2,1 / −2,5 / −2,8 | −2,8 / −3,5 / −4,0 / −4,3 |
+| 0,75 | −0,3 / −0,4 / −0,5 / −0,6 | −1,3 / −1,6 / −1,7 / −1,9 |
+| 1,00 | +0,6 / +0,8 / +0,9 / +1,0 | |
+
+Selbstoszillation bei voller Resonanz: 0,04 mit jeder Kompensation; Vollaussteuerung-Rechteck mit Drive: höchstens 0,19 / 0,41 / 0,45 (comp 0 / 0,75 / 1).
+
+**CPU** (16 Noten, Unisono 7, Filter 2, Verzerrung, Echo, Chorus, Disperser): Voreinstellung 251–253 ms je Sekunde Audio (Binärdatei vor Schritt 3 im Wechsel gemessen: 252–256), `pre_sat` 1 +10 %, `noise_level` kaum messbar, freier Drift + Varianz etwa +11 ms gegenüber dem alten Drift.
