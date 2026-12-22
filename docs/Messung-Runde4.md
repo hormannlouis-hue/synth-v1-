@@ -47,3 +47,19 @@ Vorher = `Messung-Paket4.md` (Stand vor Runde 4), nachher = mit den neuen Effekt
 **Arpeggiator an** (Akkord C-E-G, 4 s, Test im HostContractTest): Spitzen ARP Crisp Pluck −1,6, Glass Bell −5,6, Pulse Saw −3,4, Tide Steps −4,3 dBFS. **ARP Crisp Pluck liegt mit −1,6 dBFS im Knie des Sicherheits-Begrenzers** (beginnt bei etwa −2,2 dBFS): kurze Spitzen werden dort weich begrenzt. Hörpunkt.
 
 Vierklang-Lautheit liegt bewusst nicht auf der Einzelnoten-Referenz (Akkorde werden nach Spitze gedeckelt, nicht nach Lautheit).
+
+## Schritt 2: Fehler im Motor (jeweils Test gegen den alten Stand)
+
+| Punkt | Messgröße | vorher | nachher |
+|---|---|---|---|
+| Globales Ziel (Velocity → Drive), leise Note kommt zum lauten Ton | tiefster Drive-Anteil (lauter Ton allein = 1,00) | 0,10 | 0,92 |
+| Matrix → Amp / Pan | größter Gain-Schritt je Sample | 0,114 / 0,124 | 0,007 / 0,008 |
+| Chorus einschalten / ausschalten im Ton | größter Sprung (Ton allein 0,014) | 0,036 / 0,845 | 0,015 / 0,015 |
+| Grit → Drive 0,8 (zusätzlich in allen Presets), Makro 0 → 1 | höchster Lautheitssprung, Presets über +6 LU | +17,4 LU, 24 | +5,4 LU, 0 |
+| Eigene Grit-Strecken der Presets, Makro 0 → 1 | höchster Lautheitssprung | +3,2 LU | +2,7 LU |
+| Würfel (Pad-Wurf im Test), Blockade des Aufrufers | Zeit | 814 ms | 139 ms |
+
+Poly-Aftertouch: ein Tastendruck im Akkord ändert nur diese Stimme (Differenz zur Summe der Einzeltöne 4,5e-8).
+
+
+Preset-Messung nach Schritt 2: alle 134 Zeilen (121 Programme, Einzelnote und Vierklang) gleich wie davor (Spitze, Lautheit, RMS, Mono-Verlust, Korrelation).
