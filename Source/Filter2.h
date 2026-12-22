@@ -25,14 +25,23 @@ public:
 
     void reset() noexcept { for (auto& v : s) v = 0.0; hp = 0.0; }
 
-    // hz: cutoff, res01: 0..1, drive01: 0..1 (pre-filter gain 1 .. 8)
-    void setCoefficients (double hz, double res01, double drive01, double sr) noexcept
+    // antiderivative of fastTanh (for ADAA): x^2/18 + 4/3 ln (3 + x^2) inside |x| <= 3, linear outside
+    static double fastTanhInt (double x) noexcept
+    {
+        const double a = std::abs (x);
+        if (a > 3.0) return a - 3.0 + 0.5 + (4.0 / 3.0) * std::log (12.0);
+        return x * x / 18.0 + (4.0 / 3.0) * std::log (3.0 + x * x);
+    }
+
+    // hz: cutoff, res01: 0..1, drive01: 0..1 (pre-filter gain 1 .. 8), comp01: ladder only, how much of the passband loss by resonance is made up (0 = as before)
+    void setCoefficients (double hz, double res01, double drive01, double sr, double comp01 = 0.0) noexcept
     {
         hz = std::min (std::max (hz, 10.0), 0.45 * sr);
         const double g = std::tan (3.14159265358979323846 * hz / sr);
         G = g / (1.0 + g);
         r = std::min (std::max (res01, 0.0), 1.0);
         kLadder = 4.05 * r;                                // 4.0 is the linear self-oscillation point of a four-pole loop
+        inGain = 1.0 + std::min (std::max (comp01, 0.0), 1.0) * kLadder;      // 1 + k would cancel the DC loss 1 / (1 + k) completely
         kSk = 2.0 * r;                                    // measured: this loop starts to self-oscillate at k = 2 (tanh bounds it)
         pre = 1.0 + 7.0 * std::min (std::max (drive01, 0.0), 1.0);
     }
@@ -46,7 +55,7 @@ public:
             // y4 = G^4 u + S (linear part), u = x - k * y4  ->  u = (x - k S) / (1 + k G^4)
             const double G2 = G * G, G4 = G2 * G2, one = 1.0 - G;
             const double S = G2 * G * one * s[0] + G2 * one * s[1] + G * one * s[2] + one * s[3];
-            double u = (x - kLadder * S) / (1.0 + kLadder * G4);
+            double u = (x * inGain - kLadder * S) / (1.0 + kLadder * G4);
             double in = fastTanh (u);
             for (int i = 0; i < 4; ++i)
             {
@@ -70,6 +79,6 @@ public:
     }
 
 private:
-    double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0;
+    double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0, inGain = 1.0;
 };
 }

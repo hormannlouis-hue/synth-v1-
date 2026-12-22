@@ -758,6 +758,8 @@ static const DetailTile kTilesFx[] = {
     { "reverb_pre", "Hall-Vorlauf (ms)", 0 },
     { "reverb_low", "Hall-Tiefschnitt", 0 },
     { "echo_offset", "Echo-Versatz L/R", 0 },
+    { "ladder_comp", "Ladder: Bass halten", 0 },
+    { "pre_sat", "S\xc3\xa4ttigung je Stimme", 0 },
 };
 static const DetailTile kTilesArp[] = {
     { "arp_on", "Arpeggiator an", 2 },

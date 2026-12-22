@@ -412,6 +412,9 @@ static void cpuReport()
             for (auto kv : { std::pair<const char*, float> { "unison", 6.0f }, { "f2_type", 1.0f }, { "f2_cutoff", 2500.0f }, { "f2_res", 0.3f }, { "drive", 0.4f }, { "echo_mix", 0.3f }, { "echo_sync", 3.0f },
                              { "chorus_mode", 1.0f }, { "chorus_mix", 0.5f }, { "disp_amt", 0.5f }, { "sub_level", 0.4f }, { "amp_s", 1.0f }, { "amp_r", 2.0f }, { "voice_mode", 0.0f }, { "spread", 0.7f } })
                 setParam (*p, kv.first, kv.second);
+            if (const char* extra = std::getenv ("WT_SET"))        // e.g. WT_SET="pre_sat=1,noise_level=0.5": extra settings for the measurement
+                for (auto& kv : juce::StringArray::fromTokens (juce::String (extra), ",", ""))
+                    setParam (*p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
             FakeHead head; p->setPlayHead (&head);
             juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
             for (int k = 0; k < nNotes; ++k) { const juce::uint8 on[3] = { 0x90, (juce::uint8) (36 + 3 * k), 100 }; m.addEvent (on, 3, k); }

@@ -218,6 +218,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "noise_color", 1 }, "Noise Color", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "noise_hp", 1 }, "Noise High-Pass (Hz)", NormalisableRange<float> (20.0f, 8000.0f, 1.0f, 0.3f), 20.0f));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "click_pre_flt", 1 }, "Click Before Filter", false));
+        // Round 4 (M02), appended: ladder passband compensation and per-voice saturation in front of filter 1
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "ladder_comp", 1 }, "Ladder Compensation", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pre_sat", 1 }, "Voice Saturation", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
     }
     return layout;
 }
@@ -253,6 +256,7 @@ WTSynthProcessor::WTSynthProcessor()
     pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
     pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck"); pOscOs = apvts.getRawParameterValue ("osc_os"); pOutTrim = apvts.getRawParameterValue ("out_trim");
     pLfo1Delay = apvts.getRawParameterValue ("lfo1_delay"); pLfo1Fade = apvts.getRawParameterValue ("lfo1_fade"); pLfo2Delay = apvts.getRawParameterValue ("lfo2_delay"); pLfo2Fade = apvts.getRawParameterValue ("lfo2_fade");
+    pLadderComp = apvts.getRawParameterValue ("ladder_comp"); pPreSat = apvts.getRawParameterValue ("pre_sat");
     pNoiseLevel = apvts.getRawParameterValue ("noise_level"); pNoiseColor = apvts.getRawParameterValue ("noise_color"); pNoiseHp = apvts.getRawParameterValue ("noise_hp"); pClickPre = apvts.getRawParameterValue ("click_pre_flt");
     pMonoPrio = apvts.getRawParameterValue ("mono_prio"); pGlideMode = apvts.getRawParameterValue ("glide_mode"); pGlideFingered = apvts.getRawParameterValue ("glide_fingered"); pPolyGlide = apvts.getRawParameterValue ("poly_glide");
     pLfo1Oneshot = apvts.getRawParameterValue ("lfo1_oneshot"); pLfo1Phase = apvts.getRawParameterValue ("lfo1_phase"); pLfo1Uni = apvts.getRawParameterValue ("lfo1_uni"); pLfo2Sync = apvts.getRawParameterValue ("lfo2_sync");
@@ -316,6 +320,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.modVelCut = snapZero (pModVelCut->load()); p.modKeyCut = snapZero (pModKeyCut->load()); p.modEnvPitch = snapZero (pModEnvPitch->load()); p.modLfo1Cut = snapZero (pModLfo1Cut->load());
     p.menvAttackMs = pMenvA->load(); p.menvDecayMs = pMenvD->load(); p.lfo1Retrig = pLfo1Retrig->load() > 0.5f;
     p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
+    p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
     p.lfo1Oneshot = pLfo1Oneshot->load() > 0.5f; p.lfo1Phase = pLfo1Phase->load(); p.lfo1Uni = pLfo1Uni->load() > 0.5f;
@@ -616,6 +621,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync" }) set (id, 0.0f);   // M04: neutral
     for (const char* id : { "mono_prio", "glide_mode", "glide_fingered", "poly_glide" }) set (id, 0.0f);   // M05: neutral
     set ("noise_level", 0.0f); set ("noise_color", 0.0f); set ("noise_hp", 20.0f); set ("click_pre_flt", 0.0f);   // M03: neutral
+    set ("ladder_comp", 0.0f); set ("pre_sat", 0.0f);   // M02: neutral
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
@@ -834,7 +840,7 @@ void WTSynthProcessor::diceSmart()
                 for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
                 put (id, v);
             }
-    for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync", "noise_level", "noise_color", "noise_hp", "click_pre_flt" })   // M04, M03: like the reverb, taken from the archetype
+    for (const char* id : { "lfo1_delay", "lfo1_fade", "lfo2_delay", "lfo2_fade", "lfo1_oneshot", "lfo1_phase", "lfo1_uni", "lfo2_sync", "noise_level", "noise_color", "noise_hp", "click_pre_flt", "ladder_comp", "pre_sat" })   // M04, M03, M02: like the reverb, taken from the archetype
         if (auto* prm = apvts.getParameter (id))
         {
             float v = prm->convertFrom0to1 (prm->getDefaultValue());

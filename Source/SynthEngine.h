@@ -96,6 +96,10 @@ struct Params
     float noiseColor = 0.0f;   // 0 white .. 1 pink (same level)
     float noiseHp = 20.0f;     // one-pole high-pass of the noise in Hz; <= 20 = off
     bool  clickPre = false;    // click before filter 1 (then filtered and shaped by the amp envelope)
+    // Round 4 (M02), neutral = bit-identical
+    float f2Comp = 0.0f;       // ladder passband compensation 0..1
+    float preSat = 0.0f;       // 0..1 per-voice saturation in front of filter 1: fastTanh (x * (1 + 3 amt)) / sqrt (1 + 3 amt), faded in over the first 0.1
+    bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
     int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
     int   glideMode = 0;       // 0 constant time (exponential, time constant = glide), 1 constant rate (12 semitones per glide time), 2 linear (arrives after glide time)
@@ -178,7 +182,7 @@ public:
         pitchBend = bendSm = bendCur = bendPrev = 0.0f;
         lfoPhase = 0.0; lfoSm = 0.0f; lfoAmtCut = lfoAmtPit = lfoAmtWt = 0.0f; lfoCutOct = 0.0f; lfoWtPrev = 0.0f; subLevelCur = target.subLevel; subWaveCur = (float) target.subWave;
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
-        noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp);
+        noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -252,7 +256,7 @@ private:
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -274,6 +278,7 @@ private:
         v.noiseRng = v.seed ^ 0xA511E9B3u; v.noiseRng2 = v.seed * 1664525u + 0x6C8E9CF5u;
         for (auto& c : v.npk) for (auto& x : c) x = 0.0f;
         v.nhp[0] = v.nhp[1] = 0.0f;
+        v.satX[0] = v.satX[1] = 0.0; v.satF[0] = v.satF[1] = Filter2::fastTanhInt (0.0);
     }
 
     // Band-limiting residual for a step at phase 0 (t in [0,1), dt = phase increment): two-sample parabola.
@@ -455,7 +460,7 @@ private:
                               + (double) target.f2Key * ((double) (v.pitchGl - 48.0f) / 12.0) + (double) (v.accMem * target.f2AccMem * 3.0f);
             const float f2d = std::min (1.0f, std::max (0.0f, target.f2Drive + v.mod.pre));
             const float f2r = std::min (1.0f, std::max (0.0f, target.f2Res + v.mod.f2res));
-            v.f2.setCoefficients (std::exp2 (o2), f2r, f2d, sr); v.f2R.setCoefficients (std::exp2 (o2), f2r, f2d, sr);
+            v.f2.setCoefficients (std::exp2 (o2), f2r, f2d, sr, target.f2Comp); v.f2R.setCoefficients (std::exp2 (o2), f2r, f2d, sr, target.f2Comp);
         }
     }
 
@@ -764,6 +769,7 @@ private:
         clickCur += (target.clickLevel - clickCur) * smoothCoef;      // was a hard copy (Neon review part B)
         noiseCur += (target.noiseLevel - noiseCur) * smoothCoef; noiseColCur += (target.noiseColor - noiseColCur) * smoothCoef;
         noiseHpCur += (std::max (20.0f, target.noiseHp) - noiseHpCur) * smoothCoef;
+        preSatCur += (target.preSat - preSatCur) * smoothCoef;
         { const float g = std::tan (3.14159265f * std::min (noiseHpCur, (float) (0.45 * sr)) / (float) sr); noiseHpG = g / (1.0f + g); }
         wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
@@ -937,6 +943,9 @@ private:
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         const float noiseLvl = std::min (1.0f, std::max (0.0f, noiseCur));
         const bool noiseOn = noiseLvl > 1.0e-5f;
+        const float satAmt = std::min (1.0f, std::max (0.0f, preSatCur));
+        const bool satOn = satAmt > 1.0e-5f;
+        const double satG = 1.0 + 3.0 * (double) satAmt, satNorm = 1.0 / std::sqrt (satG); const float satMix = std::min (1.0f, satAmt * 10.0f);
         for (int i = 0; i < m; ++i)
         {
             const float wt  = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -1039,6 +1048,18 @@ private:
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float vg = amp * velG * kVoiceGain * resGain * (ampA + ampStep * (float) (tickPos + i));
             const auto f2t = (Filter2::Type) v.f2Type;
+            if (satOn)                                                // saturation of the oscillator sum, before noise and click
+            {
+                auto saturate = [&] (float x, int ch) noexcept
+                {
+                    const double u = satG * (double) x, F = Filter2::fastTanhInt (u), du = u - v.satX[ch];
+                    const double y = (target.preSatAdaa && std::abs (du) > 1.0e-5) ? (F - v.satF[ch]) / du : Filter2::fastTanh (target.preSatAdaa ? 0.5 * (u + v.satX[ch]) : u);
+                    v.satX[ch] = u; v.satF[ch] = F;
+                    return x + satMix * ((float) (y * satNorm) - x);
+                };
+                osc = saturate (osc, 0);
+                if (stereo) oscR = saturate (oscR, 1);
+            }
             if (noiseOn)                                              // continuous noise, mixed in before the filters
             {
                 osc += noiseSample (v, 0) * noiseLvl;
@@ -1112,7 +1133,7 @@ private:
     float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f;
     FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
-    float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f;
+    float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f;
     float wtBase = 0.667f, wtNext = 0.667f, wtCur = 0.667f, wtStep = 0.0f, pitchBend = 0.0f, bendSm = 0.0f, bendCur = 0.0f, bendPrev = 0.0f, wtEnd = 0.667f, lfoSm = 0.0f, lfoAmtCut = 0.0f, lfoAmtPit = 0.0f, lfoAmtWt = 0.0f, lfoCutOct = 0.0f, lfoPit = 0.0f, lfoWtNow = 0.0f, lfoWtPrev = 0.0f, subLevelCur = 0.0f, subWaveCur = 0.0f, envOctCur = 3.0f, driveCur = 0.0f,
           cutoffLog2Cur = 13.5f, resCur = 0.2f, smoothCoef = 0.07f, cutoffCoef = 0.05f, fastCoef = 0.95f, velCoef = 0.009f;
     struct Held { int note; float vel; };

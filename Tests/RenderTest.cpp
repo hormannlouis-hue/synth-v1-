@@ -2101,6 +2101,88 @@ int main()
         }
     }
 
+
+    std::puts ("round 4, M02: aliasing of the per-voice saturation, ladder compensation");
+    {
+        char m[256];
+        const int N = 32768;
+        auto worstAlias = [&] (int note, float amt, bool adaa, bool unity)
+        {
+            wts::Params sp; sp.wtPos = 2.0f / 3.0f; sp.cutoffHz = 20000.0f; sp.resonance = 0.0f; sp.filterEnvOct = 0.0f; sp.amp.sustain = 1.0f; sp.preSat = amt; sp.preSatAdaa = adaa; (void) unity;
+            const auto o = render ({ { 0, { 0x90, (juce::uint8) note, 127 } } }, N + 8192, sr, sp, [] { return 480; });
+            std::vector<float> d ((size_t) N * 2, 0.0f);
+            for (int i = 0; i < N; ++i) d[(size_t) i] = o[(size_t) (8192 + i)];
+            juce::dsp::WindowingFunction<float> w ((size_t) N, juce::dsp::WindowingFunction<float>::blackmanHarris);
+            w.multiplyWithWindowingTable (d.data(), (size_t) N);
+            juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (d.data());
+            const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0), binHz = sr / N;
+            std::vector<char> nearH ((size_t) N / 2, 0);
+            for (int k = 1; k * f0 < sr * 0.5 + 100; ++k) { const int c = (int) std::lround (k * f0 / binHz); for (int j = c - 6; j <= c + 6; ++j) if (j >= 0 && j < N / 2) nearH[(size_t) j] = 1; }
+            double top = 0, worst = 0;
+            for (int j = 12; j < N / 2; ++j) { top = std::max (top, (double) d[(size_t) j]); if (! nearH[(size_t) j]) worst = std::max (worst, (double) d[(size_t) j]); }
+            return 20.0 * std::log10 (worst / top);
+        };
+        for (float amt : { 0.5f, 1.0f })
+        {
+            std::printf ("    [info] pre_sat %.1f, saw, filter open, worst inharmonic bin re strongest partial at C4/C5/C6/C7:\n      plain %6.1f %6.1f %6.1f %6.1f dB\n      ADAA  %6.1f %6.1f %6.1f %6.1f dB\n", amt,
+                         worstAlias (60, amt, false, false), worstAlias (72, amt, false, false), worstAlias (84, amt, false, false), worstAlias (96, amt, false, false),
+                         worstAlias (60, amt, true, false), worstAlias (72, amt, true, false), worstAlias (84, amt, true, false), worstAlias (96, amt, true, false));
+        }
+        std::printf ("    [info] without pre_sat: %6.1f %6.1f %6.1f %6.1f dB\n", worstAlias (60, 0.0f, true, false), worstAlias (72, 0.0f, true, false), worstAlias (84, 0.0f, true, false), worstAlias (96, 0.0f, true, false));
+        check (worstAlias (72, 1.0f, true, false) <= -50.0, "pre_sat 1.0 with ADAA: worst inharmonic bin at C5 is at most -50 dB");
+
+        // level of one partial (Goertzel), 0.5 .. 1 s of a held note
+        auto partial = [&] (const wts::Params& x, int note, double hz, float vel)
+        {
+            const auto o = render ({ { 0, { 0x90, (juce::uint8) note, (juce::uint8) vel } } }, 88200, sr, x, [] { return 480; });
+            double re = 0, im = 0, sw = 0;
+            for (int i = 22050; i < 88200; ++i) { const double w = 0.5 - 0.5 * std::cos (6.283185307179586 * (i - 22050) / 66150.0), ph = 6.283185307179586 * hz * i / sr; re += w * o[(size_t) i] * std::cos (ph); im += w * o[(size_t) i] * std::sin (ph); sw += w; }
+            return 20.0 * std::log10 (2.0 * std::sqrt (re * re + im * im) / sw + 1e-30);
+        };
+        {
+            wts::Params a; a.wtPos = 2.0f / 3.0f; a.cutoffHz = 20000.0f; a.resonance = 0.0f; a.filterEnvOct = 0.0f; a.amp.sustain = 1.0f; a.preSat = 1.0f;
+            wts::Params b = a; b.preSatAdaa = false;
+            const double f0 = 440.0 * std::pow (2.0, (72 - 69) / 12.0);
+            std::printf ("    [info] ADAA also averages neighbouring samples: partial at %.1f kHz is %.1f dB below the plain saturation (%.1f kHz: %.1f dB)\n",
+                         19 * f0 / 1000.0, partial (b, 72, 19 * f0, 127) - partial (a, 72, 19 * f0, 127), f0 / 1000.0, partial (b, 72, f0, 127) - partial (a, 72, f0, 127));
+        }
+        // ladder: passband level (fundamental of a low saw, far below the cutoff) against resonance 0, at normal voice level
+        std::printf ("    [info] ladder passband (65 Hz saw, cutoff 2 kHz) against resonance 0, in dB:\n      comp     res 0.3   0.5   0.7   0.9\n");
+        double loss75 = 0.0, loss0 = 0.0;
+        for (float comp : { 0.0f, 0.5f, 0.75f, 1.0f })
+        {
+            wts::Params a; a.wtPos = 2.0f / 3.0f; a.cutoffHz = 20000.0f; a.resonance = 0.0f; a.filterEnvOct = 0.0f; a.amp.sustain = 1.0f; a.f2Type = 1; a.f2Hz = 2000.0f; a.f2Res = 0.0f; a.f2Comp = comp;
+            const double ref = partial (a, 36, 65.406, 100);
+            double d[4]; int k = 0; for (float res : { 0.3f, 0.5f, 0.7f, 0.9f }) { a.f2Res = res; d[k++] = partial (a, 36, 65.406, 100) - ref; }
+            std::printf ("      %4.2f    %6.1f %5.1f %5.1f %5.1f\n", comp, d[0], d[1], d[2], d[3]);
+            if (comp == 0.75f) loss75 = std::min (d[0], std::min (d[1], d[2]));
+            if (comp == 0.0f) loss0 = d[1];
+        }
+        {   // the same small-signal (linear, no saturation): (1 + comp k) / (1 + k)
+            std::printf ("    [info] the same at very low level (linear):\n");
+            for (float comp : { 0.0f, 0.5f, 0.75f })
+            {
+                double d[4]; int k = 0;
+                auto level = [&] (double res) { wts::Filter2 f; f.setCoefficients (2000.0, res, 0.0, sr, comp); double re = 0, im = 0; for (int i = 0; i < 88200; ++i) { const double ph = 6.283185307179586 * 65.406 * i / sr; const double y = f.process (wts::Filter2::Ladder, (float) (0.01 * std::sin (ph))); if (i >= 22050) { re += y * std::cos (ph); im += y * std::sin (ph); } } return 10.0 * std::log10 (re * re + im * im + 1e-30); };
+                const double ref = level (0.0); for (double res : { 0.3, 0.5, 0.7, 0.9 }) d[k++] = level (res) - ref;
+                std::printf ("      %4.2f    %6.1f %5.1f %5.1f %5.1f\n", comp, d[0], d[1], d[2], d[3]);
+            }
+        }
+        std::snprintf (m, sizeof m, "ladder comp 0.75 keeps the passband within 2 dB up to resonance 0.7 (worst %.1f dB; without comp %.1f dB at 0.5)", loss75, loss0);
+        check (loss75 >= -2.0 && loss0 < -6.0, m);
+        for (float comp : { 0.0f, 0.75f, 1.0f })
+        {
+            wts::Filter2 f, g; f.setCoefficients (1000.0, 1.0, 0.0, sr, comp);
+            float pk = 0.0f, late = 0.0f; std::mt19937 rng (7);
+            for (int i = 0; i < 88200; ++i) { const float x = i < 4410 ? 0.3f * ((float) rng() / (float) rng.max() - 0.5f) : 0.0f; const float y = f.process (wts::Filter2::Ladder, x); pk = std::max (pk, std::abs (y)); if (i > 66150) late = std::max (late, std::abs (y)); }
+            (void) g;
+            float loud = 0.0f; wts::Filter2 h; h.setCoefficients (1000.0, 1.0, 1.0, sr, comp);
+            for (int i = 0; i < 44100; ++i) loud = std::max (loud, std::abs (h.process (wts::Filter2::Ladder, i % 200 < 100 ? 1.0f : -1.0f)));
+            std::snprintf (m, sizeof m, "ladder comp %.2f at full resonance: self-oscillation %.2f without input, at most %.2f with a full-scale square and drive", comp, late, loud);
+            check (late > 0.02f && late < 1.0f && loud < 1.2f && std::isfinite (pk), m);       // the self-oscillation of this ladder is small (about 0.04), with or without comp
+        }
+    }
+
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
