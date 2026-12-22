@@ -26,7 +26,8 @@ public:
     // Generated table: `nFrames` single-cycle frames of kFrameSize samples (already normalised, DC-free). Mip levels are made per frame by
     // FFT truncation with a Lanczos sigma window; the level-0 frame is the reference, no per-level renormalisation (same factor for all
     // levels). Allocates: message thread only, never on a set that the audio thread is reading.
-    void buildFromFrames (const float* frames, int nFrames);
+    // keepLevels: the frames already have their final level (bank Core), no gain per table.
+    void buildFromFrames (const float* frames, int nFrames, bool keepLevels = false);
     int numFrames = kNumFrames;
     // Teil E (Neon review): one gain per table, applied identically to every frame, level and the no-fundamental copy.
     // Reference = unweighted median RMS of the C2/C3 levels over all frames; the factor is capped to +-6 dB.

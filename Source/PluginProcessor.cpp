@@ -177,6 +177,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
             StringArray names { "Classic" };
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            for (int i = 0; i < wts::wtgen::kNumCore; ++i) names.add ("Core " + String (wts::wtgen::coreName (i)));      // bank Core, appended
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "wt_table", 1 }, "Wavetable", names, 0));
         }
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bend_range", 1 }, "Pitch Bend Range", StringArray { "+-2 st", "+-7 st", "+-12 st" }, 0));
@@ -232,6 +233,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         {
             StringArray names { "Pulse", "Classic" };        // Pulse = two offset reads of the classic saw (osc2_pw), then the same tables as oscillator 1
             for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            for (int i = 0; i < wts::wtgen::kNumCore; ++i) names.add ("Core " + String (wts::wtgen::coreName (i)));      // bank Core, appended
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc2_table", 1 }, "Osc 2 Table", names, 0));
         }
         unit ("osc2_pos", "Osc 2 Position", 0.667f);
@@ -381,18 +383,22 @@ juce::File WTSynthProcessor::writeMidiExport() const
     return f;
 }
 
+// index as in the choice "Wavetable": 0 classic, 1..30 generated, then the bank Core
+static constexpr int kNumAllTables = 1 + wts::wtgen::kNumTables + wts::wtgen::kNumCore;
+static void buildTable (int index, wts::WavetableSet& set)      // message thread, index >= 1
+{
+    std::vector<float> frames;
+    if (index <= wts::wtgen::kNumTables) { wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames); set.buildFromFrames (frames.data(), wts::wtgen::kFrames); }
+    else { const int n = wts::wtgen::generateCore (index - 1 - wts::wtgen::kNumTables, frames); set.buildFromFrames (frames.data(), n, true); }
+}
+
 void WTSynthProcessor::selectWavetable (int index)
 {
-    index = std::max (0, std::min (index, wts::wtgen::kNumTables));
+    index = std::max (0, std::min (index, kNumAllTables - 1));
     if (index == wtBuilt) return;
     auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
     if (index == 0) spare.buildClassic();
-    else
-    {
-        std::vector<float> frames;
-        wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames);
-        spare.buildFromFrames (frames.data(), wts::wtgen::kFrames);
-    }
+    else buildTable (index, spare);
     engine.publishSpareWavetables();
     wtBuilt = index;
 }
@@ -400,14 +406,12 @@ void WTSynthProcessor::selectWavetable (int index)
 // Oscillator 2: 0 = pulse and 1 = classic both read the shared classic set (no memory of its own), 2.. = generated tables, built only while the oscillator is in use
 void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
 {
-    index = std::max (0, std::min (index - 1, wts::wtgen::kNumTables));      // now as in selectWavetable: 0 = classic
+    index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // now as in selectWavetable: 0 = classic
     if (index == wt2Built || (! inUse && index != 0)) return;
     if (index == 0) engine.useClassicWavetables2();
     else
     {
-        std::vector<float> frames;
-        wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames);
-        engine.spareWavetables2().buildFromFrames (frames.data(), wts::wtgen::kFrames);
+        buildTable (index, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
     wt2Built = index;

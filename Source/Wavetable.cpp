@@ -91,7 +91,7 @@ void WavetableSet::buildClassic()
 
 namespace wts
 {
-void WavetableSet::buildFromFrames (const float* frames, int nFrames)
+void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepLevels)
 {
     nFrames = std::max (2, std::min (nFrames, kMaxFrames));
     const double pi = 3.14159265358979323846;
@@ -139,7 +139,8 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames)
     tableMedianRms = 0.5 * (rs[rs.size() / 2 - 1] + rs[rs.size() / 2]);
     double g = tableMedianRms > 1e-9 ? kTableRefRms / tableMedianRms : 1.0;
     g = std::min (2.0, std::max (0.5, g));
-    tableGain = (float) g;
+    tableGain = keepLevels ? 1.0f : (float) g;
+    if (keepLevels) return;
     for (auto& v : data)   v *= tableGain;
     for (auto& v : dataNF) v *= tableGain;
 }

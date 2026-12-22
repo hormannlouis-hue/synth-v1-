@@ -788,8 +788,8 @@ int main()
         }
     }
     {   // Paket 2: generated wavetables through the real processor
-        double lo = 1e9, hi = -1e9; bool fin = true; float pk = 0;
-        for (int ti = 0; ti <= wts::wtgen::kNumTables; ++ti)
+        double lo = 1e9, hi = -1e9, coreLo = 1e9, coreHi = -1e9; bool fin = true; float pk = 0;
+        for (int ti = 0; ti <= wts::wtgen::kNumTables + wts::wtgen::kNumCore; ++ti)      // incl. the bank Core
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
             setParam (p, "wt_table", (float) ti); setParam (p, "wt_pos", 0.5f); setParam (p, "cutoff", 12000.0f); setParam (p, "limiter", 0.0f);
@@ -797,10 +797,11 @@ int main()
             const auto o = renderNote (p, 48, 100, 0.8, 1.0, 512);
             for (float v : o.l) { fin &= std::isfinite (v); pk = std::max (pk, std::abs (v)); }
             const double r = 20.0 * std::log10 (rmsOf (o.l, 4800, 36000) + 1e-9);
-            lo = std::min (lo, r); hi = std::max (hi, r);
+            if (ti <= wts::wtgen::kNumTables) { lo = std::min (lo, r); hi = std::max (hi, r); } else { coreLo = std::min (coreLo, r); coreHi = std::max (coreHi, r); }
         }
         char m[200];
-        check (fin && pk <= 1.0f, "all 31 wavetables: finite, peak <= 1 through the processor");
+        std::snprintf (m, sizeof m, "bank Core: the same (%.1f .. %.1f dBFS rms) <= 3 dB", coreLo, coreHi); check (coreHi - coreLo <= 3.0, m);
+        check (fin && pk <= 1.0f, "all 31 wavetables and the bank Core: finite, peak <= 1 through the processor");
         std::snprintf (m, sizeof m, "loudness spread over all tables at note 48, wt_pos 0.5 (%.1f .. %.1f dBFS rms) <= 3 dB", lo, hi);
         check (hi - lo <= 3.0, m);
         // block invariance with a generated table, plus a table switch between blocks (no crash, finite)

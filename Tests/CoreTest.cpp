@@ -3,6 +3,8 @@
 //   WTSynthCoreTests measure X  tables for docs/Messung-Kern.md (X = filter, osc2, tables, attack, drift, cpu)
 // Every new control is checked 0 against 1 with a minimum difference: a control that cannot be measured is not there.
 #include "SynthEngine.h"
+#include "WtGen.h"
+#include "Fft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <chrono>
@@ -36,9 +38,9 @@ double rms (const Vec& x, int from, int to) { double e = 0; for (int i = from; i
 bool finite (const Vec& x, float lim) { for (float v : x) if (! std::isfinite (v) || std::abs (v) > lim) return false; return true; }
 
 struct Out { Vec l, r; bool operator== (const Out& o) const { return l == o.l && r == o.r; } };
-Out render (const wts::Params& p, const std::vector<Ev>& ev, int total, const std::function<int()>& block = [] { return 512; }, double fs = kFs)
+Out render (const wts::Params& p, const std::vector<Ev>& ev, int total, const std::function<int()>& block = [] { return 512; }, double fs = kFs, const std::function<void (wts::SynthEngine&)>& setup = {})
 {
-    auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (p); eng->prepare (fs);
+    auto eng = std::make_unique<wts::SynthEngine>(); if (setup) setup (*eng); eng->setParams (p); eng->prepare (fs);
     Out o; o.l.resize ((size_t) total); o.r.resize ((size_t) total);
     juce::AudioBuffer<float> buf (2, 8192); juce::MidiBuffer midi;
     for (int done = 0; done < total;)
@@ -289,6 +291,96 @@ void testOsc2()
     { const double a = o2Alias (osc2 (3, 1.0f, 7.0f, false), 72, 1.0); check (a <= -45.0, fmt ("sync route at C5: worst inharmonic bin %.0f dB", a)); }
 }
 
+// ------------------------------------------------------------------------------------------------ step 3: bank Core
+using Cx = std::complex<double>;
+struct TableStats { std::vector<std::vector<double>> lev; std::vector<double> rms, peak; double way = 0, path = 0, step = 0, worstFade = 0, peakAll = 0; int stepAt = 0, frames = 0; };
+double levelDist (const std::vector<double>& a, const std::vector<double>& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d += std::abs (a[i] - b[i]); return d / (double) a.size(); }
+TableStats statsOf (const wts::WavetableSet& w)
+{
+    TableStats s; s.frames = w.numFrames; constexpr int N = 2048; std::vector<std::vector<Cx>> sp;
+    for (int f = 0; f < w.numFrames; ++f)
+    {
+        std::vector<Cx> a (N); double e = 0, pk = 0; const float* t = w.table (f, 0);
+        for (int n = 0; n < N; ++n) { a[(size_t) n] = { (double) t[n], 0.0 }; e += (double) t[n] * t[n]; pk = std::max (pk, (double) std::abs (t[n])); }
+        wts::fft (a, false); for (auto& c : a) c /= N / 2.0;
+        s.rms.push_back (std::sqrt (e / N)); s.peak.push_back (pk);
+        for (int l = 0; l < wts::WavetableSet::kNumLevels; ++l) { const float* q = w.table (f, l); for (int n = 0; n < N; ++n) s.peakAll = std::max (s.peakAll, (double) std::abs (q[n])); }
+        double hi = 0; for (int h = 1; h < 1024; ++h) hi = std::max (hi, std::abs (a[(size_t) h]));
+        std::vector<double> lv; for (int h = 1; h <= 64; ++h) lv.push_back (std::max (dB (std::abs (a[(size_t) h])), dB (hi) - 80.0) - dB (s.rms.back()));     // partials 1..64 re the frame's RMS, floor 80 dB below the strongest
+        s.lev.push_back (lv); sp.push_back (a);
+        if (f == 0) continue;
+        const double d = levelDist (s.lev[(size_t) f], s.lev[(size_t) f - 1]); s.path += d; if (d > s.step) { s.step = d; s.stepAt = f; }
+        // crossfade: how far does a partial that is above -40 dB in both frames sink below the level a phase-true fade would give it?
+        const auto& b = sp[(size_t) f - 1]; double hb = 0; for (int h = 1; h < 1024; ++h) hb = std::max (hb, std::abs (b[(size_t) h]));
+        for (int h = 1; h < 1024; ++h)
+        {
+            const Cx x = b[(size_t) h], y = a[(size_t) h]; if (std::abs (x) < 0.01 * hb || std::abs (y) < 0.01 * hi) continue;
+            for (double m : { 0.25, 0.5, 0.75 }) s.worstFade = std::min (s.worstFade, dB (std::abs (x * (1 - m) + y * m)) - dB (std::abs (x) * (1 - m) + std::abs (y) * m));
+        }
+    }
+    s.way = levelDist (s.lev.front(), s.lev.back()); return s;
+}
+double pairDist (const TableStats& a, const TableStats& b)       // as in docs/Messung-Herz.md: every 4th frame, mean distance to the nearest frame of the other table, mean of both directions
+{
+    auto one = [] (const TableStats& x, const TableStats& y) { double s = 0; int n = 0; const size_t dx = x.lev.size() > 4 ? 4 : 1, dy = y.lev.size() > 4 ? 4 : 1; for (size_t i = 0; i < x.lev.size(); i += dx, ++n) { double m = 1e9; for (size_t j = 0; j < y.lev.size(); j += dy) m = std::min (m, levelDist (x.lev[i], y.lev[j])); s += m; } return s / n; };
+    return 0.5 * (one (a, b) + one (b, a));
+}
+wts::WavetableSet coreSet (int i) { std::vector<float> fr; const int n = wts::wtgen::generateCore (i, fr); wts::WavetableSet w (false); w.buildFromFrames (fr.data(), n, true); return w; }
+std::vector<TableStats> allCore() { std::vector<TableStats> v; for (int i = 0; i < wts::wtgen::kNumCore; ++i) v.push_back (statsOf (coreSet (i))); return v; }
+
+void measureTables()
+{
+    using namespace wts::wtgen;
+    const auto st = allCore(); double crest;
+    std::puts ("| Nr. | Tabelle | Frames | Weg (dB) | Summe aller Schritte (dB) | groesster Schritt (dB) | bei Frame | Crest min-max (dB) | RMS min-max | Ueberblendung, tiefste Senke (dB) | naechste Tabelle | Paarabstand (dB) |\n|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for (int i = 0; i < kNumCore; ++i)
+    {
+        const auto& s = st[(size_t) i]; double cl = 99, ch = 0; for (size_t f = 0; f < s.rms.size(); ++f) { crest = dB (s.peak[f] / s.rms[f]); cl = std::min (cl, crest); ch = std::max (ch, crest); }
+        double bd = 1e9; int bi = 0; for (int j = 0; j < kNumCore; ++j) if (j != i) { const double d = pairDist (s, st[(size_t) j]); if (d < bd) { bd = d; bi = j; } }
+        std::printf ("| %d | %s | %d | %.1f | %.0f | %.1f | %d | %.1f-%.1f | %.2f-%.2f | %.1f | %s | %.1f |\n", i, coreName (i), s.frames, s.way, s.path, s.step, s.stepAt, cl, ch, *std::min_element (s.rms.begin(), s.rms.end()), *std::max_element (s.rms.begin(), s.rms.end()), s.worstFade, coreName (bi), bd);
+    }
+}
+
+void testTables()
+{
+    using namespace wts::wtgen;
+    std::puts ("step 3: bank Core");
+    const auto st = allCore();
+    bool same = true, lv = true, pk = true; double lowest = 1, fade = 0, stepMax = 0, pair = 1e9; std::string lowName, fadeName, stepName, pairName;
+    for (int i = 0; i < kNumCore; ++i)
+    {
+        const auto& s = st[(size_t) i]; std::vector<float> a, b; generateCore (i, a); generateCore (i, b); same = same && a == b;
+        pk = pk && s.peakAll <= 1.0;
+        const bool byDesign = i == 12;      // Phase Dispersed Saw: one saw spectrum, the peak is the point of the table
+        for (size_t f = 0; f < s.rms.size(); ++f)
+        {
+            lv = lv && s.rms[f] <= 0.5005 && (s.rms[f] >= 0.4995 || s.peak[f] >= 0.85);      // RMS 0.50, or the peak limit is what holds it back
+            if (! byDesign && s.rms[f] < lowest) { lowest = s.rms[f]; lowName = coreName (i); }
+        }
+        if (s.worstFade < fade) { fade = s.worstFade; fadeName = coreName (i); }
+        if (i > 0 && s.step > stepMax) { stepMax = s.step; stepName = coreName (i); }
+        for (int j = 0; j < i; ++j) { const double d = pairDist (s, st[(size_t) j]); if (d < pair) { pair = d; pairName = std::string (coreName (j)) + " / " + coreName (i); } }
+    }
+    check (same, "deterministic");
+    double top = 0; for (auto& s : st) top = std::max (top, s.peakAll);
+    check (pk, fmt ("peak at most 1.0 in every frame and at every mip level (highest %.3f)", top));
+    check (lv && lowest >= 0.42, fmt ("every frame at RMS 0.50 unless the peak limit holds it back (lowest %.2f: %s)", lowest, lowName.c_str()));
+    check (dB (st[12].peak[0] / st[12].rms[0]) - dB (st[12].peak[31] / st[12].rms[31]) >= 5.0 && st[12].way < 0.5, fmt ("Phase Dispersed Saw: crest %.1f dB at the start, %.1f in the middle, partial levels move %.2f dB", dB (st[12].peak[0] / st[12].rms[0]), dB (st[12].peak[31] / st[12].rms[31]), st[12].way));
+    check (fade >= -3.0, fmt ("no crossfade between neighbours lowers a partial by more than 3 dB (worst %.1f dB: %s)", fade, fadeName.c_str()));
+    check (pair >= 3.0, fmt ("no twins: closest pair %.1f dB (%s)", pair, pairName.c_str()));
+    check (stepMax <= 10.0, fmt ("largest step between neighbours %.1f dB (%s)", stepMax, stepName.c_str()));
+    auto put = [] (wts::SynthEngine& e, int i) { std::vector<float> fr; const int n = generateCore (i, fr); e.spareWavetables().buildFromFrames (fr.data(), n, true); e.publishSpareWavetables(); };
+    double least = 1e9, aliasMax = -300; std::string leastName, aliasName;
+    for (int i = 0; i < kNumCore; ++i)
+    {
+        auto run = [&] (float pos, int n, double fs, int total) { auto p = plain(); p.wtPos = pos; return render (p, note (n), total, [] { return 512; }, fs, [&] (wts::SynthEngine& e) { put (e, i); }).l; };
+        if (i != 12) { const double d = partialChange (partials (run (0.0f, 48, kFs, 24000), hzOf (48), 24, 8000, 12000), partials (run (1.0f, 48, kFs, 24000), hzOf (48), 24, 8000, 12000)); if (d < least) { least = d; leastName = coreName (i); } }
+        const double a = aliasDb (run (0.5f, 84, 44100.0, 32768 + 8192), hzOf (84), 44100.0, 1.0); if (a > aliasMax) { aliasMax = a; aliasName = coreName (i); }
+    }
+    check (least >= 4.0, fmt ("position 0 against 1 through the engine: partials change by at least %.1f dB on average (%s)", least, leastName.c_str()));
+    check (aliasMax <= -80.0, fmt ("C6 through the engine: worst inharmonic bin of all tables %.0f dB (%s)", aliasMax, aliasName.c_str()));
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -299,10 +391,12 @@ int main (int argc, char** argv)
         const std::string w = argv[2];
         if (w == "filter") measureFilter();
         if (w == "osc2") measureOsc2();
+        if (w == "tables") measureTables();
         return 0;
     }
     testFilter();
     testOsc2();
+    testTables();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

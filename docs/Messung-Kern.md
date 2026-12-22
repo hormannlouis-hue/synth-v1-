@@ -123,3 +123,42 @@ CPU (nur Motor, 16 Stimmen, ms je s Audio, bester von 3; Richtwert dieses Contai
 |---|---|---|---|---|---|
 | 1 | 38 | 77 | 155 | 139 | 117 |
 | 7 | 143 | 141 | 374 | 320 | 220 |
+
+## 3. Wavetables: Bank „Core“ (Neon M5)
+
+22 Tabellen, in `wt_table` und `osc2_table` hinten angehängt („Core …“, Index 31–52 in `wt_table`). Die alten Tabellen sind unverändert.
+
+- *Bauweise:* Jede Tabelle besteht aus Teiltonpegeln über **einem** Phasensatz, der in allen ihren Frames gleich ist. Beim Überblenden kann sich dadurch kein Teilton auslöschen. Der Phasensatz wird je Tabelle auf eine niedrige Spitze gesucht (Clip-Iteration, eigene Umsetzung).
+- *Pegel:* RMS 0,50 in jedem Frame, Spitze höchstens 1,0 auf jeder Mip-Stufe. Wo beides zusammen nicht geht (Crest über 6 dB), gilt die Spitze: Vocal, Wavefold, Glass, PM und Formant A-O gehen bis 0,43–0,47, Phase Dispersed Saw am Anfang bis 0,28.
+- *Aussortiert:* „Grit 2“. Ohne die Zufallsphasen, die man bei einem ruhenden Klang nicht hört, war es mit 0,3 dB Abstand ein Zwilling von „Tilt Open“. Deshalb 22 statt 23 Tabellen. Kleinster Abstand jetzt 3,6 dB.
+- *Phase Dispersed Saw:* 64 Frames und π/800. Tiefste Senke beim Überblenden −1,6 dB (erlaubt −3). Crest-Weg 5,0 bis 10,8 dB, die Pegel der Teiltöne bleiben gleich.
+- *Abweichungen von Neons Zielen:* Weg erster zu letzter Frame unter 16 dB bei Vocal (7,0), Comb Glide (8,0), Wavefold (13,5), PM 1-2 (11,7) und den Formanten (10–11). Bei wandernden Gipfeln sagt dieser Wert wenig, weil Anfang und Ende sich ähneln; die Summe aller Schritte steht daneben. Größter Einzelschritt 9,1 dB (Pulse Narrowing, vorher 26,2), sonst höchstens 4,7. Basic Shapes hat nur 4 Frames und springt deshalb mehr.
+- *Weitere Änderungen an Neons Rezepten:* Comb Glide mit Boden 0,05 statt 0,15; Dreieck in Basic Shapes mit gleichphasigen Teiltönen (gleicher Klang, andere Wellenform), sonst löscht der Übergang zur Säge jeden zweiten ungeraden Teilton.
+- *Laden:* rund 0,3 s beim ersten Aufruf einer Tabelle (Message-Thread), danach etwa 0,1 s.
+
+Teiltöne 1–64, Boden 80 dB unter dem stärksten, Paarabstand wie in `Messung-Herz.md` (jeder 4. Frame, Mittel beider Richtungen).
+
+| Nr. | Tabelle | Frames | Weg (dB) | Summe aller Schritte (dB) | groesster Schritt (dB) | bei Frame | Crest min-max (dB) | RMS min-max | Ueberblendung, tiefste Senke (dB) | naechste Tabelle | Paarabstand (dB) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | Basic Shapes | 4 | 25.0 | 75 | 37.7 | 2 | 0.1-4.8 | 0.50-0.50 | 0.0 | Saw to Square | 7.9 |
+| 1 | Tilt Open | 32 | 31.3 | 31 | 1.1 | 31 | 3.3-3.8 | 0.50-0.50 | -0.0 | Phase Dispersed Saw | 5.8 |
+| 2 | Formant A-O | 32 | 10.9 | 17 | 0.8 | 1 | 5.0-6.5 | 0.46-0.50 | -0.0 | Formant E-I | 5.4 |
+| 3 | Formant E-I | 32 | 10.2 | 17 | 0.6 | 31 | 4.3-5.5 | 0.50-0.50 | -0.0 | Formant A-O | 5.4 |
+| 4 | Saw to Square | 32 | 25.5 | 25 | 1.0 | 21 | 0.1-4.8 | 0.50-0.50 | 0.0 | Pulse Narrowing | 4.5 |
+| 5 | Square to Hollow | 32 | 25.2 | 25 | 1.0 | 23 | 0.1-2.8 | 0.50-0.50 | 0.0 | Saw to Square | 9.8 |
+| 6 | Pulse Narrowing | 32 | 30.4 | 195 | 9.1 | 6 | 3.8-6.1 | 0.49-0.50 | -0.0 | Saw to Square | 4.5 |
+| 7 | PM 1-2 | 32 | 11.7 | 27 | 1.7 | 13 | 3.0-6.4 | 0.47-0.50 | -0.0 | Wavefold Smooth | 6.0 |
+| 8 | PM 2-3 | 32 | 23.0 | 31 | 2.8 | 1 | 3.0-6.6 | 0.46-0.50 | -0.0 | Wavefold Smooth | 7.3 |
+| 9 | Comb 2 | 32 | 27.1 | 27 | 0.9 | 1 | 2.5-4.8 | 0.50-0.50 | 0.0 | Phase Dispersed Saw | 6.6 |
+| 10 | Comb 4 | 32 | 38.0 | 38 | 1.3 | 12 | 4.0-5.4 | 0.50-0.50 | -0.0 | Comb 2 | 7.6 |
+| 11 | Morph B | 32 | 20.1 | 64 | 2.5 | 12 | 4.3-5.7 | 0.50-0.50 | -0.0 | Spectral Glass | 12.0 |
+| 12 | Phase Dispersed Saw | 64 | 0.0 | 0 | 0.0 | 26 | 5.0-10.8 | 0.28-0.50 | -1.6 | Comb Glide | 3.6 |
+| 13 | Analog Warmth | 32 | 22.3 | 25 | 1.8 | 31 | 1.9-2.6 | 0.50-0.50 | 0.0 | Wavefold Smooth | 4.4 |
+| 14 | Vocal A-E-I-O-U | 32 | 7.0 | 49 | 3.9 | 18 | 5.5-7.2 | 0.43-0.50 | -0.0 | Reed Nasal | 10.3 |
+| 15 | Wavefold Smooth | 32 | 13.5 | 33 | 3.7 | 28 | 2.6-6.8 | 0.45-0.50 | -0.0 | Analog Warmth | 4.4 |
+| 16 | Comb Glide | 32 | 8.0 | 97 | 4.7 | 6 | 4.8-4.9 | 0.50-0.50 | 0.0 | Phase Dispersed Saw | 3.6 |
+| 17 | Harmonic Stack | 32 | 45.3 | 48 | 2.7 | 19 | 3.0-5.1 | 0.50-0.50 | 0.0 | Analog Warmth | 7.5 |
+| 18 | Metallic Bell | 32 | 27.9 | 42 | 2.1 | 1 | 3.2-5.3 | 0.50-0.50 | -0.0 | Analog Warmth | 5.3 |
+| 19 | Reed Nasal | 32 | 23.6 | 25 | 1.1 | 13 | 3.3-3.8 | 0.50-0.50 | -0.0 | Analog Warmth | 6.4 |
+| 20 | Bowed String | 32 | 20.9 | 90 | 3.3 | 13 | 3.2-3.5 | 0.50-0.50 | -0.0 | Spectral Glass | 7.8 |
+| 21 | Spectral Glass | 64 | 30.6 | 113 | 4.3 | 15 | 3.0-6.8 | 0.45-0.50 | -0.0 | Formant A-O | 7.0 |
