@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "Presets.h"
 #include "FactoryPresets.h"
+#include "Dice.h"
 #include "Loudness.h"
 #include "Wavetable.h"
 #include "WtGen.h"
@@ -1147,15 +1148,17 @@ static void featReport()
 }
 
 // ---- Messung-Paket4, Wuerfel: Pegel und Spitzen der Wuerfel-Ergebnisse je Klasse (Smart-Dice 30x, danach Mutate 15x), Master -6 dB, out_trim wie vom Wuerfel gesetzt ----
-static void diceReport (const char*)
+static void diceReport (const char* only)       // only: one class index, so that the classes can run side by side
 {
     // 100 rolls per class (70 Smart + 30 Mutate), every roll twice with the same seed: "vorher" = the dice as before (keeps the trim of its archetype), "nachgepegelt" = with the re-level.
     // Both are measured through the real processBlock of the rolled processor (not through the probe), master -6 dB, same notes and window as the factory calibration.
-    constexpr int kRolls = 100, kSmart = 70;
+    // WT_QUICK: only the re-levelled variant (the other one is the same sound with another trim), half the time.
+    constexpr int kRolls = 100, kSmart = 70; const int firstV = std::getenv ("WT_QUICK") != nullptr ? 1 : 0;
     std::printf ("| Klasse | Material | Variante | n | Lautheit M-max LU min / Median / max | ausserhalb +-3 LU um %.1f (zu leise / zu laut) | davon Spitzenkorridor | Trim an der Grenze | True Peak max dBTP | TP > -0,3 dBTP | Spitze > -5 dBFS (Einzelnote) | Mono-Verlust max dB | Korr. < 150 Hz min (nur Anteil > -30 dB) | Probe ms Median / max |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n", wts::loud::kRefLu);
     static const char* const cn[7] = { "Bass", "Lead", "Pad", "Spacey", "Arp", "Keys", "FX" };
     for (int cls = 0; cls < 7; ++cls)
     {
+        if (only != nullptr && std::atoi (only) != cls) continue;
         const bool chordCls = cls == 2 || cls == 3 || cls == 5;
         auto p = std::make_unique<WTSynthProcessor>(), q = std::make_unique<WTSynthProcessor>();
         for (auto* w : { p.get(), q.get() }) { w->setPlayConfigDetails (0, 2, kSr, 512); w->prepareToPlay (kSr, 512); w->setCurrentProgram (3); w->syncWavetable(); settle (*w); w->setDiceTarget (cls + 1); }
@@ -1165,9 +1168,9 @@ static void diceReport (const char*)
         for (int roll = 0; roll < kRolls; ++roll)
         {
             for (auto* w : { p.get(), q.get() }) w->diceSeed (5000 + (uint32_t) (cls * 1000 + roll));
-            if (roll < kSmart) { p->diceSmart(); q->diceSmart(); } else { p->diceMutate(); q->diceMutate(); }
+            if (roll < kSmart) { p->diceSmart(); if (firstV == 0) q->diceSmart(); } else { p->diceMutate(); if (firstV == 0) q->diceMutate(); }
             const auto info = p->diceLevelInfo;
-            for (int v = 0; v < 2; ++v)
+            for (int v = firstV; v < 2; ++v)
             {
                 auto& w = v == 0 ? *q : *p;
                 w.setPlayHead (nullptr); setParam (w, "master", -6.0f); setParam (w, "arp_on", 0.0f); w.syncWavetable(); settle (w);
@@ -1179,7 +1182,7 @@ static void diceReport (const char*)
             }
         }
         for (int mat = 0; mat < (chordCls ? 2 : 1); ++mat)
-            for (int v = 0; v < 2; ++v)
+            for (int v = firstV; v < 2; ++v)
             {
                 auto& R = row[v][mat]; auto& ms = R.ms; const size_t n = ms.size();
                 auto col = [&] (auto fn) { std::vector<double> x; for (auto& m : ms) x.push_back (fn (m)); std::sort (x.begin(), x.end()); return x; };
@@ -1267,6 +1270,70 @@ static void aliveReport (const std::string& names, float v0, float v1, float rat
     std::printf ("| Mittel | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.1f |\n", s.diff / n, s.diffAc / n, s.mov0 / n, s.mov1 / n, s.luStd0 / n, s.luStd1 / n, s.luDiff / n, s.cents / n);
 }
 
+// ---- "sound": wie bewegt und wie voll klingt jedes Programm ohne Hall und Echo (Auswahl fuer die Erneuerung der Bibliothek), und wie aehnlich sind sich zwei Programme.
+// Eine gehaltene Note (Bass C2, sonst C4; Pads C3), 4 s nach dem Einschwingen, auf -22,5 LU gerechnet.
+//   Bewegung   = Streuung der Teiltonpegel 1-12 (200-ms-Fenster) um eine Parabel (ein Ausklingen zaehlt nicht), gemittelt ueber die Teiltoene bis 40 dB unter dem staerksten
+//   Fuelle     = Zahl der Terzbaender (40 Hz bis 16 kHz), die hoechstens 30 dB unter dem staerksten Terzband liegen
+//   Praesenz   = Pegel 1 bis 4 kHz (dBFS bei -22,5 LU)
+// Dahinter der Merkmalsvektor (Note C3, mit Hall und Echo): 26 Terzbaender in vier Zeitabschnitten, in dB unter dem Hoechstwert (Boden -50). Tools/similarity.py rechnet den mittleren Abstand in dB. ----
+static std::vector<double> thirdBands (const std::vector<float>& l, const std::vector<float>& r, int from, int len)
+{
+    int order = 0; while ((1 << order) < len) ++order;
+    const int N = 1 << order; std::vector<double> e (27, 0.0); juce::dsp::FFT fft (order);
+    for (const auto* x : { &l, &r })
+    {
+        std::vector<float> d ((size_t) N * 2, 0.0f);
+        for (int i = 0; i < len; ++i) d[(size_t) i] = (*x)[(size_t) (from + i)] * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) len));
+        fft.performFrequencyOnlyForwardTransform (d.data());
+        for (int k = 1; k < N / 2; ++k) { const double f = k * kSr / N; const int b = (int) std::floor (3.0 * std::log2 (f / 40.0) + 0.5); if (b >= 0 && b < 27) e[(size_t) b] += (double) d[(size_t) k] * d[(size_t) k] * 8.0 / 3.0 / ((double) len * len) * 2.0; }
+    }
+    return e;
+}
+static void soundReport (int from, int to)
+{
+    const int nProg = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms());
+    for (int prog = from; prog < nProg; ++prog)
+    {
+        const std::string nm = std::make_unique<WTSynthProcessor>()->getProgramName (prog).toStdString();
+        const int cat = prog < 3 ? 2 : wts::kFactoryPresets[prog - 3].category, cls = prog < 3 ? 0 : wts::dice::classOfName (nm.c_str());
+        const int note = cls == wts::dice::kClsBass ? 36 : cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey ? 48 : 60;
+        auto render = [&] (int n, bool dry, double& aS)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); setParam (*p, "arp_on", 0.0f); setParam (*p, "gen_on", 0.0f); setParam (*p, "limiter", 0.0f);
+            if (dry) { setParam (*p, "reverb_mix", 0.0f); setParam (*p, "echo_mix", 0.0f); }
+            p->syncWavetable(); settle (*p); const double a = p->apvts.getRawParameterValue ("amp_a")->load(); aS = a > 0.05 ? a : 0.0;
+            return renderNote (*p, n, 100, 4.2 + aS, 4.2 + aS, 512);
+        };
+        double aS = 0; const auto o = render (note, true, aS); const double f0 = midiHz (note);
+        const auto ms = measureStereo (o, aS, 4.2 + aS); const double toRef = wts::loud::kRefLu - ms.lu;
+        // movement: partials 1..12 in 200 ms windows every 100 ms, residual around a parabola
+        const int N = 9600, hop = 4800, nw = 38, at0 = (int) ((aS + 0.12) * kSr); std::vector<std::vector<double>> A (12, std::vector<double> ((size_t) nw)); double top = -300;
+        for (int h = 0; h < 12; ++h) for (int w = 0; w < nw; ++w)
+        {
+            double pw = 0; for (const auto* x : { &o.l, &o.r }) { std::complex<double> s = 0; const std::complex<double> st = std::polar (1.0, -2 * kPi * f0 * (h + 1) / kSr); std::complex<double> ph = 1.0;
+                for (int i = 0; i < N; ++i) { s += (double) (*x)[(size_t) (at0 + w * hop + i)] * (0.5 - 0.5 * std::cos (2 * kPi * i / N)) * ph; ph *= st; } pw += std::norm (s * (4.0 / N)); }
+            A[(size_t) h][(size_t) w] = db10 (pw); top = std::max (top, db10 (pw));
+        }
+        double mov = 0; int nm2 = 0;
+        for (auto& a : A)
+        {
+            int n = 0; while (n < nw && a[(size_t) n] > top - 40.0) ++n;
+            if (n < 6) continue;
+            double S[5] = {}, T[3] = {}; for (int i = 0; i < n; ++i) { const double x = (double) i / n - 0.5; double q = 1; for (int k = 0; k < 5; ++k) { S[k] += q; if (k < 3) T[k] += q * a[(size_t) i]; q *= x; } }
+            double M[3][4] = { { S[0], S[1], S[2], T[0] }, { S[1], S[2], S[3], T[1] }, { S[2], S[3], S[4], T[2] } };
+            for (int c = 0; c < 3; ++c) for (int r = 0; r < 3; ++r) if (r != c) { const double f = M[r][c] / M[c][c]; for (int k = c; k < 4; ++k) M[r][k] -= f * M[c][k]; }
+            double e = 0; for (int i = 0; i < n; ++i) { const double x = (double) i / n - 0.5, d = a[(size_t) i] - M[0][3] / M[0][0] - M[1][3] / M[1][1] * x - M[2][3] / M[2][2] * x * x; e += d * d; }
+            mov += std::sqrt (e / n); ++nm2;
+        }
+        const auto tb = thirdBands (o.l, o.r, (int) ((aS + 0.02) * kSr), 65536); const double hi = *std::max_element (tb.begin(), tb.end()); int full = 0; for (double e : tb) full += e > hi * 1.0e-3;
+        double pres = 0; for (int b = 14; b < 20; ++b) pres += tb[(size_t) b];           // Terzen um 1016 .. 3225 Hz (905 .. 3620 Hz)
+        std::printf ("%d;%s;%d;%d;%.2f;%d;%.1f;%.1f", prog, nm.c_str(), cat, cls, nm2 > 0 ? mov / nm2 : 0.0, full, db10 (pres) + toRef, ms.lu);
+        double a2 = 0; const auto q = render (48, false, a2); const double segs[4][2] = { { 0.0, 0.17 }, { 0.17, 0.68 }, { 0.8, 1.36 }, { 2.4, 1.36 } }; std::vector<double> v; double vh = -300;
+        for (auto& sg : segs) { const auto t = thirdBands (q.l, q.r, (int) (sg[0] * kSr), (int) (sg[1] * kSr)); for (int b = 0; b < 26; ++b) { v.push_back (db10 (t[(size_t) b])); vh = std::max (vh, v.back()); } }
+        for (double x : v) std::printf (";%.1f", std::max (-50.0, x - vh)); std::printf ("\n"); std::fflush (stdout);
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -1279,6 +1346,7 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
     if (argc > 5 && std::string (argv[2]) == "alive") { aliveReport (argv[3], (float) std::atof (argv[4]), (float) std::atof (argv[5]), argc > 6 ? (float) std::atof (argv[6]) : 0.5f); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }

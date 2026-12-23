@@ -406,6 +406,7 @@ void WTSynthProcessor::selectWavetable (int index)
 {
     index = std::max (0, std::min (index, kNumAllTables - 1));
     if (index == wtBuilt) return;
+    engine.waitUntilUnread (false);
     auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
     if (index == 0) spare.buildClassic();
     else buildTable (index, spare);
@@ -421,6 +422,7 @@ void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
     if (index == 0) engine.useClassicWavetables2();
     else
     {
+        engine.waitUntilUnread (true);
         buildTable (index, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
@@ -429,6 +431,7 @@ void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
 
 void WTSynthProcessor::syncWavetable()
 {
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);           // the timer of the message thread and a host thread (prepareToPlay, state) may get here together; never the audio thread
     selectWavetable ((int) (pWtTable->load() + 0.5f));
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
@@ -437,6 +440,7 @@ void WTSynthProcessor::syncWavetable()
 
 void WTSynthProcessor::regenerateIfNeeded()
 {
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);
     syncWavetable();
     const auto gs = currentGenSettings();
     if (genValid && gs == genSettings) return;
@@ -773,7 +777,14 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new WTSynthProcessor(); }
+// What a host gets when it puts a new instance on a track: the start sound of the new core (preset "INIT Kern"). The parameter defaults stay as they are, because old projects
+// and the factory presets rely on them; a project that is loaded overwrites every parameter.
+void WTSynthProcessor::loadStartSound()
+{
+    for (int i = 0; i < getNumPrograms(); ++i) if (getProgramName (i) == kStartProgram) { setCurrentProgram (i); return; }
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { auto* p = new WTSynthProcessor(); p->loadStartSound(); return p; }
 
 
 // ------------------------------------------------------------------------------------------------ Paket 4: factory presets and sound dice
@@ -915,13 +926,17 @@ void WTSynthProcessor::diceSmart()
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
-    for (const char* id : kCoreIds)   // core rebuild: not in the dice vector, taken from the archetype as well
-        if (auto* prm = apvts.getParameter (id))
+    for (const char* id : kCoreIds)   // core rebuild: what is not in the dice vector is taken from the archetype as well
+        if (auto* prm = wts::dice::indexOf (id) < 0 ? apvts.getParameter (id) : nullptr)
         {
             float v = prm->convertFrom0to1 (prm->getDefaultValue());
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
+    {   // an archetype without the new ladder has no make-up for its bass loss yet
+        bool ladder2 = false; for (int k = 0; k < fp.count; ++k) ladder2 |= std::strcmp (fp.params[k].id, "f2_type") == 0 && fp.params[k].v > 2.5f;
+        if (! ladder2 && out[(size_t) indexOf ("f2_type")] == 3.0f) put ("ladder_comp", 0.5f);
+    }
     if ((effectiveDiceLocks() & wts::dice::kLockSubMono) == 0)
         for (const char* id : { "mono_prio", "glide_mode", "glide_fingered", "poly_glide" })   // M05: from the archetype, under the sub/mono lock
             if (auto* prm = apvts.getParameter (id))
@@ -933,22 +948,24 @@ void WTSynthProcessor::diceSmart()
     for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "master") == 0) put ("master", fp.params[k].v);
     { float trim = 0.0f; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, "out_trim") == 0) trim = fp.params[k].v; put ("out_trim", trim); }   // start from the trim of the archetype; the re-level below replaces it
     // 2..4 matrix routes from the table of musical pairs of the class {source, target, depth, via} (the wheel only ever opens: Mod Wheel as "via" or source)
-    static const float rBass[][4]   = { { 4, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 10, 2, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.25f, 0 } };
-    static const float rLead[][4]   = { { 3, 1, 0.015f, 8 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.3f, 0 }, { 9, 3, 0.3f, 0 }, { 10, 11, 0.25f, 0 } };
-    static const float rPad[][4]    = { { 3, 2, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 6, 2, 0.25f, 0 }, { 10, 7, 0.3f, 0 }, { 8, 7, 0.4f, 0 } };
-    static const float rSpacey[][4] = { { 4, 7, 0.3f, 0 }, { 4, 2, 0.3f, 0 }, { 3, 8, 0.15f, 0 }, { 2, 17, 0.3f, 0 }, { 10, 11, 0.3f, 0 } };
-    static const float rArp[][4]    = { { 5, 7, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.4f, 0 }, { 10, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 } };
-    static const float rKeys[][4]   = { { 2, 17, 0.3f, 0 }, { 5, 7, 0.3f, 0 }, { 5, 17, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.3f, 0 } };
-    static const float rFx[][4]     = { { 2, 1, 0.5f, 0 }, { 3, 12, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 10, 11, 0.3f, 0 }, { 2, 17, 0.4f, 0 } };
+    // (target 7 = cutoff goes to filter 2 while that one does the filtering; 24 = position of oscillator 2, 2 = of oscillator 1)
+    static const float rBass[][4]   = { { 4, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 10, 2, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.25f, 0 }, { 10, 24, 0.4f, 0 } };
+    static const float rLead[][4]   = { { 3, 1, 0.015f, 8 }, { 8, 7, 0.4f, 0 }, { 5, 7, 0.3f, 0 }, { 9, 3, 0.3f, 0 }, { 10, 11, 0.25f, 0 }, { 2, 24, 0.5f, 0 } };
+    static const float rPad[][4]    = { { 3, 2, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 6, 2, 0.25f, 0 }, { 10, 7, 0.3f, 0 }, { 8, 7, 0.4f, 0 }, { 4, 24, 0.5f, 0 } };
+    static const float rSpacey[][4] = { { 4, 7, 0.3f, 0 }, { 4, 2, 0.3f, 0 }, { 3, 8, 0.15f, 0 }, { 2, 17, 0.3f, 0 }, { 10, 11, 0.3f, 0 }, { 4, 24, 0.6f, 0 } };
+    static const float rArp[][4]    = { { 5, 7, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.4f, 0 }, { 10, 7, 0.3f, 0 }, { 9, 10, 0.3f, 0 }, { 6, 24, 0.5f, 0 } };
+    static const float rKeys[][4]   = { { 2, 17, 0.3f, 0 }, { 5, 7, 0.3f, 0 }, { 5, 17, 0.3f, 0 }, { 6, 7, 0.25f, 0 }, { 8, 7, 0.3f, 0 }, { 5, 24, 0.4f, 0 } };
+    static const float rFx[][4]     = { { 2, 1, 0.5f, 0 }, { 3, 12, 0.3f, 0 }, { 4, 7, 0.3f, 0 }, { 10, 11, 0.3f, 0 }, { 2, 17, 0.4f, 0 }, { 4, 24, 0.7f, 0 } };
+    const bool filter2 = out[(size_t) indexOf ("filter_mode")] < 0.5f && out[(size_t) indexOf ("f2_cutoff")] < out[(size_t) indexOf ("cutoff")];
     const float (*routes)[4] = cls == kClsLead ? rLead : cls == kClsPad ? rPad : cls == kClsSpacey ? rSpacey : cls == kClsArp ? rArp : cls == kClsKeys ? rKeys : cls == kClsFx ? rFx : rBass;
     const int nr = 2 + rng.below (3);
     int used[wts::kNumModSlots] = {}; int nused = 0;
-    for (int k = 0; k < nr; ++k) { int r = rng.below (5); for (int t = 0; t < 5; ++t) { bool dup = false; for (int u = 0; u < nused; ++u) dup |= used[u] == r; if (! dup) break; r = (r + 1) % 5; } used[nused++] = r; }
+    for (int k = 0; k < nr; ++k) { int r = rng.below (6); for (int t = 0; t < 6; ++t) { bool dup = false; for (int u = 0; u < nused; ++u) dup |= used[u] == r; if (! dup) break; r = (r + 1) % 6; } used[nused++] = r; }
     for (int k = 1; k <= wts::kNumModSlots; ++k)
     {
         const juce::String n (k);
         const bool on = k <= nr; const float* r = routes[used[(size_t) std::min (k - 1, nused - 1)]];
-        put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? r[1] : 0.0f);
+        put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? (r[1] == 7.0f && filter2 ? 14.0f : r[1]) : 0.0f);
         put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), on ? r[3] : 0.0f);
     }
     if (diceLevel) diceRelevel (cat, cls);

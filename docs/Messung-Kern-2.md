@@ -70,3 +70,32 @@ Stehende Classic-Säge, C2/C3/C4, Drive 0/0,5/1, eine Stimme. Höchster Anstieg 
 - **Feines Raster** (17 Cutoffs, 7 Noten von G1 bis C5, 3 Drive-Werte; 336 Fälle mit Cutoff ab dem Grundton): Sallen-Key v2 höchstens **+2,3 dB**, Ladder v2 +2,8 dB, mit `ladder_comp` 0,75 kein Anstieg. Der Ladder-Wert 3,8 dB bei 5000 Hz oben (C4, Drive 1) ist der höchste, den wir gefunden haben.
 - **Ausnahme, die bleibt:** Liegt der Cutoff *unter* dem Grundton (21 Fälle, z. B. C5 mit 200 Hz), ist vom Ton kaum etwas übrig, und man hört nur das Filter pfeifen. Dort ist der Anstieg gegen 0,9 größer als 4 dB. Der Pegel selbst bleibt begrenzt: höchstens -12,4 dBFS (Sallen-Key) und -23,1 dBFS (Ladder), offenes Filter -19,3 dBFS.
 - Geprüft auch durch das ganze Plugin mit den beiden Presets „BAS Paar … neu“ (HostTests).
+
+## 3. Neuer Standard: Startklang und Würfel
+
+**Startklang.** Eine frische Instanz lädt „INIT Kern“ (Programm 154, am Ende angehängt): Core-Tabelle Analog Warmth, Osc 2 als Pulse mit Pegel 0,55 und 6 ct, Ladder v2, „Lebendig“ 0,3. Gemessen: Teiltonbewegung 3,2 dB (die fünf alten INIT-Klänge 0,0), Niveau -22,5 LU.
+- Die Voreinstellungen der *Parameter* sind unverändert, weil alte Projekte und Werks-Presets darauf aufbauen. Test: Ein altes Projekt ohne die neuen Parameter klingt in einer frischen Instanz bitgleich wie vorher.
+- Die alten INIT-Presets bleiben als nackte Wellenformen stehen.
+
+**Würfel.** Vorbilder aus der Zeit vor dem Kern werden erst auf den neuen Kern gehoben (`towardsCore` in `Dice.h`), dann wird um sie herum gewürfelt: passende Core-Tabelle je Klasse, Osc 2 (Pegel 0,45 bis 0,7, 5 bis 7 ct oder eine Oktave tiefer), Filter 1 offen, die Filterarbeit macht Ladder v2 oder Sallen-Key v2, „Lebendig“ 0,12 bis 0,45 als Mitte. „Mutate“ schaltet Osc 2 nur in einem von vier Fällen dazu, damit der Schritt klein bleibt.
+
+168 Smart-Würfe (Test): 100 % mit Core-Tabelle, Osc 2 und neuem Filter; 115 Unisono, 38 Oktave, 15 PM/Ring/Sync, 22 von 22 Core-Tabellen kommen vor.
+
+100 Würfe je Klasse (70 Smart, 30 Mutate), Einzelnote nach dem Nachpegeln, Ziel -22,5 LU:
+
+| Klasse | leisester / Median / lautester Wurf LU | außerhalb ±3 LU | Stand vor dem neuen Kern (Messung-Paket4) |
+|---|---|---|---|
+| Bass | -25,2 / -22,5 / -19,3 | 1 | 2 |
+| Lead | -23,4 / -22,5 / -17,4 | 1 | 8 |
+| Pad | -26,8 / -22,5 / -21,2 | 1 | 0 |
+| Spacey | -27,2 / -22,3 / -16,8 | 12 | 3 |
+| Arp | -29,7 / -22,5 / -21,7 | 10 | 6 |
+| Keys | -31,0 / -22,7 / -22,1 | 18 | 32 |
+| FX | -23,2 / -22,5 / -20,0 | 0 | 4 |
+
+Kein Wurf (Einzelnote) über -0,3 dBTP. Arp und Keys liegen nur nach unten daneben: Die Spitzenregel deckelt sie, wie bisher. **Schlechter als vorher ist Spacey (12 statt 3):** Dort schwankt schon dieselbe Note von Anschlag zu Anschlag stark (zufällige Startphasen vieler breit verstimmter Stimmen, dazu jetzt Osc 2; im Test acht gleiche Noten zwischen -27,7 und -19,5 LU), und in 17 Würfen steht der Pegelregler am Anschlag. Die Sonde braucht für Pad und Spacey im Median 1,9 und 2,6 s statt 1,1 und 1,7 s (vier Messungen gleichzeitig auf vier Kernen); sie läuft im Hintergrund.
+
+**Gefunden und behoben:**
+- *Stumme Würfe.* Weil Filter 1 jetzt bis 14 kHz offen steht, konnte ein Hochpass dort landen (ein Lead-Wurf mit -112 LU). Neue Regel: Hochpass höchstens 900 Hz (FX 4 kHz), Bandpass höchstens 3 kHz, und Filter 2 schließt nicht darunter.
+- *Absturz beim Tabellenwechsel (alter Fehler).* Timer und Host-Thread konnten gleichzeitig dieselbe Reserve-Tabelle bauen, und nach zwei schnellen Wechseln konnte der Audio-Thread noch in der Tabelle lesen, die gerade neu gebaut wurde. Der neue Test „table changes from two threads“ stürzte damit in 4 von 4 Läufen ab. Jetzt baut nur ein Thread zur Zeit (`buildMutex`), und der Audio-Thread meldet ohne Sperre, welche Tabelle er liest (`PinTables`).
+- *pluginval unter Volllast.* pluginval stürzt gelegentlich in seiner eigenen Linux-Ereignisschleife ab (`juce::RunLoop::registerEventHandler`, Aufrufstapel ohne unser Plugin). Das passiert auch mit dem Plugin von vor diesem Auftrag. Allein gestartet läuft pluginval durch.

@@ -12,6 +12,9 @@
 #include <cstdio>
 #include <array>
 #include <vector>
+#include <thread>
+#include <atomic>
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();   // the entry point of the plug-in (PluginProcessor.cpp)
 
 static int failures = 0;
 static void check (bool ok, const char* what)
@@ -93,8 +96,36 @@ static double bandPow (const std::vector<double>& pw, double f0, double f1)
 { double s = 0; for (size_t i = 0; i < pw.size(); ++i) { const double f = (double) i * 48000.0 / 32768.0; if (f >= f0 && f < f1) s += pw[i]; } return s; }
 static double toDb (double v) { return 10.0 * std::log10 (v + 1e-30); }
 
-int main()
+static void testTableThreads()
 {
+    const double sr = 48000.0;
+    std::puts ("table changes from two threads while a third one plays (the timer of the message thread, a host thread in prepareToPlay / setState, the audio thread)");
+    {
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 64); p.loadStartSound(); p.prepareToPlay (sr, 64);
+        std::atomic<bool> stop { false }; std::atomic<int> changes { 0 };
+        auto change = [&] (int seed)
+        {
+            juce::Random r (seed);
+            while (! stop.load())
+            {
+                for (const char* id : { "wt_table", "osc2_table" }) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 ((float) (r.nextInt (4) == 0 ? 0 : 31 + r.nextInt (21)))); }
+                p.syncWavetable(); ++changes;
+            }
+        };
+        std::thread t1 (change, 1), t2 (change, 2); bool fin = true; double pk = 0; juce::AudioBuffer<float> b (2, 64); const auto until = juce::Time::getMillisecondCounter() + 3000; int blocks = 0;
+        while (juce::Time::getMillisecondCounter() < until)
+        {
+            juce::MidiBuffer mm; if (blocks++ == 0) for (int n : { 36, 48, 55, 60 }) mm.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+            b.clear(); p.processBlock (b, mm); for (int c = 0; c < 2; ++c) for (int i = 0; i < 64; ++i) { fin &= std::isfinite (b.getSample (c, i)); pk = std::max (pk, (double) std::abs (b.getSample (c, i))); }
+        }
+        stop = true; t1.join(); t2.join();
+        char m[160]; std::snprintf (m, sizeof m, "%d table changes during %d blocks: no crash, output finite and at most 1 (peak %.2f)", changes.load(), blocks, pk); check (fin && pk <= 1.0 && pk > 0.01 && changes.load() > 2, m);   // a table takes 130..170 ms to build
+    }
+}
+
+int main (int argc, char** argv)
+{
+    if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
     std::setvbuf (stdout, nullptr, _IONBF, 0);      // unbuffered: if a platform crashes, the log shows the last section that ran
     juce::ScopedJuceInitialiser_GUI gui;
     const double sr = 44100.0;
@@ -344,10 +375,31 @@ int main()
         check (f.existsAsFile() && f.hasFileExtension ("mid") && mb.getSize() > 60 && d[0] == 'M' && d[1] == 'T' && d[2] == 'h' && d[3] == 'd', "processor writes a .mid file for the melody that plays now");
         f.deleteFile();
     }
+    std::puts ("start sound of a fresh instance (new standard: Core table, oscillator 2, new filter)");
+    {
+        std::unique_ptr<juce::AudioProcessor> made (createPluginFilter()); auto& p = dynamic_cast<WTSynthProcessor&> (*made); WTSynthProcessor plain;
+        auto raw = [&] (const char* id) { return (double) p.apvts.getRawParameterValue (id)->load(); };
+        const double semi = raw ("osc2_semi"), cents = std::abs (raw ("osc2_fine"));
+        check (p.getProgramName (p.getCurrentProgram()) == WTSynthProcessor::kStartProgram && raw ("wt_table") >= 31 && raw ("osc2_level") >= 0.45 && raw ("osc2_level") <= 0.7 && ((semi == 0 && cents >= 5 && cents <= 7) || semi == -12) && raw ("f2_type") >= 3 && raw ("timbre_drift") > 0,
+               "a fresh instance starts with \"INIT Kern\": Core table, oscillator 2 at 0.45..0.7 and 5..7 ct or an octave down, new filter type, living note");
+        p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); plain.setPlayConfigDetails (0, 2, sr, 512); plain.prepareToPlay (sr, 512);
+        check (plain.apvts.getRawParameterValue ("osc2_level")->load() == 0.0f && plain.apvts.getRawParameterValue ("wt_table")->load() == 0.0f, "the parameter defaults are untouched (old projects rely on them)");
+        // an old project (written before the new parameters existed) sounds the same in a fresh instance as in one that never had the start sound
+        juce::MemoryBlock mb; { WTSynthProcessor o; o.setCurrentProgram (0); o.getStateInformation (mb); }
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        for (const char* id : { "osc2_level", "osc2_table", "osc2_pw", "osc2_fine", "osc2_pos", "osc2_semi", "osc2_route", "timbre_drift", "timbre_rate", "ladder_comp", "env_decay_shape", "phase_mode" })
+            for (auto* c = xml->getFirstChildElement(); c != nullptr;) { auto* nx = c->getNextElement(); if (c->getStringAttribute ("id") == id) xml->removeChildElement (c, true); c = nx; }
+        juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        p.setStateInformation (old.getData(), (int) old.getSize()); plain.setStateInformation (old.getData(), (int) old.getSize()); p.syncWavetable(); plain.syncWavetable();
+        for (auto* q : { &p, &plain }) { juce::AudioBuffer<float> quiet (2, 512); juce::MidiBuffer none; for (int i = 0; i < 40; ++i) { quiet.clear(); q->processBlock (quiet, none); } q->prepareToPlay (sr, 512); }   // the smoothers have left the start sound, as in a host that loads a project
+        const auto a = renderNote (p, 36, 100, 0.5, 0.8, 512), b = renderNote (plain, 36, 100, 0.5, 0.8, 512);
+        check (raw ("osc2_level") == 0 && rmsOf (a.l, 0, 24000) > 0.001 && a.l == b.l && a.r == b.r, "an old project without the new parameters, loaded into a fresh instance: bit-identical to before");
+    }
+    testTableThreads();
     std::puts ("start presets as host programs");
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 154 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs (64..134 in total), all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 155 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -1224,10 +1276,10 @@ int main()
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (4-5), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (25: 12 + 6 listening pairs + 1 bright bass), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (7), Kern %d (20: 12 + 4 pairs)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12]);
-        check (perCat[0] >= 4 && perCat[0] <= 5 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
+        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (25: 12 + 6 listening pairs + 1 bright bass), Lead %d (3), Pad/Spacey %d (6), Arp/Keys/FX %d (7), Kern %d (20: 12 + 4 pairs)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12]);
+        check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
                && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 25 && perCat[9] == 3 && perCat[10] == 6 && perCat[11] == 7 && perCat[12] == 20, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 154, m); }
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 155, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1340,6 +1392,7 @@ int main()
                 if (g ("fund_remove") > 0.5f) rulesHold &= g ("sub_level") >= 0.6f - 1e-6f;
                 rulesHold &= (g ("amp_d") >= 0.08f - 1e-6f || g ("amp_s") >= 0.25f);
                 if (lp) rulesHold &= g ("cutoff") * std::exp2 (std::max (0.0f, g ("flt_env_amt"))) >= 250.0f - 0.01f;
+                if (! lp) { const bool hp = g ("filter_mode") < 1.5f; rulesHold &= g ("cutoff") <= (hp ? 900.1f : 3000.1f) && g ("cutoff") * std::exp2 (g ("flt_env_amt")) <= (hp ? 1801.0f : 6001.0f); if (hp && g ("f2_type") > 0.5f) rulesHold &= g ("f2_cutoff") >= 2.0f * g ("cutoff") - 0.1f; }
                 if (cat == 1 || cat == 4) rulesHold &= g ("voice_mode") >= 2.0f; else if (cat == 3) rulesHold &= g ("voice_mode") >= 1.0f;
             }
             check (rulesHold, "validation rules (a), (b), (c), (e) hold after 5000 random value sets (rule (d) satisfied by construction: no pitch parameters, f: limiter forced on)");
@@ -1437,6 +1490,26 @@ int main()
                     }
                 }
                 q.setDiceTarget (0);
+                {   // the dice of the new core: every Smart roll has oscillator 2, a Core table, a new filter type and a living note, in the ranges of the new standard
+                    int n = 0, oct = 0, uni = 0, other = 0, pulse = 0, f3 = 0; bool all = true; std::set<int> t1, t2;
+                    for (int t = 1; t <= wts::dice::kNumCls; ++t)
+                    {
+                        q.setDiceTarget (t);
+                        for (int i = 0; i < 24; ++i)
+                        {
+                            q.diceSmart(); ++n;
+                            auto gv = [&] (const char* id) { return q.apvts.getRawParameterValue (id)->load(); };
+                            const float lvl = gv ("osc2_level"), semi = gv ("osc2_semi"), ct = std::abs (gv ("osc2_fine"));
+                            t1.insert ((int) gv ("wt_table")); t2.insert ((int) gv ("osc2_table")); f3 += gv ("f2_type") == 3.0f; pulse += gv ("osc2_table") == 0.0f;
+                            all &= gv ("wt_table") >= 31.0f && lvl > 0.0f && gv ("f2_type") >= 3.0f && gv ("timbre_drift") >= 0.0f;
+                            if (gv ("osc2_route") > 0.5f) ++other;
+                            else { all &= lvl >= 0.449f && lvl <= 0.701f && ((semi == 0.0f && ct >= 4.99f && ct <= 7.01f) || (semi == -12.0f && ct <= 7.01f)) && (gv ("osc2_table") == 0.0f || gv ("osc2_table") >= 32.0f); (semi == 0.0f ? uni : oct)++; }
+                        }
+                    }
+                    q.setDiceTarget (0);
+                    std::snprintf (m, sizeof m, "Smart Dice on the new core, %d rolls: Core table, oscillator 2 (0.45..0.7, 5..7 ct or an octave down) and a new filter in every one; %d unison, %d octave, %d PM/ring/sync, %d pulse, %d ladder, %d different tables on oscillator 1", n, uni, oct, other, pulse, f3, (int) t1.size());
+                    check (all && uni > n / 4 && oct > n / 12 && other > 0 && pulse > 0 && f3 > n / 4 && f3 < n && t1.size() >= 16 && t2.size() >= 12, m);
+                }
                 check (tgtOk, "dice target Pad/Keys/Spacey: class invariants hold on the real parameters after Smart Dice and Mutate");
             }
             bool audible = true, fin = true, limiterOn = true; float worst = 0;

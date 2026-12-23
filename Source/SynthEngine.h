@@ -9,6 +9,8 @@
 #include "Filter2.h"
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include <cmath>
 
 namespace wts
@@ -233,6 +235,7 @@ public:
 
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr, FxModOut* fx = nullptr) noexcept
     {
+        const PinTables pin (*this);
         fxOut = fx; if (fx != nullptr) fx->echoUsed = false;
         if (num <= 0 || out.getNumChannels() == 0)
         {
@@ -1041,7 +1044,7 @@ private:
         // Phase increment ramps linearly over the control tick (previous -> current pitch/bend): no pitch stairs, and still a pure
         // function of the tick grid, so block-size independent. Mip levels are chosen per tick from the tick's end increment.
         const int U = unisonCur;
-        const WavetableSet& wavetables = activeWavetables();
+        const WavetableSet& wavetables = *pinned1;
         const double pmRatioV = target.pmRatio == 1 ? 2.0 : (target.pmRatio == 2 ? 1.5 : 1.0);
         static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
         const double ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
@@ -1050,7 +1053,7 @@ private:
         AdsrCoefs aCoef, fCoef;
         bool panOn = false, warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false; double slope = 1.0;
         // oscillator 2: everything ramps linearly over the tick (previous -> current value incl. matrix)
-        const WavetableSet& tables2 = activeWavetables2();
+        const WavetableSet& tables2 = *pinned2;
         bool o2On = false, o2Pm = false, o2Ring = false, o2Sync = false, o2Os = false; WavetableSet::Mip mip2 { 0, 1.0f };
         float o2L = 0, o2LS = 0, o2P = 0, o2PS = 0, o2W = 0.5f, o2WS = 0; double o2R = 1.0, o2RS = 0, o2Drift = 1.0;
         // timbre drift (everything ramps over the tick): `a + rip * partner` with a level match for both oscillators, gain of oscillator 1 (balance), saturation bias
@@ -1424,13 +1427,30 @@ private:
 public:
     const WavetableSet& activeWavetables() const noexcept { return wtSets[wtActiveIdx.v.load (std::memory_order_acquire)]; }
     WavetableSet& spareWavetables() noexcept { return wtSets[1 - wtActiveIdx.v.load (std::memory_order_acquire)]; }
-    void publishSpareWavetables() noexcept { wtActiveIdx.v.store (1 - wtActiveIdx.v.load (std::memory_order_relaxed), std::memory_order_release); }
+    void publishSpareWavetables() noexcept { wtActiveIdx.v.store (1 - wtActiveIdx.v.load()); }
+    // The audio thread announces the set it reads for one block (PinTables). A builder waits until the spare set is really out of use: after two quick table changes the set
+    // from before is the spare again while the block may still be reading it. The audio thread itself never waits. Several builders exclude each other in the processor.
+    void waitUntilUnread (bool second) const { const int k = second ? (wt2Idx.v.load() == 0 ? 1 : 0) : 1 - wtActiveIdx.v.load(); while ((second ? wt2Read : wtRead).v.load() == k) std::this_thread::sleep_for (std::chrono::microseconds (100)); }
     // Oscillator 2 has its own pair of sets, built only when it leaves the classic table (memory): index -1 = the shared classic set
     const WavetableSet& activeWavetables2() const noexcept { const int k = wt2Idx.v.load (std::memory_order_acquire); return k < 0 ? *classic2 : wt2Sets[k]; }
     WavetableSet& spareWavetables2() noexcept { return wt2Sets[wt2Idx.v.load (std::memory_order_acquire) == 0 ? 1 : 0]; }
-    void publishSpareWavetables2() noexcept { wt2Idx.v.store (wt2Idx.v.load (std::memory_order_relaxed) == 0 ? 1 : 0, std::memory_order_release); }
-    void useClassicWavetables2() noexcept { wt2Idx.v.store (-1, std::memory_order_release); }
+    void publishSpareWavetables2() noexcept { wt2Idx.v.store (wt2Idx.v.load() == 0 ? 1 : 0); }
+    void useClassicWavetables2() noexcept { wt2Idx.v.store (-1); }
 private:
+    static constexpr int kNotReading = -2;
+    ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading };
+    const WavetableSet *pinned1 = nullptr, *pinned2 = nullptr;       // valid during render()
+    struct PinTables
+    {
+        SynthEngine& e;
+        explicit PinTables (SynthEngine& en) noexcept : e (en)
+        {
+            const int a = pin (e.wtActiveIdx, e.wtRead), b = pin (e.wt2Idx, e.wt2Read);
+            e.pinned1 = &e.wtSets[a]; e.pinned2 = b < 0 ? e.classic2 : &e.wt2Sets[b];
+        }
+        ~PinTables() { e.wtRead.v.store (kNotReading); e.wt2Read.v.store (kNotReading); }
+        static int pin (ActiveIdx& active, ActiveIdx& reading) noexcept { int k; do { k = active.v.load(); reading.v.store (k); } while (active.v.load() != k); return k; }   // sequentially consistent: either the builder sees the mark or we see the new index
+    };
     static const WavetableSet& sharedClassic() { static const WavetableSet s; return s; }      // built by the first engine that is constructed (message thread), read-only afterwards
     const WavetableSet* classic2 = &sharedClassic();
     WavetableSet wt2Sets[2] { WavetableSet (false), WavetableSet (false) };

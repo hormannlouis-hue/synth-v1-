@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace wts::dice
@@ -22,10 +23,13 @@ struct Spec
     float spread;                    // smart dice: sigma as a fraction of the range around the archetype value
 };
 
+// The tables of the bank Core in wt_table (one more in osc2_table, which starts with Pulse and Classic).
+inline constexpr int kCoreFirst = 31, kCoreCount = 22;
+
 // Safe ranges are deliberately narrower than the parameter ranges (no silent patch at resonance 1, no 20 s decay, no pitch drops of 36 semitones ...).
 inline constexpr Spec kSpecs[] = {
-    { "wt_table", 0, kChoice, 0, 52, 0.10f, 0.25f },     { "wt_pos", 0, kFloat, 0, 1, 0.15f, 0.30f },
-    { "cutoff", 0, kLogFloat, 140, 3500, 0.12f, 0.20f }, { "resonance", 0, kFloat, 0, 0.85f, 0.12f, 0.22f },
+    { "wt_table", 0, kChoice, kCoreFirst, kCoreFirst + kCoreCount - 1, 0.10f, 0.25f },     { "wt_pos", 0, kFloat, 0, 1, 0.15f, 0.30f },
+    { "cutoff", 0, kLogFloat, 140, 14000, 0.10f, 0.14f }, { "resonance", 0, kFloat, 0, 0.85f, 0.12f, 0.22f },
     { "flt_env_amt", 0, kFloat, 0, 4.5f, 0.12f, 0.22f }, { "osc_warp", 0, kFloat, 0, 0.7f, 0.15f, 0.25f },
     { "pm_depth", 0, kFloat, 0, 0.6f, 0.15f, 0.25f },    { "pm_ratio", 0, kChoice, 0, 2, 0.15f, 0.30f },
     { "sync_ratio", 0, kFloat, 1, 2.5f, 0.15f, 0.25f },  { "ring_mix", 0, kFloat, 0, 0.4f, 0.15f, 0.25f },
@@ -35,7 +39,7 @@ inline constexpr Spec kSpecs[] = {
     { "spread", 0, kFloat, 0, 0.8f, 0.15f, 0.25f },      { "uni_shape", 0, kFloat, 0, 1, 0.15f, 0.30f },
     { "uni_wt_spread", 0, kFloat, 0, 1, 0.15f, 0.30f },  { "drift_cents", 0, kFloat, 0, 5, 0.15f, 0.30f },
     { "var_amt", 0, kFloat, 0, 1, 0.15f, 0.30f },
-    { "f2_type", 0, kChoice, 0, 4, 0.15f, 0.30f },       { "f2_cutoff", 0, kLogFloat, 150, 4000, 0.12f, 0.22f },
+    { "f2_type", 0, kChoice, 3, 4, 0.15f, 0.30f },       { "f2_cutoff", 0, kLogFloat, 120, 12000, 0.10f, 0.14f },
     { "f2_res", 0, kFloat, 0, 0.8f, 0.12f, 0.22f },      { "f2_drive", 0, kFloat, 0, 0.6f, 0.15f, 0.25f },
     { "f2_env", 0, kFloat, -1, 3, 0.12f, 0.22f },        { "f2_key", 0, kFloat, 0, 1, 0.15f, 0.30f },
     { "f2_accmem", kLockSeq, kFloat, 0, 1, 0.15f, 0.30f },
@@ -68,6 +72,12 @@ inline constexpr Spec kSpecs[] = {
     // wave 2 (roadmap step 5): parameters that were missing in the random vector. The base ranges are conservative; the class profiles below widen them.
     { "filter_mode", 0, kChoice, 0, 0, 0.10f, 0.25f },         { "uni_rand_phase", 0, kBool, 0, 1, 0.10f, 0.25f },
     { "lfo_sync", 0, kChoice, 0, 7, 0.10f, 0.25f },            { "lfo2_rate", 0, kLogFloat, 0.05f, 8, 0.12f, 0.20f },
+    // the new core (docs/Messung-Kern-2.md, section 3): oscillator 2 (0 pulse, 32.. Core) and the living note; the route is known here so that the rules can tell a mix from a modulator
+    { "osc2_level", 0, kFloat, 0.2f, 0.7f, 0.15f, 0.20f },     { "osc2_table", 0, kChoice, 0, kCoreFirst + kCoreCount, 0.10f, 0.25f },
+    { "osc2_pos", 0, kFloat, 0, 1, 0.15f, 0.25f },             { "osc2_pw", 0, kFloat, 0.12f, 0.5f, 0.15f, 0.25f },
+    { "osc2_semi", 0, kChoice, -12, 19, 0.10f, 0.25f },        { "osc2_fine", 0, kFloat, -7, 7, 0.15f, 0.25f },
+    { "osc2_route", 0, kChoice, 0, 3, 0.10f, 0.25f },
+    { "timbre_drift", 0, kFloat, 0, 0.6f, 0.15f, 0.20f },      { "timbre_rate", 0, kFloat, 0.25f, 0.75f, 0.15f, 0.20f },
     // arpeggiator (lock group kLockArp): the mode and rate change only rarely (weight 0.05), the rest like any other parameter
     { "arp_mode", kLockArp, kChoice, 0, 4, 0.05f, 0.25f },     { "arp_rate", kLockArp, kChoice, 1, 6, 0.05f, 0.25f },
     { "arp_gate", kLockArp, kFloat, 0.2f, 1.0f, 0.12f, 0.22f }, { "arp_swing", kLockArp, kFloat, 50, 62, 0.12f, 0.25f },
@@ -110,27 +120,27 @@ struct Ov { int cls; const char* id; float lo, hi; };
 inline constexpr Ov kOv[] = {
     // Bass: the base ranges are the bass ranges (nothing to overlay)
     // Lead
-    { kClsLead, "cutoff", 500, 12000 }, { kClsLead, "amp_r", 0.05f, 1.2f }, { kClsLead, "unison", 0, 6 }, { kClsLead, "detune", 0, 22 }, { kClsLead, "echo_mix", 0, 0.35f },
+    { kClsLead, "cutoff", 500, 14000 }, { kClsLead, "f2_cutoff", 400, 12000 }, { kClsLead, "amp_r", 0.05f, 1.2f }, { kClsLead, "unison", 0, 6 }, { kClsLead, "detune", 0, 22 }, { kClsLead, "echo_mix", 0, 0.35f },
     { kClsLead, "pitch_env_amt", 0, 2 }, { kClsLead, "sync_ratio", 1, 3 }, { kClsLead, "filter_mode", 0, 1 }, { kClsLead, "amp_s", 0.2f, 1 },
     // Pad
-    { kClsPad, "cutoff", 300, 10000 }, { kClsPad, "amp_a", 0.08f, 3.5f }, { kClsPad, "amp_r", 0.6f, 6 }, { kClsPad, "flt_a", 0.1f, 3 }, { kClsPad, "unison", 2, 6 },
+    { kClsPad, "cutoff", 300, 14000 }, { kClsPad, "f2_cutoff", 300, 9000 }, { kClsPad, "amp_a", 0.08f, 3.5f }, { kClsPad, "amp_r", 0.6f, 6 }, { kClsPad, "flt_a", 0.1f, 3 }, { kClsPad, "unison", 2, 6 },
     { kClsPad, "detune", 8, 24 }, { kClsPad, "spread", 0.6f, 1 }, { kClsPad, "drift_cents", 1, 5 }, { kClsPad, "chorus_mix", 0.3f, 0.9f }, { kClsPad, "disp_amt", 0, 0.8f },
     { kClsPad, "xover_hz", 60, 100 }, { kClsPad, "amp_d", 0.5f, 3.5f }, { kClsPad, "amp_s", 0.4f, 1 }, { kClsPad, "filter_mode", 0, 1 }, { kClsPad, "echo_mix", 0, 0.45f },
     // Spacey / ambient
-    { kClsSpacey, "cutoff", 250, 12000 }, { kClsSpacey, "filter_mode", 0, 2 }, { kClsSpacey, "amp_a", 0.6f, 5 }, { kClsSpacey, "amp_r", 2, 9 }, { kClsSpacey, "amp_d", 1, 3.5f },
+    { kClsSpacey, "cutoff", 250, 14000 }, { kClsSpacey, "f2_cutoff", 300, 9000 }, { kClsSpacey, "filter_mode", 0, 2 }, { kClsSpacey, "amp_a", 0.6f, 5 }, { kClsSpacey, "amp_r", 2, 9 }, { kClsSpacey, "amp_d", 1, 3.5f },
     { kClsSpacey, "amp_s", 0.5f, 1 }, { kClsSpacey, "drift_cents", 2, 6 }, { kClsSpacey, "uni_wt_spread", 0.3f, 1 }, { kClsSpacey, "echo_mix", 0.25f, 0.65f },
     { kClsSpacey, "echo_fb", 0.45f, 0.82f }, { kClsSpacey, "echo_hp", 300, 700 }, { kClsSpacey, "chorus_mix", 0.5f, 1 }, { kClsSpacey, "disp_amt", 0.4f, 0.9f },
     { kClsSpacey, "unison", 2, 6 }, { kClsSpacey, "detune", 8, 30 }, { kClsSpacey, "flt_a", 0.1f, 3 }, { kClsSpacey, "lfo_rate", 0.1f, 0.4f }, { kClsSpacey, "lfo2_rate", 0.05f, 0.3f },
     { kClsSpacey, "xover_hz", 60, 100 },
     // Arp / sequence
-    { kClsArp, "cutoff", 300, 8000 }, { kClsArp, "amp_a", 0.001f, 0.015f }, { kClsArp, "amp_d", 0.06f, 0.45f }, { kClsArp, "amp_s", 0, 0.35f }, { kClsArp, "amp_r", 0.05f, 0.45f },
+    { kClsArp, "cutoff", 300, 14000 }, { kClsArp, "amp_a", 0.001f, 0.015f }, { kClsArp, "amp_d", 0.06f, 0.45f }, { kClsArp, "amp_s", 0, 0.35f }, { kClsArp, "amp_r", 0.05f, 0.45f },
     { kClsArp, "flt_d", 0.05f, 0.35f }, { kClsArp, "echo_mix", 0.1f, 0.45f }, { kClsArp, "click_level", 0, 0.35f }, { kClsArp, "echo_hp", 250, 600 }, { kClsArp, "filter_mode", 0, 1 },
     // Keys / bells
-    { kClsKeys, "cutoff", 800, 16000 }, { kClsKeys, "amp_a", 0.001f, 0.02f }, { kClsKeys, "amp_d", 0.25f, 3.8f }, { kClsKeys, "amp_s", 0, 0.35f }, { kClsKeys, "amp_r", 0.15f, 2 },
+    { kClsKeys, "cutoff", 800, 16000 }, { kClsKeys, "f2_cutoff", 400, 12000 }, { kClsKeys, "amp_a", 0.001f, 0.02f }, { kClsKeys, "amp_d", 0.25f, 3.8f }, { kClsKeys, "amp_s", 0, 0.35f }, { kClsKeys, "amp_r", 0.15f, 2 },
     { kClsKeys, "pm_depth", 0, 0.55f }, { kClsKeys, "drive", 0, 0.35f }, { kClsKeys, "click_level", 0, 0.30f }, { kClsKeys, "pm_ratio", 0, 2 }, { kClsKeys, "detune", 0, 12 },
     { kClsKeys, "unison", 0, 2 }, { kClsKeys, "sub_level", 0, 0.2f },
     // FX: wide ranges
-    { kClsFx, "pitch_env_amt", 0, 36 }, { kClsFx, "detune", 0, 80 }, { kClsFx, "resonance", 0, 0.88f }, { kClsFx, "chorus_mode", 0, 4 }, { kClsFx, "cutoff", 100, 12000 },
+    { kClsFx, "pitch_env_amt", 0, 36 }, { kClsFx, "detune", 0, 80 }, { kClsFx, "resonance", 0, 0.88f }, { kClsFx, "chorus_mode", 0, 4 }, { kClsFx, "cutoff", 100, 14000 },
     { kClsFx, "filter_mode", 0, 2 }, { kClsFx, "amp_a", 0.001f, 4 }, { kClsFx, "amp_d", 0.2f, 4 }, { kClsFx, "amp_r", 0.1f, 4 }, { kClsFx, "unison", 0, 6 }, { kClsFx, "echo_mix", 0, 0.5f },
 };
 
@@ -170,10 +180,13 @@ inline float clampTo (float lo, float hi, float v) noexcept { return std::min (h
 inline void mutate (Values& v, int lockMask, Rng& rng, int cls = kClsNone) noexcept
 {
     const Limits L = limitsFor (cls);
+    // a small step does not switch oscillator 2 on every time: off stays off three times out of four, otherwise it comes in as the standard second voice (pulse, 6 ct)
+    const bool o2Off = v[(size_t) indexOf ("osc2_level")] <= 0.0f, o2Stays = o2Off && rng.uni() >= 0.25f;
+    if (o2Off && ! o2Stays) { v[(size_t) indexOf ("osc2_level")] = 0.5f; v[(size_t) indexOf ("osc2_table")] = 0.0f; v[(size_t) indexOf ("osc2_semi")] = 0.0f; v[(size_t) indexOf ("osc2_fine")] = 6.0f; v[(size_t) indexOf ("osc2_route")] = 0.0f; v[(size_t) indexOf ("osc2_pw")] = 0.35f; }
     for (int i = 0; i < kNumSpecs; ++i)
     {
         const Spec& s = kSpecs[i];
-        if (locked (s, lockMask)) continue;
+        if (locked (s, lockMask) || (o2Stays && std::strncmp (s.id, "osc2_", 5) == 0)) continue;
         if (s.kind == kFloat || s.kind == kLogFloat)
         {
             const float lo = toLin (s, L.lo[(size_t) i]), hi = toLin (s, L.hi[(size_t) i]), q = s.weight * (hi - lo);
@@ -187,10 +200,51 @@ inline void mutate (Values& v, int lockMask, Rng& rng, int cls = kClsNone) noexc
     }
 }
 
+// The new standard sound (docs/Messung-Kern-2.md, section 3): an archetype from the time of one oscillator on the Classic table is moved to the new core before the dice samples around it:
+// a Core table that suits the class, oscillator 2 (level 0.45..0.7, 5..7 ct apart or an octave down), filter 1 opened and its job given to the new filter types, a note that lives.
+inline void towardsCore (Values& a, Rng& rng, int cls) noexcept
+{
+    auto at = [&] (const char* id) -> float& { return a[(size_t) indexOf (id)]; };
+    auto between = [&] (float lo, float hi) { return lo + (hi - lo) * rng.uni(); };
+    // indices into the bank Core: 0 Basic Shapes, 1 Tilt Open, 2 Formant A-O, 3 Formant E-I, 4 Saw to Square, 5 Square to Hollow, 6 Pulse Narrowing, 7 PM 1-2, 8 PM 2-3, 9 Comb 2, 10 Comb 4, 11 Morph B,
+    // 12 Phase Dispersed Saw, 13 Analog Warmth, 14 Vocal, 15 Wavefold, 16 Comb Glide, 17 Harmonic Stack, 18 Metallic Bell, 19 Reed Nasal, 20 Bowed String, 21 Spectral Glass
+    static constexpr int kBass[] = { 1, 2, 4, 5, 6, 7, 11, 12, 13, 15, 19 }, kLead[] = { 1, 2, 3, 4, 6, 7, 8, 12, 13, 14, 15, 19, 20, 21 }, kSoft[] = { 1, 2, 5, 9, 12, 13, 14, 16, 17, 20, 21 }, kPluck[] = { 4, 6, 7, 8, 10, 15, 16, 17, 18, 19, 21 };
+    auto pick = [&]
+    {
+        if (cls == kClsLead) return kLead[rng.below ((int) std::size (kLead))];
+        if (cls == kClsPad || cls == kClsSpacey) return kSoft[rng.below ((int) std::size (kSoft))];
+        if (cls == kClsArp || cls == kClsKeys) return kPluck[rng.below ((int) std::size (kPluck))];
+        if (cls == kClsBass) return kBass[rng.below ((int) std::size (kBass))];
+        return rng.below (kCoreCount);
+    };
+    if (at ("wt_table") < (float) kCoreFirst - 0.5f) { at ("wt_table") = (float) (kCoreFirst + pick()); at ("wt_pos") = between (0.15f, 0.85f); }
+    if (at ("osc2_level") <= 0.0f)
+    {
+        at ("osc2_level") = between (0.45f, 0.7f); at ("osc2_route") = 0.0f; at ("osc2_table") = rng.uni() < 0.35f ? 0.0f : (float) (kCoreFirst + 1 + pick());
+        at ("osc2_pos") = between (0.1f, 0.9f); at ("osc2_pw") = between (0.2f, 0.5f);
+        const bool octave = rng.uni() < 0.35f && at ("fund_remove") < 0.5f; at ("osc2_semi") = octave ? -12.0f : 0.0f; at ("osc2_fine") = (rng.uni() < 0.5f ? -1.0f : 1.0f) * between (5.0f, 7.0f);
+    }
+    at ("timbre_drift") = std::max (at ("timbre_drift"), between (0.12f, 0.45f)); at ("timbre_rate") = between (0.35f, 0.65f);
+    const float was = at ("f2_type");
+    if (was < 2.5f) at ("f2_type") = was > 0.5f ? was + 2.0f : (rng.uni() < 0.6f ? 3.0f : 4.0f);
+    if (was < 0.5f)
+    {
+        at ("f2_drive") = between (0.1f, 0.45f);
+        if (at ("filter_mode") < 0.5f)                               // filter 2 takes over the low-pass
+        {
+            at ("f2_cutoff") = at ("cutoff"); at ("f2_res") = 0.85f * at ("resonance"); at ("f2_env") = at ("flt_env_amt"); at ("f2_accmem") = std::max (at ("f2_accmem"), 0.6f * at ("accent"));
+            at ("cutoff") = 14000.0f; at ("resonance") = 0.0f; at ("flt_env_amt") = 0.0f;
+            if (at ("lfo_dest") > 0.5f && at ("lfo_dest") < 1.5f) { at ("lfo_dest") = 3.0f; at ("lfo_depth") *= 0.7f; }      // LFO 1 has no fixed way to filter 2: it moves the position instead
+        }
+        else { at ("f2_cutoff") = std::min (9000.0f, std::max (2500.0f, 4.0f * at ("cutoff"))); at ("f2_res") = 0.1f; at ("f2_env") = 0.0f; }
+    }
+}
+
 // Smart dice: every unlocked parameter is drawn around the archetype value (truncated normal, sigma = spread * range); discrete ones keep the
 // archetype value with probability 0.75, otherwise take a random value. Locked parameters keep `cur`.
-inline void smart (Values& out, const Values& cur, const Values& archetype, int lockMask, Rng& rng, int cls = kClsNone) noexcept
+inline void smart (Values& out, const Values& cur, const Values& preset, int lockMask, Rng& rng, int cls = kClsNone) noexcept
 {
+    Values archetype = preset; towardsCore (archetype, rng, cls);
     const Limits L = limitsFor (cls);
     for (int i = 0; i < kNumSpecs; ++i)
     {
@@ -209,6 +263,8 @@ inline void smart (Values& out, const Values& cur, const Values& archetype, int 
         }
         else out[(size_t) i] = clampTo (L.lo[(size_t) i], L.hi[(size_t) i], a);
     }
+    // the way oscillator 2 goes belongs to its table and interval: nine times out of ten all three stay together as in the archetype
+    if (rng.uni() < 0.9f) for (const char* id : { "osc2_route", "osc2_table", "osc2_semi" }) { const size_t k = (size_t) indexOf (id); out[k] = clampTo (L.lo[k], L.hi[k], archetype[k]); }
 }
 
 // Post-validation (docs/Sound-Plan.md, Paket 4, and the class invariants of roadmap step 5). `category` = archetype of the sound (index into kPresetCategories,
@@ -230,6 +286,40 @@ inline void validate (Values& v, int lockMask, int category, int cls = kClsNone)
     {
         const float need = cls == kClsLead ? 800.0f : 250.0f, e = std::exp2 (std::max (0.0f, ref ("flt_env_amt")));
         if (ref ("cutoff") * e < need) ref ("cutoff") = need / e;
+    }
+    // (c3) a highpass or bandpass must leave the tone: the ranges of `cutoff` reach 14 kHz because filter 1 stands open on the new core, as a lowpass
+    if (! lowpass && isFree ("cutoff"))
+    {
+        ref ("cutoff") = std::min (ref ("cutoff"), highpass ? (cls == kClsFx ? 4000.0f : 900.0f) : 3000.0f);
+        const float top = highpass ? (cls == kClsFx ? 4000.0f : 1800.0f) : 6000.0f;
+        ref ("flt_env_amt") = std::min (ref ("flt_env_amt"), std::log2 (top / ref ("cutoff")));
+        if (highpass && ref ("f2_type") > 0.5f) ref ("f2_cutoff") = std::max (ref ("f2_cutoff"), 2.0f * ref ("cutoff"));      // and filter 2 does not close below it
+    }
+    // (c2) the same for filter 2, which is the main filter of the new core
+    if (ref ("f2_type") > 0.5f)
+    {
+        const float need = cls == kClsLead ? 800.0f : 250.0f, e = std::exp2 (std::max (0.0f, ref ("f2_env")));
+        if (ref ("f2_cutoff") * e < need) ref ("f2_cutoff") = need / e;
+        if (cls == kClsPad) capAbove ("f2_res", 0.65f);
+    }
+    // (h) oscillator 2 in the mix: 0.45..0.7, a unison 5..7 ct apart or an octave down (at most 7 ct off); as a modulator a musical interval
+    if (ref ("osc2_level") > 0.0f)
+    {
+        float &semi = ref ("osc2_semi"), &fine = ref ("osc2_fine"), &table = ref ("osc2_table");
+        if (ref ("osc2_route") < 0.5f)
+        {
+            ref ("osc2_level") = clampTo (0.45f, 0.7f, ref ("osc2_level"));
+            semi = semi < -6.0f && ref ("fund_remove") < 0.5f ? -12.0f : 0.0f;
+            if (semi == 0.0f) fine = (fine < 0.0f ? -1.0f : 1.0f) * clampTo (5.0f, 7.0f, std::abs (fine));
+            if (table > 0.5f && table < (float) kCoreFirst + 0.5f) table = (float) (kCoreFirst + 1 + (int) table % kCoreCount);
+        }
+        else
+        {
+            ref ("osc2_level") = std::min (0.6f, ref ("osc2_level"));
+            float best = 0.0f; for (float x : { -12.0f, 0.0f, 7.0f, 12.0f, 19.0f }) if (std::abs (semi - x) < std::abs (semi - best)) best = x;
+            semi = best;
+        }
+        fine = clampTo (-7.0f, 7.0f, fine);
     }
     // (d) octave detents / fine tune +-5 ct: the plugin has no coarse/fine tune parameter and the dice never touches pitch: satisfied by construction.
     // (e) 808 / Reese / Acid are monophonic: Reese mono, 808 and Acid legato (only when the voice group is not locked)

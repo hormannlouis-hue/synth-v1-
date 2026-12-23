@@ -1,5 +1,6 @@
 #pragma once
 #include "Crossover.h"
+#include <mutex>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
 #include "Space.h"
@@ -38,6 +39,8 @@ public:
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentProgram; }
+    static constexpr const char* kStartProgram = "INIT Kern";
+    void loadStartSound();                           // for a fresh instance (createPluginFilter)
     void setCurrentProgram (int) override;
     const juce::String getProgramName (int) override;
     void changeProgramName (int, const juce::String&) override {}
@@ -168,7 +171,8 @@ private:
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     int wt2Built = 0;               // the same for oscillator 2
-    int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); message thread only
+    std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
+    int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf;
     // Paket 3 modulation

@@ -422,6 +422,10 @@ _lead = dict(voice_mode=1, amp_a=0.01, amp_d=0.8, amp_s=0.9, amp_r=0.2, flt_a=0.
 kpair("LED Paar Einzelton", dict(_lead, wt_table=t1("Bowed String"), wt_pos=0.4), {}, dict(timbre_drift=0.126))
 kpair("LED Paar Osz", dict(_lead, wt_table=t1("Analog Warmth"), wt_pos=0.7), {}, dict(osc2_level=0.7, osc2_table=0, osc2_pw=0.35, osc2_semi=-12, osc2_fine=5))
 
+# --------------------------------------------------------------------------------------- the new standard (docs/Messung-Kern-2.md, section 3): start sound of a fresh instance
+mk(0, "INIT Kern", LP1, wt_table=t1("Analog Warmth"), wt_pos=0.70, osc2_level=0.55, osc2_table=0, osc2_pw=0.40, osc2_fine=6, f2_type=3, ladder_comp=0.5, f2_cutoff=5200, f2_res=0.12, f2_drive=0.2,
+   timbre_drift=0.3, amp_a=0.004, amp_d=0.4, amp_s=0.9, amp_r=0.2, flt_a=0.004, flt_d=0.4, flt_s=0.6, flt_r=0.2, **slots(WHEEL, (10, 2, 0.4)))
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):

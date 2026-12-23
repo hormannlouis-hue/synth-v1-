@@ -150,3 +150,4 @@ LED Paar Einzelton alt 4.2
 LED Paar Einzelton neu 4.09
 LED Paar Osz alt 4.17
 LED Paar Osz neu 2.94
+INIT Kern 2.22

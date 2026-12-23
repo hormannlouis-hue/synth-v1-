@@ -155,6 +155,7 @@ const FactoryParam p147[] = { { "amp_a", 0.01f }, { "amp_d", 0.8f }, { "amp_r", 
 const FactoryParam p148[] = { { "amp_a", 0.01f }, { "amp_d", 0.8f }, { "amp_r", 0.2f }, { "amp_s", 0.9f }, { "cutoff", 14000.0f }, { "f2_cutoff", 3000.0f }, { "f2_drive", 0.2f }, { "f2_res", 0.15f }, { "f2_type", 3.0f }, { "filter_mode", 0.0f }, { "flt_a", 0.02f }, { "flt_d", 0.6f }, { "flt_env_amt", 0.0f }, { "flt_env_fine", 1.0f }, { "flt_r", 0.2f }, { "flt_s", 0.6f }, { "limiter", 1.0f }, { "master", -6.0f }, { "out_trim", 4.09f }, { "resonance", 0.0f }, { "timbre_drift", 0.126f }, { "voice_mode", 1.0f }, { "wt_pos", 0.4f }, { "wt_table", 51.0f } };
 const FactoryParam p149[] = { { "amp_a", 0.01f }, { "amp_d", 0.8f }, { "amp_r", 0.2f }, { "amp_s", 0.9f }, { "cutoff", 14000.0f }, { "f2_cutoff", 3000.0f }, { "f2_drive", 0.2f }, { "f2_res", 0.15f }, { "f2_type", 3.0f }, { "filter_mode", 0.0f }, { "flt_a", 0.02f }, { "flt_d", 0.6f }, { "flt_env_amt", 0.0f }, { "flt_env_fine", 1.0f }, { "flt_r", 0.2f }, { "flt_s", 0.6f }, { "limiter", 1.0f }, { "master", -6.0f }, { "out_trim", 4.17f }, { "resonance", 0.0f }, { "voice_mode", 1.0f }, { "wt_pos", 0.7f }, { "wt_table", 44.0f } };
 const FactoryParam p150[] = { { "amp_a", 0.01f }, { "amp_d", 0.8f }, { "amp_r", 0.2f }, { "amp_s", 0.9f }, { "cutoff", 14000.0f }, { "f2_cutoff", 3000.0f }, { "f2_drive", 0.2f }, { "f2_res", 0.15f }, { "f2_type", 3.0f }, { "filter_mode", 0.0f }, { "flt_a", 0.02f }, { "flt_d", 0.6f }, { "flt_env_amt", 0.0f }, { "flt_env_fine", 1.0f }, { "flt_r", 0.2f }, { "flt_s", 0.6f }, { "limiter", 1.0f }, { "master", -6.0f }, { "osc2_fine", 5.0f }, { "osc2_level", 0.7f }, { "osc2_pw", 0.35f }, { "osc2_semi", -12.0f }, { "osc2_table", 0.0f }, { "out_trim", 2.94f }, { "resonance", 0.0f }, { "voice_mode", 1.0f }, { "wt_pos", 0.7f }, { "wt_table", 44.0f } };
+const FactoryParam p151[] = { { "amp_a", 0.004f }, { "amp_d", 0.4f }, { "amp_r", 0.2f }, { "amp_s", 0.9f }, { "cutoff", 14000.0f }, { "f2_cutoff", 5200.0f }, { "f2_drive", 0.2f }, { "f2_res", 0.12f }, { "f2_type", 3.0f }, { "filter_mode", 0.0f }, { "flt_a", 0.004f }, { "flt_d", 0.4f }, { "flt_env_amt", 0.0f }, { "flt_env_fine", 1.0f }, { "flt_r", 0.2f }, { "flt_s", 0.6f }, { "ladder_comp", 0.5f }, { "limiter", 1.0f }, { "m1_amt", 0.4f }, { "m1_dst", 14.0f }, { "m1_src", 8.0f }, { "m1_via", 0.0f }, { "m2_amt", 0.4f }, { "m2_dst", 2.0f }, { "m2_src", 10.0f }, { "m2_via", 0.0f }, { "master", -6.0f }, { "osc2_fine", 6.0f }, { "osc2_level", 0.55f }, { "osc2_pw", 0.4f }, { "osc2_table", 0.0f }, { "out_trim", 2.22f }, { "resonance", 0.0f }, { "timbre_drift", 0.3f }, { "wt_pos", 0.7f }, { "wt_table", 44.0f } };
 }
 const FactoryPreset kFactoryPresets[] = {
     { "INIT Saw", 0, p0, 15 },
@@ -307,7 +308,8 @@ const FactoryPreset kFactoryPresets[] = {
     { "LED Paar Einzelton alt", 12, p147, 23 },
     { "LED Paar Einzelton neu", 12, p148, 24 },
     { "LED Paar Osz alt", 12, p149, 23 },
-    { "LED Paar Osz neu", 12, p150, 28 }
+    { "LED Paar Osz neu", 12, p150, 28 },
+    { "INIT Kern", 0, p151, 36 }
 };
-const int kNumFactoryPresets = 151;
+const int kNumFactoryPresets = 152;
 }
