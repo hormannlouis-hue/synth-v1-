@@ -43,3 +43,48 @@ Zwölf Testklänge (ein Oszillator, Paare, Puls, PM, Sync, Unisono, „Lebendig�
 Bei Sync ist das Unisono am schwächsten: Alle Kopien werden vom selben Oszillator 1 zurückgesetzt und behalten dieselbe Tonhöhe, nur die Klangfarbe streut.
 
 **Bitgleich:** alle 179 Programme (Prüfsummen gegen f421be5).
+
+## 2. Oszillator 3 und Phasenmodulation
+
+**Neue Regler** (neutral voreingestellt, Reiter „Osz 2+3“): `osc3_level`, `osc3_table` (0 = Rauschen, 1 = Classic, danach wie `osc2_table`), `osc3_pos`, `osc3_semi` (−24 bis +48), `osc3_fine`, `osc3_route` (Mix / PM auf Osz. 1 / PM auf Osz. 2), dazu die PM-Hüllkurve `pm_env_amt`, `pm_env_a` (ms), `pm_env_d` (ms bis −60 dB).
+
+- **Kette:** 3 auf 2 auf 1, wenn Osz. 2 selbst auf „PM on Osc 1“ steht. Steht er auf Mix, verbiegt Osz. 3 nur ihn.
+- **Mix:** Osz. 3 kommt vor der Breite dazu und nimmt am Raumbild von Osz. 1 teil.
+- **Rauschen:** weißes Rauschen hinter einem Tiefpass (12 dB/Okt.), der mit der Note mitläuft. Position 0 = eine Oktave über dem Grundton, 1 = offen. Der Pegel bleibt über Farbe und Tastatur gleich.
+- **PM-Hüllkurve:** wirkt auf **alle** PM-Tiefen (eingebauter Sinus `pm_depth`, Osz. 2, Osz. 3). Anstieg 0 heißt: Schon das erste Sample ist hell.
+
+### Aliasing
+
+Schlechtester Bin neben den Teiltönen in dB gegen den stärksten, 44,1 kHz, Filter offen (`WTSynthCoreTests measure osc3`). −93 bis −98 ist die Messgrenze.
+
+| Aufbau | C4 aus / 2x | C5 aus / 2x | C6 aus / 2x |
+|---|---|---|---|
+| Osz. 3 im Mix, Säge +12 | −93 | −97 | −93 |
+| 3 auf 1, Sinus 1:1 oder 1:2, voller Pegel | −93 / −93 | −97 / −97 | −93 / −93 |
+| 3 auf 1, Sinus 1:4, Pegel 0,5 | −97 / −97 | −93 / −93 | −71 / −89 |
+| 3 auf 1, Träger Säge, 1:1, voller Pegel | −87 / −93 | −71 / −83 | −52 / −66 |
+| Kette 3-2-1, Pegel 0,5 / 0,6 | −93 / −93 | −97 / −97 | −93 / −93 |
+| Kette 3-2-1, voller Pegel, 1:2 | −95 / −95 | −56 / −71 | −30 / −48 |
+
+Nur die Kette mit voller Tiefe bei C6 bleibt über −60 dB. Das ist ein Extremfall; mit halber Tiefe ist sie sauber.
+
+**2x nur wenn aktiv:** Das doppelte Tempo läuft nur, solange ein Weg mit PM an ist (und `osc_os` an). Im Mix und als Rauschen läuft Osz. 3 einfach.
+
+### CPU
+
+Nur der Motor, ms je Sekunde Audio (10 = 1 % eines Kerns), bester von fünf Läufen, dieser Container; Streuung zwischen zwei Läufen bis 20 %.
+
+| Aufbau | 8 Stimmen | 16 Stimmen |
+|---|---|---|
+| Osz. 1 allein | 21 | 40 |
+| + Osz. 2 im Mix | 38 | 77 |
+| + Osz. 3 im Mix | 62 | 106 |
+| + Osz. 3 als Rauschen | 62 | 102 |
+| 3 auf 1, 2x aus | 44 | 85 |
+| 3 auf 1, 2x an | 48 | 114 |
+| Kette 3-2-1, 2x an | 75 | 158 |
+| Kette + Breite + „Lebendig“ + Leiter v2 | 179 | 321 |
+
+### Prüfung
+
+Alle 179 Programme sind bitgleich zum Stand davor (Prüfsummen `f421be5`, lokal Linux/GCC). Host-Tests 39 von 39 Blöcken, Motor-Tests vollständig. pluginval (Stufe 10): 29 von 30 Läufen „SUCCESS“, einer brach unter „Fuzz parameters“ mit einem Speicherfehler ab und ließ sich in den 29 weiteren Läufen nicht wiederholen (Ursache offen).

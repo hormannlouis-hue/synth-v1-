@@ -17,6 +17,7 @@ class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 public:
     void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
     void selectWavetable2 (int index, bool inUse);   // the same for oscillator 2; index as in osc2_table (0 pulse, 1 classic, 2.. tables)
+    void selectWavetable3 (int index, bool inUse);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
     void syncWavetable();       // both oscillators; message thread: allocates, hands the pattern over lock-free
     WTSynthProcessor();
     ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
@@ -163,14 +164,15 @@ private:
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
     std::atomic<float>* pNoisePost = nullptr;
     // parameters of the core rebuild: one table for caching, for the reset by the legacy programs and for Smart Dice (order = enum)
-    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, cTimbreDrift, cTimbreRate, cOsc2Unison, cOsc2Detune, cOsc2Spread, cOsc2Pan, cVoiceWidth, cVoiceSpread, kNumCoreParams };
+    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, cTimbreDrift, cTimbreRate, cOsc2Unison, cOsc2Detune, cOsc2Spread, cOsc2Pan, cVoiceWidth, cVoiceSpread, cOsc3Level, cOsc3Table, cOsc3Pos, cOsc3Semi, cOsc3Fine, cOsc3Route, cPmEnvAmt, cPmEnvA, cPmEnvD, kNumCoreParams };
     static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route",
-        "flt_env_fine", "flt_attack_curve", "env_decay_shape", "phase_mode", "phase_angle", "timbre_drift", "timbre_rate", "osc2_unison", "osc2_detune", "osc2_spread", "osc2_pan", "voice_width", "voice_spread" };
+        "flt_env_fine", "flt_attack_curve", "env_decay_shape", "phase_mode", "phase_angle", "timbre_drift", "timbre_rate", "osc2_unison", "osc2_detune", "osc2_spread", "osc2_pan", "voice_width", "voice_spread",
+        "osc3_level", "osc3_table", "osc3_pos", "osc3_semi", "osc3_fine", "osc3_route", "pm_env_amt", "pm_env_a", "pm_env_d" };
     std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
-    int wt2Built = 0;               // the same for oscillator 2
+    int wt2Built = 0, wt3Built = 0; // the same for oscillators 2 and 3
     std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS

@@ -240,10 +240,10 @@ double partialChange (const std::vector<double>& a, const std::vector<double>& b
     for (size_t i = 0; i < a.size(); ++i) d += std::abs (std::max (a[i], ma + floorDb) - std::max (b[i], mb + floorDb)); return d / (double) a.size();
 }
 
-double cpuMs (const wts::Params& p, int notes)       // engine only, block 512, ms per second of audio, best of 3
+double cpuMs (const wts::Params& p, int notes)       // engine only, block 512, ms per second of audio, best of 5
 {
     double best = 1e9;
-    for (int run = 0; run < 3; ++run)
+    for (int run = 0; run < 5; ++run)
     {
         auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (p); eng->prepare (kFs);
         juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; Vec sub (512);
@@ -268,7 +268,7 @@ void measureOsc2()
             for (int n : { 60, 72, 84 }) s += fmt (" %.0f |", o2Alias (p, n, c.sub));
             std::printf ("| %s | %s | %s |%s\n", kRoutes[c.route], c.n, c.route == 0 ? "-" : (os ? "2x" : "aus"), s.c_str());
         }
-    std::puts ("\nCPU (nur Motor, 16 Stimmen, ms je s Audio, bester von 3; Richtwert dieses Containers).\n\n| Unisono | ohne | Mix | PM | Ring | Sync |\n|---|---|---|---|---|---|");
+    std::puts ("\nCPU (nur Motor, 16 Stimmen, ms je s Audio, bester von 5; Richtwert dieses Containers).\n\n| Unisono | ohne | Mix | PM | Ring | Sync |\n|---|---|---|---|---|---|");
     for (int u : { 1, 7 }) { std::string s; for (int r = -1; r < 4; ++r) { auto p = osc2 (std::max (r, 0), r < 0 ? 0.0f : 0.7f, 7.0f); p.unison = u; p.detuneCents = 15.0f; s += fmt (" %.0f |", cpuMs (p, 16)); } std::printf ("| %d |%s\n", u, s.c_str()); }
 }
 
@@ -649,6 +649,99 @@ void testImage()
     }
 }
 
+// ------------------------------------------------------------------------------------------------ engine 3, step 2: oscillator 3, PM chain, PM envelope
+const char* const kRoutes3[3] = { "Mix", "PM on 1", "PM on 2" };
+wts::Params osc3 (int route, float level, float semi, float pos = 0.0f) { auto p = plain(); p.wtPos = 0.0f; p.osc3Route = route; p.osc3Level = level; p.osc3Semi = semi; p.osc3Pos = pos; if (route == 2) { p.osc2Level = 0.6f; p.osc2Pulse = false; p.osc2Pos = 0.0f; p.osc2Route = 1; } return p; }
+double centroid (const Vec& x, double f0, int from, int len)      // power-weighted mean partial number 1..24
+{
+    double a = 0, b = 0; for (int h = 1; h <= 24 && h * f0 < 20000.0; ++h) { const double v = amp (x, h * f0, from, len); a += h * v * v; b += v * v; } return a / (b + 1e-30);
+}
+
+void measureOsc3()
+{
+    std::puts ("Aliasing: schlechtester Bin neben den Teiltoenen in dB gegen den staerksten (44,1 kHz, Traeger Sinus bzw. Saege, Filter offen).\n");
+    std::puts ("| Aufbau | osc_os | C4 | C5 | C6 |\n|---|---|---|---|---|");
+    struct C { const char* n; wts::Params p; }; std::vector<C> cs;
+    cs.push_back ({ "Osz 3 Mix, Saege +12", osc3 (0, 1.0f, 12.0f, 0.667f) });
+    cs.push_back ({ "3 auf 1, Sinus 1:1, Pegel 0,5", osc3 (1, 0.5f, 0.0f) }); cs.push_back ({ "3 auf 1, Sinus 1:1, Pegel 1", osc3 (1, 1.0f, 0.0f) });
+    cs.push_back ({ "3 auf 1, Sinus 1:2, Pegel 1", osc3 (1, 1.0f, 12.0f) }); cs.push_back ({ "3 auf 1, Sinus 1:4, Pegel 0,5", osc3 (1, 0.5f, 24.0f) });
+    { auto p = osc3 (1, 1.0f, 0.0f); p.wtPos = 2.0f / 3.0f; cs.push_back ({ "3 auf 1, Traeger Saege, 1:1, Pegel 1", p }); }
+    { auto p = osc3 (2, 1.0f, 0.0f); p.osc2Route = 0; p.osc2Level = 1.0f; cs.push_back ({ "3 auf 2 (2 im Mix), Pegel 1", p }); }
+    cs.push_back ({ "Kette 3-2-1, Pegel 0,6 / 0,5", osc3 (2, 0.5f, 0.0f) }); cs.push_back ({ "Kette 3-2-1, Pegel 0,6 / 1", osc3 (2, 1.0f, 12.0f) });
+    for (auto& c : cs) for (int os = 0; os < 2; ++os)
+    {
+        if (os == 1 && c.p.osc3Route == 0) continue;
+        auto p = c.p; p.oscOs = os == 1; std::string s; for (int n : { 60, 72, 84 }) s += fmt (" %.0f |", o2Alias (p, n, 1.0)); std::printf ("| %s | %s |%s\n", c.n, c.p.osc3Route == 0 ? "-" : (os ? "2x" : "aus"), s.c_str());
+    }
+    std::puts ("\nCPU (nur Motor, ms je s Audio, bester von 5; Richtwert dieses Containers).\n\n| Aufbau | 8 Stimmen | 16 Stimmen |\n|---|---|---|");
+    auto row = [] (const char* n, const wts::Params& p) { std::printf ("| %s | %.0f | %.0f |\n", n, cpuMs (p, 8), cpuMs (p, 16)); };
+    row ("Osz. 1 allein", plain()); { auto p = plain(); p.osc2Level = 0.5f; row ("+ Osz. 2 im Mix", p); p.osc3Level = 0.4f; row ("+ Osz. 3 im Mix", p); p.osc3Noise = true; row ("+ Osz. 3 als Rauschen", p); }
+    row ("3 auf 1 (2x)", osc3 (1, 0.6f, 12.0f)); { auto p = osc3 (1, 0.6f, 12.0f); p.oscOs = false; row ("3 auf 1 (2x aus)", p); } row ("Kette 3-2-1 (2x)", osc3 (2, 0.6f, 12.0f));
+    { auto p = osc3 (2, 0.6f, 12.0f); p.voiceWidth = 1.0f; p.timbreDrift = 0.4f; p.f2Type = (int) F2::LadderV2; row ("Kette + Breite + Lebendig + Leiter v2", p); }
+}
+
+void testOsc3()
+{
+    std::puts ("engine 3, step 2: oscillator 3 and the PM envelope");
+    {
+        auto p = plain(); p.osc2Level = 0.6f; p.unison = 2; p.detuneCents = 9.0f; p.stereoSpread = 0.5f; const auto ref = render (p, busy(), 24000); bool same = true;
+        p.osc3Pos = 0.4f; p.osc3Semi = 19.0f; p.osc3Fine = 7.0f; p.pmEnvAmt = 1.0f; p.pmEnvDecayMs = 100.0f;
+        for (int r = 0; r < 3; ++r) { p.osc3Route = r; p.osc3Noise = r == 1; same = same && render (p, busy(), 24000) == ref; }
+        check (same, "level 0 and no phase modulation: bit-identical on every route, whatever the other settings are");
+    }
+    for (int r = 0; r < 3; ++r)
+    {
+        const auto a = render (osc3 (r, 0.0f, 12.0f), note (48), 48000).l, b = render (osc3 (r, 1.0f, 12.0f), note (48), 48000).l; const double d = diffDb (a, b, 4800);
+        check (d > -10.0 && finite (b, 4.0f), std::string (kRoutes3[r]) + fmt (": osc3_level 0 against 1 changes the signal by %.1f dB re itself (level %+.1f dB)", d, dB (rms (b, 4800, 48000) / rms (a, 4800, 48000))));
+        for (int noise = 0; noise < 2; ++noise)
+        {
+            auto p = osc3 (r, 0.8f, 7.0f, 0.4f); p.osc3Noise = noise == 1; p.osc3Fine = 4.0f; p.osc2Level = 0.6f; p.unison = 3; p.detuneCents = 14.0f; p.stereoSpread = 0.7f; p.driftCents = 5.0f; p.driftMode = 1; p.cutoffHz = 3000.0f; p.voiceWidth = 0.7f; p.pmDepth = 0.3f; p.pmEnvAmt = 0.8f; p.pmEnvAttackMs = 5.0f; p.pmEnvDecayMs = 150.0f; p.osc2Unison = 2;
+            check (blockInvariant (p, busy(), 24000), std::string (kRoutes3[r]) + (noise ? ", noise" : ", table") + ": with unison, drift, width, PM envelope and stealing bit-identical at all block sizes");
+        }
+    }
+    {   // each control at its two ends
+        auto spec = [] (const std::function<void (wts::Params&)>& f) { auto p = osc3 (1, 0.8f, 12.0f); f (p); return partials (render (p, note (48), 48000).l, hzOf (48), 16, 24000); };
+        const double pos = partialChange (spec ([] (auto&) {}), spec ([] (auto& p) { p.osc3Pos = 1.0f; })), semi = partialChange (spec ([] (auto& p) { p.osc3Semi = 0.0f; }), spec ([] (auto& p) { p.osc3Semi = 24.0f; }));
+        const auto f0 = render (osc3 (0, 0.8f, 0.0f), note (48), 48000).l; auto q = osc3 (0, 0.8f, 0.0f); q.osc3Fine = 50.0f; const double fine = diffDb (f0, render (q, note (48), 48000).l, 4800);
+        check (pos > 1.0, fmt ("osc3_pos 0 against 1: partials change by %.1f dB on average", pos)); check (semi > 3.0, fmt ("osc3_semi 0 against 24: partials change by %.1f dB on average", semi));
+        check (fine > -10.0, fmt ("osc3_fine 0 against 50 ct changes the signal by %.1f dB re itself", fine));
+        auto p = osc3 (0, 1.0f, 7.0f); const double f = hzOf (57); const auto o = render (p, note (57), 72000).l; const double at7 = dB (amp (o, f * std::pow (2.0, 7.0 / 12.0), 24000, 48000) / amp (o, f, 24000, 48000));
+        check (std::abs (at7) < 0.5, fmt ("two sines: oscillator 3 at +7 semitones sits at the fifth, level %.2f dB re oscillator 1", at7));
+    }
+    {   // a chain is something else than either of its links
+        auto c = osc3 (2, 0.7f, 12.0f), two = c, one = osc3 (1, 0.7f, 12.0f); two.osc3Level = 0.0f; one.osc2Level = 0.6f; one.osc2Pulse = false; one.osc2Pos = 0.0f; one.osc2Route = 1;
+        auto sp = [] (const wts::Params& p) { return partials (render (p, note (48), 48000).l, hzOf (48), 16, 24000); };
+        const double a = partialChange (sp (c), sp (two)), b = partialChange (sp (c), sp (one)); check (a > 3.0 && b > 3.0, fmt ("chain 3 on 2 on 1: partials differ by %.1f dB from 2 on 1 and by %.1f dB from 2 and 3 both on 1", a, b));
+    }
+    {   // noise: colour, level over the keyboard, follows the note
+        auto n3 = [] (float pos, int n, float semi = 0.0f) { auto p = plain(); p.wtPos = 0.0f; p.osc3Noise = true; p.osc3Level = 1.0f; p.osc3Pos = pos; p.osc3Semi = semi; auto z = p; z.osc3Level = 0.0f; auto a = render (p, note (n), 72000).l; const auto b = render (z, note (n), 72000).l; for (size_t i = 0; i < a.size(); ++i) a[i] -= b[i]; return a; };
+        auto zc = [] (const Vec& x) { int c = 0; for (size_t i = 24001; i < x.size(); ++i) c += (x[i] > 0) != (x[i - 1] > 0); return c * 0.5 / ((double) (x.size() - 24001) / kFs); };       // zero crossing rate, Hz: a measure of the colour
+        const auto dark = n3 (0.0f, 60), white = n3 (1.0f, 60), low = n3 (0.0f, 48), up = n3 (0.0f, 60, 24.0f);
+        const double rd = dB (rms (dark, 24000, 72000)), rw = dB (rms (white, 24000, 72000)), rl = dB (rms (low, 24000, 72000));
+        check (zc (white) > 4.0 * zc (dark), fmt ("noise: osc3_pos 0 against 1 moves the mean frequency from %.0f to %.0f Hz", zc (dark), zc (white)));
+        check (std::abs (rd - rw) < 2.0 && std::abs (rd - rl) < 2.0, fmt ("noise: level dark %.1f, white %.1f, an octave lower %.1f dB", rd, rw, rl));
+        check (zc (dark) > 1.2 * zc (low) && zc (up) > 1.5 * zc (dark), fmt ("noise follows the note: C3 %.0f, C4 %.0f, C4 with osc3_semi +24 %.0f Hz", zc (low), zc (dark), zc (up)));
+    }
+    {   // PM envelope: bright attack, dark tail, on every kind of phase modulation
+        for (int kind = 0; kind < 4; ++kind)
+        {
+            auto p = kind == 1 ? osc3 (1, 0.8f, 0.0f) : kind == 3 ? osc3 (2, 0.8f, 0.0f) : plain(); p.wtPos = 0.0f;
+            if (kind == 0) { p.pmDepth = 0.8f; p.pmRatio = 0; } if (kind == 2) { p.osc2Level = 0.8f; p.osc2Pulse = false; p.osc2Pos = 0.0f; p.osc2Route = 1; }
+            auto run = [&] (float amt, float a, float d) { p.pmEnvAmt = amt; p.pmEnvAttackMs = a; p.pmEnvDecayMs = d; const auto x = render (p, note (60), 72000).l; return std::array<double, 2> { centroid (x, hzOf (60), 240, 1835), centroid (x, hzOf (60), 60000, 9600) }; };
+            const auto off = run (0.0f, 0.0f, 600.0f), on = run (1.0f, 0.0f, 600.0f), slow = run (1.0f, 0.0f, 10000.0f), swell = run (1.0f, 800.0f, 6000.0f);
+            const char* const names[4] = { "built-in sine", "3 on 1", "2 on 1", "chain 3 on 2 on 1" };
+            check (std::abs (off[0] - off[1]) < 0.05 && on[0] > on[1] + 0.2 && on[1] < 1.02, std::string (names[kind]) + fmt (": spectral centre (partial number) early / after 1.3 s: %.2f / %.2f without, %.2f / %.2f with the PM envelope", off[0], off[1], on[0], on[1]));
+            check (slow[1] > on[1] + 0.1, std::string (names[kind]) + fmt (": pm_env_d 600 against 10000 ms: %.2f against %.2f after 1.3 s", on[1], slow[1]));
+            check (swell[0] < slow[0] - 0.1, std::string (names[kind]) + fmt (": pm_env_a 0 against 800 ms: %.2f against %.2f at the start", slow[0], swell[0]));
+        }
+    }
+    for (int n : { 60, 72, 84 })      // regression limits, set after measuring (docs/Messung-Motor-3.md, section 2)
+    {
+        const double a = o2Alias (osc3 (1, 1.0f, 0.0f), n, 1.0), b = o2Alias (osc3 (2, 0.5f, 0.0f), n, 1.0), m = o2Alias (osc3 (0, 1.0f, 12.0f, 0.667f), n, 1.0);
+        check (a <= -50.0 && b <= -50.0 && m <= -80.0, fmt ("note %d: worst inharmonic bin 3 on 1 %.0f, chain %.0f, mix %.0f dB", n, a, b, m));
+    }
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -662,6 +755,7 @@ int main (int argc, char** argv)
         if (w == "tables") measureTables();
         if (w == "attack") measureAttack();
         if (w == "drift") measureDrift();
+        if (w == "osc3") measureOsc3();
         if (w == "cpu") measureCpu();
         return 0;
     }
@@ -672,6 +766,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "attack") testAttack();
     if (only.empty() || only == "drift") testDrift();
     if (only.empty() || only == "image") testImage();
+    if (only.empty() || only == "osc3") testOsc3();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

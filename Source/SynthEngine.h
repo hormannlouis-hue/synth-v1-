@@ -123,6 +123,11 @@ struct Params
     float osc2Detune = 0.0f, osc2Spread = 0.0f, osc2Pan = 0.0f;   // cents (outermost), 0..1 (only in the mix routes), -1..1
     float voiceWidth = 0.0f;   // 0..1: width of the whole voice. Fills the side up to a wanted share, so a sound that is wide already does not get wider than that
     float voiceSpread = 0.0f;  // 0..1: the voices of a chord spread over the panorama (a single note stays in the centre)
+    // Oscillator 3 (docs/Messung-Motor-3.md, section 2): one lean instance per voice, a table or tuned noise; level 0 = off, bit-identical
+    float osc3Level = 0.0f, osc3Pos = 0.0f, osc3Semi = 0.0f, osc3Fine = 0.0f;   // position = colour of the noise (dark .. white)
+    bool  osc3Noise = false;
+    int   osc3Route = 0;       // 0 mix, 1 phase-modulates oscillator 1, 2 phase-modulates oscillator 2 (which may modulate oscillator 1: a chain)
+    float pmEnvAmt = 0.0f, pmEnvAttackMs = 0.0f, pmEnvDecayMs = 600.0f;         // envelope of all phase modulation depths (built-in sine, oscillator 2, oscillator 3): depth * (1 - amt + amt * env)
     bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
     int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
@@ -220,6 +225,7 @@ public:
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
         noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
         o2LvlCur = o2LvlPrev = target.osc2Level; o2PosCur = o2PosPrev = target.osc2Pos; o2PwCur = o2PwPrev = target.osc2Pw; o2PitCur = o2PitPrev = target.osc2Semi + 0.01f * target.osc2Fine;
+        o3LvlCur = o3LvlPrev = target.osc3Level; o3PosCur = o3PosPrev = target.osc3Pos; o3PitCur = o3PitPrev = target.osc3Semi + 0.01f * target.osc3Fine; pmAmtCur = pmAmtPrev = target.pmEnvAmt;
         o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; vSprCur = vSprPrev = target.voiceSpread;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
@@ -291,6 +297,7 @@ private:
         float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
         double ph2[kMaxUnison2] {}; float sdel2[kMaxUnison2] {}, os2H[2][kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2 per unison oscillator: phase, pending sync step; 2x history (left or mono, right)
+        double ph3 = 0.0; uint32_t rng3 = 1u; float lp3 = 0.0f, lp3b = 0.0f, nz3 = 0.0f, pmEnv = 0.0f, pmEnvPrev = 0.0f; bool pmDecay = false;      // oscillator 3: phase, noise state; envelope of the PM depths
         double apX[3] {}, apY[3] {}; int panSlot = 0;                                             // width: all-pass chain of the side signal; place in the panorama of a chord
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
         unsigned age = 0;
@@ -328,7 +335,7 @@ private:
     double legacyPhase (const Voice& v, int u) const noexcept { return target.uniRandPhase ? (double) hashF (v.seed, (uint32_t) u, 9u) : (u == 0 ? 0.0 : 0.2137 * u); }
 
     double startPhase2 (const Voice& v, int u) const noexcept { const double p = startPhase (v, target.phaseMode >= 2 || (u > 0 && target.uniRandPhase) ? kMaxUnison + u : u) + (double) target.osc2Phase; return p - std::floor (p); }
-    void startOsc2 (Voice& v) const noexcept { for (int u = 0; u < kMaxUnison2; ++u) v.ph2[u] = startPhase2 (v, u); }
+    void startOsc2 (Voice& v) const noexcept { for (int u = 0; u < kMaxUnison2; ++u) v.ph2[u] = startPhase2 (v, u); v.ph3 = startPhase (v, target.phaseMode >= 2 ? kMaxUnison + kMaxUnison2 : 0); }
 
     // Panorama of a chord: every sounding voice holds one of these places, a new note takes the first free one (a line of single notes stays in the centre)
     static constexpr float kPanPlaces[16] { 0.0f, -0.8f, 0.8f, -0.4f, 0.4f, -1.0f, 1.0f, -0.6f, 0.6f, -0.2f, 0.2f, -0.9f, 0.9f, -0.5f, 0.5f, 0.7f };
@@ -346,6 +353,7 @@ private:
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
         v.pk0 = v.pk1 = v.pk2 = 0.0f;
+        v.rng3 = v.seed * 1664525u + 0x3C6EF372u; v.lp3 = v.lp3b = v.nz3 = 0.0f;
         v.noiseRng = v.seed ^ 0xA511E9B3u; v.noiseRng2 = v.seed * 1664525u + 0x6C8E9CF5u;
         for (auto& c : v.npk) for (auto& x : c) x = 0.0f;
         v.nhp[0] = v.nhp[1] = 0.0f;
@@ -547,6 +555,9 @@ private:
             if (target.lfo2Shape == 1) v.lfo2Out += (v.lfo2B - v.lfo2Out) * smoothCoef;
             else { const float sm = v.lfo2Ph * v.lfo2Ph * (3.0f - 2.0f * v.lfo2Ph); v.lfo2Out = v.lfo2A + (v.lfo2B - v.lfo2A) * sm; }
         }
+        v.pmEnvPrev = v.pmEnv;
+        if (! v.pmDecay) { v.pmEnv += (float) kControlPeriod / ((float) sr * std::max (0.0005f, target.pmEnvAttackMs * 0.001f)); if (v.pmEnv >= 1.0f) { v.pmEnv = 1.0f; v.pmDecay = true; } }
+        else v.pmEnv *= pmDecayCoef;
         if (! v.menvDecay) { v.menv += (float) kControlPeriod / ((float) sr * std::max (0.0005f, target.menvAttackMs * 0.001f)); if (v.menv >= 1.0f) { v.menv = 1.0f; v.menvDecay = true; } }
         else v.menv *= menvDecayCoef;
         if (lfo1PerVoice())
@@ -633,6 +644,7 @@ private:
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.fltAttackCurve == 0 ? target.attackCurve == 1 : target.fltAttackCurve == 2);
         v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
+        v.pmDecay = false; if (fresh) startPmEnv (v);
         v.lfoAge = 0;
         if (fresh) { v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs); }
         if (lfo1PerVoice())
@@ -648,6 +660,8 @@ private:
         setFilter (v);
     }
 
+    void startPmEnv (Voice& v) const noexcept { v.pmDecay = target.pmEnvAttackMs < 0.1f; v.pmEnv = v.pmEnvPrev = v.pmDecay ? 1.0f : 0.0f; }      // attack 0: the first sample is already bright
+
     // Stolen voice has faded to (almost) silence: start the queued note. The amp envelope
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
@@ -656,6 +670,7 @@ private:
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
+        startPmEnv (v);
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (lfo1Shaped() || target.lfo2DelayMs > 0.0f || target.lfo2FadeMs > 0.0f)   // silent voice: LFO fade and start value without a ramp
         {
@@ -894,6 +909,7 @@ private:
             fxEchoTime = acc[20]; fxSpaceMix = acc[21];
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
             lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
+            pmDecayCoef = (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, target.pmEnvDecayMs * 0.001f) * sr));
             menvDecayCoef = (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, target.menvDecayMs * 0.001f) * sr));
         }
         // LFO (global, on the control grid; each destination's amount is smoothed so switching the destination does not click)
@@ -932,6 +948,8 @@ private:
         o2PitPrev = o2PitCur; o2PitCur += (target.osc2Semi + 0.01f * target.osc2Fine - o2PitCur) * smoothCoef;
         {
             auto snap = [this] (float& x, float to) { x += (to - x) * smoothCoef; if (std::abs (to - x) < 1.0e-5f) x = to; };
+            o3LvlPrev = o3LvlCur; snap (o3LvlCur, target.osc3Level); o3PosPrev = o3PosCur; snap (o3PosCur, target.osc3Pos); o3PitPrev = o3PitCur; snap (o3PitCur, target.osc3Semi + 0.01f * target.osc3Fine);
+            pmAmtPrev = pmAmtCur; snap (pmAmtCur, target.pmEnvAmt);
             widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
             snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f; side2 = 0.0f;
@@ -1088,6 +1106,8 @@ private:
         const WavetableSet& tables2 = *pinned2;
         bool o2On = false, o2Pm = false, o2Ring = false, o2Sync = false, o2Os = false; WavetableSet::Mip mip2 { 0, 1.0f };
         float o2L = 0, o2LS = 0, o2P = 0, o2PS = 0, o2W = 0.5f, o2WS = 0; double o2R = 1.0, o2RS = 0, o2Drift = 1.0;
+        const WavetableSet& tables3 = *pinned3; bool o3On = false, o3Pm1 = false, o3Pm2 = false; WavetableSet::Mip mip3 { 0, 1.0f };
+        float o3L = 0, o3LS = 0, o3P = 0, o3PS = 0, o3A = 1.0f, o3AS = 0, o3G = 0, o3GS = 0, pmES = 0.0f; double o3R = 1.0, o3RS = 0;
         // timbre drift (everything ramps over the tick): `a + rip * partner` with a level match for both oscillators, gain of oscillator 1 (balance), saturation bias
         struct Ripple { float a = 0.0f, s = 0.0f, g = 1.0f, gs = 0.0f; double ph = 0.0, phS = 0.0; } rip1, rip2; float bal1 = 1.0f, bal1S = 0.0f; bool ripOn = false; double satBias = 0.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
@@ -1130,7 +1150,7 @@ private:
             incA = incrementFor (v, v.pitchPrev, bendPrev); incB = incrementFor (v, v.pitchCur, bendCur);
             incStep = (incB - incA) / (double) kControlPeriod;
             // warp / PM / sync stretch the phase: the table must be band-limited for the steepest slope (no oversampling needed this way)
-            warpE = std::min (1.0f, std::max (0.0f, warpCur + v.mod.warp + v.mod.warpOnly)); pmE = std::min (1.0f, std::max (0.0f, pmCur + v.mod.warp + v.mod.pmOnly));   // Paket 3: target "warp + PM", step 1b: separate targets
+            warpE = std::min (1.0f, std::max (0.0f, warpCur + v.mod.warp + v.mod.warpOnly)); pmE = std::min (1.0f, std::max (0.0f, pmCur + v.mod.warp + v.mod.pmOnly)); pmES = 0.0f;   // Paket 3: target "warp + PM", step 1b: separate targets
             syncV = std::min (4.0f, std::max (1.0f, syncCur + v.mod.sync));
             // matrix targets "amp" and "pan": linear ramp over the tick (previous -> current value), so they do not step on the 16-sample grid
             ampA = ampGainOf (v.modPrev.amp); ampStep = (ampGainOf (v.mod.amp) - ampA) / (float) kControlPeriod;
@@ -1156,7 +1176,11 @@ private:
             const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
             subOn = subL > 1.0e-5f; subLvl = subL * kVoiceGain * 0.9f;
             resGain = (resCompCur > 0.0f && M != Svf::Bandpass) ? (float) std::pow (resonanceToDamping (v.resEff) / 1.41421356, 0.5 * (double) resCompCur) : 1.0f;   // constant within a tick
-            warpOn = warpE > 1.0e-4f; pmOn = pmE > 1.0e-4f; syncOn = syncV > 1.0001f;
+            const bool pmEnvOn = pmAmtPrev > 0.0f || pmAmtCur > 0.0f;
+            const float pmF0 = pmEnvOn ? 1.0f - pmAmtPrev * (1.0f - v.pmEnvPrev) : 1.0f, pmF1 = pmEnvOn ? 1.0f - pmAmtCur * (1.0f - v.pmEnv) : 1.0f;      // all PM depths follow their envelope
+            const float pmTop = pmEnvOn ? pmE * std::max (pmF0, pmF1) : pmE;
+            if (pmEnvOn) { pmES = pmE * (pmF1 - pmF0) / (float) kControlPeriod; pmE *= pmF0; }
+            warpOn = warpE > 1.0e-4f; pmOn = pmTop > 1.0e-4f; syncOn = syncV > 1.0001f;
             if (syncOn && ! v.syncWasOn) { v.sph[0] = v.phase; for (int u = 1; u < kMaxUnison; ++u) v.sph[u] = v.uphase[u - 1]; }   // sync switched on (matrix): slaves start in phase with their masters
             v.syncWasOn = syncOn; ringOn = ringCur > 1.0e-4f;
             {
@@ -1203,6 +1227,7 @@ private:
                             bal1 = g0; bal1S = (g1 - g0) * k;
                         }
                     }
+                    if (o2Pm && pmEnvOn) { l0 *= pmF0; l1 *= pmF1; }
                     o2L = l0; o2LS = (l1 - l0) * k; o2P = p0; o2PS = (p1 - p0) * k;
                     auto width = [] (float x) { return std::min (0.95f, std::max (0.05f, x)); };
                     o2W = width (o2PwPrev + v.modPrev.o2pw + w0); o2WS = (width (o2PwCur + v.mod.o2pw + w1) - o2W) * k;
@@ -1215,13 +1240,33 @@ private:
                     if (o2Sync && ! v.sync2Was) for (auto& x : v.ph2) x = v.phase;
                 }
                 v.sync2Was = o2Sync;
+                {
+                    float l0 = unit (o3LvlPrev), l1 = unit (o3LvlCur); constexpr float k = 1.0f / (float) kControlPeriod;
+                    o3On = l0 > 0.0f || l1 > 0.0f; o3Pm1 = o3On && target.osc3Route == 1; o3Pm2 = o3On && target.osc3Route == 2;
+                    if (o3On)
+                    {
+                        if ((o3Pm1 || o3Pm2) && pmEnvOn) { l0 *= pmF0; l1 *= pmF1; }
+                        const float p0 = unit (o3PosPrev), p1 = unit (o3PosCur);
+                        o3L = l0; o3LS = (l1 - l0) * k; o3P = p0; o3PS = (p1 - p0) * k;
+                        const double dr = driftFactor (v, 1, 12u); o3R = std::exp2 ((double) o3PitPrev / 12.0) * dr; const double rb = std::exp2 ((double) o3PitCur / 12.0) * dr; o3RS = (rb - o3R) * (double) k;
+                        if (target.osc3Noise)                               // white noise behind a two-pole low-pass that follows the note: one octave above it (dark) up to open; same level everywhere
+                        {
+                            auto coef = [] (double inc3, float pos) { return (float) (1.0 - std::exp (-6.283185307179586 * std::min (4.0, inc3 * std::exp2 (1.0 + 8.0 * (double) pos)))); };
+                            auto gain = [] (double a) { const double b2 = (1.0 - a) * (1.0 - a), d = 1.0 - b2; return (float) (0.8660254 * std::sqrt (d * d * d / (1.0 + b2)) / (a * a)); };      // rms 0.5 behind two equal one-pole low-passes
+                            const float a0 = coef (incA * o3R, p0), a1 = coef (incB * rb, p1), g0 = gain (a0), g1 = gain (a1);
+                            o3A = a0; o3AS = (a1 - a0) * k; o3G = g0; o3GS = (g1 - g0) * k;
+                        }
+                        else mip3 = tables3.mipFor (std::max (incA * o3R, incB * rb) * (o3Pm1 || o3Pm2 ? 4.0 : 1.0));      // as a modulator two octaves darker, like oscillator 2
+                    }
+                    if (o3Pm2 && o2On) mip2 = tables2.mipFor (std::max (incA * o2R, incB * (o2R + 16.0 * o2RS)) * o2Drift * (o2Pm ? 4.0 : 1.0) * (1.0 + 3.14159265 * (double) std::max (o3L, o3L + 16.0f * o3LS) * o3R / std::max (0.01, o2R)));
+                }
             }
             const double warpW = 0.5 - 0.45 * (double) warpE;
-            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncV : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmE * pmRatioV : 1.0)
-                  * (o2Pm ? 1.0 + 3.14159265 * (double) std::max (o2L, o2L + 16.0f * o2LS) * o2R : 1.0);
+            slope = (warpOn ? 0.5 / warpW : 1.0) * (syncOn ? (double) syncV : 1.0) * (pmOn ? 1.0 + 3.14159265 * (double) pmTop * pmRatioV : 1.0)
+                  * (1.0 + (o2Pm ? 3.14159265 * (double) std::max (o2L, o2L + 16.0f * o2LS) * o2R : 0.0) + (o3Pm1 ? 3.14159265 * (double) std::max (o3L, o3L + 16.0f * o3LS) * o3R : 0.0));
             // the mip level is chosen exactly as without oversampling (measured: 0.5x -> brighter but 20-40 dB more residue; 1x -> same table content, aliasing of the stretched kinks gone)
-            osOn = target.oscOs && (warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring);
-            o2Os = target.oscOs && o2Sync;                                 // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
+            osOn = target.oscOs && (warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring || o3Pm1);
+            o2Os = target.oscOs && (o2Sync || (o3Pm2 && o2On && ! o2Pm && ! o2Ring));                                 // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
             if (osOn && ! v.osLive) { for (auto& hh : v.osH) for (auto& x : hh) x = 0.0f; v.osLive = true; }
             else if (! osOn) v.osLive = false;
             if (o2Os && ! v.os2Live) for (auto& h : v.os2H) for (auto& x : h) x = 0.0f;
@@ -1262,7 +1307,22 @@ private:
             }
             const bool clickPreOn = target.clickPre && clickV > 1.0e-4f;
             const double inc = incA + incStep * (double) (tickPos + i);
-            // oscillator 2: value(s) of this sample first (two half-steps when the 2x path runs), so oscillator 1 can use them as modulator
+            // oscillator 3 first: it may modulate either of the others
+            float o3s[2] { 0.0f, 0.0f }, o3Lv = 0.0f; double o3To1 = 0.0, o3To2 = 0.0;
+            if (o3On)
+            {
+                const float k = (float) (tickPos + i); o3Lv = o3L + o3LS * k;
+                const double d3 = std::min (0.49, inc * (o3R + o3RS * (double) k));
+                if (target.osc3Noise)
+                {
+                    v.rng3 = v.rng3 * 1664525u + 1013904223u; const float a = o3A + o3AS * k; v.lp3 += a * ((float) (int32_t) v.rng3 * (1.0f / 2147483648.0f) - v.lp3); v.lp3b += a * (v.lp3 - v.lp3b);
+                    const float x = v.lp3b * (o3G + o3GS * k); o3s[0] = osOn || o2Os ? 0.5f * (v.nz3 + x) : x; o3s[1] = v.nz3 = x;
+                }
+                else { const float ps = o3P + o3PS * k; double q = v.ph3 + 0.5 * d3; q -= std::floor (q); o3s[0] = tables3.readMorphMip (v.ph3, ps, mip3); o3s[1] = o3Pm1 || o3Pm2 ? tables3.readMorphMip (q, ps, mip3) : o3s[0]; }
+                v.ph3 += d3; v.ph3 -= std::floor (v.ph3);
+                if (o3Pm1) o3To1 = 0.7 * (double) o3Lv; else if (o3Pm2) o3To2 = 0.7 * (double) o3Lv;      // the same scale as oscillator 2: about +-0.5 cycles at level 1 with a sine
+            }
+            // oscillator 2: value(s) of this sample (two half-steps when the 2x path runs), so oscillator 1 can use them as modulator
             float o2s[2] { 0.0f, 0.0f }, o2sR[2] { 0.0f, 0.0f }, o2sL[2] { 0.0f, 0.0f }, o2Lv = 0.0f; double o2Phi = 0.0;
             if (o2On)
             {
@@ -1277,7 +1337,8 @@ private:
                     return kPulseGain * (a - tables2.readMorphMip (q, ps, mip2));
                 };
                 const float r2 = rip2.a + rip2.s * k, r2g = rip2.g + rip2.gs * k; const double r2p = rip2.ph + rip2.phS * (double) k;
-                auto shape = [&] (double q) noexcept { if (! ripOn) return plain (q); q -= r2p; return r2g * plain (q) + r2 * plain (q + WavetableSet::kRippleShift); };
+                double shift = 0.0;
+                auto shape = [&] (double q) noexcept { q += shift; if (! ripOn) return plain (q); q -= r2p; return r2g * plain (q) + r2 * plain (q + WavetableSet::kRippleShift); };
                 const int steps = o2Os || (osOn && (o2Pm || o2Ring)) ? 2 : 1;
                 for (int u2 = 0; u2 < U2; ++u2)
                 {
@@ -1285,6 +1346,7 @@ private:
                 double pm = v.phase; const double hm = inc * uRat[0] * driftMul[0] / steps;      // the master of the sync is the first oscillator 1
                 for (int s2 = 0; s2 < steps; ++s2)
                 {
+                    shift = o3To2 * (double) o3s[s2];
                     float o = shape (p2);
                     bool wrap = false; double after = 0.0;
                     if (o2Sync)
@@ -1316,15 +1378,16 @@ private:
                 q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0;
                 return ripG * a + rip * wavetables.readMorphMip (q, ps, mip[u], nf);
             };
-            const bool extras = warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring;   // osOn (2x oversampling) is only ever true while extras is
+            const bool extras = warpOn || pmOn || syncOn || ringOn || o2Pm || o2Ring || o3Pm1;   // osOn (2x oversampling) is only ever true while extras is
             // one oscillator with the Paket 2 extras: p = master phase (advanced by the caller), dI = its increment
             auto readExtras = [&] (int u, double p, double dI, float& out, int half = 0) noexcept
             {
                 const double sp = syncOn ? v.sph[u] - std::floor (v.sph[u]) : p;
                 double rp = sp;
                 if (warpOn) { const double w = 0.5 - 0.45 * (double) warpE; rp = rp < w ? 0.5 * rp / w : 0.5 + 0.5 * (rp - w) / (1.0 - w); }
-                if (pmOn)   { rp += 0.5 * (double) pmE * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
+                if (pmOn)   { rp += 0.5 * (double) (pmE + pmES * (float) (tickPos + i)) * std::sin (6.283185307179586 * v.mph[u]); rp -= std::floor (rp); }
                 if (o2Pm)   { rp += o2Phi * (double) o2s[half]; rp -= std::floor (rp); }
+                if (o3Pm1)  { rp += o3To1 * (double) o3s[half]; rp -= std::floor (rp); }
                 float val = tone (rp, u);
                 if (ringOn) { const float rm = (float) std::sin (6.283185307179586 * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
                 if (o2Ring) val = val * (1.0f - o2Lv) + o2Lv * 2.0f * val * o2s[half];   // both at rms 0.5: the product is made up to the same level
@@ -1402,6 +1465,7 @@ private:
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
+            if (o3On && target.osc3Route == 0) { osc += o3s[0] * o3Lv; if (stereo) oscR += o3s[0] * o3Lv; }      // in front of the width stage, so it takes part in the image of oscillator 1
             const float tk = (float) (tickPos + i);
             if (widthOn)                                              // side = all-pass of the middle (the mono sum keeps its spectrum), then oscillator 1 turns to one side
             {
@@ -1512,31 +1576,36 @@ public:
     void publishSpareWavetables() noexcept { wtActiveIdx.v.store (1 - wtActiveIdx.v.load()); }
     // The audio thread announces the set it reads for one block (PinTables). A builder waits until the spare set is really out of use: after two quick table changes the set
     // from before is the spare again while the block may still be reading it. The audio thread itself never waits. Several builders exclude each other in the processor.
-    void waitUntilUnread (bool second) const { const int k = second ? (wt2Idx.v.load() == 0 ? 1 : 0) : 1 - wtActiveIdx.v.load(); while ((second ? wt2Read : wtRead).v.load() == k) std::this_thread::sleep_for (std::chrono::microseconds (100)); }
+    void waitUntilUnread (int osc) const { const int k = osc == 0 ? 1 - wtActiveIdx.v.load() : (osc == 1 ? wt2Idx : wt3Idx).v.load() == 0 ? 1 : 0; while ((osc == 0 ? wtRead : osc == 1 ? wt2Read : wt3Read).v.load() == k) std::this_thread::sleep_for (std::chrono::microseconds (100)); }
     // Oscillator 2 has its own pair of sets, built only when it leaves the classic table (memory): index -1 = the shared classic set
     const WavetableSet& activeWavetables2() const noexcept { const int k = wt2Idx.v.load (std::memory_order_acquire); return k < 0 ? *classic2 : wt2Sets[k]; }
     WavetableSet& spareWavetables2() noexcept { return wt2Sets[wt2Idx.v.load (std::memory_order_acquire) == 0 ? 1 : 0]; }
     void publishSpareWavetables2() noexcept { wt2Idx.v.store (wt2Idx.v.load() == 0 ? 1 : 0); }
     void useClassicWavetables2() noexcept { wt2Idx.v.store (-1); }
+    const WavetableSet& activeWavetables3() const noexcept { const int k = wt3Idx.v.load (std::memory_order_acquire); return k < 0 ? *classic2 : wt3Sets[k]; }      // the same for oscillator 3
+    WavetableSet& spareWavetables3() noexcept { return wt3Sets[wt3Idx.v.load (std::memory_order_acquire) == 0 ? 1 : 0]; }
+    void publishSpareWavetables3() noexcept { wt3Idx.v.store (wt3Idx.v.load() == 0 ? 1 : 0); }
+    void useClassicWavetables3() noexcept { wt3Idx.v.store (-1); }
 private:
     static constexpr int kNotReading = -2;
-    ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading };
-    const WavetableSet *pinned1 = nullptr, *pinned2 = nullptr;       // valid during render()
+    ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading }, wt3Read { kNotReading };
+    const WavetableSet *pinned1 = nullptr, *pinned2 = nullptr, *pinned3 = nullptr;       // valid during render()
     struct PinTables
     {
         SynthEngine& e;
         explicit PinTables (SynthEngine& en) noexcept : e (en)
         {
-            const int a = pin (e.wtActiveIdx, e.wtRead), b = pin (e.wt2Idx, e.wt2Read);
-            e.pinned1 = &e.wtSets[a]; e.pinned2 = b < 0 ? e.classic2 : &e.wt2Sets[b];
+            const int a = pin (e.wtActiveIdx, e.wtRead), b = pin (e.wt2Idx, e.wt2Read), c = pin (e.wt3Idx, e.wt3Read);
+            e.pinned1 = &e.wtSets[a]; e.pinned2 = b < 0 ? e.classic2 : &e.wt2Sets[b]; e.pinned3 = c < 0 ? e.classic2 : &e.wt3Sets[c];
         }
-        ~PinTables() { e.wtRead.v.store (kNotReading); e.wt2Read.v.store (kNotReading); }
+        ~PinTables() { e.wtRead.v.store (kNotReading); e.wt2Read.v.store (kNotReading); e.wt3Read.v.store (kNotReading); }
         static int pin (ActiveIdx& active, ActiveIdx& reading) noexcept { int k; do { k = active.v.load(); reading.v.store (k); } while (active.v.load() != k); return k; }   // sequentially consistent: either the builder sees the mark or we see the new index
     };
     static const WavetableSet& sharedClassic() { static const WavetableSet s; return s; }      // built by the first engine that is constructed (message thread), read-only afterwards
     const WavetableSet* classic2 = &sharedClassic();
     WavetableSet wt2Sets[2] { WavetableSet (false), WavetableSet (false) };
-    ActiveIdx wt2Idx { -1 };
+    WavetableSet wt3Sets[2] { WavetableSet (false), WavetableSet (false) };
+    ActiveIdx wt2Idx { -1 }, wt3Idx { -1 };
     Params target;
     AdsrCoefs ampCoef, fltCoef;
     std::array<Voice, kNumVoices> voices;
@@ -1547,10 +1616,11 @@ private:
     float aftertouch = 0.0f, aftertouchSm = 0.0f, fxEchoTime = 0.0f, fxSpaceMix = 0.0f, modWheel = 0.0f, wheelSm = 0.0f, gritCur = 0.0f, motionCur = 0.0f, fixCur[4] {}, slotDepth[kNumModSlots] {};
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};
     double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;
-    float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f;
+    float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f, pmDecayCoef = 0.99f;
     FxModOut* fxOut = nullptr;
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
+    float o3LvlCur = 0.0f, o3LvlPrev = 0.0f, o3PosCur = 0.0f, o3PosPrev = 0.0f, o3PitCur = 0.0f, o3PitPrev = 0.0f, pmAmtCur = 0.0f, pmAmtPrev = 0.0f;   // oscillator 3 and the PM envelope amount, ramped over the tick
     float o2LvlCur = 0.0f, o2LvlPrev = 0.0f, o2PosCur = 0.667f, o2PosPrev = 0.667f, o2PwCur = 0.5f, o2PwPrev = 0.5f, o2PitCur = 0.0f, o2PitPrev = 0.0f;   // oscillator 2, ramped over the tick
     float o2DetCur = 0.0f, o2SprCur = 0.0f, o2PanCur = 0.0f, g2L[kMaxUnison2] {}, g2R[kMaxUnison2] {}, side1 = 0.0f, side2 = 0.0f, widthCur = 0.0f, widthPrev = 0.0f, vSprCur = 0.0f, vSprPrev = 0.0f;   // stereo image; side1/2 = share of the side in the power of oscillator 1/2
     int unison2Cur = 1; double u2Ratio[kMaxUnison2] { 1, 1, 1, 1, 1 }; bool o2Wide = false;

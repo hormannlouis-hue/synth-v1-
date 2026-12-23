@@ -758,6 +758,15 @@ static const DetailTile kTilesOsc2[] = {
     { "osc2_detune", "Verstimmung (ct)", 0 },
     { "osc2_spread", "Unisono-Breite", 0 },
     { "osc2_pan", "Panorama", 0 },
+    { "osc3_level", "Osz 3: Pegel", 0 },
+    { "osc3_table", "Osz 3: Tabelle", 1 },
+    { "osc3_route", "Osz 3: Weg", 1 },
+    { "osc3_semi", "Osz 3: Halbt\xc3\xb6ne", 0 },
+    { "osc3_fine", "Osz 3: Fein (ct)", 0 },
+    { "osc3_pos", "Osz 3: Position/Farbe", 0 },
+    { "pm_env_amt", "PM-H\xc3\xbc" "llkurve: St\xc3\xa4rke", 0 },
+    { "pm_env_a", "PM: Anstieg (ms)", 0 },
+    { "pm_env_d", "PM: Abklingen (ms)", 0 },
     { "voice_width", "Breite (ganze Stimme)", 0 },
     { "voice_spread", "Akkord auff\xc3\xa4" "chern", 0 },
 };
@@ -876,7 +885,7 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2" };
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3" };
         static const int place[kTabs] = { 0, 2, 3, 4, 5, 6, 1 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
         for (int t = 0; t < kTabs; ++t)
         {
@@ -902,7 +911,7 @@ struct DetailPage final : Component
         if (tab == kOsc2Tab)
         {
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
-            text (u8 ("Raumbild der Stimme"), { 36, 316, 888, 22 }, 18.0f, kInk);
+            text (u8 ("Oszillator 3, Helligkeit im Anschlag (PM-H\xc3\xbc" "llkurve) und Raumbild"), { 36, 316, 888, 22 }, 18.0f, kInk);
         }
         for (auto& it : items)
         {
@@ -943,10 +952,10 @@ struct DetailPage final : Component
                 "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
-                "Breite: Oszillator 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt in der Mitte. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
+                "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
             if (tab == 0) g.drawFittedText (u8 (notes[tab]), { 180, 552, 740, 40 }, Justification::centredLeft, 2);
-            else g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
+            else g.drawFittedText (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 500 : 480, 880, 48 }, Justification::topLeft, 2);
         }
     }
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };

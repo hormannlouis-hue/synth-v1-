@@ -256,6 +256,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_pan", 1 }, "Osc 2 Pan", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
         unit ("voice_width", "Width", 0.0f);
         unit ("voice_spread", "Voice Pan Spread", 0.0f);
+        unit ("osc3_level", "Osc 3 Level", 0.0f);
+        {
+            StringArray names { "Noise", "Classic" };        // the same order as osc2_table from index 1 on
+            for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+            for (int i = 0; i < wts::wtgen::kNumCore; ++i) names.add ("Core " + String (wts::wtgen::coreName (i)));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc3_table", 1 }, "Osc 3 Table", names, 1));
+        }
+        unit ("osc3_pos", "Osc 3 Position", 0.0f);
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "osc3_semi", 1 }, "Osc 3 Semitones", -24, 48, 0));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc3_fine", 1 }, "Osc 3 Fine (ct)", NormalisableRange<float> (-100.0f, 100.0f, 0.1f), 0.0f));
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "osc3_route", 1 }, "Osc 3 Route", StringArray { "Mix", "PM on Osc 1", "PM on Osc 2" }, 0));
+        unit ("pm_env_amt", "PM Env Amount", 0.0f);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_env_a", 1 }, "PM Env Attack (ms)", NormalisableRange<float> (0.0f, 2000.0f, 0.1f, 0.3f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_env_d", 1 }, "PM Env Decay (ms)", NormalisableRange<float> (5.0f, 10000.0f, 0.1f, 0.3f), 600.0f));
     }
     return layout;
 }
@@ -364,6 +378,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
     p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
     p.timbreDrift = pCore[cTimbreDrift]->load(); p.timbreRate = pCore[cTimbreRate]->load();
+    p.osc3Level = pCore[cOsc3Level]->load(); p.osc3Noise = (int) pCore[cOsc3Table]->load() == 0; p.osc3Pos = pCore[cOsc3Pos]->load(); p.osc3Semi = pCore[cOsc3Semi]->load(); p.osc3Fine = pCore[cOsc3Fine]->load(); p.osc3Route = (int) pCore[cOsc3Route]->load();
+    p.pmEnvAmt = pCore[cPmEnvAmt]->load(); p.pmEnvAttackMs = pCore[cPmEnvA]->load(); p.pmEnvDecayMs = pCore[cPmEnvD]->load();
     p.osc2Unison = (int) pCore[cOsc2Unison]->load(); p.osc2Detune = pCore[cOsc2Detune]->load(); p.osc2Spread = pCore[cOsc2Spread]->load(); p.osc2Pan = pCore[cOsc2Pan]->load();
     p.voiceWidth = pCore[cVoiceWidth]->load(); p.voiceSpread = pCore[cVoiceSpread]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
@@ -415,7 +431,7 @@ void WTSynthProcessor::selectWavetable (int index)
 {
     index = std::max (0, std::min (index, kNumAllTables - 1));
     if (index == wtBuilt) return;
-    engine.waitUntilUnread (false);
+    engine.waitUntilUnread (0);
     auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
     if (index == 0) spare.buildClassic();
     else buildTable (index, spare);
@@ -431,11 +447,25 @@ void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
     if (index == 0) engine.useClassicWavetables2();
     else
     {
-        engine.waitUntilUnread (true);
+        engine.waitUntilUnread (1);
         buildTable (index, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
     wt2Built = index;
+}
+
+void WTSynthProcessor::selectWavetable3 (int index, bool inUse)
+{
+    index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // noise needs no table: the classic set stays
+    if (index == wt3Built || (! inUse && index != 0)) return;
+    if (index == 0) engine.useClassicWavetables3();
+    else
+    {
+        engine.waitUntilUnread (2);
+        buildTable (index, engine.spareWavetables3());
+        engine.publishSpareWavetables3();
+    }
+    wt3Built = index;
 }
 
 void WTSynthProcessor::syncWavetable()
@@ -445,6 +475,7 @@ void WTSynthProcessor::syncWavetable()
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
     selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
+    selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), pCore[cOsc3Level]->load() > 0.0f);
 }
 
 void WTSynthProcessor::regenerateIfNeeded()
