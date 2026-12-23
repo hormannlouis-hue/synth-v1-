@@ -6,6 +6,7 @@
 #include "Dice.h"
 #include "Loudness.h"
 #include "PluginEditor.h"
+#include "ArpLevel.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -258,6 +259,23 @@ static void testMovement()
     }
 }
 
+// Presets that switch the arpeggiator on, measured with it RUNNING (C4 held, 120 BPM): the trims are calibrated on one held note, which let ARP Kolibri through 4 dB too loud and lopsided.
+static void testArpLevels()
+{
+    std::puts ("level and left/right balance of the ARP presets with the arpeggiator running (C4 held, 120 BPM, 10 s)");
+    WTSynthProcessor q; int n = 0; bool fin = true, range = true, balance = true, kolibri = false;
+    for (int i = 0; i < q.getNumPrograms(); ++i)
+    {
+        q.setCurrentProgram (i); if (q.apvts.getRawParameterValue ("arp_on")->load() < 0.5f) continue;
+        const auto r = arplevel::measure (i, { 60 }); ++n;
+        std::printf ("    [info] %-18s %.1f LUFS, left - right %+.1f dB, peak %.1f dBFS\n", q.getProgramName (i).toRawUTF8(), r.lufs, r.balance(), r.peak);
+        fin = fin && r.finite; range = range && r.lufs > -24.0 && r.lufs < -17.0; balance = balance && std::abs (r.balance()) < 3.5;
+        if (q.getProgramName (i) == "ARP Kolibri") kolibri = r.lufs > -21.5 && r.lufs < -19.0 && std::abs (r.balance()) <= 1.5;
+    }
+    check (n >= 11 && fin, "all ARP presets measured, finite"); check (range, "all of them between -24 and -17 LUFS"); check (balance, "none more than 3.5 dB to one side (the older ones keep their sound bit for bit)");
+    check (kolibri, "ARP Kolibri: about -20 LUFS, left and right within 1.5 dB");
+}
+
 static void testTableThreads()
 {
     const double sr = 48000.0;
@@ -288,6 +306,7 @@ static void testTableThreads()
 int main (int argc, char** argv)
 {
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave1") { juce::ScopedJuceInitialiser_GUI gui; testWave1(); return failures > 0 ? 1 : 0; }
@@ -626,6 +645,7 @@ int main (int argc, char** argv)
     if (block()) testTableThreads();
     if (block()) testWave1();
     if (block()) testWave2();
+    if (block()) testArpLevels();
     if (block()) testMovement();
     std::puts ("start presets as host programs");
     if (block())

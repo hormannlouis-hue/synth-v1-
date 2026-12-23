@@ -37,6 +37,17 @@ inline double momentaryMaxLu (const float* l, const float* r, int to)
     return best;
 }
 
+// Integrated loudness (BS.1770-4: 400 ms blocks, 75 % overlap, absolute gate -70 LUFS, relative gate -10 LU).
+inline double integratedLufs (const float* l, const float* r, int to)
+{
+    KWeight k; std::vector<double> e ((size_t) std::max (0, to), 0.0), z;
+    for (int i = 0; i < to; ++i) { const double a = k.step (1, 0, k.step (0, 0, l[i])), b = k.step (1, 1, k.step (0, 1, r[i])); e[(size_t) i] = a * a + b * b; }
+    const int blk = (int) (0.4 * kSampleRate), hop = (int) (0.1 * kSampleRate);
+    for (int a0 = 0; a0 + blk <= to; a0 += hop) { double ms = 0; for (int i = a0; i < a0 + blk; ++i) ms += e[(size_t) i]; z.push_back (ms / blk); }
+    auto mean = [&z] (double gate) { double s = 0; int n = 0; for (double v : z) if (-0.691 + db10 (v) > gate) { s += v; ++n; } return n > 0 ? -0.691 + db10 (s / n) : -200.0; };
+    return mean (std::max (-70.0, mean (-70.0) - 10.0));
+}
+
 inline double samplePeak (const float* x, int n) noexcept { double pk = 0; for (int i = 0; i < n; ++i) pk = std::max (pk, (double) std::abs (x[i])); return pk; }
 
 // 4x true peak (linear): windowed-sinc interpolation of the three points between samples, only searched near the peaks.

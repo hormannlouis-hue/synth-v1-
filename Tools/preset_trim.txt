@@ -204,6 +204,6 @@ KEY Holzorgel -0.41
 BEL Turmuhr -0.55
 BEL Schneekugel -0.34
 ARP Murmelbahn 6.65
-ARP Kolibri 12.12
+ARP Kolibri 8.0
 ARP Uhrwerk 3.95
 ARP Spiegelsaal 6.05

@@ -8,6 +8,7 @@
 #include "FactoryPresets.h"
 #include "Dice.h"
 #include "Loudness.h"
+#include "ArpLevel.h"
 #include "Wavetable.h"
 #include "WtGen.h"
 #include "Fft.h"
@@ -1042,6 +1043,37 @@ static void arpPeakReport()
         std::printf ("%s: %d Dreiklaenge, Spitze %.2f .. %.2f dBFS (lautester: Grundton %s), ueber dem Knie: %d\n", name, n, best, worst, at.c_str(), over); std::fflush (stdout);
     }
 }
+// "arpvar <Preset>": where the level and the left/right balance of one preset come from
+static void arpVariants (const char* name)
+{
+    int prog = 0; { auto q = std::make_unique<WTSynthProcessor>(); prog = programByName (*q, name); }
+    auto row = [&] (const char* what, arplevel::Options o) { const auto a = arplevel::measure (prog, { 60 }, o); std::printf ("| %s | %.1f | %+.1f | %.1f |\n", what, a.lufs, a.balance(), a.peak); std::fflush (stdout); };
+    arplevel::Options o; row ("wie Preset, Vel 100, 10 s", o); o.velocity = 127; row ("Vel 127", o); o.seconds = 4; row ("Vel 127, 4 s", o); o.playing = false; row ("Vel 127, 4 s, Host steht", o); o.velocity = 100; o.seconds = 10; row ("Host steht", o);
+    for (auto& s : std::vector<std::pair<juce::String, float>> { { "echo_mix", 0 }, { "echo_mode", 0 }, { "voice_width", 0 }, { "timbre_drift", 0 }, { "osc2_unison", 1 }, { "osc2_level", 0 }, { "voice_spread", 0 }, { "osc2_spread", 0 }, { "phase_mode", 0 }, { "arp_oct", 0 } }) { arplevel::Options v; v.set = { s }; row ((s.first + " " + juce::String (s.second)).toRawUTF8(), v); }
+}
+// "arpset <Preset> id=v,id=v ...": the same measurement with own settings, one line per argument
+static void arpSets (const char* name, int argc, char** argv, int from)
+{
+    int prog = 0; { auto q = std::make_unique<WTSynthProcessor>(); prog = programByName (*q, name); }
+    for (int a = from; a < argc; ++a)
+    {
+        arplevel::Options o; for (auto& t : juce::StringArray::fromTokens (argv[a], ",", "")) if (t.contains ("=")) o.set.push_back ({ t.upToFirstOccurrenceOf ("=", false, false), t.fromFirstOccurrenceOf ("=", false, false).getFloatValue() });
+        const auto x = arplevel::measure (prog, { 60 }, o), y = arplevel::measure (prog, { 60, 64, 67 }, o), z = arplevel::measure (prog, { 48 }, o);
+        std::printf ("%-60s C4 %.1f LUFS %+.1f dB | Dreiklang %.1f %+.1f | C3 %.1f %+.1f\n", argv[a], x.lufs, x.balance(), y.lufs, y.balance(), z.lufs, z.balance()); std::fflush (stdout);
+    }
+}
+// "arplevel": every preset that switches the arpeggiator on, measured with the arpeggiator RUNNING (120 BPM, 10 s): integrated loudness, left/right, peak
+static void arpLevelReport()
+{
+    auto q = std::make_unique<WTSynthProcessor>();
+    std::printf ("| Preset | C4: LUFS | links - rechts dB | Spitze dBFS | C4-E4-G4: LUFS | links - rechts dB | Spitze dBFS |\n|---|---|---|---|---|---|---|\n");
+    for (int i = 0; i < q->getNumPrograms(); ++i)
+    {
+        q->setCurrentProgram (i); if (q->apvts.getRawParameterValue ("arp_on")->load() < 0.5f) continue;
+        const auto a = arplevel::measure (i, { 60 }), c = arplevel::measure (i, { 60, 64, 67 });
+        std::printf ("| %s | %.1f | %+.1f | %.1f | %.1f | %+.1f | %.1f |\n", q->getProgramName (i).toRawUTF8(), a.lufs, a.balance(), a.peak, c.lufs, c.balance(), c.peak); std::fflush (stdout);
+    }
+}
 static void holdPeakReport()
 {
     auto q = std::make_unique<WTSynthProcessor>();
@@ -1422,6 +1454,9 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "acd") { acdReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "mono") { monoReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "arppeak") { arpPeakReport(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "arplevel") { arpLevelReport(); return 0; }
+    if (argc > 3 && std::string (argv[2]) == "arpvar") { arpVariants (argv[3]); return 0; }
+    if (argc > 4 && std::string (argv[2]) == "arpset") { arpSets (argv[3], argc, argv, 4); return 0; }
     if (argc > 2 && std::string (argv[2]) == "holdpeak") { holdPeakReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "drivemacro") { driveMacroReport (-6.0f); return 0; }
     if (argc > 2 && std::string (argv[2]) == "feat") { featReport(); return 0; }
