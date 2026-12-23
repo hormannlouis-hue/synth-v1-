@@ -88,3 +88,27 @@ Nur der Motor, ms je Sekunde Audio (10 = 1 % eines Kerns), bester von fünf Läu
 ### Prüfung
 
 Alle 179 Programme sind bitgleich zum Stand davor (Prüfsummen `f421be5`, lokal Linux/GCC). Host-Tests 39 von 39 Blöcken, Motor-Tests vollständig. pluginval (Stufe 10): 29 von 30 Läufen „SUCCESS“, einer brach unter „Fuzz parameters“ mit einem Speicherfehler ab und ließ sich in den 29 weiteren Läufen nicht wiederholen (Ursache offen).
+
+## 3. Bewegung
+
+**Neu:** 16 statt 8 Verbindungen, LFO 3 (sieben Formen), zwei Hüllkurven je Note, zwei gezeichnete Kurven, ein Step-Modulator. Alles hängt an einer Verbindung im Reiter „Modulation“; ohne Verbindung ist die Ausgabe bitgleich.
+
+| Baustein | Was er kann |
+|---|---|
+| Kurve 1 und 2 | 2 bis 16 Punkte, Biegung je Abschnitt, Schleifenanfang, Takt 1/16 bis 8 Takte oder frei in Hz; laufend mit dem Host, je Note, oder je Note einmal |
+| Schritte | 1 bis 32, 1/32 bis 1 Takt je Schritt, Glättung, Swing 50 bis 75 %, gleiche drei Abläufe |
+| Muster vorschlagen | Euklid, Fibonacci modulo n, Collatz, Pi; jeder Klick eine andere Variante |
+| Melodie folgen | Töne der Melodie-Seite mit versetzter Länge (16 wird 13, 8 wird 5, 32 wird 29), tiefster gespielter Ton −1, höchster +1 |
+| Neue Ziele | Breite, Osz-3-Pegel, -Tonhöhe, -Position, alle PM-Tiefen, „Lebendig“, Hall-Zeit |
+
+**Zur versetzten Länge:** Die Melodien der Melodie-Seite sind 64 bis 128 Schritte lang (4 bis 8 Takte). 13 Schritte laufen also gegen den Takt (16) und gegen die Schleife; beides trifft sich erst nach 13 Durchläufen wieder.
+
+### Messung (`WTSynthCoreTests part motion`, `WTSynthHostTests movement`)
+
+- **Jeder Regler wirkt:** 0 gegen 1 ändert das Signal um mindestens −22,9 dB (Ausklang der Hüllkurven, am wenigsten) und bis +1,4 dB (PM-Tiefen). Zwei Formen von LFO 3 liegen sich am nächsten: Sinus und Dreieck, −23 dB.
+- **Am Takt:** Bei 120 und 133,7 BPM, auch bei Start mitten im Takt, beginnt jeder Schritt auf seinem Sechzehntel. Nach einem Sprung des Hosts stimmt die Kurve sofort wieder.
+- **Blockgröße:** alle Quellen in allen Abläufen, als Quelle und als „Via“, mit gestohlenen Stimmen, bitgleich; ebenso durch das ganze Plugin (512, 1000, 64, 17), Host laufend und gestoppt.
+- **Keine Speicheranforderung** im Audio-Weg (gezählt, nicht nur gelesen).
+- **Hall-Zeit als Ziel:** 0,9 s nach dem Ton ist der Hall um 111 / 57 / 30 dB gefallen (halbe, eingestellte, doppelte Zeit).
+
+**Grenzen.** Die gezeichneten Werte (122 Punkte und Schritte) stehen nicht in der Automationsliste des Hosts. „Melodie folgen“ zieht nach einem Melodiewechsel bis 0,1 s später nach. Die Hall-Zeit ist ein Ziel für alle Stimmen zusammen und nimmt bei Quellen je Note das pegelgewichtete Mittel.

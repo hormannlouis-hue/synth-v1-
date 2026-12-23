@@ -10,6 +10,30 @@
 // Stepped bipolar parameters round-trip through the step grid and can come back as +-1e-7 instead of exactly 0 (platform dependent); a neutral setting must stay neutral.
 static inline float snapZero (float v) noexcept { return std::abs (v) < 1.0e-4f ? 0.0f : v; }
 
+// Drawn data, in this order: curve 1 {x2..x15, y1..y16, b1..b15}, curve 2, steps v1..v32 (the first point sits at 0, the last one at 1)
+juce::String WTSynthProcessor::moveDataId (int k)
+{
+    if (k >= 2 * kCurveData) return "st_v" + juce::String (k - 2 * kCurveData + 1);
+    const juce::String c (k < kCurveData ? "c1_" : "c2_"); const int i = k % kCurveData;
+    if (i < wts::kCurvePoints - 2) return c + "x" + juce::String (i + 2);
+    if (i < 2 * wts::kCurvePoints - 2) return c + "y" + juce::String (i - (wts::kCurvePoints - 2) + 1);
+    return c + "b" + juce::String (i - (2 * wts::kCurvePoints - 2) + 1);
+}
+static juce::String moveDataName (int k)
+{
+    const auto id = WTSynthProcessor::moveDataId (k);
+    if (id.startsWith ("st_v")) return "Step " + id.substring (4);
+    return "Curve " + id.substring (1, 2) + (id[3] == 'x' ? " Position " : id[3] == 'y' ? " Height " : " Bend ") + id.substring (4);
+}
+static float moveDataDefault (int k)            // an even up and down (three points); further points continue in a zigzag
+{
+    if (k >= 2 * WTSynthProcessor::kCurveData) return 0.0f;
+    const int i = k % WTSynthProcessor::kCurveData;
+    if (i < wts::kCurvePoints - 2) return i == 0 ? 0.5f : 0.5f + 0.5f * (float) i / (float) (wts::kCurvePoints - 2);
+    if (i < 2 * wts::kCurvePoints - 2) return ((i - (wts::kCurvePoints - 2)) & 1) != 0 ? 1.0f : -1.0f;
+    return 0.0f;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
     using namespace juce;
@@ -85,6 +109,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "tone", 1 }, "Tone (before distortion)",
                 NormalisableRange<float> (200.0f, 20000.0f, 1.0f, 0.3f), 20000.0f, AudioParameterFloatAttributes().withLabel ("Hz")));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "accent", 1 }, "Accent Filter", NormalisableRange<float> (0.0f, 1.0f, 0.0001f), 0.0f));
+    StringArray srcNames, dstNames;          // matrix sources and targets, filled below
+    auto addSlots = [&] (int from, int to)
+    {
+        for (int k = from; k <= to; ++k)
+        {
+            const String n (k);
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_src", 1 }, "Mod " + n + " Source", srcNames, 0));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_dst", 1 }, "Mod " + n + " Target", dstNames, 0));
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "m" + n + "_amt", 1 }, "Mod " + n + " Amount", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_via", 1 }, "Mod " + n + " Via", srcNames, 0));
+        }
+    };
     auto timeRange = [] { return NormalisableRange<float> (0.0005f, 10.0f, 0.0001f, 0.3f); };
     auto addEnv = [&] (const char* pre, const char* name, float a, float d, float s, float r)
     {
@@ -163,16 +199,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lfo2_shape", 1 }, "LFO 2 Shape", StringArray { "Smooth Random", "Sample & Hold" }, 0));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_grit", 1 }, "Macro Grit", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_motion", 1 }, "Macro Motion", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
-            const StringArray srcNames { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch" };
-            const StringArray dstNames { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width" };
-            for (int k = 1; k <= wts::kNumModSlots; ++k)
-            {
-                const String n (k);
-                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_src", 1 }, "Mod " + n + " Source", srcNames, 0));
-                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_dst", 1 }, "Mod " + n + " Target", dstNames, 0));
-                layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "m" + n + "_amt", 1 }, "Mod " + n + " Amount", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
-                layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "m" + n + "_via", 1 }, "Mod " + n + " Via", srcNames, 0));
-            }
+            srcNames = { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch", "LFO 3", "Env 3", "Env 4", "Curve 1", "Curve 2", "Steps" };
+            dstNames = { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width", "Width", "Osc 3 Level", "Osc 3 Pitch", "Osc 3 Position", "PM Depths", "Timbre Drift", "Reverb Time" };
+            addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
         }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
             StringArray names { "Classic" };
@@ -270,6 +299,38 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         unit ("pm_env_amt", "PM Env Amount", 0.0f);
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_env_a", 1 }, "PM Env Attack (ms)", NormalisableRange<float> (0.0f, 2000.0f, 0.1f, 0.3f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pm_env_d", 1 }, "PM Env Decay (ms)", NormalisableRange<float> (5.0f, 10000.0f, 0.1f, 0.3f), 600.0f));
+        // movement (docs/Messung-Motor-3.md, section 3): nothing of it is heard without a matrix slot
+        const StringArray syncs { "Free", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Bar", "2 Bars", "4 Bars", "8 Bars" }, modes { "Running", "Per Note", "Per Note Once" };
+        auto choice = [&] (const String& id, const String& name, const StringArray& names, int def) { layout.add (std::make_unique<AudioParameterChoice> (ParameterID { id, 1 }, name, names, def)); };
+        auto rate = [&] (const String& id, const String& name, float def) { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (0.01f, 20.0f, 0.001f, 0.4f), def, AudioParameterFloatAttributes().withLabel ("Hz"))); };
+        choice ("lfo3_shape", "LFO 3 Shape", { "Sine", "Triangle", "Square", "Saw Down", "Saw Up", "Smooth Random", "Sample & Hold" }, 0);
+        rate ("lfo3_rate", "LFO 3 Rate", 2.0f);
+        choice ("lfo3_sync", "LFO 3 Sync", syncs, 0); choice ("lfo3_mode", "LFO 3 Mode", modes, 0);
+        unit ("lfo3_phase", "LFO 3 Phase", 0.0f);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "lfo3_fade", 1 }, "LFO 3 Fade-in (ms)", NormalisableRange<float> (0.0f, 4000.0f, 1.0f, 0.4f), 0.0f));
+        addEnv ("env3", "Env 3", 0.01f, 0.5f, 0.0f, 0.3f);
+        addEnv ("env4", "Env 4", 0.5f, 1.0f, 1.0f, 1.0f);
+        for (int c = 1; c <= 2; ++c)
+        {
+            const String id ("curve" + String (c)), nm ("Curve " + String (c));
+            choice (id + "_sync", nm + " Sync", syncs, 7); rate (id + "_rate", nm + " Rate", 0.5f); choice (id + "_mode", nm + " Mode", modes, 0);
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id + "_loop", 1 }, nm + " Loop Start", NormalisableRange<float> (0.0f, 0.9f, 0.001f), 0.0f));
+            layout.add (std::make_unique<AudioParameterInt> (ParameterID { id + "_n", 1 }, nm + " Points", 2, wts::kCurvePoints, 3));
+        }
+        choice ("step_rate", "Steps Rate", { "1/32", "1/16T", "1/16", "1/8T", "1/8", "3/16", "1/4", "1/2", "1 Bar" }, 2);
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "step_n", 1 }, "Steps Length", 1, wts::kMaxSteps, 16));
+        unit ("step_smooth", "Steps Glide", 0.0f);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "step_swing", 1 }, "Steps Swing (%)", NormalisableRange<float> (50.0f, 75.0f, 0.1f), 50.0f));
+        choice ("step_mode", "Steps Mode", modes, 0);
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "step_follow", 1 }, "Steps Follow Melody", false));
+        addSlots (9, wts::kNumModSlots);
+        // the drawing itself: points of the curves and heights of the steps (order: moveDataId). Not offered for automation: 122 entries would bury the list of the host.
+        const auto drawn = AudioParameterFloatAttributes().withAutomatable (false);
+        for (int k = 0; k < kNumMoveData; ++k)
+        {
+            const bool position = k < 2 * kCurveData && k % kCurveData < wts::kCurvePoints - 2;
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { moveDataId (k), 1 }, moveDataName (k), position ? NormalisableRange<float> (0.0f, 1.0f, 0.001f) : NormalisableRange<float> (-1.0f, 1.0f, 0.001f), moveDataDefault (k), drawn));
+        }
     }
     return layout;
 }
@@ -279,6 +340,7 @@ WTSynthProcessor::WTSynthProcessor()
       apvts (*this, nullptr, "STATE", createLayout())
 {
     for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
+    for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
     pMaster = apvts.getRawParameterValue ("master");
     pWtPos  = apvts.getRawParameterValue ("wt_pos");
     pMode   = apvts.getRawParameterValue ("filter_mode");
@@ -389,10 +451,49 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
+    readMovement (p);
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
     return p;
+}
+
+void WTSynthProcessor::readMovement (wts::Params& p) const noexcept
+{
+    auto sync = [this] (CoreParam c) { const int i = (int) pCore[c]->load(); return i > 0 && i < wts::kNumLfoSyncs ? wts::kLfoBeats[i] : 0.0f; };
+    p.moverClock[0] = { (int) pCore[cLfo3Mode]->load(), sync (cLfo3Sync), pCore[cLfo3Rate]->load() };
+    p.lfo3Shape = (int) pCore[cLfo3Shape]->load(); p.lfo3Phase = pCore[cLfo3Phase]->load(); p.lfo3FadeMs = pCore[cLfo3Fade]->load();
+    p.env3 = { pCore[cEnv3A]->load(), pCore[cEnv3D]->load(), pCore[cEnv3S]->load(), pCore[cEnv3R]->load() };
+    p.env4 = { pCore[cEnv4A]->load(), pCore[cEnv4D]->load(), pCore[cEnv4S]->load(), pCore[cEnv4R]->load() };
+    for (int c = 0; c < 2; ++c)
+    {
+        const int at = c == 0 ? cCurve1Sync : cCurve2Sync;                    // sync, rate, mode, loop, points
+        p.moverClock[1 + c] = { (int) pCore[at + 2]->load(), sync ((CoreParam) at), pCore[at + 1]->load() }; p.curveLoop[c] = pCore[at + 3]->load();
+        auto& s = p.curve[c]; s.n = (int) pCore[at + 4]->load(); const auto* d = pMove + c * kCurveData; constexpr int nx = wts::kCurvePoints - 2;
+        for (int i = 0; i < nx; ++i) s.x[1 + i] = d[i]->load();
+        for (int i = 0; i < wts::kCurvePoints; ++i) s.y[i] = d[nx + i]->load();
+        for (int i = 0; i < wts::kCurvePoints - 1; ++i) s.bend[i] = d[nx + wts::kCurvePoints + i]->load();
+    }
+    const int rate = std::max (0, std::min (wts::kNumStepRates - 1, (int) pCore[cStepRate]->load()));
+    p.moverClock[3] = { (int) pCore[cStepMode]->load(), wts::kStepBeats[rate], 1.0f };
+    p.steps.glide = pCore[cStepSmooth]->load(); p.steps.swingPct = pCore[cStepSwing]->load();
+    const int fn = pCore[cStepFollow]->load() > 0.5f ? followN.load() : 0;    // 0 = own steps
+    p.steps.n = fn > 0 ? fn : (int) pCore[cStepN]->load();
+    for (int i = 0; i < wts::kMaxSteps; ++i) p.steps.v[i] = fn > 0 ? followV[i].load() : pMove[2 * kCurveData + i]->load();
+}
+
+// "Follow the melody": pitches of the melody page as steps, but with a shifted length (13 against 16), so the pattern wanders against the melody. Not the audio thread.
+void WTSynthProcessor::updateFollow()
+{
+    if (pCore[cStepFollow]->load() < 0.5f) { followN.store (0); return; }
+    const auto gs = currentGenSettings();
+    if (! followValid || ! (gs == followSettings)) { followPattern = wts::makePattern (gs); followSettings = gs; followValid = true; }
+    const auto& pat = followPattern; const int len = std::max (1, pat.len), n = wts::offsetLength ((int) pCore[cStepN]->load(), len);
+    int held = 0; for (int i = len - 1; i >= 0; --i) if (pat.steps[i].on) { held = pat.steps[i].pitch; break; }        // a rest holds the tone before it, also across the loop
+    int tone[wts::kMaxSteps], lo = 1000, hi = -1000;
+    for (int i = 0; i < n; ++i) { const auto& st = pat.steps[i % len]; if (st.on) held = st.pitch; tone[i] = held; lo = std::min (lo, held); hi = std::max (hi, held); }
+    for (int i = 0; i < n; ++i) followV[i].store (hi > lo ? 2.0f * (float) (tone[i] - lo) / (float) (hi - lo) - 1.0f : 0.0f);        // the lowest tone played is -1, the highest +1
+    followN.store (n);
 }
 
 wts::GenSettings WTSynthProcessor::currentGenSettings() const
@@ -475,7 +576,9 @@ void WTSynthProcessor::syncWavetable()
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
     selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
-    selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), pCore[cOsc3Level]->load() > 0.0f);
+    bool used3 = pCore[cOsc3Level]->load() > 0.0f; for (auto& sl : pSlot) used3 = used3 || (int) sl[1]->load() == 27;
+    selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3);
+    updateFollow();
 }
 
 void WTSynthProcessor::regenerateIfNeeded()
@@ -495,7 +598,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     gateBuf.assign (subBuf.size(), 0.0f); duckBuf.assign (subBuf.size(), 1.0f); lowL.assign (subBuf.size(), 0.0f); lowR.assign (subBuf.size(), 0.0f);
-    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f);
+    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
     xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
     xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
@@ -534,6 +637,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (seqPlaying) ownPpq = ppq + dPpq;                                  // the own clock follows the host while it plays ...
     else if (genOn) { seqPlaying = true; seqPpq = ownPpq; ownPpq += dPpq; }   // ... and keeps running at the host tempo when it stops
     else ownPpq = 0.0;
+    engine.setTransport (seqPlaying, seqPpq, bpm > 1.0 ? bpm : 120.0);
     uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
     const bool autoB = pGenAuto->load() > 0.5f;
     uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
@@ -570,7 +674,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data() };
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data() };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     {   // effects on the (mono) engine signal, then copied to the other channels
@@ -630,7 +734,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         {   // space stage (chorus / disperser above the crossover). No soft clip in front of the master gain any more (roadmap 1e): one safety limiter behind it.
             space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load(), sMod);
-            reverb.process (ch0, ch1, n, pRevMix->load(), pRevTime->load(), pRevDamp->load(), pRevPre->load(), pRevLow->load());
+            reverb.process (ch0, ch1, n, pRevMix->load(), pRevTime->load(), pRevDamp->load(), pRevPre->load(), pRevLow->load(), nullptr, haveSub ? modRevBuf.data() : nullptr);
             if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
         }
     }
@@ -731,6 +835,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("ladder_comp", 0.0f); set ("pre_sat", 0.0f);   // M02: neutral
     set ("drift_mode", 0.0f); set ("voice_var", 0.0f);   // M01: neutral
     for (const char* id : kCoreIds) if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));   // core rebuild: neutral
+    for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
     set ("click_level", 0.0f); set ("click_ms", 12.0f); set ("click_color", 0.0f);
@@ -973,6 +1078,13 @@ void WTSynthProcessor::diceSmart()
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
+    for (int m = 0; m < kNumMoveData; ++m)      // drawn curves and steps belong to the archetype
+    {
+        const auto id = moveDataId (m); auto* prm = apvts.getParameter (id);
+        float v = prm->convertFrom0to1 (prm->getDefaultValue());
+        for (int k = 0; k < fp.count; ++k) if (id == fp.params[k].id) v = fp.params[k].v;
+        put (id.toRawUTF8(), v);
+    }
     {   // an archetype without the new ladder has no make-up for its bass loss yet
         bool ladder2 = false; for (int k = 0; k < fp.count; ++k) ladder2 |= std::strcmp (fp.params[k].id, "f2_type") == 0 && fp.params[k].v > 2.5f;
         if (! ladder2 && out[(size_t) indexOf ("f2_type")] == 3.0f) put ("ladder_comp", 0.5f);

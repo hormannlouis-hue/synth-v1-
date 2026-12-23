@@ -64,6 +64,12 @@ public:
     wts::GenSettings displaySettings() const noexcept { return genSettings; }
 
     // Paket 4: factory programs (after the three legacy ones), sound dice with locks and a 5-step undo (message thread only)
+    // drawn data of the two curves and the step modulator: one parameter per point value
+    static constexpr int kCurveData = 3 * wts::kCurvePoints - 3, kNumMoveData = 2 * kCurveData + wts::kMaxSteps;
+    static juce::String moveDataId (int k);
+    int stepsLength() const noexcept { const int f = followN.load(); return f > 0 ? f : (int) pCore[cStepN]->load(); }        // what the step modulator plays now (editor)
+    float stepsValue (int i) const noexcept { return followN.load() > 0 ? followV[i].load() : pMove[2 * kCurveData + i]->load(); }
+    int followMelodyLength() const noexcept { return followN.load() > 0 ? followPattern.len : 0; }                              // message thread; 0 = own steps
     static constexpr int kLegacyPrograms = 3, kUndoDepth = 5;
     int programCategory (int program) const;                 // index into wts::kPresetCategories, -1 = none
     void diceMutate();                                       // small random steps (docs/Sound-Plan.md: weight 0.10 .. 0.25 of each range)
@@ -164,11 +170,22 @@ private:
     std::atomic<float>* pNoiseLevel = nullptr; std::atomic<float>* pNoiseColor = nullptr; std::atomic<float>* pNoiseHp = nullptr; std::atomic<float>* pClickPre = nullptr;
     std::atomic<float>* pNoisePost = nullptr;
     // parameters of the core rebuild: one table for caching, for the reset by the legacy programs and for Smart Dice (order = enum)
-    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, cTimbreDrift, cTimbreRate, cOsc2Unison, cOsc2Detune, cOsc2Spread, cOsc2Pan, cVoiceWidth, cVoiceSpread, cOsc3Level, cOsc3Table, cOsc3Pos, cOsc3Semi, cOsc3Fine, cOsc3Route, cPmEnvAmt, cPmEnvA, cPmEnvD, kNumCoreParams };
+    enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, cTimbreDrift, cTimbreRate, cOsc2Unison, cOsc2Detune, cOsc2Spread, cOsc2Pan, cVoiceWidth, cVoiceSpread, cOsc3Level, cOsc3Table, cOsc3Pos, cOsc3Semi, cOsc3Fine, cOsc3Route, cPmEnvAmt, cPmEnvA, cPmEnvD,
+        cLfo3Shape, cLfo3Rate, cLfo3Sync, cLfo3Mode, cLfo3Phase, cLfo3Fade, cEnv3A, cEnv3D, cEnv3S, cEnv3R, cEnv4A, cEnv4D, cEnv4S, cEnv4R,
+        cCurve1Sync, cCurve1Rate, cCurve1Mode, cCurve1Loop, cCurve1N, cCurve2Sync, cCurve2Rate, cCurve2Mode, cCurve2Loop, cCurve2N,
+        cStepRate, cStepN, cStepSmooth, cStepSwing, cStepMode, cStepFollow, kNumCoreParams };
     static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route",
         "flt_env_fine", "flt_attack_curve", "env_decay_shape", "phase_mode", "phase_angle", "timbre_drift", "timbre_rate", "osc2_unison", "osc2_detune", "osc2_spread", "osc2_pan", "voice_width", "voice_spread",
-        "osc3_level", "osc3_table", "osc3_pos", "osc3_semi", "osc3_fine", "osc3_route", "pm_env_amt", "pm_env_a", "pm_env_d" };
+        "osc3_level", "osc3_table", "osc3_pos", "osc3_semi", "osc3_fine", "osc3_route", "pm_env_amt", "pm_env_a", "pm_env_d",
+        "lfo3_shape", "lfo3_rate", "lfo3_sync", "lfo3_mode", "lfo3_phase", "lfo3_fade", "env3_a", "env3_d", "env3_s", "env3_r", "env4_a", "env4_d", "env4_s", "env4_r",
+        "curve1_sync", "curve1_rate", "curve1_mode", "curve1_loop", "curve1_n", "curve2_sync", "curve2_rate", "curve2_mode", "curve2_loop", "curve2_n",
+        "step_rate", "step_n", "step_smooth", "step_swing", "step_mode", "step_follow" };
     std::atomic<float>* pCore[kNumCoreParams] {};
+    std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
+    void readMovement (wts::Params&) const noexcept;
+    void updateFollow();                                       // under buildMutex, never the audio thread
+    std::atomic<float> followV[wts::kMaxSteps] {}; std::atomic<int> followN { 0 };
+    wts::GenSettings followSettings; wts::GenPattern followPattern; bool followValid = false;
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
@@ -176,7 +193,7 @@ private:
     std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
-    std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf;
+    std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
     // Paket 3 modulation
     std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
     std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;

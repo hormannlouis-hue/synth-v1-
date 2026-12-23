@@ -137,6 +137,61 @@ static void testWave1()
     }
 }
 
+// Motor 3, step 3: LFO 3, envelopes, drawn curves and steps through the whole plugin (the engine side is in CoreTest)
+static void testMovement()
+{
+    std::puts ("movement: curves, steps, 16 matrix slots through the plugin"); char m[300];
+    auto value = [] (WTSynthProcessor& p, const juce::String& id) { return p.apvts.getRawParameterValue (id)->load(); };
+    auto slot = [] (WTSynthProcessor& p, int k, int src, int dst, float amt) { const auto n = "m" + std::to_string (k); setParam (p, (n + "_src").c_str(), (float) src); setParam (p, (n + "_dst").c_str(), (float) dst); setParam (p, (n + "_amt").c_str(), amt); };
+    auto song = [&] (int blk, bool playing, const std::function<void (WTSynthProcessor&)>& set, int total, int offAt)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 1000); p->prepareToPlay (48000.0, 1000); set (*p); p->syncWavetable();
+        FakeHead h; h.bpm = 133.0; h.playing = playing; p->setPlayHead (&h); Stereo o; juce::AudioBuffer<float> b (2, 1000);
+        for (int at = 0; at < total;)
+        {
+            const int n = std::min (blk, total - at); juce::AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n); juce::MidiBuffer mb; h.ppq = 3.3 + (double) at / (48000.0 * 60.0 / h.bpm);
+            auto note = [&] (int t, int key, bool on) { if (t >= at && t < at + n) mb.addEvent (on ? juce::MidiMessage::noteOn (1, key, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, key), t - at); };
+            note (100, 60, true); note (9000, 67, true); note (offAt, 60, false); note (offAt, 67, false);
+            p->processBlock (view, mb); o.l.insert (o.l.end(), view.getReadPointer (0), view.getReadPointer (0) + n); o.r.insert (o.r.end(), view.getReadPointer (1), view.getReadPointer (1) + n); at += n;
+        }
+        p->setPlayHead (nullptr); return o;
+    };
+    auto moving = [&] (WTSynthProcessor& p)
+    {
+        setParam (p, "osc2_level", 0.7f); setParam (p, "cutoff", 900.0f); setParam (p, "reverb_mix", 0.3f); setParam (p, "step_smooth", 0.3f); setParam (p, "step_swing", 60.0f);
+        for (int i = 1; i <= 16; ++i) setParam (p, ("st_v" + std::to_string (i)).c_str(), (float) ((i * 7) % 11) / 5.0f - 1.0f);
+        slot (p, 3, 15, 7, 0.4f); slot (p, 9, 17, 27, 0.6f); slot (p, 12, 12, 26, 0.8f); slot (p, 14, 13, 31, 0.5f); slot (p, 16, 17, 32, 0.7f); setParam (p, "curve2_mode", 1.0f); slot (p, 10, 16, 1, 0.1f);
+    };
+    for (const bool playing : { true, false })
+    {
+        const auto a = song (512, playing, moving, 60000, 40000); bool same = true, fin = true; for (const int blk : { 1000, 64, 17 }) { const auto b = song (blk, playing, moving, 60000, 40000); same = same && a.l == b.l && a.r == b.r; }
+        float pk = 0; for (size_t i = 0; i < a.l.size(); ++i) { fin = fin && std::isfinite (a.l[i]) && std::isfinite (a.r[i]); pk = std::max (pk, std::abs (a.l[i])); }
+        std::snprintf (m, sizeof m, "host %s: seven moving targets in slots 3..16 (osc 3 level, width, reverb time among them), bit-identical at block sizes 512/1000/64/17, peak %.2f", playing ? "running" : "stopped", pk); check (same && fin && pk > 0.02f && pk <= 1.0f, m);
+    }
+    {
+        auto tail = [&] (float amt) { const auto o = song (512, false, [&] (WTSynthProcessor& p) { setParam (p, "reverb_mix", 0.6f); setParam (p, "reverb_time", 1.0f); setParam (p, "amp_r", 0.02f); setParam (p, "macro_motion", 1.0f); slot (p, 11, 10, 32, amt); }, 100000, 30000); double e = 0, l = 0; for (size_t i = 36000; i < 46000; ++i) e += (double) o.l[i] * o.l[i]; for (size_t i = 80000; i < 90000; ++i) l += (double) o.l[i] * o.l[i]; return 10.0 * std::log10 (l / e); };
+        const double shorter = tail (-0.5f), plain = tail (0.0f), longer = tail (0.5f);
+        std::snprintf (m, sizeof m, "target reverb time: 0.9 s later the hall has fallen by %.1f / %.1f / %.1f dB (half / as set / double)", shorter, plain, longer); check (shorter < plain - 10.0 && longer > plain + 10.0, m);
+    }
+    {
+        WTSynthProcessor p; p.prepareToPlay (48000.0, 512); setParam (p, "step_n", 16.0f); setParam (p, "st_v1", 0.5f); setParam (p, "step_follow", 1.0f); p.syncWavetable();
+        auto row = [&] { std::vector<float> v; for (int i = 0; i < p.stepsLength(); ++i) v.push_back (p.stepsValue (i)); return v; };
+        const auto a = row(); const int len = p.stepsLength(), mel = p.followMelodyLength(); float lo = 9, hi = -9; for (const float x : a) { lo = std::min (lo, x); hi = std::max (hi, x); }
+        std::snprintf (m, sizeof m, "follow the melody: %d steps against %d, values %.2f..%.2f", len, mel, lo, hi); check (len == 13 && mel % 13 != 0 && std::abs (lo + 1.0f) < 0.001f && std::abs (hi - 1.0f) < 0.001f, m);
+        setParam (p, "gen_ts", value (p, "gen_ts") + 5.0f); p.syncWavetable(); check (row() != a, "follow the melody: a new melody gives new steps");
+        setParam (p, "step_follow", 0.0f); p.syncWavetable(); check (p.stepsLength() == 16 && std::abs (p.stepsValue (0) - 0.5f) < 0.001f, "follow off: the own steps are back, untouched");
+    }
+    {
+        auto draw = [&] (WTSynthProcessor& p) { setParam (p, "c1_y2", 0.25f); setParam (p, "c2_x5", 0.4f); setParam (p, "c1_b3", -0.7f); setParam (p, "st_v32", 0.65f); setParam (p, "curve1_n", 9.0f); slot (p, 16, 15, 7, 0.33f); };
+        auto held = [&] (WTSynthProcessor& p) { return std::abs (value (p, "c1_y2") - 0.25f) < 0.002f && std::abs (value (p, "c2_x5") - 0.4f) < 0.002f && std::abs (value (p, "c1_b3") + 0.7f) < 0.002f && std::abs (value (p, "st_v32") - 0.65f) < 0.002f && value (p, "curve1_n") == 9.0f && std::abs (value (p, "m16_amt") - 0.33f) < 0.002f; };
+        auto fresh = [&] (WTSynthProcessor& p) { bool ok = value (p, "curve1_n") == 3.0f && value (p, "m16_src") == 0.0f; for (int k = 0; k < WTSynthProcessor::kNumMoveData; ++k) { const auto id = WTSynthProcessor::moveDataId (k); auto* q = p.apvts.getParameter (id); ok = ok && std::abs (q->getValue() - q->getDefaultValue()) < 0.001f; } return ok; };
+        WTSynthProcessor p, q; draw (p); juce::MemoryBlock mb; p.getStateInformation (mb); q.setStateInformation (mb.getData(), (int) mb.getSize()); check (held (p) && held (q), "drawn curves, steps and slot 16 survive saving and loading");
+        bool reset = true; for (const int prog : { 0, 1, 2, 3, 160 }) { draw (p); p.setCurrentProgram (prog); reset = reset && fresh (p); } check (reset, "a program change clears drawn curves, steps and slot 16");
+        p.diceLevel = false; draw (p); p.diceSmart(); check (fresh (p), "smart dice takes the drawing of its archetype (none here), nothing old stays behind");
+        bool hidden = true; for (int k = 0; k < WTSynthProcessor::kNumMoveData; ++k) hidden = hidden && ! p.apvts.getParameter (WTSynthProcessor::moveDataId (k))->isAutomatable(); check (hidden && p.apvts.getParameter ("curve1_rate")->isAutomatable(), "the 122 drawn values are not in the automation list, their controls are");
+    }
+}
+
 static void testTableThreads()
 {
     const double sr = 48000.0;
@@ -167,6 +222,7 @@ static void testTableThreads()
 int main (int argc, char** argv)
 {
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave1") { juce::ScopedJuceInitialiser_GUI gui; testWave1(); return failures > 0 ? 1 : 0; }
     std::setvbuf (stdout, nullptr, _IONBF, 0);      // unbuffered: if a platform crashes, the log shows the last section that ran
     juce::ScopedJuceInitialiser_GUI gui;
@@ -358,13 +414,13 @@ int main (int argc, char** argv)
             }
         }
     }
-    std::puts ("sound and detail pages (editor pages 2..9)");
+    std::puts ("sound and detail pages (editor pages 2..10)");
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[8] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2" };
+        const char* names[9] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move" };
         bool allOk = true;
-        for (int pg = 2; pg <= 9; ++pg)
+        for (int pg = 2; pg <= 10; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -382,7 +438,34 @@ int main (int argc, char** argv)
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the seven detail pages render");
+        check (allOk, "sound page and the eight detail pages render");
+        {   // the drawing surfaces, driven with the mouse
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (10);
+            std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+            std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+            { if (c.getComponentID() == id) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f; return nullptr; };
+            auto shot = [&] (const char* name) { if (we != nullptr) we->updateNow(); if (dir == nullptr) return; auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); juce::File f (juce::String (dir) + "/" + name + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); };
+            auto val = [&] (const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
+            auto mouse = [&] (juce::Component& c, juce::Point<float> at, juce::Point<float> down, int clicks = 1) { const auto now = juce::Time::getCurrentTime(); return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), juce::MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, now, down, now, clicks, at != down); };
+            auto drag = [&] (juce::Component& c, juce::Point<float> a, juce::Point<float> b) { c.mouseDown (mouse (c, a, a)); for (int i = 1; i <= 10; ++i) c.mouseDrag (mouse (c, a + (b - a) * (0.1f * (float) i), a)); c.mouseUp (mouse (c, b, a)); };
+            auto* c1 = find (*ed, "curve1"); auto* st = find (*ed, "steps"); auto* sg = find (*ed, "suggest"); auto* pager = find (*ed, "slotPager"); bool ok = c1 != nullptr && st != nullptr && sg != nullptr && pager != nullptr;
+            check (ok, "drawing surfaces are there");
+            if (ok)
+            {
+                const float w = (float) c1->getWidth(), h = (float) c1->getHeight(); auto pt = [&] (float x, float y) { return juce::Point<float> (16.0f + x * (w - 32.0f), h * 0.5f - y * (h * 0.5f - 16.0f)); };
+                drag (*c1, pt (0.5f, 1.0f), pt (0.25f, 0.5f)); check (std::abs (val ("c1_x2") - 0.25f) < 0.01f && std::abs (val ("c1_y2") - 0.5f) < 0.02f, "curve: dragging the middle point moves it");
+                c1->mouseDoubleClick (mouse (*c1, pt (0.7f, 0.8f), pt (0.7f, 0.8f), 2)); check (val ("curve1_n") == 4.0f && std::abs (val ("c1_x3") - 0.7f) < 0.01f && std::abs (val ("c1_y3") - 0.8f) < 0.02f && std::abs (val ("c1_y4") + 1.0f) < 0.01f, "curve: a double click adds a point there, the end stays");
+                const auto before = val ("c1_b3"); drag (*c1, pt (0.9f, -0.8f), pt (0.9f, -0.8f) + juce::Point<float> (0.0f, 50.0f)); check (std::abs (val ("c1_b3") - before) > 0.3f, "curve: pulling the line bends it");
+                shot ("move_curves"); c1->mouseDoubleClick (mouse (*c1, pt (0.7f, 0.8f), pt (0.7f, 0.8f), 2)); check (val ("curve1_n") == 3.0f && std::abs (val ("c1_y3") + 1.0f) < 0.01f, "curve: a double click on a point removes it");
+                auto* v1 = find (*ed, "view1"); v1->mouseDown (mouse (*v1, { 5, 5 }, { 5, 5 })); check (st->isVisible() && ! c1->isVisible(), "movement page: the second view shows the steps");
+                const float cw = ((float) st->getWidth() - 24.0f) / 16.0f, mid = (float) st->getHeight() * 0.5f - 6.0f, sp = (float) st->getHeight() * 0.5f - 18.0f;
+                drag (*st, { 12.0f + 0.5f * cw, mid - sp }, { 12.0f + 15.5f * cw, mid + sp }); bool falls = true; for (int i = 2; i <= 16; ++i) falls = falls && val (("st_v" + juce::String (i)).toRawUTF8()) < val (("st_v" + juce::String (i - 1)).toRawUTF8()); check (falls && val ("st_v1") > 0.95f && val ("st_v16") < -0.95f, "steps: one stroke across the bars draws a slope");
+                sg->mouseDown (mouse (*sg, { 5, 5 }, { 5, 5 })); int hits = 0; for (int i = 1; i <= 16; ++i) hits += val (("st_v" + juce::String (i)).toRawUTF8()) > 0.5f; check (hits >= 2 && hits < 16, ("steps: the suggestion fills in a rhythm (" + std::to_string (hits) + " in 16)").c_str()); shot ("move_steps");
+                auto* fo = p.apvts.getParameter ("step_follow"); fo->setValueNotifyingHost (1.0f); p.syncWavetable(); check (p.stepsLength() == 13 && p.followMelodyLength() > 0 && p.followMelodyLength() % 13 != 0, ("steps follow the melody with a shifted length (" + std::to_string (p.stepsLength()) + " against " + std::to_string (p.followMelodyLength()) + ")").c_str()); shot ("move_follow");
+                auto* v2 = find (*ed, "view2"); v2->mouseDown (mouse (*v2, { 5, 5 }, { 5, 5 })); shot ("move_lfo");
+                p.uiPage.store (5); ed.reset(); ed.reset (p.createEditor()); we = dynamic_cast<WTSynthEditor*> (ed.get()); pager = find (*ed, "slotPager"); pager->mouseDown (mouse (*pager, { 5, 5 }, { 5, 5 })); shot ("mod_9_16");
+            }
+        }
         {
             WTSynthProcessor p;
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
@@ -455,6 +538,7 @@ int main (int argc, char** argv)
     }
     if (block()) testTableThreads();
     if (block()) testWave1();
+    if (block()) testMovement();
     std::puts ("start presets as host programs");
     if (block())
     {

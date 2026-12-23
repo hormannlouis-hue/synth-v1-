@@ -56,7 +56,7 @@ public:
 
     // l/r in place (r may be nullptr). mix: wet level added to the dry signal (0..1), rt60: seconds (0.3 .. 12), dampAmt 0..1 (high-frequency decay),
     // preMs 0..100, lowCutHz of the wet input. mixMod (optional, per sample, read at the grid): added to the mix.
-    void process (float* l, float* r, int n, float mix, float rt60, float dampAmt, float preMs, float lowCutHz, const float* mixMod = nullptr) noexcept
+    void process (float* l, float* r, int n, float mix, float rt60, float dampAmt, float preMs, float lowCutHz, const float* mixMod = nullptr, const float* timeMod = nullptr) noexcept
     {
         if (! isActive (mix) && mixMod == nullptr) { return; }
         const float rtT = std::min (12.0f, std::max (0.3f, rt60)), dT = std::min (1.0f, std::max (0.0f, dampAmt)), lcT = std::min (1000.0f, std::max (20.0f, lowCutHz));
@@ -66,7 +66,8 @@ public:
         {
             if (counter == 0)
             {
-                gRtCur += (rtT - gRtCur) * gridCoef; dampCur += (dT - dampCur) * gridCoef; lowCur += (lcT - lowCur) * gridCoef;
+                const float rtM = timeMod == nullptr || timeMod[i] == 0.0f ? rtT : std::min (12.0f, std::max (0.3f, rtT * std::exp2 (2.0f * timeMod[i])));      // matrix target: 2 octaves of time at depth 1
+                gRtCur += (rtM - gRtCur) * gridCoef; dampCur += (dT - dampCur) * gridCoef; lowCur += (lcT - lowCur) * gridCoef;
                 updateCoefs (gRtCur, dampCur, lowCur);
                 tmix = std::min (1.0f, std::max (0.0f, mix + (mixMod != nullptr ? mixMod[i] : 0.0f)));
             }

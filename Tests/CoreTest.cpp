@@ -10,10 +10,21 @@
 #include <chrono>
 #include <complex>
 #include <cstdio>
+#include <cstdlib>
+#include <new>
 #include <functional>
 #include <random>
 #include <string>
 #include <vector>
+
+// counts the heap calls while the engine renders (the audio thread must not allocate)
+#if defined(__GNUC__) && ! defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+static bool counting = false; static long long heapCalls = 0, heapInRender = 0;
+void* operator new (std::size_t n) { if (counting) ++heapCalls; if (void* q = std::malloc (n > 0 ? n : 1)) return q; throw std::bad_alloc(); }
+void operator delete (void* q) noexcept { if (counting && q != nullptr) ++heapCalls; std::free (q); }
+void operator delete (void* q, std::size_t) noexcept { if (counting && q != nullptr) ++heapCalls; std::free (q); }
 
 namespace
 {
@@ -38,7 +49,7 @@ double rms (const Vec& x, int from, int to) { double e = 0; for (int i = from; i
 bool finite (const Vec& x, float lim) { for (float v : x) if (! std::isfinite (v) || std::abs (v) > lim) return false; return true; }
 
 struct Out { Vec l, r; bool operator== (const Out& o) const { return l == o.l && r == o.r; } };
-Out render (const wts::Params& p, const std::vector<Ev>& ev, int total, const std::function<int()>& block = [] { return 512; }, double fs = kFs, const std::function<void (wts::SynthEngine&)>& setup = {})
+Out render (const wts::Params& p, const std::vector<Ev>& ev, int total, const std::function<int()>& block = [] { return 512; }, double fs = kFs, const std::function<void (wts::SynthEngine&)>& setup = {}, const std::function<void (wts::SynthEngine&, int)>& before = {})
 {
     auto eng = std::make_unique<wts::SynthEngine>(); if (setup) setup (*eng); eng->setParams (p); eng->prepare (fs);
     Out o; o.l.resize ((size_t) total); o.r.resize ((size_t) total);
@@ -48,7 +59,9 @@ Out render (const wts::Params& p, const std::vector<Ev>& ev, int total, const st
         const int n = std::min (std::min (block(), 8192), total - done);
         buf.clear(); midi.clear();
         for (const auto& e : ev) if (e.t >= done && e.t < done + n) midi.addEvent (e.b, 3, e.t - done);
-        eng->setParams (p); eng->render (buf, midi, 0, n);
+        const long long heap = heapCalls; counting = true;
+        eng->setParams (p); if (before) before (*eng, done);
+        eng->render (buf, midi, 0, n); counting = false; heapInRender += heapCalls - heap;
         for (int i = 0; i < n; ++i) { o.l[(size_t) (done + i)] = buf.getSample (0, i); o.r[(size_t) (done + i)] = buf.getSample (1, i); }
         done += n;
     }
@@ -742,6 +755,134 @@ void testOsc3()
     }
 }
 
+// ------------------------------------------------------------------------------------------------ engine 3, step 3: movement
+// a sine whose level follows one movement source (target 18): the envelope of the output shows the source
+wts::Params mover (int src, float depth = 0.5f)
+{
+    auto p = plain(); p.wtPos = 0.0f; p.amp = { 0.001f, 0.3f, 1.0f, 0.05f }; p.slots[9] = { src, 18, 0, depth };
+    p.moverClock[0] = { 0, 1.0f, 2.0f }; p.moverClock[1] = p.moverClock[2] = { 0, 4.0f, 0.5f }; p.moverClock[3] = { 0, 0.25f, 1.0f }; p.env3.sustain = 0.6f;
+    for (int i = 0; i < wts::kMaxSteps; ++i) p.steps.v[i] = (i & 1) == 0 ? 1.0f : -1.0f;
+    return p;
+}
+// level around a sample, back to the value of the source (level = 1 + depth * source); ref = level without modulation
+double sourceAt (const Vec& x, int at, double ref, double depth = 0.5) { const int w = 183 * 2; const int a = std::max (0, at - w / 2); return (rms (x, a, a + w) / ref - 1.0) / depth; }
+const std::vector<Ev> kHigh = note (84, 100);
+double highRef() { auto p = mover (0, 0.0f); return rms (render (p, kHigh, 48000).l, 24000, 43000); }
+
+void testMotion()
+{
+    std::puts ("engine 3, step 3: movement (LFO 3, envelopes 3 and 4, curves, steps, 16 slots, new targets)");
+    using P = wts::Params; const double ref = highRef();
+    {   // neutral without a slot; slots 9..16 do what slots 1..8 do
+        auto p = plain(); p.osc2Level = 0.6f; p.unison = 2; p.stereoSpread = 0.5f; const auto a = render (p, busy(), 24000);
+        p.lfo3Shape = 5; p.lfo3Phase = 0.3f; p.curve[0].n = 9; p.curveLoop[1] = 0.4f; p.steps.n = 7; p.steps.glide = 1.0f; p.moverClock[0] = { 1, 1.0f, 3.0f }; p.moverClock[3] = { 2, 0.5f, 1.0f }; p.env3 = { 1.0f, 2.0f, 0.5f, 1.0f };
+        check (render (p, busy(), 24000) == a, "without a slot nothing of it is heard: bit-identical");
+        bool same = true; for (int k : { 8, 11, 15 }) { auto q = plain(), z = plain(); q.slots[0] = { 3, 7, 0, 0.4f }; z.slots[k] = { 3, 7, 0, 0.4f }; q.cutoffHz = z.cutoffHz = 800.0f; same = same && render (q, busy(), 24000) == render (z, busy(), 24000); }
+        check (same, "slots 9, 12 and 16 sound exactly like slot 1");
+        auto q = plain(); q.cutoffHz = 300.0f; for (int k = 0; k < 16; ++k) q.slots[k] = { 8, 7, 0, 0.0625f }; auto one = q; for (int k = 1; k < 16; ++k) one.slots[k] = {}; one.slots[0].depth = 1.0f;
+        std::vector<Ev> w { { 0, { 0xB0, 1, 127 } }, { 0, { 0x90, 48, 100 } } }; const double d = diffDb (render (q, w, 24000).l, render (one, w, 24000).l, 4800); check (d < -60.0, fmt ("16 slots of 1/16 add up to one full slot (difference %.0f dB)", d));
+    }
+    static const char* const kSrc[] = { "LFO 3", "envelope 3", "envelope 4", "curve 1", "curve 2", "steps" }; static const char* const kMode[] = { "running", "per note", "per note once" };
+    for (int s = 12; s < 18; ++s)
+    {
+        const auto x = render (mover (s), kHigh, 48000).l, off = render (mover (s, 0.0f), kHigh, 48000).l; const double d = diffDb (off, x, 0); check (d > -20.0 && finite (x, 4.0f), std::string (kSrc[s - 12]) + fmt (": depth 0 against 0.5 changes the signal by %.1f dB re itself", d));
+        for (int m = 0; m < 3; ++m)
+        {
+            if ((s == 13 || s == 14) && m > 0) continue;
+            auto p = plain(); p.cutoffHz = 900.0f; p.unison = 2; p.detuneCents = 10.0f; p.stereoSpread = 0.6f; p.osc2Level = 0.5f; p.slots[8] = { s, 7, 0, 0.5f }; p.slots[12] = { s, 2, 5, 0.6f }; p.slots[15] = { 3, 1, s, 0.02f };
+            for (auto& c : p.moverClock) { c.mode = m; c.beats = 0.21f; } p.moverClock[0].beats = 0.0f; p.moverClock[0].hz = 13.0f; p.lfo3Shape = 5; p.lfo3FadeMs = 90.0f; p.curveLoop[0] = p.curveLoop[1] = 0.3f; p.curve[0].bend[0] = 0.5f; p.steps.glide = 0.4f; p.steps.swingPct = 62.0f; p.env3 = p.env4 = { 0.03f, 0.05f, 0.4f, 0.02f };
+            for (int i = 0; i < 32; ++i) p.steps.v[i] = std::sin (1.7f * (float) i);
+            check (blockInvariant (p, busy(), 24000), std::string (kSrc[s - 12]) + ", " + kMode[m] + ": as source and as via, with stealing, bit-identical at all block sizes");
+        }
+    }
+    {   // tied to the beat of the host: level steps at the right samples, whatever the start position, the tempo and the blocks
+        for (double bpm : { 120.0, 133.7 }) for (double start : { 0.0, 3.37 })
+        {
+            const double spb = 60.0 * kFs / bpm; auto p = mover (17); auto host = [&] (wts::SynthEngine& e, int done) { e.setTransport (true, start + done / spb, bpm); };
+            const auto ev = kHigh; const auto x = render (p, ev, 96000, [] { return 512; }, kFs, {}, host); bool same = true, right = true; double worst = 0.0;
+            for (int b : { 1, 17, 1000 }) same = same && render (p, ev, 96000, [b] { return b; }, kFs, {}, host) == x;
+            for (int k = 2; k < 200; ++k)
+            {
+                const double at = (k * 0.25 - start) * spb; if (at < 4000.0 || at > 90000.0) continue;
+                const double before = sourceAt (x.l, (int) at - 400, ref), later = sourceAt (x.l, (int) at + 1500, ref), want = (k & 1) == 0 ? 1.0 : -1.0; worst = std::max ({ worst, std::abs (before + want), std::abs (later - want) }); right = worst < 0.08;
+            }
+            check (same && right, fmt ("steps at %.1f BPM from beat %.2f: every step starts on its sixteenth (largest error of the value 8 ms before / 31 ms after: %.3f), bit-identical at all block sizes", bpm, start, worst));
+        }
+        auto p = mover (15); p.moverClock[1].beats = 4.0f; p.curve[0].n = 2; p.curve[0].y[0] = -1.0f; p.curve[0].y[1] = 1.0f; const double spb = 24000.0;      // a ramp over one bar, then the host jumps back
+        const auto x = render (p, kHigh, 96000, [] { return 480; }, kFs, {}, [&] (wts::SynthEngine& e, int done) { e.setTransport (true, done < 48000 ? 1.0 + done / spb : 0.5 + (done - 48000) / spb, 120.0); }).l;
+        const double a = sourceAt (x, 24000, ref), b = sourceAt (x, 47000, ref), c = sourceAt (x, 72000, ref); check (std::abs (a - 0.0) < 0.05 && std::abs (b - 0.48) < 0.05 && std::abs (c + 0.25) < 0.05, fmt ("curve over a bar follows the position, also after a jump: %.2f / %.2f / %.2f (0.00 / 0.48 / -0.25)", a, b, c));
+        auto q = mover (17); std::vector<Ev> late { { 31111, { 0x90, 84, 100 } } }; const auto y = render (q, late, 96000).l; double worst = 0.0;     // host stands still: the first note after a rest is beat 0
+        for (int k = 1; k < 8; ++k) worst = std::max (worst, std::abs (sourceAt (y, 31111 + 6000 * k + 1500, ref) - ((k & 1) == 0 ? 1.0 : -1.0))); check (worst < 0.08, fmt ("host stopped: the pattern starts with the first note (largest error %.3f)", worst));
+    }
+    auto differ = [] (const char* what, const P& a, const P& b, double floor = -20.0, int total = 96000)
+    { std::vector<Ev> ev { { 0, { 0x90, 84, 100 } }, { 60000, { 0x80, 84, 0 } } }; const double d = diffDb (render (a, ev, total).l, render (b, ev, total).l, 0); check (d > floor, std::string (what) + fmt (": changes the signal by %.1f dB re itself", d)); };
+    {   // LFO 3
+        auto with = [] (const std::function<void (P&)>& f) { auto p = mover (12); p.moverClock[0].beats = 0.0f; f (p); return p; };
+        std::vector<Vec> shapes; double least = 100.0; for (int s = 0; s < 7; ++s) { shapes.push_back (render (with ([s] (P& p) { p.lfo3Shape = s; }), kHigh, 96000).l); for (int o = 0; o < s; ++o) least = std::min (least, diffDb (shapes[(size_t) o], shapes.back(), 0)); }
+        check (least > -30.0, fmt ("lfo3_shape: all seven differ, the closest two by %.1f dB", least));
+        differ ("lfo3_rate 0.5 against 5 Hz", with ([] (P& p) { p.moverClock[0].hz = 0.5f; }), with ([] (P& p) { p.moverClock[0].hz = 5.0f; }));
+        differ ("lfo3_sync free against 1/4", with ([] (P&) {}), with ([] (P& p) { p.moverClock[0].beats = 1.0f / 1.7f; }));
+        differ ("lfo3_phase 0 against 0.5", with ([] (P&) {}), with ([] (P& p) { p.lfo3Phase = 0.5f; }));
+        differ ("lfo3_fade 0 against 4 s", with ([] (P&) {}), with ([] (P& p) { p.lfo3FadeMs = 4000.0f; }));
+        const auto once = render (with ([] (P& p) { p.moverClock[0].mode = 2; p.lfo3Shape = 4; }), kHigh, 96000).l; const double a = sourceAt (once, 12000, ref), b = sourceAt (once, 40000, ref), c = sourceAt (once, 90000, ref);
+        check (std::abs (a) < 0.05 && c > 0.9 && std::abs (b - c) < 0.05, fmt ("lfo3_mode once: a ramp of half a second runs through and holds its end: %.2f / %.2f / %.2f", a, b, c));
+        std::vector<Ev> two { { 0, { 0x90, 84, 100 } }, { 17000, { 0x80, 84, 0 } }, { 31000, { 0x90, 84, 100 } } }; const auto free = render (with ([] (P&) {}), two, 60000).l, key = render (with ([] (P& p) { p.moverClock[0].mode = 1; }), two, 60000).l;
+        double df = 0, dk = 0; for (int t = 2000; t < 16000; t += 1000) { df = std::max (df, std::abs (sourceAt (free, 31000 + t, ref) - sourceAt (free, t, ref))); dk = std::max (dk, std::abs (sourceAt (key, 31000 + t, ref) - sourceAt (key, t, ref))); }
+        check (dk < 0.05 && df > 0.5, fmt ("lfo3_mode per note: the second note moves like the first (%.3f), running it does not (%.2f)", dk, df));
+    }
+    for (int e = 13; e < 15; ++e)      // envelopes
+    {
+        const std::string id = e == 13 ? "env3" : "env4"; auto with = [e] (float a, float d, float s, float r) { auto p = mover (e); p.amp.release = 1.0f; (e == 13 ? p.env3 : p.env4) = { a, d, s, r }; return p; }; const auto base = with (0.05f, 0.3f, 0.5f, 0.3f);
+        differ ((id + "_a 1 ms against 1 s").c_str(), with (0.001f, 0.3f, 0.5f, 0.3f), with (1.0f, 0.3f, 0.5f, 0.3f)); differ ((id + "_d 0.05 against 2 s").c_str(), with (0.05f, 0.05f, 0.1f, 0.3f), with (0.05f, 2.0f, 0.1f, 0.3f), -25.0);
+        differ ((id + "_s 0 against 1").c_str(), with (0.05f, 0.3f, 0.0f, 0.3f), with (0.05f, 0.3f, 1.0f, 0.3f)); differ ((id + "_r 0.01 against 5 s").c_str(), with (0.05f, 0.3f, 1.0f, 0.01f), with (0.05f, 0.3f, 1.0f, 5.0f), -30.0);
+        const auto x = render (base, kHigh, 96000).l; const double hold = sourceAt (x, 90000, ref), top = sourceAt (x, 2700, ref); check (std::abs (hold - 0.5) < 0.03 && top > 0.85, id + fmt (": top %.2f, then the sustain level %.2f", top, hold));
+    }
+    for (int c = 0; c < 2; ++c)        // curves
+    {
+        const std::string id = "curve" + std::to_string (c + 1); auto with = [c] (const std::function<void (P&, wts::CurveShape&)>& f) { auto p = mover (15 + c); p.moverClock[1 + c].beats = 1.0f; f (p, p.curve[c]); return p; }; const auto base = with ([] (P&, auto&) {});
+        differ ((id + "_sync 1/4 against 1/2").c_str(), base, with ([c] (P& p, auto&) { p.moverClock[1 + c].beats = 2.0f; }));
+        differ ((id + "_rate 0.5 against 3 Hz").c_str(), with ([c] (P& p, auto&) { p.moverClock[1 + c].beats = 0.0f; }), with ([c] (P& p, auto&) { p.moverClock[1 + c] = { 0, 0.0f, 3.0f }; }));
+        differ ((id + "_mode running against once").c_str(), base, with ([c] (P& p, auto&) { p.moverClock[1 + c].mode = 2; }));
+        differ ((id + "_loop 0 against 0.9").c_str(), with ([c] (P& p, auto&) { p.moverClock[1 + c].mode = 1; }), with ([c] (P& p, auto&) { p.moverClock[1 + c].mode = 1; p.curveLoop[c] = 0.9f; }));
+        differ ((id + "_n 2 against 3 points").c_str(), with ([] (P&, auto& k) { k.n = 2; }), base); differ ((id + ": middle point at 0.1 against 0.9").c_str(), with ([] (P&, auto& k) { k.x[1] = 0.1f; }), with ([] (P&, auto& k) { k.x[1] = 0.9f; }));
+        differ ((id + ": middle point -1 against +1").c_str(), with ([] (P&, auto& k) { k.y[1] = -1.0f; }), base); differ ((id + ": bend -1 against +1").c_str(), with ([] (P&, auto& k) { k.bend[0] = -1.0f; }), with ([] (P&, auto& k) { k.bend[0] = 1.0f; }));
+    }
+    {   // the curve itself
+        wts::CurveShape k; k.n = 4; const float xs[] { 0.0f, 0.25f, 0.5f, 1.0f }, ys[] { -1.0f, 0.5f, -0.25f, 1.0f }; for (int i = 0; i < 4; ++i) { k.x[i] = xs[i]; k.y[i] = ys[i]; } k.bend[1] = 0.8f; k.bend[2] = -0.8f; bool hit = true, inside = true;
+        for (int i = 0; i < 4; ++i) hit = hit && std::abs (k.at (xs[i]) - ys[i]) < 1.0e-4f; for (int i = 0; i <= 1000; ++i) inside = inside && std::abs (k.at (0.001f * (float) i)) <= 1.0f; check (hit && inside, "curve: goes through its points and stays inside -1..1, whatever the bend");
+        k.x[1] = 0.9f; k.x[2] = 0.2f; bool ok = true; for (int i = 0; i <= 1000; ++i) ok = ok && std::isfinite (k.at (0.001f * (float) i)); check (ok && k.xAt (2) >= k.xAt (1), "curve: points in the wrong order do no harm");
+        k = {}; bool loops = true; for (double q : { 1.0, 1.3, 1.69 }) loops = loops && std::abs (wts::curveValue (k, q, false, 0.3f) - wts::curveValue (k, q + 0.7, false, 0.3f)) < 1.0e-4f; check (loops && std::abs (wts::curveValue (k, 1.0, false, 0.3f) - k.at (0.3f)) < 1.0e-5f, "loop start 0.3: after the first pass only the part behind it repeats");
+    }
+    {   // steps
+        auto with = [] (const std::function<void (P&)>& f) { auto p = mover (17); for (int i = 0; i < 32; ++i) p.steps.v[i] = std::sin (2.3f * (float) i); f (p); return p; }; const auto base = with ([] (P&) {});
+        differ ("step_rate 1/16 against 1/8", base, with ([] (P& p) { p.moverClock[3].beats = 0.5f; })); differ ("step_n 16 against 13", with ([] (P& p) { p.steps.n = 3; }), with ([] (P& p) { p.steps.n = 4; }));
+        differ ("step_smooth 0 against 1", mover (17), [] { auto p = mover (17); p.steps.glide = 1.0f; return p; }()); differ ("step_swing 50 against 75 %", mover (17), [] { auto p = mover (17); p.steps.swingPct = 75.0f; return p; }());
+        differ ("step_mode running against once", with ([] (P& p) { p.steps.n = 3; }), with ([] (P& p) { p.steps.n = 3; p.moverClock[3].mode = 2; }));
+        differ ("one step -1 against +1", with ([] (P& p) { p.steps.v[2] = -1.0f; }), with ([] (P& p) { p.steps.v[2] = 1.0f; }), -25.0);
+        float worst = 0.0f; auto g = base.steps; g.glide = 1.0f; for (int i = 1; i < 16000; ++i) worst = std::max (worst, std::abs (wts::stepValue (g, 0.001 * i, false, false) - wts::stepValue (g, 0.001 * (i - 1), false, false))); check (worst < 0.005f, fmt ("full glide has no jump (largest step in 1/1000 of a step: %.4f)", worst));
+    }
+    {   // suggestions and the shifted length
+        std::vector<std::vector<float>> all; bool ok = true; static const char* const nm[] = { "Euclid", "Fibonacci", "Collatz", "pi" };
+        for (int s = 0; s < 4; ++s) { int same = 0; std::vector<float> last; for (int v = 0; v < 12; ++v) { std::vector<float> x (32, 9.0f); wts::suggestSteps (s, v, 16, x.data()); float lo = 9, hi = -9; for (int i = 0; i < 16; ++i) { lo = std::min (lo, x[(size_t) i]); hi = std::max (hi, x[(size_t) i]); } ok = ok && lo >= -1.0f && hi <= 1.0f && hi - lo > 0.7f && x[16] == 9.0f; same += x == last; last = x; if (v == 0) all.push_back (x); } check (same == 0, std::string (nm[s]) + ": twelve variants in a row, each different from the one before"); }
+        check (ok, "suggestions: values inside -1..1, with a real range, only the asked number of steps written"); check (all[0] != all[1] && all[1] != all[2] && all[2] != all[3], "the four sequences differ");
+        const auto L = [] (int a, int b) { return wts::offsetLength (a, b); }; bool off = true; for (int m : { 8, 16, 32, 64, 128 }) for (int n = 1; n <= 32; ++n) { const int k = L (n, m); off = off && k >= 3 && k <= 32 && m % k != 0; }
+        check (off && L (16, 16) == 13 && L (8, 16) == 5 && L (32, 32) == 29 && L (13, 16) == 13, fmt ("follow the melody: the length never divides the melody (16 -> %d, 8 -> %d, 32 -> %d)", L (16, 16), L (8, 16), L (32, 32)));
+    }
+    {   // new targets, moved by LFO 3
+        struct T { const char* name; int dst; float depth; std::function<void (P&)> set; };
+        const std::vector<T> ts { { "width", 26, 1.0f, [] (P& p) { p.osc2Level = 0.7f; } }, { "osc 3 level", 27, 1.0f, [] (P&) {} }, { "osc 3 pitch", 28, 0.5f, [] (P& p) { p.osc3Level = 0.7f; } }, { "osc 3 position", 29, 1.0f, [] (P& p) { p.osc3Level = 0.7f; } },
+                                  { "PM depths", 30, 1.0f, [] (P& p) { p.osc3Level = 0.5f; p.osc3Route = 1; p.osc3Semi = 12.0f; } }, { "timbre drift", 31, 1.0f, [] (P& p) { p.wtPos = 0.4f; p.timbreRate = 1.0f; } } };
+        for (const auto& t : ts)
+        {
+            auto p = plain(); p.lfo3Shape = 2; p.moverClock[0] = { 0, 0.0f, 3.0f }; t.set (p); auto z = p; p.slots[13] = { 12, t.dst, 0, t.depth }; const auto a = render (z, note (60), 48000), b = render (p, note (60), 48000);
+            const double d = std::max (diffDb (a.l, b.l, 2400), diffDb (a.r, b.r, 2400)); check (d > -20.0 && finite (b.l, 4.0f), std::string ("target ") + t.name + fmt (": depth 0 against 1 changes the signal by %.1f dB re itself", d));
+            p.unison = 2; p.detuneCents = 9.0f; p.stereoSpread = 0.5f; p.osc2Level = 0.5f; p.osc3Level = 0.4f; p.lfo3Shape = 0; p.moverClock[0].hz = 17.0f; check (blockInvariant (p, busy(), 24000), std::string ("target ") + t.name + ": bit-identical at all block sizes");
+        }
+        auto p = plain(); p.pmDepth = 0.4f; auto q = p; q.slots[8] = { 10, 30, 0, -1.0f }; q.macroMotion = 1.0f; auto z = p; z.pmDepth = 0.0f; const double d = diffDb (render (z, note (48), 48000).l, render (q, note (48), 48000).l, 9600); check (d < -40.0, fmt ("PM depths at -1 switch the modulation off (rest %.0f dB)", d));
+    }
+    check (heapInRender == 0, fmt ("no heap call inside setParams / setTransport / render in all of this (%lld)", heapInRender));
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -767,6 +908,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "drift") testDrift();
     if (only.empty() || only == "image") testImage();
     if (only.empty() || only == "osc3") testOsc3();
+    if (only.empty() || only == "motion") testMotion();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
