@@ -49,6 +49,11 @@ public:
         kSk = 2.0 * r;                                    // measured: this loop starts to self-oscillate at k = 2 (tanh bounds it)
         pre = 1.0 + 7.0 * std::min (std::max (drive01, 0.0), 1.0);
         preNorm = std::sqrt ((1.0 + pre * pre / 22.4) / (1.0 + 1.0 / 22.4)) / pre;    // v2 types: fitted to the measured gain of the saturation, level within about +-1 dB over the whole drive range
+        // v2: the last tenth of the resonance control. Below 0.9 nothing changes; above, the loop may go into self-oscillation, but the swing it can build up shrinks,
+        // so the level rises by at most 4 dB from 0.9 to 1 (docs/Messung-Kern-2.md, section 2)
+        const double top = std::max (0.0, 10.0 * (r - 0.9));
+        kLadderV2 = 4.1 * r - top * kLadderTop; ladderOut = (1.0 - top * (1.0 - kLadderOut)) / kHeadroom;
+        clipC = top > 0.0 ? 1.0 / (1.0 + (1.0 / kClipTop - 1.0) * top) : 1.0; clipInv = 1.0 / clipC;
         dcR = 1.0 - 2.0 * 3.14159265358979323846 * 10.0 / sr;
     }
 
@@ -102,7 +107,7 @@ private:
 
     double processLadderV2 (double xin) noexcept
     {
-        const double x = kHeadroom * driveV2 (xin, biasAdd), k = 4.1 * r;
+        const double x = kHeadroom * driveV2 (xin, biasAdd), k = kLadderV2;
         const double G2 = G * G, G4 = G2 * G2, one = 1.0 - G;
         const double S = G2 * G * one * s[0] + G2 * one * s[1] + G * one * s[2] + one * s[3];
         const double u = (x * inGain - k * S) / (1.0 + k * G4);
@@ -112,7 +117,7 @@ private:
             const double v = (in - s[i]) * G; const double y = v + s[i]; s[i] = y + v;
             in = (i < 3) ? kStageV * fastTanh (y / kStageV) : y;
         }
-        return in / kHeadroom;
+        return in * ladderOut;
     }
 
     // Two one-pole stages, the feedback is the high-pass of the output through an asymmetric clipper (own derivation: the clipper sits in the
@@ -127,22 +132,23 @@ private:
         const double base = G * y1 + one * s[1];
         for (int it = 0; it < 2; ++it)
         {
-            const double z = (one * (y2 - s[2]) + kClipA) / kClipD;
+            const double z = (clipInv * one * (y2 - s[2]) + kClipA) / kClipD;
             double f, df;
             if (std::abs (z) >= 3.0) { f = z > 0.0 ? 1.0 : -1.0; df = 0.0; }
             else { const double z2 = z * z, q = 3.0 + z2, t9 = 9.0 - z2; f = z * (27.0 + z2) / (27.0 + 9.0 * z2); df = t9 * t9 / (9.0 * q * q); }
-            dv = kClipD * (f - kClipF0) / kClipS0;
+            dv = clipC * kClipD * (f - kClipF0) / kClipS0;
             const double slope = df / kClipS0 * one;
             y2 -= (y2 - base - G * k * dv) / (1.0 - G * k * slope);
         }
-        const double z = (one * (y2 - s[2]) + kClipA) / kClipD;
-        dv = kClipD * (fastTanh (z) - kClipF0) / kClipS0;
+        const double z = (clipInv * one * (y2 - s[2]) + kClipA) / kClipD;
+        dv = clipC * kClipD * (fastTanh (z) - kClipF0) / kClipS0;
         const double v2 = (y1 + k * dv - s[1]) * G;
         const double y = v2 + s[1]; s[1] = y + v2;
         const double v3 = (y - s[2]) * G; s[2] = (v3 + s[2]) + v3;
         return y / kHeadroom;
     }
 
+    static constexpr double kLadderTop = 0.05, kLadderOut = 0.8, kClipTop = 0.19;      // v2 at resonance 1: ladder: loop gain 4.05 instead of 4.1 and 2 dB less output; Sallen-Key: the feedback clipper holds 19 % of its swing
     static constexpr double kSkBias = 0.15;
     static constexpr double kClipD = 2.5, kClipA = 0.30;
     static constexpr double kClipU = kClipA / kClipD;
@@ -150,6 +156,6 @@ private:
     static constexpr double kClipS0 = (9.0 - kClipU * kClipU) * (9.0 - kClipU * kClipU) / (9.0 * (3.0 + kClipU * kClipU) * (3.0 + kClipU * kClipU));
 
     double satP = 0.0, dcX = 0.0, dcY = 0.0, dcR = 0.9987, preNorm = 1.0;
-    double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0, inGain = 1.0;
+    double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0, inGain = 1.0, kLadderV2 = 0.0, ladderOut = 2.0, clipC = 1.0, clipInv = 1.0;
 };
 }

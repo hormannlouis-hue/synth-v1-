@@ -974,6 +974,23 @@ int main()
         char m[160]; std::snprintf (m, sizeof m, "%d presets, all without hall, echo, chorus, disperser, distortion and arpeggiator", n); check (n == 20 && dry, m);
         check (two, "every one of them uses at least two of the new blocks"); std::snprintf (m, sizeof m, "%d pairs alt/neu differ only in what they compare", nPairs); check (nPairs == 4 && pairOk, m);
     }
+    std::puts ("filter 2, new types: resonance 0.9 to 1 through the whole plug-in (C3, cutoff 1500 Hz and more)");
+    for (const char* name : { "BAS Paar Sallen-Key neu", "BAS Paar Ladder neu" })
+    {
+        double worst = -99, top = -99;
+        for (float hz : { 200.0f, 1500.0f, 8000.0f }) for (float d : { 0.0f, 0.5f, 1.0f })
+        {
+            double lv[3]; int k = 0;
+            for (float r : { 0.9f, 0.95f, 1.0f })
+            {
+                WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); for (int i = 0; i < p.getNumPrograms(); ++i) if (p.getProgramName (i) == name) p.setCurrentProgram (i);
+                setParam (p, "f2_env", 0.0f); setParam (p, "f2_cutoff", hz); setParam (p, "f2_drive", d); setParam (p, "f2_res", r); p.prepareToPlay (48000.0, 512);
+                const auto o = renderNote (p, 48, 100, 1.0, 1.0, 512).l; lv[k++] = 20.0 * std::log10 (rmsOf (o, 24000, 47000) + 1e-9); for (float v : o) top = std::max (top, 20.0 * std::log10 (std::abs ((double) v) + 1e-9));
+            }
+            worst = std::max (worst, std::max (lv[1], lv[2]) - lv[0]);
+        }
+        char m[200]; std::snprintf (m, sizeof m, "%s: level rises by at most %.1f dB from resonance 0.9 to 1 (allowed 4), highest sample %.1f dBFS", name, worst, top); check (worst <= 4.0, m);
+    }
     std::puts ("round 4, step 4: listening pairs old / new, played the way they are meant to be heard");
     {
         struct Note { double on, off; int note; };

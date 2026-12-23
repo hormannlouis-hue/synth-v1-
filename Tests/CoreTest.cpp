@@ -159,6 +159,33 @@ void measureFilter()
     }
 }
 
+// Level of a held classic saw through filter 2 against the resonance: rms and highest sample from 0.5 s on, dBFS of the engine output (one voice, no limiter).
+struct ResLevel { double rms, peak; };
+ResLevel resLevel (F2::Type t, int nr, float hz, float drive, float res, float comp = 0.0f)
+{
+    auto p = plain(); p.f2Type = (int) t; p.f2Hz = hz; p.f2Res = res; p.f2Drive = drive; p.f2Comp = comp; p.f2EnvOct = 0.0f; const auto o = render (p, note (nr), 48000).l;
+    double pk = 0; for (int i = 24000; i < 48000; ++i) pk = std::max (pk, (double) std::abs (o[(size_t) i])); return { dB (rms (o, 24000, 48000)), dB (pk) };
+}
+const float kResHz[] { 200.0f, 400.0f, 800.0f, 1500.0f, 3000.0f, 5000.0f, 8000.0f };
+double resRise (F2::Type t, int nr, float hz, float drive, float comp = 0.0f)      // highest rise of the level anywhere above resonance 0.9
+{
+    const double b = resLevel (t, nr, hz, drive, 0.9f, comp).rms; double up = -99; for (float r : { 0.93f, 0.96f, 0.98f, 1.0f }) up = std::max (up, resLevel (t, nr, hz, drive, r, comp).rms - b); return up;
+}
+void scanResonance (F2::Type t, float comp)                                         // fine grid, one line
+{
+    double w = -99, below = -99; int na = 0, nb = 0; std::string at;         // below the note only the oscillation is left: there the absolute level counts
+    for (float d : { 0.0f, 0.5f, 1.0f }) for (int nr : { 31, 36, 43, 48, 55, 60, 72 }) for (int k = 0; k <= 16; ++k) { const float hz = 200.0f * std::exp2 ((float) k * 5.3219f / 16.0f); if (hz < hzOf (nr)) { below = std::max (below, resLevel (t, nr, hz, d, 1.0f, comp).rms); ++nb; continue; } ++na; const double u = resRise (t, nr, hz, d, comp); if (u > w) { w = u; at = fmt ("Drive %.1f, Note %d, %.0f Hz", d, nr, hz); } }
+    std::printf ("Typ %d, ladder_comp %.2f: hoechster Anstieg von Resonanz 0,9 bis 1,0 ueber %d Faelle (Cutoff ab dem Grundton) %.1f dB (%s); Cutoff unter dem Grundton (%d Faelle): Pegel bei 1,0 hoechstens %.1f dBFS, offenes Filter %.1f\n", (int) t, comp, na, w, at.c_str(), nb, below, resLevel (t, 48, 16000.0f, 0.0f, 0.0f, comp).rms);
+}
+void measureResonance()
+{
+    std::puts ("| Typ | Drive | Note | Cutoff | Pegel Res 0,6 | 0,8 | 0,9 | 0,95 | 1,0 | hoechster Anstieg ab 0,9 | Spitze 1,0 dBFS |\n|---|---|---|---|---|---|---|---|---|---|---|");
+    for (auto t : { F2::LadderV2, F2::SallenKeyV2 }) for (float d : { 0.0f, 0.5f, 1.0f }) for (int nr : { 36, 48, 60 }) for (float hz : kResHz)
+    {
+        const double b = resLevel (t, nr, hz, d, 0.9f).rms; double up = 0; for (float r : { 0.92f, 0.94f, 0.95f, 0.96f, 0.98f, 1.0f }) up = std::max (up, resLevel (t, nr, hz, d, r).rms - b); const auto top = resLevel (t, nr, hz, d, 1.0f);
+        std::printf ("| %s | %.1f | %d | %.0f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f |\n", t == F2::LadderV2 ? "Ladder v2" : "Sallen-Key v2", d, nr, hz, resLevel (t, nr, hz, d, 0.6f).rms, resLevel (t, nr, hz, d, 0.8f).rms, b, resLevel (t, nr, hz, d, 0.95f).rms, top.rms, up, top.peak);
+    }
+}
 void testFilter()
 {
     std::puts ("step 1: filter v2");
@@ -184,6 +211,8 @@ void testFilter()
         check (ok, n + fmt (": stable with noise at 20 Hz .. 0.45 fs, resonance and drive up to 1 (highest %.1f)", mx));
         Vec x (72000, 0.0f); x[0] = 1.0f; double osc = 1e9; for (double hz : { 500.0, 2000.0, 21600.0 }) osc = std::min (osc, rms (runF2 (t, x, hz, 1.0, 0.0), 60000, 72000));
         check (osc > 0.05, n + fmt (": self-oscillates at resonance 1 (rms at least %.2f)", osc));
+        double rise = -99, top = -99; for (float d : { 0.0f, 0.5f, 1.0f }) for (float hz : kResHz) { rise = std::max (rise, resRise (t, 48, hz, d)); top = std::max (top, resLevel (t, 48, hz, d, 1.0f).peak); }
+        check (rise <= 4.0 && top <= -5.0, n + fmt (": from resonance 0.9 to 1 the level rises by at most %.1f dB (200 Hz .. 8 kHz, drive 0/0.5/1), highest sample %.1f dBFS", rise, top));
         auto p = plain(); p.f2Type = (int) t; p.f2Hz = 900.0f; p.f2Res = 0.7f; p.f2Drive = 0.6f; p.f2EnvOct = 2.0f; p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.7f; p.svfResComp = 0.2f; p.resonance = 0.4f;
         const auto o = render (p, busy(), 24000); check (finite (o.l, 4.0f) && blockInvariant (p, busy(), 24000), n + " in the voice: finite, bit-identical at all block sizes");
     }
@@ -558,6 +587,8 @@ int main (int argc, char** argv)
     {
         const std::string w = argv[2];
         if (w == "filter") measureFilter();
+        if (w == "res") measureResonance();
+        if (w == "resscan") { const int t = argc > 3 ? std::atoi (argv[3]) : 4; scanResonance ((F2::Type) t, argc > 4 ? (float) std::atof (argv[4]) : 0.0f); }
         if (w == "osc2") measureOsc2();
         if (w == "tables") measureTables();
         if (w == "attack") measureAttack();

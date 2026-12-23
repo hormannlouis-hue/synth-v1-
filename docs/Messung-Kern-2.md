@@ -46,3 +46,27 @@ Ziele: Unterschied ≥ 3 dB in allen zwölf erfüllt; Lautheit höchstens 0,5 dB
 **Bitgleich:** alle 141 Programme ohne „Lebendig“ (Prüfsumme über 2,5 s mit Haltepedal, Anschlag, Rad, Makros). Zusätzlich die 20 Kern-Presets mit `timbre_drift` = 0 im alten und im neuen Stand: gleich.
 
 **Rechenzeit** (16 Stimmen, Unisono 7): „Lebendig“ allein 260 statt 222 ms je Sekunde, alles Neue zusammen 432 statt 337.
+
+## 2. Sallen-Key v2 und Ladder v2 bei hoher Resonanz
+
+**Ursache.** Ab Resonanz 0,975 schwingt die Schleife von selbst. Wie laut, bestimmt der Begrenzer in der Rückkopplung, und der stand auf dem 2,5-Fachen der Knie-Spannung: viel lauter als das Signal selbst.
+
+**Änderung** (nur über Resonanz 0,9; darunter bitgleich):
+- Sallen-Key v2: Der Hub des Rückkopplungs-Begrenzers schrumpft von 0,9 bis 1,0 auf 19 % (`kClipTop`). Selbstoszillation bleibt, ist aber leiser als vorher.
+- Ladder v2: Schleifenverstärkung bei 1,0 4,05 statt 4,1 (`kLadderTop`), Ausgang bis 2 dB leiser (`kLadderOut`).
+
+Stehende Classic-Säge, C2/C3/C4, Drive 0/0,5/1, eine Stimme. Höchster Anstieg des Pegels irgendwo zwischen Resonanz 0,9 und 1,0, dB:
+
+| Cutoff Hz | Ladder v2 vorher | nachher | Sallen-Key v2 vorher | nachher | höchster Einzelwert nachher dBFS |
+|---|---|---|---|---|---|
+| 200 | 3,3 | 1,1 | 10,1 | 1,2 | -7,9 |
+| 400 | 3,8 | 1,8 | 10,8 | 2,0 | -7,4 |
+| 800 | 3,8 | 1,8 | 11,9 | 2,0 | -7,4 |
+| 1500 | 6,0 | 2,7 | 12,3 | 2,2 | -7,1 |
+| 3000 | 6,0 | 2,7 | 12,6 | 2,1 | -7,3 |
+| 5000 | 6,2 | 3,8 | 12,7 | 2,2 | -8,1 |
+| 8000 | 5,8 | 1,5 | 12,7 | 2,2 | -8,6 |
+
+- **Feines Raster** (17 Cutoffs, 7 Noten von G1 bis C5, 3 Drive-Werte; 336 Fälle mit Cutoff ab dem Grundton): Sallen-Key v2 höchstens **+2,3 dB**, Ladder v2 +2,8 dB, mit `ladder_comp` 0,75 kein Anstieg. Der Ladder-Wert 3,8 dB bei 5000 Hz oben (C4, Drive 1) ist der höchste, den wir gefunden haben.
+- **Ausnahme, die bleibt:** Liegt der Cutoff *unter* dem Grundton (21 Fälle, z. B. C5 mit 200 Hz), ist vom Ton kaum etwas übrig, und man hört nur das Filter pfeifen. Dort ist der Anstieg gegen 0,9 größer als 4 dB. Der Pegel selbst bleibt begrenzt: höchstens -12,4 dBFS (Sallen-Key) und -23,1 dBFS (Ladder), offenes Filter -19,3 dBFS.
+- Geprüft auch durch das ganze Plugin mit den beiden Presets „BAS Paar … neu“ (HostTests).
