@@ -623,14 +623,14 @@ void WTSynthProcessor::syncSounds()          // under buildMutex
 }
 void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
     for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
-        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound });
+        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack });
     syncSounds();
 }
 WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, const juce::String& name)
 {
     SoundSlot r; r.key = key; r.name = name; if (key.isEmpty()) return r;
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
-    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; } return r; }
+    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; r.oldAttack = o.oldAttack; } return r; }
     wts::LibraryEntry e; if (lib->find (key, e)) { r.name = e.name; r.sound = lib->load (key); }
     if (r.name.isEmpty()) r.name = key;
     return r;
@@ -1021,7 +1021,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         {
             juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr);
             for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); sp.appendChild (t, nullptr); }
-            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); sp.appendChild (t, nullptr); }
+            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); if (! r.oldAttack) t.setProperty ("an", kAnalysisVersion, nullptr); sp.appendChild (t, nullptr); }
             extra.appendChild (sp, nullptr);
         }
     }
@@ -1060,7 +1060,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         own.clear(); const auto sp = tree.getChildWithName ("Extra").getChildWithName ("Spectral"); std::array<SoundSlot, 2> next; int slot = 0;
         for (const auto& t : sp) if (t.hasType ("Recording") && (int) own.size() < kMaxRecordings)
         {
-            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString();
+            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString(); r.oldAttack = (int) t.getProperty ("an", 1) < 2;
             if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
             if (r.sound != nullptr) own.push_back (std::move (r));
         }

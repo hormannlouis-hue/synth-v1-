@@ -100,7 +100,7 @@ if(WTSYNTH_BUILD_TESTS)
         target_link_options(WTSynthCoreTests PRIVATE /STACK:33554432)
     endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
-    add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_compile_definitions(WTSynthHostTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)

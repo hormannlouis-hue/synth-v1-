@@ -67,8 +67,9 @@ public:
 
     // Second engine: two sound slots (0 = A, 1 = B). A slot holds a sound of the library file (only its id is saved) or an own recording (saved completely with the project).
     // All of it on the message thread or, for a state restore, a host thread; never the audio thread.
-    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
-    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; };        // packed: exactly what goes into the project
+    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool oldAttack = false; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
+    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; bool oldAttack = false; };        // packed: exactly what goes into the project. oldAttack: analysed before kAnalysisVersion 2, its attack can click
+    static constexpr int kAnalysisVersion = 2;                                          // saved with every recording; 2 = attack residual without seams
     static constexpr int kMaxRecordings = 4, kMaxPacked = 12 << 20;                    // as many recordings as a project keeps; the oldest one that no slot uses makes room
     SoundSlot soundSlot (int s) const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return slots[(size_t) s]; }
     std::vector<Recording> recordings() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return own; }

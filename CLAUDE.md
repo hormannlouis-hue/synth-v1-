@@ -400,3 +400,7 @@ Ziel: EIN Ton ohne Effekte soll tragen. Neue Parameter stehen in `PluginProcesso
 - **Presets:** 24 in der Kategorie „Werkklang“ (Index 14, Programme 211–234, **235 Programme** = 3 + 232), Rezept `werk(…)` in `Tools/gen_presets.py`. Smart Dice nimmt sie nur mit vorhandener Bibliothek als Vorbild. Test `testLibraryPresets`.
 - **Speicherfehler in pluginval (gelöst als Ursache, nicht im Plugin):** Der JUCE-Host in pluginval greift unter Linux nach dem Schließen auf freigegebenen Speicher zu. Bei seltenen roten Linux-Läufen daran denken, nicht im Plugin suchen.
 - **Halt nach diesem Auftrag:** Welle 2 (weitere Werkklänge) erst nach Louis’ Urteil über die 12 Punkte der Hör-Checkliste.
+
+## 43. Auftrag „Effekte“ (23.12., Plan `docs/Effekte-Plan.md`, Formeln `docs/Neon_WT-Synth_Effekt-Architektur.pdf`): Zahlen in `docs/Messung-Effekte.md`, alles **ungehört**
+Plan schlägt Neon. Stand je Stufe, damit ein neuer Chat weitermachen kann:
+- **Stufe 0 (fertig), Knackser im Anschlag von Aufnahmen:** `naht.patch` in `SpectralModel.cpp`, Bibliothek neu gerechnet, Trims von PLK Kammerton und PLK Daumenglocke. Projekte tragen je Aufnahme die Kennung `an` (`kAnalysisVersion` = 2); fehlt sie, zeigt der Reiter „Aufnahme“ „Neu laden für saubereren Anschlag“. Wer die Analyse hörbar ändert, erhöht `kAnalysisVersion`. Tests: `WTSynthHostTests fx [n]` (`Tests/FxTest.cpp`, neue Teile dort in `parts[]` anhängen).
