@@ -276,6 +276,9 @@ static void testArpLevels()
     check (kolibri, "ARP Kolibri: about -20 LUFS, left and right within 1.5 dB");
 }
 
+static float value (WTSynthProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); }
+#include "SoundHostTest.h"
+
 static void testTableThreads()
 {
     const double sr = 48000.0;
@@ -306,6 +309,7 @@ static void testTableThreads()
 int main (int argc, char** argv)
 {
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "sounds") { juce::ScopedJuceInitialiser_GUI gui; soundtest::run(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -500,13 +504,13 @@ int main (int argc, char** argv)
             }
         }
     }
-    std::puts ("sound and detail pages (editor pages 2..10)");
+    std::puts ("sound and detail pages (editor pages 2..11)");
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[9] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move" };
+        const char* names[10] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound" };
         bool allOk = true;
-        for (int pg = 2; pg <= 10; ++pg)
+        for (int pg = 2; pg <= 11; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -524,7 +528,7 @@ int main (int argc, char** argv)
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the eight detail pages render");
+        check (allOk, "sound page and the nine detail pages render");
         {   // the drawing surfaces, driven with the mouse
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (10);
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
@@ -646,6 +650,7 @@ int main (int argc, char** argv)
     if (block()) testWave1();
     if (block()) testWave2();
     if (block()) testArpLevels();
+    if (block()) soundtest::run();
     if (block()) testMovement();
     std::puts ("start presets as host programs");
     if (block())

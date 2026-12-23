@@ -120,7 +120,10 @@ const MoveTarget kMoveTargets[] = {
     { "cutoff", 7, 0, "Cutoff" }, { "resonance", 8, 0, "Resonanz" }, { "f2_drive", 9, 0, "F2 Pre-Drive" }, { "drive", 10, 0, "Verzerrung" }, { "echo_mix", 11, 0, "Echo" }, { "lfo_rate", 12, 0, "LFO-1-Tempo" },
     { "sync_ratio", 13, 0, "Sync" }, { "f2_cutoff", 14, 0, "F2 Cutoff" }, { "f2_res", 15, 0, "F2 Resonanz" }, { "master", 18, 0, "Lautst\xc3\xa4rke" }, { "echo_time", 20, 0, "Echo-Zeit" }, { "chorus_mix", 21, 0, "Chorus-Mix" },
     { "osc2_level", 22, 0, "Osz 2 Pegel" }, { "osc2_semi", 23, 0, "Osz 2 Tonh\xc3\xb6he" }, { "osc2_pos", 24, 0, "Osz 2 Position" }, { "osc2_pw", 25, 0, "Pulsbreite" }, { "voice_width", 26, 0, "Breite" },
-    { "osc3_level", 27, 0, "Osz 3 Pegel" }, { "osc3_semi", 28, 0, "Osz 3 Tonh\xc3\xb6he" }, { "osc3_pos", 29, 0, "Osz 3 Position" }, { "timbre_drift", 31, 0, "Lebendig" }, { "reverb_time", 32, 0, "Hall-Zeit" } };
+    { "osc3_level", 27, 0, "Osz 3 Pegel" }, { "osc3_semi", 28, 0, "Osz 3 Tonh\xc3\xb6he" }, { "osc3_pos", 29, 0, "Osz 3 Position" }, { "timbre_drift", 31, 0, "Lebendig" }, { "reverb_time", 32, 0, "Hall-Zeit" },
+    { "osc1_level", 33, 0, "Osz 1 Pegel" }, { "spc_level", 34, 0, "Aufnahme: Pegel" }, { "spc_semi", 35, 0, "Aufnahme: Tonh\xc3\xb6he" }, { "spc_pos", 36, 0, "Aufnahme: Position" }, { "spc_tempo", 37, 0, "Aufnahme: Tempo" }, { "spc_tone", 38, 0, "Ton/Hauch" },
+    { "spc_formant", 39, 0, "Formant" }, { "spc_track", 40, 0, "Formant folgt Taste" }, { "spc_nature", 41, 0, "Nat\xc3\xbcrlichkeit" }, { "spc_width", 42, 0, "Aufnahme: Breite" }, { "spc_stretch", 43, 0, "Strecken" }, { "spc_evenodd", 44, 0, "Gerade/Ungerade" },
+    { "spc_tilt", 45, 0, "Neigung" }, { "spc_morph", 46, 0, "A wird B" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -170,7 +173,10 @@ struct MoveView
             case 13: return plain + 3.0f * x;
             case 18: return plain + Decibels::gainToDecibels (jmax (0.0f, 1.0f + x), -60.0f);
             case 20: return plain * std::exp2 (x);
-            case 23: case 28: return plain + 12.0f * x;
+            case 23: case 28: case 35: case 39: return plain + 12.0f * x;
+            case 37: case 44: return plain + 2.0f * x;
+            case 43: return plain + 0.2f * x;
+            case 45: return plain + 6.0f * x;
             case 25: return plain + 0.45f * x;
             default: return plain + x;
         }
@@ -494,7 +500,7 @@ struct AboutPanel final : Component
         auto r = getLocalBounds().reduced (30, 22);
         g.setColour (kPaper); g.setFont (handFont (assets, 34.0f));
         g.drawText ("WT Synth  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
-        g.setFont (handFont (assets, 19.0f));
+        g.setFont (handFont (assets, 17.0f));
         const char* lines[] = {
             "Eigener Code: Oszillator, Filter, Effekte, Hall, Arpeggiator, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
             "",
@@ -503,10 +509,15 @@ struct AboutPanel final : Component
             "VST is a trademark of Steinberg Media Technologies GmbH.",
             "Schrift Patrick Hand (c) 2010-2012 Patrick Wagesreiter, SIL Open Font License 1.1.",
             "",
+            "Werkkl\xc3\xa4nge, bearbeitet: in Spektralmodelle umgerechnet.",
+            "Ch\xc3\xb6re: VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018) und epic-choir (thepok), CC BY 4.0.  creativecommons.org/licenses/by/4.0",
+            "E-Pianos (Pianet T, Wurlitzer): Greg Sullivan, CC BY 3.0.  creativecommons.org/licenses/by/3.0",
+            "\xc3\x9c" "brige Kl\xc3\xa4nge CC0, Dank an Versilian Studios, Karoryfer Samples, D. Smolken und sfzinstruments. Liste: docs/Klangquellen.md",
+            "",
             "Volltexte und Quellen: THIRD_PARTY_NOTICES.txt (im Projekt).",
             "",
             "Zum Schlie\xc3\x9f" "en irgendwo klicken." };
-        for (auto* l : lines) g.drawText (String::fromUTF8 (l), r.removeFromTop (30), Justification::centredLeft, true);
+        for (auto* l : lines) g.drawText (String::fromUTF8 (l), r.removeFromTop (l[0] == 0 ? 12 : 26), Justification::centredLeft, true);
     }
     void mouseDown (const MouseEvent&) override { setVisible (false); }
     const Assets& assets;
@@ -537,8 +548,8 @@ struct PencilButton final : Component
     PencilButton (const Assets& as, std::function<String()> txt, std::function<void()> cb, Colour c = kInk) : assets (as), text (std::move (txt)), onClick (std::move (cb)), ink (c) {}
     void paint (Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = readingAt (assets, getBounds()); const auto ink = q.text;
-        washBehind (g, q, r);
+        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = readingAt (assets, getBounds()); const auto ink = row ? kPaper : q.text;
+        if (row) { g.setColour (Colours::black.withAlpha (0.28f)); g.fillRoundedRectangle (r, 4.0f); } else washBehind (g, q, r);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 5.0f);
         g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
@@ -546,6 +557,7 @@ struct PencilButton final : Component
     }
     void mouseDown (const MouseEvent&) override { onClick(); repaint(); }
     const Assets& assets; std::function<String()> text; std::function<void()> onClick; Colour ink;
+    bool row = false;            // one of several equal buttons: all in the same colours, whatever lies behind
 };
 
 // Start/Stop of the generator (parameter gen_on): play / stop picture from the browser tool.
@@ -1037,6 +1049,25 @@ static const DetailTile kTilesPlay[] = {
     { "flt_env_fine", "Filterh\xc3\xbcllkurve fein", 2 },
 };
 
+static const DetailTile kTilesSound[] = {         // the seven large knobs, then the small ones; the position is the picture itself
+    { "spc_level", "Pegel", 3 },
+    { "spc_tempo", "Tempo (0 = steht)", 3 },
+    { "spc_tone", "Ton / Hauch", 3 },
+    { "spc_formant", "Formant", 3 },
+    { "spc_nature", "Nat\xc3\xbcrlichkeit", 3 },
+    { "spc_width", "Breite", 3 },
+    { "spc_morph", "A wird B", 3 },
+    { "spc_semi", "Halbt\xc3\xb6ne", 0 },
+    { "spc_fine", "Fein (ct)", 0 },
+    { "spc_track", "Formant folgt Taste", 0 },
+    { "osc1_level", "Oszillator 1", 0 },
+    { "spc_stretch", "Strecken: glasig", 0 },
+    { "spc_evenodd", "Ungerade / gerade", 0 },
+    { "spc_tilt", "Dunkel / hell", 0 },
+    { "spc_route", "Weg", 1 },
+    { "spc_model", "Nachbau", 1 },
+    { "spc_saving", "Sparen", 2 },
+};
 static const DetailTile kTilesMove[] = {          // order: curve 1 (5), curve 2 (5), steps (6), LFO 3 (6), envelopes 3 and 4 (8)
     { "curve1_sync", "Kurve 1: Takt", 1 },
     { "curve1_rate", "Tempo frei (Hz)", 0 },
@@ -1217,15 +1248,223 @@ struct StepEditor final : Component, MultiParam
     WTSynthProcessor& proc; const Assets& assets; DrawnValues data; Point<float> last;
 };
 
+// ---------------------------------------------------------------- page "Aufnahme": the second engine (a recording or a library sound as an instrument)
+// The sound as a drawing: every partial a pencil line (time to the right, pitch upwards), the breath as grain. The start position is a pebble on the lower edge, a thin line shows where the newest note is.
+struct SoundPicture final : ParamWidget
+{
+    SoundPicture (RangedAudioParameter& p, const Assets& a, WTSynthProcessor& pr) : ParamWidget (p, a), proc (pr) {}
+    static Image draw (const wts::spec::Model& m, int w, int h)
+    {
+        Image im (Image::ARGB, 2 * w, 2 * h, true); Graphics g (im); g.addTransform (AffineTransform::scale (2.0f)); const bool free = m.usesFree (0); const int n = free ? m.nFree : m.nHarm; const auto& lev = free ? m.freeAmp : m.harm; const auto& nz = free ? m.noiseF : m.noiseH;
+        auto Y = [&] (double hz) { return (float) h * (1.0f - (float) (std::log2 (jmax (30.0, hz) / 45.0) / std::log2 (14000.0 / 45.0))); };
+        uint8_t top = 0; for (auto v : lev) top = jmax (top, v); if (top == 0 || m.frames < 2) return im;
+        const int cols = w / 3; Random rng (7); auto frameAt = [&] (int c) { return jmin (m.frames - 1, (int) ((double) c / cols * (m.frames - 1) + 0.5)); };
+        for (int c = 0; c < cols; ++c) for (int b = 0; b < wts::spec::kNoiseBands; ++b)
+        {
+            const float v = 1.0f - (float) (top - nz[(size_t) (frameAt (c) * wts::spec::kNoiseBands + b)]) / 130.0f; if (v <= 0.05f) continue;
+            for (int d = 0; d < 2; ++d) { const float hz = (float) (wts::spec::bandEdge (b) * std::pow (wts::spec::bandEdge (b + 1) / wts::spec::bandEdge (b), rng.nextDouble())); g.setColour (kPaper.withAlpha (jmin (0.4f, 0.45f * v * v))); g.fillEllipse (3.0f * (float) c + 3.0f * rng.nextFloat(), Y (hz), 1.4f, 1.4f); }
+        }
+        for (int k = 0; k < n; ++k)
+        {
+            float px = 0, py = 0, pa = 0;
+            for (int c = 0; c <= cols; ++c)
+            {
+                const int f = frameAt (c); const uint8_t v = lev[(size_t) (f * n + k)]; const float a = v == 0 ? 0.0f : jmax (0.0f, 1.0f - (float) (top - v) / 125.0f);
+                const double hz = free ? (double) m.freeHz[(size_t) k] : m.rootHz * (k + 1) * std::exp2 ((double) m.dev[(size_t) f]); const float x = 3.0f * (float) c, y = Y (hz) + 0.5f * smoothNoise (0.21f * (float) c, (float) k);
+                if (c > 0 && a + pa > 0.06f && y > 0.0f) { const float s = 0.5f * (a + pa); g.setColour ((k == 0 ? kAmber : kPaper).withAlpha (jmin (1.0f, 2.6f * s * s))); g.drawLine (px, py, x, y, 0.8f + 2.8f * s * s); }
+                px = x; py = y; pa = a;
+            }
+        }
+        return im;
+    }
+    static constexpr float kPad = 14.0f;
+    float X (float n) const { return kPad + n * ((float) getWidth() - 2.0f * kPad); }
+    void show (int s) { slot = s; repaint(); }
+    void paint (Graphics& g) override
+    {
+        const float w = (float) getWidth(), h = (float) getHeight(); g.setColour (Colours::black.withAlpha (0.24f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
+        pencilLine (g, { { 4, 4 }, { w - 4, 4 }, { w - 4, h - 4 }, { 4, h - 4 }, { 4, 4 } }, (dropHere ? kAmber : kPaper).withAlpha (dropHere ? 0.95f : 0.45f), dropHere ? 2.4f : 1.1f, 5.0f);
+        auto big = [&] (const String& t, float y, float size) { g.setColour (kPaper); g.setFont (handFont (assets, size)); g.drawText (t, Rectangle<float> (20.0f, y, w - 40.0f, size + 6.0f), Justification::centred, true); };
+        if (proc.loadingSound())
+        {
+            const float p = proc.loadingProgress(); big (u8 ("Die Aufnahme wird zerlegt \xe2\x80\xa6 ") + String (roundToInt (100.0f * p)) + " %", h * 0.3f, 24.0f);
+            pencilLine (g, { { w * 0.25f, h * 0.65f }, { w * 0.75f, h * 0.65f } }, kPaper.withAlpha (0.4f), 1.2f, 2.0f); pencilLine (g, { { w * 0.25f, h * 0.65f }, { w * (0.25f + 0.25f * p), h * 0.65f }, { w * (0.25f + 0.5f * p), h * 0.65f } }, kAmber, 4.0f, 3.0f); return;
+        }
+        const auto s = proc.soundSlot (slot);
+        if (s.sound == nullptr)
+        {
+            if (s.missing()) { big (u8 ("\xe2\x80\x9e") + s.name + u8 ("\xe2\x80\x9c fehlt"), h * 0.24f, 25.0f); big (u8 ("Die Klangbibliothek liegt nicht neben dem Plugin. Alles andere l\xc3\xa4uft normal weiter."), h * 0.52f, 18.0f); }
+            else { big (u8 ("Aufnahme hierher ziehen"), h * 0.24f, 27.0f); big (u8 ("ein einzelner gesungener oder gespielter Ton, h\xc3\xb6" "chstens 10 Sekunden"), h * 0.52f, 18.0f); }
+            return;
+        }
+        if (s.sound != drawn) { drawn = s.sound; const auto& z = drawn->zones; picture = draw (z[z.size() / 2], getWidth() - 28, getHeight() - 30); seconds = z[z.size() / 2].seconds(); }
+        g.drawImage (picture, Rectangle<float> (kPad, 8.0f, w - 2.0f * kPad, h - 30.0f));
+        if (isMoved()) { float a, b, at; moveNorms (a, b, at); g.setColour (kAmber.withAlpha (0.22f)); g.fillRect (X (jmin (a, b)), 8.0f, X (jmax (a, b)) - X (jmin (a, b)), h - 30.0f); g.setColour (kPaper); g.fillEllipse (X (at) - 3.5f, h - 26.0f, 7.0f, 7.0f); }
+        const float sec = proc.uiSoundSec.load (std::memory_order_relaxed); if (sec >= 0.0f && seconds > 0.0) { const float x = X (jlimit (0.0f, 1.0f, (float) (sec / seconds))); g.setColour (kAmber.withAlpha (0.25f)); g.drawLine (x, 8.0f, x, h - 22.0f, 5.0f); g.setColour (kAmber); g.drawLine (x, 8.0f, x, h - 22.0f, 1.6f); }
+        const float x = X (norm); pencilLine (g, { { x, 8.0f }, { x, h * 0.5f }, { x, h - 22.0f } }, kPaper, 1.6f, 9.0f); g.drawImage (assets.pebble, Rectangle<float> (x - 11.0f, h - 25.0f, 22.0f, 22.0f), RectanglePlacement::stretchToFit);
+        g.setFont (handFont (assets, 14.0f)); g.setColour (kPaper.withAlpha (0.85f)); g.drawText (String (norm * (float) seconds, 2) + " s", Rectangle<float> (x > w - 80.0f ? x - 66.0f : x + 14.0f, h - 24.0f, 52.0f, 18.0f), x > w - 80.0f ? Justification::centredRight : Justification::centredLeft, false);
+    }
+    void setFromX (float x) { setNorm ((x - kPad) / ((float) getWidth() - 2.0f * kPad), true); }
+    void mouseDown (const MouseEvent& e) override { held = false; if (proc.loadingSound() || proc.soundSlot (slot).sound == nullptr || depthDown (e)) return; held = true; attachment->beginGesture(); setFromX (e.position.x); }
+    void mouseDrag (const MouseEvent& e) override { if (depthDrag (e) || ! held) return; setFromX (e.position.x); }
+    void mouseUp (const MouseEvent&) override { if (depthUp() || ! held) return; held = false; attachment->endGesture(); }
+    void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
+    WTSynthProcessor& proc; int slot = 0; bool dropHere = false, held = false; wts::SoundPtr drawn; Image picture; double seconds = 0.0;
+};
+
+// Choosing a sound: categories, search, favourites. A click puts it into the chosen slot at once, so that it can be tried with the keys held.
+struct SoundBrowser final : Component
+{
+    SoundBrowser (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a)
+    {
+        addAndMakeVisible (search); search.setBounds (690, 2, 198, 30); search.setFont (handFont (a, 19.0f)); search.setTextToShowWhenEmpty ("Suchen", kPaper.withAlpha (0.6f)); search.setSelectAllWhenFocused (true);
+        search.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); search.setColour (TextEditor::textColourId, kPaper); search.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); search.setColour (TextEditor::focusedOutlineColourId, kAmber); search.setColour (CaretComponent::caretColourId, kAmber);
+        search.onTextChange = [this] { page = 0; repaint(); }; search.onReturnKey = search.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
+    }
+    void refresh()
+    {
+        all = proc.library().entries(); favs = proc.library().favourites(); cats.clear(); cats.add ("Alle"); cats.add ("Lieblinge"); if (! proc.recordings().empty()) cats.add ("Eigene");
+        for (auto& e : all) cats.addIfNotAlreadyThere (e.category);
+        cat = jmin (cat, cats.size() - 1); repaint();
+    }
+    std::vector<std::pair<String, String>> shown() const          // key, name
+    {
+        std::vector<std::pair<String, String>> v; const auto what = search.getText().trim(); const auto c = cats[cat];
+        for (auto& r : proc.recordings()) if ((cat == 0 || c == "Eigene") && (what.isEmpty() || r.name.containsIgnoreCase (what))) v.push_back ({ r.key, r.name });
+        for (auto& e : all) if ((cat == 0 || c == e.category || (cat == 1 && favs.contains (e.id))) && (what.isEmpty() || e.name.containsIgnoreCase (what) || e.category.containsIgnoreCase (what))) v.push_back ({ e.id, e.name });
+        return v;
+    }
+    static constexpr int kCols = 4, kRows = 11;
+    Rectangle<int> catRect (int i) const { const int w = jmin (96, 680 / jmax (1, cats.size())); return { i * w, 2, w - 4, 30 }; }
+    static Rectangle<int> cell (int k) { return { (k % kCols) * 222, 42 + (k / kCols) * 32, 216, 29 }; }
+    int pages() const { return jmax (1, ((int) shown().size() + kCols * kRows - 1) / (kCols * kRows)); }
+    void paint (Graphics& g) override
+    {
+        g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (getLocalBounds().withTrimmedTop (36).toFloat(), 10.0f);
+        for (int i = 0; i < cats.size(); ++i)
+        {
+            const auto r = catRect (i).toFloat(); g.setColour (i == cat ? kPaper.withAlpha (0.85f) : kInk.withAlpha (0.5f)); g.fillRoundedRectangle (r, 6.0f); g.setColour (i == cat ? kInk : kPaper); g.drawRoundedRectangle (r.reduced (0.6f), 6.0f, 1.0f);
+            g.setFont (handFont (assets, 17.0f)); g.drawFittedText (cats[i], catRect (i).reduced (3, 0), Justification::centred, 1, 0.7f);
+        }
+        const auto v = shown(); page = jlimit (0, pages() - 1, page); g.setFont (handFont (assets, 19.0f));
+        if (all.empty())
+        {
+            g.setColour (kPaper); g.drawFittedText (u8 ("Keine Klangbibliothek gefunden. Die Datei ") + wts::SoundLibrary::kFileName + u8 (" geh\xc3\xb6rt in denselben Ordner wie das Plugin:\n") + wts::SoundLibrary::pluginFolder().getFullPathName() + u8 ("\noder hierher:\n") + wts::SoundLibrary::userFolder().getFullPathName()
+                                                    + u8 ("\n\nEigene Aufnahmen gehen auch ohne sie. Hier klicken, um noch einmal zu suchen."), { 30, 60 + (v.empty() ? 0 : 80), getWidth() - 60, 190 }, Justification::centredTop, 8);
+        }
+        else if (v.empty()) { g.setColour (kPaper); g.drawText (cat == 1 && search.isEmpty() ? u8 ("Noch keine Lieblinge: Stern vor einem Klang anklicken.") : u8 ("Nichts gefunden."), getLocalBounds().withTrimmedTop (36).withHeight (80), Justification::centred, false); }
+        const String a = proc.soundSlot (0).key, b = proc.soundSlot (1).key;
+        for (int k = 0; k < kCols * kRows && page * kCols * kRows + k < (int) v.size(); ++k)
+        {
+            const auto& [key, name] = v[(size_t) (page * kCols * kRows + k)]; const auto r = cell (k); const bool isA = key == a, isB = key == b;
+            if (isA || isB) { g.setColour (kPaper.withAlpha (0.24f)); g.fillRoundedRectangle (r.toFloat(), 5.0f); }
+            const bool fav = favs.contains (key); const bool mine = key.startsWith ("own:");
+            if (! mine) { Path s; s.addStar (Point<float> ((float) r.getX() + 14.0f, (float) r.getCentreY()), 5, 3.4f, 7.5f); g.setColour (fav ? kAmber : kPaper.withAlpha (0.45f)); if (fav) g.fillPath (s); else g.strokePath (s, PathStrokeType (1.0f)); }
+            g.setColour (kPaper); g.setFont (handFont (assets, 19.0f)); g.drawFittedText (name, r.withTrimmedLeft (28).withTrimmedRight (isA || isB ? 26 : 4), Justification::centredLeft, 1, 0.75f);
+            if (isA || isB) { g.setColour (kAmber); g.drawText (isA && isB ? "A B" : isA ? "A" : "B", r.withTrimmedLeft (r.getWidth() - 30), Justification::centred, false); }
+        }
+        if (pages() > 1) { g.setColour (kPaper); g.setFont (handFont (assets, 17.0f)); g.drawText ("Seite " + String (page + 1) + " von " + String (pages()) + u8 ("  (Mausrad oder klicken)"), pager(), Justification::centredRight, false); }
+    }
+    Rectangle<int> pager() const { return { getWidth() - 270, getHeight() - 26, 260, 22 }; }
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (search.hasKeyboardFocus (true)) giveAwayKeyboardFocus();
+        for (int i = 0; i < cats.size(); ++i) if (catRect (i).contains (e.getPosition())) { cat = i; page = 0; repaint(); return; }
+        if (pages() > 1 && pager().contains (e.getPosition())) { page = (page + 1) % pages(); repaint(); return; }
+        const auto v = shown();
+        for (int k = 0; k < kCols * kRows && page * kCols * kRows + k < (int) v.size(); ++k)
+            if (cell (k).contains (e.getPosition()))
+            {
+                const auto key = v[(size_t) (page * kCols * kRows + k)].first;
+                if (e.x < cell (k).getX() + 28 && ! key.startsWith ("own:")) { proc.library().setFavourite (key, ! favs.contains (key)); favs = proc.library().favourites(); } else if (onPick) onPick (key);
+                repaint(); return;
+            }
+        if (all.empty()) { proc.library().rescan(); refresh(); }
+    }
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { const int p = jlimit (0, pages() - 1, page + (w.deltaY < 0 ? 1 : -1)); if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); } }
+    WTSynthProcessor& proc; const Assets& assets; TextEditor search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
+};
+
+struct SoundTab final : Component
+{
+    SoundTab (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), browser (p, as)
+    {
+        auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
+        picture = std::make_unique<SoundPicture> (prm ("spc_pos"), as, p); addAndMakeVisible (*picture); picture->setBounds (36, 92, 888, 158); picture->setComponentID ("picture");
+        int knob = 0, small = 0;
+        for (auto& t : kTilesSound)
+        {
+            ParamWidget* w = nullptr; Rectangle<int> r;
+            if (t.kind == 3) { r = { 36 + 127 * knob++, 278, 126, 100 }; w = new Knob (prm (t.id), as); w->setBounds (r.getX() + 29, 297, 68, 64); }
+            else
+            {
+                r = { 36 + (small % 5) * 180, 382 + (small / 5) * 48, 168, 46 }; ++small;
+                if (t.kind == 0) { w = new PebbleSlider (prm (t.id), as, false); w->setBounds (r.getX(), r.getY() + 19, 122, 26); }
+                else if (t.kind == 1) { w = new ProfileButton (prm (t.id), as); w->setBounds (r.getX(), r.getY() + 17, 160, 30); }
+                else { w = new BudToggle (prm (t.id), as); w->setBounds (r.getX(), r.getY() + 14, 34, 34); }
+            }
+            owned.add (w); addAndMakeVisible (w); tiles.push_back ({ t, r, w });
+        }
+        for (int i = 0; i < 2; ++i) { slotBtn[i] = std::make_unique<PencilButton> (as, [this, i] { const auto s = proc.soundSlot (i); return String (i == slot ? "* " : "") + (i == 0 ? "A: " : "B: ") + (s.empty() ? u8 ("leer") : s.name); }, [this, i] { pick (i); }); add (*slotBtn[i], { 36 + 252 * i, 54, 248, 34 }, i == 0 ? "slotA" : "slotB"); }
+        load = std::make_unique<PencilButton> (as, [this] { return proc.loadingSound() ? String ("Abbrechen") : String ("Datei laden"); }, [this] { if (proc.loadingSound()) proc.cancelLoading(); else ask(); }); add (*load, { 540, 54, 120, 34 }, "load");
+        choose = std::make_unique<PencilButton> (as, [this] { return u8 (browsing ? "Regler zeigen" : "Kl\xc3\xa4nge zeigen"); }, [this] { browse (! browsing); }); add (*choose, { 664, 54, 130, 34 }, "browse");
+        undo = std::make_unique<PencilButton> (as, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { proc.diceUndo(); proc.soundMessage = {}; repaint(); }); add (*undo, { 798, 54, 126, 34 }, "undo");
+        for (int i = 0; i < WTSynthProcessor::kNumStarts; ++i) { starts[i] = std::make_unique<PencilButton> (as, [i] { return u8 (WTSynthProcessor::startName (i)); }, [this, i] { proc.applyStart (i); proc.soundMessage = u8 (WTSynthProcessor::startName (i)) + u8 (": der ganze Klang ist neu eingestellt. \"Zur\xc3\xbc" "ck\" holt den alten."); proc.soundTrouble = false; repaint(); }); starts[i]->row = true; add (*starts[i], { 96 + 138 * i, 482, 134, 36 }, "start" + String (i)); }
+        pair = std::make_unique<PencilButton> (as, [] { return u8 ("Klangpaar w\xc3\xbcrfeln"); }, [this] { proc.rollPair(); browser.refresh(); repaint(); }); add (*pair, { 36, 512, 190, 34 }, "pair");
+        browser.onPick = [this] (const String& key) { proc.pickSound (slot, key); repaint(); }; addChildComponent (browser); browser.setBounds (36, 92, 888, 414); browser.setComponentID ("browser");
+        setInterceptsMouseClicks (false, true); browse (false);
+    }
+    void add (Component& c, Rectangle<int> r, const String& id) { addAndMakeVisible (c); c.setBounds (r); c.setComponentID (id); }
+    void pick (int s) { slot = s; picture->show (s); repaint(); }
+    void browse (bool on)
+    {
+        browsing = on; if (on) browser.refresh(); browser.setVisible (on); pair->setVisible (on); picture->setVisible (! on);
+        for (auto& t : tiles) t.w->setVisible (! on); for (auto& s : starts) s->setVisible (! on); repaint();
+    }
+    static const char* kinds() { return "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac"; }
+    static bool wanted (const String& f) { return File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;m4a;aac;wma;mp4"); }
+    void ask()
+    {
+        chooser = std::make_unique<FileChooser> (u8 ("Aufnahme laden (mehrere Dateien = ein Klang mit mehreren Tonh\xc3\xb6hen)"), File::getSpecialLocation (File::userMusicDirectory), kinds());
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems, [safe = SafePointer<SoundTab> (this)] (const FileChooser& c) { if (safe != nullptr && ! c.getResults().isEmpty()) safe->take (c.getResults()); });
+    }
+    void take (const Array<File>& files) { browse (false); proc.loadRecording (files, slot); repaint(); }
+    void paint (Graphics& g) override
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j) { pageText (g, assets, t, r, h, kInk, j, true); };
+        const auto a = proc.soundSlot (slot);
+        const String msg = proc.soundMessage.isNotEmpty() ? proc.soundMessage : browsing ? u8 ("Ein Klick l\xc3\xa4" "dt den Klang in ") + String (slot == 0 ? "A" : "B") + u8 (", der Stern merkt ihn vor.") : slot == 1 && ! a.empty() ? u8 ("Klang B h\xc3\xb6rt man, wenn \"A wird B\" aufgedreht ist.") : u8 ("Kiesel = Anfang der Note, helle Linie = die Note jetzt. Rechte Maustaste an bewegten Reglern: Tiefe der Modulation.");
+        pageText (g, assets, msg, browsing ? Rectangle<int> (236, 514, 688, 30) : Rectangle<int> (36, 252, 888, 22), 17.0f, proc.soundTrouble ? kPaper : kInk, Justification::centredLeft, true);
+        if (browsing) return;
+        for (auto& t : tiles)
+        {
+            if (t.t.kind == 3) { text (u8 (t.t.label), { t.r.getX(), 277, 126, 20 }, 17.0f, Justification::centred); text (valueOf (t.t.id, t.w->param), { t.r.getX(), 360, 126, 18 }, 15.0f, Justification::centred); }
+            else { text (u8 (t.t.label), t.r.withHeight (20), 16.0f, Justification::centredLeft); if (t.t.kind == 0) text (valueOf (t.t.id, t.w->param), { t.r.getX() + 125, t.r.getY() + 19, 52, 26 }, 14.0f, Justification::centredLeft); }
+        }
+        text ("Start:", { 36, 482, 58, 36 }, 20.0f, Justification::centredLeft);
+        text (u8 ("Ein Start stellt den ganzen Klang neu ein; von dort aus verbiegen."), { 96, 520, 828, 22 }, 16.0f, Justification::centredLeft);
+    }
+    static String valueOf (const String& id, const RangedAudioParameter& p)
+    {
+        const float v = p.convertFrom0to1 (p.getValue());
+        if (id == "spc_semi" || id == "spc_formant" || id == "spc_fine" || id == "spc_tilt") return (v > 0.0f ? "+" : "") + String (v, id == "spc_formant" || id == "spc_tilt" ? 1 : 0);
+        if (id == "spc_tempo" || id == "spc_stretch") return u8 ("\xc3\x97 ") + String (v, id == "spc_tempo" ? 2 : 3);
+        return String (roundToInt (100.0f * v)) + " %";
+    }
+    struct Tile { DetailTile t; Rectangle<int> r; ParamWidget* w; };
+    WTSynthProcessor& proc; const Assets& assets; SoundBrowser browser; std::unique_ptr<SoundPicture> picture; std::vector<Tile> tiles; OwnedArray<Component> owned;
+    std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false;
+};
+
 struct DetailPage final : Component
 {
     DetailPage (WTSynthProcessor& p, const Assets& as, std::function<void (int)> go) : proc (p), assets (as), goPage (std::move (go))
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove) };
-        for (int t = 0; t < kTabs; ++t)
+        const DetailTile* const tables[kSoundTab] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove };
+        const int counts[kSoundTab] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove) };
+        for (int t = 0; t < kSoundTab; ++t)
         {
             const DetailTile* tl = tables[t];
             const int n = counts[t];
@@ -1255,13 +1494,14 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung" };
-        static const int place[kTabs] = { 0, 2, 3, 5, 6, 7, 1, 4 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme" };
+        static const int place[kTabs] = { 0, 3, 4, 6, 7, 8, 1, 5, 2 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
         for (int t = 0; t < kTabs; ++t)
         {
             tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (262 + place[t] * 85, 10, 82, 38);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (242 + place[t] * 77, 10, 75, 38);
         }
+        sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         slotPager = std::make_unique<PencilButton> (as, [this] { return u8 (slotPage == 0 ? "Verbindungen 9-16 \xe2\x86\x92" : "\xe2\x86\x90 Verbindungen 1-8"); }, [this] { slotPage ^= 1; setTab (tab); });
         addChildComponent (*slotPager); slotPager->setBounds (410, 434, 220, 36);
@@ -1287,7 +1527,7 @@ struct DetailPage final : Component
         tab = t;
         for (auto& it : items) it.w_->setVisible (it.page == t && (t != kMoveTab || it.sub == moveView));
         for (size_t i = 0; i < slotW.size(); ++i) slotW[i]->setVisible (t == kModTab && (int) (i / 32) == slotPage);      // four controls per connection
-        slotPager->setVisible (t == kModTab);
+        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
@@ -1313,7 +1553,8 @@ struct DetailPage final : Component
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { pageText (g, assets, t, r, h, c, j, true); };
-        text (u8 ("Klang-Details"), { 36, 4, 232, 50 }, 40.0f, kPaper);
+        text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
+        if (tab == kSoundTab) return;
         if (tab == kOsc2Tab)
         {
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
@@ -1379,7 +1620,7 @@ struct DetailPage final : Component
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 8, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7;
+    static constexpr int kTabs = 9, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8; std::unique_ptr<SoundTab> sound;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told;
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
@@ -1433,8 +1674,19 @@ struct MoveOverlay final : Component
 };
 
 // ---------------------------------------------------------------- content (logical 960x600)
-struct WTSynthEditor::Content final : Component
+struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 {
+    // an audio file dropped anywhere on the window becomes the sound of the chosen slot
+    bool isInterestedInFileDrag (const StringArray& f) override { return ! f.isEmpty() && SoundTab::wanted (f[0]); }
+    void fileDragEnter (const StringArray&, int, int) override { setPage (11); mark (true); }
+    void fileDragExit (const StringArray&) override { mark (false); }
+    void filesDropped (const StringArray& f, int x, int y) override
+    {
+        setPage (11); mark (false); Array<File> files; for (auto& n : f) if (SoundTab::wanted (n)) files.add (File (n));
+        for (int i = 0; i < 2; ++i) if (detail->sound->slotBtn[i]->getBounds().contains (x, y)) detail->sound->pick (i);
+        detail->sound->take (files);
+    }
+    void mark (bool on) { detail->sound->browse (false); detail->sound->picture->dropHere = on; detail->sound->repaint(); }
     explicit Content (WTSynthProcessor& p) : proc (p), moves (p)
     {
         setComponentID ("content");
@@ -1473,11 +1725,13 @@ struct WTSynthEditor::Content final : Component
         // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
         {
             toMelody = std::make_unique<PencilButton> (assets, [] { return u8 ("Melodie \xe2\x86\x92"); }, [this] { setPage (1); }, kPaper);
-            addAndMakeVisible (*toMelody); toMelody->setBounds (40, 552, 140, 40);
+            addAndMakeVisible (*toMelody); toMelody->setBounds (40, 552, 128, 40);
             toSound = std::make_unique<PencilButton> (assets, [] { return u8 ("Kl\xc3\xa4nge \xe2\x86\x92"); }, [this] { setPage (2); }, kPaper);
-            addAndMakeVisible (*toSound); toSound->setBounds (190, 552, 140, 40);
+            addAndMakeVisible (*toSound); toSound->setBounds (172, 552, 128, 40);
             toDetail = std::make_unique<PencilButton> (assets, [] { return u8 ("Details \xe2\x86\x92"); }, [this] { setPage (3); }, kPaper);
-            addAndMakeVisible (*toDetail); toDetail->setBounds (340, 552, 140, 40);
+            addAndMakeVisible (*toDetail); toDetail->setBounds (304, 552, 128, 40);
+            toRecording = std::make_unique<PencilButton> (assets, [] { return u8 ("Aufnahme \xe2\x86\x92"); }, [this] { setPage (11); }, kPaper);
+            addAndMakeVisible (*toRecording); toRecording->setBounds (436, 552, 140, 40); toRecording->setComponentID ("toRecording");
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24); accentSlider = ac;
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
@@ -1508,7 +1762,7 @@ struct WTSynthEditor::Content final : Component
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
-        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 70, 840, 400);
+        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430);
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
         melody = std::make_unique<MelodyPage> (p, assets, [this] { setPage (0); });
@@ -1554,8 +1808,8 @@ struct WTSynthEditor::Content final : Component
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
-        if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); accentSlider->setVisible (false); }
-        toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 490, 552, open ? 124 : 140, 40);
+        if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); toRecording->setVisible (false); accentSlider->setVisible (false); }
+        toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 580, 552, open ? 124 : 128, 40);
         strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 176, 550, 756, 46); overlay->setVisible (true);
         if (pg == 2) sound->syncCategory();
         if (pg != 0) about->setVisible (false);
@@ -1652,7 +1906,7 @@ struct WTSynthEditor::Content final : Component
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor

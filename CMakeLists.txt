@@ -60,6 +60,8 @@ set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/SoundStore.cpp
+    Source/MediaRead_win.cpp
     ${WTSYNTH_DSP_SOURCES})
 target_include_directories(WTSynth PRIVATE Source)
 target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
@@ -100,7 +102,8 @@ if(WTSYNTH_BUILD_TESTS)
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
     add_executable(WTSynthHostTests Tests/HostContractTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
-    target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+    target_compile_definitions(WTSynthHostTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
+    target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
     if(MSVC)   # main() keeps ~40 WTSynthProcessor objects (34 KB each) in its frame; MSVC does not overlap them, the default 1 MB stack overflowed
         target_link_options(WTSynthHostTests PRIVATE /STACK:33554432)
     endif()
@@ -111,6 +114,10 @@ if(WTSYNTH_BUILD_TESTS)
     # Wavetable generator command line (writes the 30 tables as WAV for inspection; plain C++, no JUCE).
     add_executable(WTSynthWtGen Tools/WtGenCli.cpp Source/WtGen.cpp)
     target_include_directories(WTSynthWtGen PRIVATE Source)
+    # Factory sounds: recordings -> library file (Tools/werkklaenge/bauen.py calls it).
+    add_executable(WTSynthKlangbau Tools/werkklaenge/klangbau.cpp)
+    target_include_directories(WTSynthKlangbau PRIVATE Source)
+    target_link_libraries(WTSynthKlangbau PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_recommended_config_flags)
     # Melody generator port: C++ core against golden vectors from docs/melody-generator (+ extra vectors from core.js).
     juce_add_console_app(WTSynthMelodyTests PRODUCT_NAME "WTSynthMelodyTests")
     target_sources(WTSynthMelodyTests PRIVATE Tests/MelodyTest.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp)

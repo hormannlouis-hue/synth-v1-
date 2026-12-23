@@ -10,6 +10,7 @@
 #include "Effects.h"
 #include "Dice.h"
 #include "Loudness.h"
+#include "SoundStore.h"
 #include <thread>
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -52,7 +53,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-10 detail tabs (saved in the Extra tree)
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-11 detail tabs (saved in the Extra tree)
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kNumModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
@@ -63,6 +64,29 @@ public:
     juce::File writeMidiExport() const;
     const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
     wts::GenSettings displaySettings() const noexcept { return genSettings; }
+
+    // Second engine: two sound slots (0 = A, 1 = B). A slot holds a sound of the library file (only its id is saved) or an own recording (saved completely with the project).
+    // All of it on the message thread or, for a state restore, a host thread; never the audio thread.
+    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
+    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; };        // packed: exactly what goes into the project
+    static constexpr int kMaxRecordings = 4, kMaxPacked = 12 << 20;                    // as many recordings as a project keeps; the oldest one that no slot uses makes room
+    SoundSlot soundSlot (int s) const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return slots[(size_t) s]; }
+    std::vector<Recording> recordings() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return own; }
+    void chooseSound (int slot, const juce::String& key);                               // key of a library sound or a recording, empty = none
+    void pickSound (int slot, const juce::String& key);                                 // the same as one step of undo, and makes sure that something of it is heard
+    void rollPair();                                                                    // two sounds of the library, half way between them
+    void addRecording (int slot, const juce::String& name, wts::SoundPtr);
+    void loadRecording (const juce::Array<juce::File>&, int slot);                      // analysis in the background; the result arrives through soundPoll()
+    void cancelLoading() { loader.cancel(); }
+    bool loadingSound() const noexcept { return loader.busy(); }
+    float loadingProgress() const noexcept { return loader.progress(); }
+    void soundPoll();                                                                   // message thread (timer): takes a finished analysis
+    juce::String soundMessage; bool soundTrouble = false;                               // message thread: what the last load or choice has to tell
+    wts::SoundLibrary& library() { return *lib; }
+    static constexpr int kNumSoundParams = 17; static const char* soundParamId (int k) { return kCoreIds[cSpcLevel + k]; }
+    static constexpr int kNumStarts = 6; static const char* startName (int);
+    void applyStart (int);                                                              // Natuerlich, Bass, Lead, Flaeche, Glas, Hauch: the whole sound around the loaded recording (one step of undo)
+    std::atomic<float> uiSoundSec { -1.0f };                                            // where the newest note is in the recording (seconds), -1 = none
 
     // Paket 4: factory programs (after the three legacy ones), sound dice with locks and a 5-step undo (message thread only)
     // drawn data of the two curves and the step modulator: one parameter per point value
@@ -97,6 +121,11 @@ public:
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
 
 private:
+    void setSlots (const std::array<SoundSlot, 2>&); void syncSounds();     // syncSounds: hands changed sounds to the engine, under buildMutex
+    SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
+    std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
+    std::array<std::array<SoundSlot, 2>, kUndoDepth> undoSlots;
     void applyFactory (int index);
     void pushUndo();
     void diceRelevel (int category, int cls);
@@ -123,7 +152,7 @@ private:
     int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
     std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); }
+    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); }
     void regenerateIfNeeded();
     wts::Params readParams() const noexcept;
 
@@ -174,13 +203,15 @@ private:
     enum CoreParam { cSvfResComp, cOsc2Level, cOsc2Table, cOsc2Pos, cOsc2Semi, cOsc2Fine, cOsc2Phase, cOsc2Pw, cOsc2Route, cFltEnvFine, cFltAttackCurve, cEnvDecayShape, cPhaseMode, cPhaseAngle, cTimbreDrift, cTimbreRate, cOsc2Unison, cOsc2Detune, cOsc2Spread, cOsc2Pan, cVoiceWidth, cVoiceSpread, cOsc3Level, cOsc3Table, cOsc3Pos, cOsc3Semi, cOsc3Fine, cOsc3Route, cPmEnvAmt, cPmEnvA, cPmEnvD,
         cLfo3Shape, cLfo3Rate, cLfo3Sync, cLfo3Mode, cLfo3Phase, cLfo3Fade, cEnv3A, cEnv3D, cEnv3S, cEnv3R, cEnv4A, cEnv4D, cEnv4S, cEnv4R,
         cCurve1Sync, cCurve1Rate, cCurve1Mode, cCurve1Loop, cCurve1N, cCurve2Sync, cCurve2Rate, cCurve2Mode, cCurve2Loop, cCurve2N,
-        cStepRate, cStepN, cStepSmooth, cStepSwing, cStepMode, cStepFollow, kNumCoreParams };
+        cStepRate, cStepN, cStepSmooth, cStepSwing, cStepMode, cStepFollow,
+        cOsc1Level, cSpcLevel, cSpcSemi, cSpcFine, cSpcPos, cSpcTempo, cSpcTone, cSpcFormant, cSpcTrack, cSpcNature, cSpcWidth, cSpcStretch, cSpcEvenOdd, cSpcTilt, cSpcMorph, cSpcRoute, cSpcModel, cSpcSaving, kNumCoreParams };
     static constexpr const char* kCoreIds[kNumCoreParams] = { "svf_res_comp", "osc2_level", "osc2_table", "osc2_pos", "osc2_semi", "osc2_fine", "osc2_phase", "osc2_pw", "osc2_route",
         "flt_env_fine", "flt_attack_curve", "env_decay_shape", "phase_mode", "phase_angle", "timbre_drift", "timbre_rate", "osc2_unison", "osc2_detune", "osc2_spread", "osc2_pan", "voice_width", "voice_spread",
         "osc3_level", "osc3_table", "osc3_pos", "osc3_semi", "osc3_fine", "osc3_route", "pm_env_amt", "pm_env_a", "pm_env_d",
         "lfo3_shape", "lfo3_rate", "lfo3_sync", "lfo3_mode", "lfo3_phase", "lfo3_fade", "env3_a", "env3_d", "env3_s", "env3_r", "env4_a", "env4_d", "env4_s", "env4_r",
         "curve1_sync", "curve1_rate", "curve1_mode", "curve1_loop", "curve1_n", "curve2_sync", "curve2_rate", "curve2_mode", "curve2_loop", "curve2_n",
-        "step_rate", "step_n", "step_smooth", "step_swing", "step_mode", "step_follow" };
+        "step_rate", "step_n", "step_smooth", "step_swing", "step_mode", "step_follow",
+        "osc1_level", "spc_level", "spc_semi", "spc_fine", "spc_pos", "spc_tempo", "spc_tone", "spc_formant", "spc_track", "spc_nature", "spc_width", "spc_stretch", "spc_evenodd", "spc_tilt", "spc_morph", "spc_route", "spc_model", "spc_saving" };
     std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
     void readMovement (wts::Params&) const noexcept;
@@ -191,7 +222,7 @@ private:
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     int wt2Built = 0, wt3Built = 0; // the same for oscillators 2 and 3
-    std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
+    mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;

@@ -4,7 +4,7 @@
 namespace wts
 {
 struct FactoryParam { const char* id; float v; };
-struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; int origin; };     // origin: the category it was made and level-calibrated in (differs from `category` only in the archive)
+struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; int origin; const char* soundA = nullptr; const char* soundB = nullptr; };     // origin: the category it was made and level-calibrated in (differs from `category` only in the archive)
 extern const FactoryPreset kFactoryPresets[];
 extern const int kNumFactoryPresets;
 inline constexpr int kNumPresetCategories = 14;

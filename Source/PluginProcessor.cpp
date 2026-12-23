@@ -200,7 +200,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_grit", 1 }, "Macro Grit", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "macro_motion", 1 }, "Macro Motion", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f));
             srcNames = { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch", "LFO 3", "Env 3", "Env 4", "Curve 1", "Curve 2", "Steps" };
-            dstNames = { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width", "Width", "Osc 3 Level", "Osc 3 Pitch", "Osc 3 Position", "PM Depths", "Timbre Drift", "Reverb Time" };
+            dstNames = { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width", "Width", "Osc 3 Level", "Osc 3 Pitch", "Osc 3 Position", "PM Depths", "Timbre Drift", "Reverb Time",
+                         "Osc 1 Level", "Sample Level", "Sample Pitch", "Sample Position", "Sample Tempo", "Sample Tone/Breath", "Sample Formant", "Sample Formant Key", "Sample Pitch Movement", "Sample Width", "Sample Stretch", "Sample Even/Odd", "Sample Tilt", "Sample A>B" };
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
         }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
@@ -331,6 +332,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             const bool position = k < 2 * kCurveData && k % kCurveData < wts::kCurvePoints - 2;
             layout.add (std::make_unique<AudioParameterFloat> (ParameterID { moveDataId (k), 1 }, moveDataName (k), position ? NormalisableRange<float> (0.0f, 1.0f, 0.001f) : NormalisableRange<float> (-1.0f, 1.0f, 0.001f), moveDataDefault (k), drawn));
         }
+        // second engine (docs/Messung-Motor-2.md): a recording as a source beside oscillator 1. Level 0 = off
+        unit ("osc1_level", "Osc 1 Level", 1.0f);
+        auto range = [&] (const char* id, const char* name, float lo, float hi, float step, float def, float centre = 0.0f)
+        {
+            NormalisableRange<float> r (lo, hi, step); if (centre != 0.0f) r.setSkewForCentre (centre);
+            layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def));
+        };
+        unit ("spc_level", "Sample Level", 0.0f);
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "spc_semi", 1 }, "Sample Semitones", -36, 36, 0));
+        range ("spc_fine", "Sample Fine (ct)", -100.0f, 100.0f, 0.1f, 0.0f);
+        unit ("spc_pos", "Sample Position", 0.0f);
+        range ("spc_tempo", "Sample Tempo", 0.0f, 4.0f, 0.001f, 1.0f, 1.0f);
+        unit ("spc_tone", "Sample Tone/Breath", 0.5f);
+        range ("spc_formant", "Sample Formant (st)", -12.0f, 12.0f, 0.01f, 0.0f);
+        unit ("spc_track", "Sample Formant Key", 0.0f);
+        unit ("spc_nature", "Sample Pitch Movement", 1.0f);
+        unit ("spc_width", "Sample Width", 0.0f);
+        range ("spc_stretch", "Sample Stretch", 0.85f, 1.3f, 0.001f, 1.0f, 1.0f);
+        range ("spc_evenodd", "Sample Even/Odd", -1.0f, 1.0f, 0.001f, 0.0f);
+        range ("spc_tilt", "Sample Tilt (dB/oct)", -6.0f, 6.0f, 0.01f, 0.0f);
+        unit ("spc_morph", "Sample A>B", 0.0f);
+        choice ("spc_route", "Sample Route", { "Vor dem Filter", "Nach dem Filter" }, 0);
+        choice ("spc_model", "Sample Model", { "Automatisch", "Harmonisch", "Frei" }, 0);
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "spc_saving", 1 }, "Sample Saving Mode", false));
     }
     return layout;
 }
@@ -444,6 +469,14 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.pmEnvAmt = pCore[cPmEnvAmt]->load(); p.pmEnvAttackMs = pCore[cPmEnvA]->load(); p.pmEnvDecayMs = pCore[cPmEnvD]->load();
     p.osc2Unison = (int) pCore[cOsc2Unison]->load(); p.osc2Detune = pCore[cOsc2Detune]->load(); p.osc2Spread = pCore[cOsc2Spread]->load(); p.osc2Pan = pCore[cOsc2Pan]->load();
     p.voiceWidth = pCore[cVoiceWidth]->load(); p.voiceSpread = pCore[cVoiceSpread]->load();
+    {
+        using S = wts::SpectralParams; auto& q = p.spc; p.osc1Level = pCore[cOsc1Level]->load();
+        q.v[S::level] = pCore[cSpcLevel]->load(); q.v[S::semi] = pCore[cSpcSemi]->load() + 0.01f * pCore[cSpcFine]->load();
+        for (int k = S::pos; k < S::kNumValues; ++k) q.v[k] = pCore[cSpcPos + k - S::pos]->load();           // the same order in both lists
+        q.v[S::evenOdd] = snapZero (q.v[S::evenOdd]); q.v[S::tilt] = snapZero (q.v[S::tilt]); q.v[S::formant] = snapZero (q.v[S::formant]);
+        if (std::abs (q.v[S::stretch] - 1.0f) < 1.0e-4f) q.v[S::stretch] = 1.0f;
+        q.post = pCore[cSpcRoute]->load() > 0.5f; q.mode = (int) pCore[cSpcModel]->load(); q.saving = pCore[cSpcSaving]->load() > 0.5f;
+    }
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
@@ -578,7 +611,102 @@ void WTSynthProcessor::syncWavetable()
     selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
     bool used3 = pCore[cOsc3Level]->load() > 0.0f; for (auto& sl : pSlot) used3 = used3 || (int) sl[1]->load() == 27;
     selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3);
+    syncSounds();
     updateFollow();
+}
+
+// ------------------------------------------------ second engine: sounds of the two slots
+void WTSynthProcessor::syncSounds()          // under buildMutex
+{
+    for (size_t k = 0; k < 2; ++k)
+        if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; }
+}
+void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
+    for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
+        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound });
+    syncSounds();
+}
+WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, const juce::String& name)
+{
+    SoundSlot r; r.key = key; r.name = name; if (key.isEmpty()) return r;
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);
+    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; } return r; }
+    wts::LibraryEntry e; if (lib->find (key, e)) { r.name = e.name; r.sound = lib->load (key); }
+    if (r.name.isEmpty()) r.name = key;
+    return r;
+}
+void WTSynthProcessor::chooseSound (int slot, const juce::String& key)
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);
+    auto next = slots; next[(size_t) slot] = slotFor (key); setSlots (next); invalidateRelevel(); soundTrouble = next[(size_t) slot].missing();
+    soundMessage = soundTrouble ? juce::String (juce::CharPointer_UTF8 ("Dieser Klang ist nicht da: Die Klangbibliothek fehlt oder ist besch\xc3\xa4" "digt.")) : juce::String();
+}
+void WTSynthProcessor::pickSound (int slot, const juce::String& key)
+{
+    if (pCore[cSpcLevel]->load() < 0.001f) applyStart (0); else pushUndo();
+    chooseSound (slot, key);
+}
+void WTSynthProcessor::rollPair()
+{
+    const auto all = lib->entries(); if (all.size() < 2) { soundTrouble = true; soundMessage = juce::String (juce::CharPointer_UTF8 ("Daf\xc3\xbcr braucht es die Klangbibliothek.")); return; }
+    juce::Random rng; const auto& a = all[(size_t) rng.nextInt ((int) all.size())]; const auto* b = &a;
+    for (int k = 0; k < 40 && (b->id == a.id || (k < 20 && b->category == a.category)); ++k) b = &all[(size_t) rng.nextInt ((int) all.size())];      // rather from two categories
+    pickSound (0, a.id); chooseSound (1, b->id); const float m = pCore[cSpcMorph]->load();
+    if (m < 0.2f || m > 0.8f) if (auto* prm = apvts.getParameter ("spc_morph")) { prm->beginChangeGesture(); prm->setValueNotifyingHost (0.5f); prm->endChangeGesture(); }
+    soundTrouble = false; soundMessage = a.name + juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x94 ")) + b->name;
+}
+void WTSynthProcessor::addRecording (int slot, const juce::String& name, wts::SoundPtr s)
+{
+    if (s == nullptr) return;
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);
+    Recording r; r.key = "own:" + juce::Uuid().toString().substring (0, 12); r.name = name; r.packed = wts::packSound (*s); r.sound = std::move (s);
+    while ((int) own.size() >= kMaxRecordings)
+    {
+        size_t k = 0; while (k < own.size() && (own[k].key == slots[(size_t) (1 - slot)].key || own[k].key == slots[(size_t) slot].key)) ++k;
+        own.erase (own.begin() + (long) std::min (k, own.size() - 1));
+    }
+    own.push_back (r); chooseSound (slot, r.key);
+}
+void WTSynthProcessor::loadRecording (const juce::Array<juce::File>& files, int slot) { soundMessage = {}; soundTrouble = false; loader.start (files, slot); }
+void WTSynthProcessor::soundPoll()
+{
+    wts::SoundLoader::Result r; if (! loader.poll (r)) return;
+    auto de = [] (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); };
+    if (r.cancelled) { soundTrouble = false; soundMessage = "Abgebrochen."; return; }
+    if (! r.ok) { soundTrouble = true; soundMessage = r.error; return; }
+    addRecording (r.slot, r.name, r.sound);
+    const bool silent = pCore[cSpcLevel]->load() < 0.001f; if (silent) applyStart (0);          // nothing of it would be heard yet: begin as close to the recording as possible
+    soundTrouble = r.poorFit; soundMessage = r.note;
+    if (r.note.isEmpty())
+    {
+        soundMessage = de ("Fertig: ") + juce::String (r.seconds, 1).replaceCharacter ('.', ',') + " s";
+        if (r.cutFront + r.cutBack > 0.05) soundMessage << de (", Stille davor und danach abgeschnitten");
+        soundMessage << ". " << (silent ? de ("Klang steht auf Nat\xc3\xbcrlich, \"Zur\xc3\xbc" "ck\" holt den alten Klang.") : juce::String());
+    }
+}
+const char* WTSynthProcessor::startName (int k) { static const char* const n[kNumStarts] = { "Nat\xc3\xbcrlich", "Bass", "Lead", "Fl\xc3\xa4" "che", "Glas", "Hauch" }; return n[juce::jlimit (0, kNumStarts - 1, k)]; }
+void WTSynthProcessor::applyStart (int which)
+{
+    struct V { const char* id; float v; };
+    static const std::vector<V> base { { "osc1_level", 0.0f }, { "spc_level", 1.0f }, { "cutoff", 20000.0f }, { "resonance", 0.0f }, { "flt_env_amt", 0.0f }, { "amp_a", 0.001f }, { "amp_d", 1.0f }, { "amp_s", 1.0f }, { "amp_r", 0.25f } };
+    static const std::vector<V> own6[kNumStarts] = {
+        {},
+        { { "voice_mode", 2 }, { "glide", 0.03f }, { "spc_nature", 0.4f }, { "spc_tilt", -1.5f }, { "sub_level", 0.35f }, { "sub_bypass", 1 }, { "cutoff", 1400.0f }, { "flt_env_amt", 1.6f }, { "flt_d", 0.35f }, { "flt_s", 0.25f }, { "amp_s", 0.85f }, { "amp_r", 0.12f }, { "out_trim", 2.0f } },
+        // plain on purpose: hardly any width, the pitch movement of the recording, a vibrato that only comes in on held notes
+        { { "voice_mode", 2 }, { "glide", 0.045f }, { "glide_fingered", 1 }, { "spc_width", 0.12f }, { "lfo_rate", 5.2f }, { "lfo1_retrig", 1 }, { "lfo1_delay", 600.0f }, { "lfo1_fade", 900.0f }, { "m1_src", 3 }, { "m1_dst", 35 }, { "m1_amt", 0.018f }, { "reverb_mix", 0.10f }, { "reverb_time", 1.6f }, { "amp_a", 0.008f } },
+        { { "amp_a", 0.6f }, { "amp_r", 1.6f }, { "spc_tempo", 0.5f }, { "spc_width", 0.8f }, { "spc_nature", 0.7f }, { "spc_tilt", -0.8f }, { "lfo2_rate", 0.12f }, { "m1_src", 4 }, { "m1_dst", 36 }, { "m1_amt", 0.15f }, { "reverb_mix", 0.22f }, { "reverb_time", 3.2f } },
+        { { "spc_stretch", 1.06f }, { "spc_evenodd", -0.35f }, { "spc_tilt", 1.0f }, { "spc_tone", 0.4f }, { "spc_width", 0.5f }, { "spc_tempo", 0.6f }, { "amp_d", 2.6f }, { "amp_s", 0.0f }, { "amp_r", 1.4f }, { "out_trim", 9.0f }, { "reverb_mix", 0.18f }, { "reverb_time", 2.8f } },
+        { { "spc_tone", 0.85f }, { "spc_width", 0.6f }, { "spc_formant", 1.5f }, { "spc_tempo", 0.6f }, { "amp_a", 0.09f }, { "amp_r", 0.8f }, { "reverb_mix", 0.16f }, { "reverb_time", 2.4f } } };
+    pushUndo(); which = juce::jlimit (0, kNumStarts - 1, which);
+    for (auto* q : getParameters())
+        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (q))
+        {
+            if (prm->paramID.startsWith ("gen_") || prm->paramID == "master" || prm->paramID == "limiter") continue;
+            float n = prm->getDefaultValue();
+            for (auto* l : { &base, &own6[which] }) for (auto& v : *l) if (prm->paramID == v.id) n = prm->convertTo0to1 (v.v);
+            if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
+        }
+    diceCategory = which == 1 ? 1 : 10; diceClass = which == 1 ? wts::dice::kClsBass : which == 2 ? wts::dice::kClsLead : wts::dice::kClsPad;
 }
 
 void WTSynthProcessor::regenerateIfNeeded()
@@ -678,6 +806,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
+    uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effects on the (mono) engine signal, then copied to the other channels
         float* ch0 = buffer.getWritePointer (0);
         float* ch1 = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
@@ -801,6 +930,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
     if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
+    setSlots ({});
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
     {
@@ -885,6 +1015,15 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         gen.setProperty ("v", 1, nullptr); gen.setProperty ("page", uiPage.load(), nullptr); gen.setProperty ("view", uiView.load(), nullptr);
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("locks", diceLockMask.load(), nullptr);
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("target", diceTargetCls.load(), nullptr);
+        const std::lock_guard<std::recursive_mutex> only (buildMutex);
+        if (auto old = extra.getChildWithName ("Spectral"); old.isValid()) extra.removeChild (old, nullptr);
+        if (! own.empty() || ! slots[0].empty() || ! slots[1].empty())          // second engine: the sounds of the slots, own recordings with their whole model
+        {
+            juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr);
+            for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); sp.appendChild (t, nullptr); }
+            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); sp.appendChild (t, nullptr); }
+            extra.appendChild (sp, nullptr);
+        }
     }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);
@@ -916,9 +1055,21 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
                                              : rp->getDefaultValue();
             if (rp->getValue() != target) rp->setValueNotifyingHost (target);
         }
+    {   // second engine: whatever is not in the state is not loaded; a damaged recording leaves its slot empty and says so
+        const std::lock_guard<std::recursive_mutex> only (buildMutex);
+        own.clear(); const auto sp = tree.getChildWithName ("Extra").getChildWithName ("Spectral"); std::array<SoundSlot, 2> next; int slot = 0;
+        for (const auto& t : sp) if (t.hasType ("Recording") && (int) own.size() < kMaxRecordings)
+        {
+            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString();
+            if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
+            if (r.sound != nullptr) own.push_back (std::move (r));
+        }
+        for (const auto& t : sp) if (t.hasType ("Slot") && slot < 2) next[(size_t) slot++] = slotFor (t["key"].toString().substring (0, 80), t["name"].toString().substring (0, 80));
+        setSlots (next);
+    }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 10, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 11, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
@@ -945,6 +1096,7 @@ int WTSynthProcessor::programCategory (int program) const
 void WTSynthProcessor::applyFactory (int index)
 {
     const auto& fp = wts::kFactoryPresets[index];
+    setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });                        // own recordings stay in the project (page "Aufnahme"), whatever preset is chosen
     juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
@@ -963,7 +1115,7 @@ void WTSynthProcessor::pushUndo()
 {
     auto& snap = undoStack[(size_t) undoHead];
     undoLevel[(size_t) undoHead] = { diceLevelPending(), levelJobCategory, levelJobClass };
-    snap.clear();
+    snap.clear(); { const std::lock_guard<std::recursive_mutex> only (buildMutex); undoSlots[(size_t) undoHead] = slots; }
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
             if (! prm->paramID.startsWith ("gen_")) snap.push_back (prm->getValue());
@@ -976,6 +1128,7 @@ bool WTSynthProcessor::diceUndo()
     if (undoCount == 0) return false;
     undoHead = (undoHead + kUndoDepth - 1) % kUndoDepth; --undoCount;
     const auto& snap = undoStack[(size_t) undoHead];
+    setSlots (undoSlots[(size_t) undoHead]);
     size_t k = 0;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
@@ -1035,11 +1188,12 @@ void WTSynthProcessor::diceSmart()
     int cls = classes[0];
     if (diceTargetCls.load() > 0) cls = diceTargetCls.load() - 1;
     else { int pick = rng.below (100); for (int k = 0; k < 7; ++k) { if (pick < w[k]) { cls = classes[k]; break; } pick -= w[k]; } }
-    std::vector<int> pool;
-    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category != wts::kArchiveCategory && classOfName (wts::kFactoryPresets[i].name) == cls && ! isListeningCopy (wts::kFactoryPresets[i].name)) pool.push_back (i);
+    std::vector<int> pool; wts::LibraryEntry known;
+    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category != wts::kArchiveCategory && classOfName (wts::kFactoryPresets[i].name) == cls && ! isListeningCopy (wts::kFactoryPresets[i].name)
+        && (wts::kFactoryPresets[i].soundA == nullptr || lib->find (wts::kFactoryPresets[i].soundA, known))) pool.push_back (i);      // without the library file its presets are no model
     if (pool.empty()) for (int i = 0; i < wts::kNumFactoryPresets; ++i) pool.push_back (i);
     const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
-    const int cat = fp.category;
+    const int cat = fp.category; setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });
     wts::dice::Values centre, cur, out; readDiceValues (cur);
     for (int i = 0; i < wts::dice::kNumSpecs; ++i)
     {
@@ -1157,6 +1311,7 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
             if (auto* dst = pr.apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());   // not setValue: the APVTS raw value is updated by the listener call
     auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
     force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); }
     pr.regenerateIfNeeded();                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
     const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;
