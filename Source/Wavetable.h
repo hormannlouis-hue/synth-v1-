@@ -116,6 +116,12 @@ public:
         const float x = pos * (float) (numFrames - 1); const int f = std::min ((int) x, numFrames - 2); const float b = x - (float) f, a = 1.0f - b;
         return a * a * powerOf[(size_t) f] + b * b * powerOf[(size_t) f + 1] + 2.0f * a * b * crossOf[(size_t) f] + 1.0e-9f;
     }
+    float fundamentalAt (float pos) const noexcept      // share of partial 1 in the power of the frame at `pos` (0..1)
+    {
+        pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
+        const float x = pos * (float) (numFrames - 1); const int f = std::min ((int) x, numFrames - 2);
+        return fundOf[(size_t) f] + (fundOf[(size_t) f + 1] - fundOf[(size_t) f]) * (x - (float) f);
+    }
     Motion motionAt (float pos) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
@@ -127,7 +133,7 @@ public:
 
 private:
     void measureMotion();
-    std::array<float, kMaxFrames> moveDb {}, moveAvg {}, rippleOf {}, corrOf {}, powerOf {}, crossOf {};
+    std::array<float, kMaxFrames> moveDb {}, moveAvg {}, rippleOf {}, corrOf {}, powerOf {}, crossOf {}, fundOf {};
     std::vector<float> data, dataNF;
 };
 }

@@ -118,6 +118,11 @@ struct Params
     float osc2Phase = 0.0f, osc2Pw = 0.5f;     // start phase in cycles against oscillator 1; pulse width 0.05..0.95 (only with osc2Pulse)
     bool  osc2Pulse = true;                    // difference of two reads offset by the pulse width: a saw table becomes a band-limited pulse
     int   osc2Route = 0;                       // 0 mix, 1 phase-modulates oscillator 1, 2 ring modulation, 3 mix with hard sync to oscillator 1
+    // Oscillator 2 unison and the stereo image (docs/Messung-Motor-3.md, section 1); all neutral = bit-identical
+    int   osc2Unison = 1;      // 1..kMaxUnison2, equal-power sum
+    float osc2Detune = 0.0f, osc2Spread = 0.0f, osc2Pan = 0.0f;   // cents (outermost), 0..1 (only in the mix routes), -1..1
+    float voiceWidth = 0.0f;   // 0..1: width of the whole voice. Fills the side up to a wanted share, so a sound that is wide already does not get wider than that
+    float voiceSpread = 0.0f;  // 0..1: the voices of a chord spread over the panorama (a single note stays in the centre)
     bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
     int   monoPrio = 0;        // mono/legato: 0 last key, 1 lowest, 2 highest of the held keys
@@ -134,7 +139,10 @@ class SynthEngine
 public:
     static constexpr int kControlPeriod = 16;
     static constexpr int kNumVoices = 16;
-    static constexpr int kMaxUnison = 7;
+    static constexpr int kMaxUnison = 7, kMaxUnison2 = 5;
+    static constexpr float kWidthAngle = 0.525f;    // rotation at width 1: side / mid = tan = -4.8 dB before the bass-mono filter and the voice filters
+    static constexpr float kWidthMake = 1.5f;       // most the side may be raised to make up for what the bass-mono filter takes out of low notes
+    static constexpr float kWidthPos = 0.06f;       // table position: oscillator 1 up, oscillator 2 down by this much at width 1
     // 2x oversampling of the oscillator extras: half-band FIR decimator (Kaiser window), kOsTaps taps, centre tap at kOsC (odd, so the end taps are non-zero)
     static constexpr int kOsTaps = 31, kOsC = (kOsTaps - 1) / 2, kOsHist = 64, kOsK = (kOsC + 1) / 2;   // group delay kOsC / 2 samples of the output rate
     static constexpr double kOsKaiserBeta = 7.0;
@@ -212,6 +220,7 @@ public:
         warpCur = target.warpAmt; pmCur = target.pmDepth; syncCur = target.syncRatio; ringCur = target.ringMix; clickCur = target.clickLevel;
         noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
         o2LvlCur = o2LvlPrev = target.osc2Level; o2PosCur = o2PosPrev = target.osc2Pos; o2PwCur = o2PwPrev = target.osc2Pw; o2PitCur = o2PitPrev = target.osc2Semi + 0.01f * target.osc2Fine;
+        o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; vSprCur = vSprPrev = target.voiceSpread;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -281,7 +290,8 @@ private:
         uint32_t seed = 1u; float varOct = 0.0f; double driftT = 0.0;
         float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
-        double ph2 = 0.0; float sdel2 = 0.0f, os2H[kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2: phase, pending sync step, 2x history
+        double ph2[kMaxUnison2] {}; float sdel2[kMaxUnison2] {}, os2H[2][kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2 per unison oscillator: phase, pending sync step; 2x history (left or mono, right)
+        double apX[3] {}, apY[3] {}; int panSlot = 0;                                             // width: all-pass chain of the side signal; place in the panorama of a chord
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
@@ -317,12 +327,21 @@ private:
     }
     double legacyPhase (const Voice& v, int u) const noexcept { return target.uniRandPhase ? (double) hashF (v.seed, (uint32_t) u, 9u) : (u == 0 ? 0.0 : 0.2137 * u); }
 
-    double startPhase2 (const Voice& v) const noexcept { const double p = startPhase (v, target.phaseMode >= 2 ? kMaxUnison : 0) + (double) target.osc2Phase; return p - std::floor (p); }
+    double startPhase2 (const Voice& v, int u) const noexcept { const double p = startPhase (v, target.phaseMode >= 2 || (u > 0 && target.uniRandPhase) ? kMaxUnison + u : u) + (double) target.osc2Phase; return p - std::floor (p); }
+    void startOsc2 (Voice& v) const noexcept { for (int u = 0; u < kMaxUnison2; ++u) v.ph2[u] = startPhase2 (v, u); }
+
+    // Panorama of a chord: every sounding voice holds one of these places, a new note takes the first free one (a line of single notes stays in the centre)
+    static constexpr float kPanPlaces[16] { 0.0f, -0.8f, 0.8f, -0.4f, 0.4f, -1.0f, 1.0f, -0.6f, 0.6f, -0.2f, 0.2f, -0.9f, 0.9f, -0.5f, 0.5f, 0.7f };
+    int freePanSlot (const Voice& me) const noexcept
+    {
+        unsigned used = 0; for (auto& v : voices) if (&v != &me && v.active) used |= 1u << v.panSlot;
+        int k = 0; while (k < kNumVoices - 1 && (used & (1u << k)) != 0) ++k; return k;
+    }
 
     void resetOscExtras (Voice& v) noexcept
     {
         for (int u = 0; u < kMaxUnison; ++u) { v.sph[u] = 0.0; v.mph[u] = 0.0; v.rph[u] = 0.0; v.sdel[u] = 0.0f; }
-        v.syncWasOn = false; v.osLive = false; v.os2Live = false; v.sdel2 = 0.0f;
+        v.syncWasOn = false; v.osLive = false; v.os2Live = false; for (auto& x : v.sdel2) x = 0.0f; for (int k = 0; k < 3; ++k) v.apX[k] = v.apY[k] = 0.0; v.panSlot = freePanSlot (v);
         v.seed = (uint32_t) (ageCounter * 2246822519u + 3266489917u); v.driftT = 0.0;
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
@@ -608,7 +627,7 @@ private:
         v.age = ++ageCounter;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
         v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;   // (+ voice variance below)
-        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); v.ph2 = startPhase2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.fltAttackCurve == 0 ? target.attackCurve == 1 : target.fltAttackCurve == 2);
@@ -633,7 +652,7 @@ private:
     // keeps its tiny current value, so there is no discontinuity.
     void beginPending (Voice& v) noexcept
     {
-        resetOscExtras (v); v.phase = startPhase (v, 0); v.ph2 = startPhase2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
+        resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
@@ -911,6 +930,18 @@ private:
         o2PosPrev = o2PosCur; o2PosCur += (target.osc2Pos - o2PosCur) * smoothCoef;
         o2PwPrev = o2PwCur; o2PwCur += (target.osc2Pw - o2PwCur) * smoothCoef;
         o2PitPrev = o2PitCur; o2PitCur += (target.osc2Semi + 0.01f * target.osc2Fine - o2PitCur) * smoothCoef;
+        {
+            auto snap = [this] (float& x, float to) { x += (to - x) * smoothCoef; if (std::abs (to - x) < 1.0e-5f) x = to; };
+            widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
+            snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
+            unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f; side2 = 0.0f;
+            for (int u = 0; u < unison2Cur; ++u)
+            {
+                const float pos = unison2Cur > 1 ? 2.0f * (float) u / (float) (unison2Cur - 1) - 1.0f : 0.0f, th = 0.78539816f * (1.0f + std::min (1.0f, std::max (-1.0f, pos * o2SprCur + o2PanCur)));
+                g2L[u] = 1.41421356f * std::cos (th); g2R[u] = 1.41421356f * std::sin (th); side2 += 0.25f * (g2L[u] - g2R[u]) * (g2L[u] - g2R[u]) / (float) unison2Cur;
+                u2Ratio[u] = unison2Cur > 1 ? std::exp2 ((double) (pos * o2DetCur) / 1200.0) : 1.0;
+            }
+        }
         { const float g = std::tan (3.14159265f * std::min (noiseHpCur, (float) (0.45 * sr)) / (float) sr); noiseHpG = g / (1.0f + g); }
         wtBase = std::min (1.0f, std::max (0.0f, wtCur + lfoWtPrev));
         wtNext = wtCur + (target.wtPos - wtCur) * smoothCoef;
@@ -945,6 +976,7 @@ private:
         }
         if (target.uniShape > 1.0e-4f && unisonCur > 1) { float s2 = 0; for (int u = 0; u < unisonCur; ++u) s2 += uW[u] * uW[u]; const float k = std::sqrt ((float) unisonCur / s2); for (int u = 0; u < unisonCur; ++u) uW[u] *= k; }
         if (unisonCur == 1) uW[0] = 1.0f;
+        side1 = 0.0f; if (unisonCur > 1 && spreadCur > 1.0e-4f) for (int u = 0; u < unisonCur; ++u) side1 += 0.25f * uW[u] * uW[u] * (gL[u] - gR[u]) * (gL[u] - gR[u]) / (float) unisonCur;
         if (target.driftMode == 1) advanceDrift();
         { const float ts = timbreStrength (target.timbreDrift); tdPrevAmt = tdCur; tdCur += (ts - tdCur) * smoothCoef; if (std::abs (ts - tdCur) < 1.0e-6f) tdCur = ts; }
         if (tdCur > 0.0f || tdPrevAmt > 0.0f) advanceTimbre();
@@ -1059,7 +1091,21 @@ private:
         // timbre drift (everything ramps over the tick): `a + rip * partner` with a level match for both oscillators, gain of oscillator 1 (balance), saturation bias
         struct Ripple { float a = 0.0f, s = 0.0f, g = 1.0f, gs = 0.0f; double ph = 0.0, phS = 0.0; } rip1, rip2; float bal1 = 1.0f, bal1S = 0.0f; bool ripOn = false; double satBias = 0.0;
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
-        const bool stereo = U > 1 && dstR != nullptr && spreadCur > 1.0e-4f;
+        const bool widthOn = dstR != nullptr && (widthPrev > 0.0f || widthCur > 0.0f), o2Stereo = dstR != nullptr && o2Wide && (target.osc2Route == 0 || target.osc2Route == 3);
+        const bool stereo = dstR != nullptr && ((U > 1 && spreadCur > 1.0e-4f) || widthOn || o2Stereo);
+        const int U2 = unison2Cur; const float norm2 = U2 > 1 ? (target.osc2Route == 3 ? std::pow ((float) U2, -0.8f) : 1.0f / std::sqrt ((float) U2)) : 1.0f;      // synced copies share their period and add up more than free ones
+         double o2U[kMaxUnison2] { 1, 1, 1, 1, 1 };
+        // width: rotation of the two oscillators against each other (cosine, sine), what is still missing comes from an all-pass of oscillator 1 as side signal
+        struct Image { float c1 = 1, s1 = 0, c2 = 1, s2 = 0, k = 0, n = 1; } img, imgS; double apA[3] {};
+        auto imageAt = [&] (float w, float l, float kept, float rho) noexcept      // kept: share of the side that survives the bass-mono filter, rho: correlation of the all-pass with its input behind it
+        {
+            Image g; w = unitOf (w); if (w <= 0.0f) return g;
+            const float q = l * l, tot = 1.0f + q, sw = std::sin (w * kWidthAngle), there = (side1 + q * side2) / tot, want = std::max (0.0f, sw * sw * std::min (kWidthMake, 1.0f / kept) - there);
+            const float s = std::min (0.5f, want / std::max (0.3f, 1.0f - 2.0f * there)), d2 = std::asin (std::sqrt (s)), d1 = 0.5f * std::asin (q * std::sin (2.0f * d2));   // the louder oscillator moves less: the centre stays in the centre
+            g.c1 = std::cos (d1); g.s1 = std::sin (d1); g.c2 = std::cos (d2); g.s2 = std::sin (d2);
+            const float got = (g.s1 * g.s1 * (1.0f - 2.0f * side1) + q * s * (1.0f - 2.0f * side2)) / tot, x = std::min (0.5f, std::max (0.0f, want - got) * tot);
+            g.k = -g.s1 * rho + std::sqrt (g.s1 * g.s1 * rho * rho + x); g.n = std::sqrt (1.0f - x); return g;                      // mid and side keep the power of the oscillator
+        };
         auto timbreMotion = [&] (const WavetableSet& set, float base0, float base1, float wp0, float wp1, float wr0, float wr1, bool rippleOnly, float& p0, float& p1, Ripple& r) noexcept
         {
             auto parts = [&] (float amt, float base, float wp, float wr, float& pos, float& rip, float& g)
@@ -1088,8 +1134,9 @@ private:
             syncV = std::min (4.0f, std::max (1.0f, syncCur + v.mod.sync));
             // matrix targets "amp" and "pan": linear ramp over the tick (previous -> current value), so they do not step on the 16-sample grid
             ampA = ampGainOf (v.modPrev.amp); ampStep = (ampGainOf (v.mod.amp) - ampA) / (float) kControlPeriod;
-            panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f || v.varPan != 0.0f;
-            if (panOn) { float l1, r1; panGainsOf (v.modPrev.pan + v.varPan, panLA, panRA); panGainsOf (v.mod.pan + v.varPan, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
+            const float place = kPanPlaces[v.panSlot], pan0 = v.modPrev.pan + v.varPan + place * vSprPrev, pan1 = v.mod.pan + v.varPan + place * vSprCur;
+            panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f || v.varPan != 0.0f || place * vSprPrev != 0.0f || place * vSprCur != 0.0f;
+            if (panOn) { float l1, r1; panGainsOf (pan0, panLA, panRA); panGainsOf (pan1, l1, r1); panLStep = (l1 - panLA) / (float) kControlPeriod; panRStep = (r1 - panRA) / (float) kControlPeriod; }
             aCoef = ampCoef; fCoef = fltCoef;
             if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { aCoef.decay = v.ampDec; fCoef.decay = v.fltDec; aCoef.shapeR = v.ampShR; fCoef.shapeR = v.fltShR; }
             wtMA = v.modPrev.wt + v.varWt; wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
@@ -1115,18 +1162,37 @@ private:
             {
                 auto unit = [] (float x) { return std::min (1.0f, std::max (0.0f, x)); };
                 const float la = unit (o2LvlPrev + v.modPrev.o2lvl), lb = unit (o2LvlCur + v.mod.o2lvl);
+                if (widthOn)
+                {
+                    const bool mixed = target.osc2Route == 0 || target.osc2Route == 3; constexpr float k = 1.0f / (float) kControlPeriod;
+                    const double corner = std::max (1.0, (double) (xoverCur * sideAmt)); double apCorner[3] {};
+                    // All-pass corners (times the note): partial 1 a quarter turn off the middle, the others spread, so that neither side is louder for falling, hollow and bright spectra.
+                    // The first corner makes up for the phase the bass-mono filter behind the voices adds near its own corner.
+                    auto placeAt = [&] (double inc, float pos, float w, float l)
+                    {
+                        const double x = inc * sr / corner, x4 = x * x * x * x, h2 = x4 * x4 / ((1.0 + x4) * (1.0 + x4)), f1 = wavetables.fundamentalAt (pos);
+                        apCorner[0] = std::max (0.05, 1.72 * std::pow (std::max (0.0, 1.0 - 1.45 / x), 1.25)); apCorner[1] = 5.6; apCorner[2] = 14.5;
+                        const double turn = 2.0 * (std::atan (1.0 / apCorner[0]) + std::atan (1.0 / apCorner[1]) + std::atan (1.0 / apCorner[2])), kept = std::max (0.05, f1 * h2 + 1.0 - f1);
+                        return imageAt (w, l, (float) kept, (float) (f1 * h2 * std::cos (turn) / kept));
+                    };
+                    img = placeAt (incA, wtBase, widthPrev, mixed ? la : 0.0f); const Image e = placeAt (incB, wtEnd, widthCur, mixed ? lb : 0.0f);
+                    imgS = { (e.c1 - img.c1) * k, (e.s1 - img.s1) * k, (e.c2 - img.c2) * k, (e.s2 - img.s2) * k, (e.k - img.k) * k, (e.n - img.n) * k };
+                    if (mixed) { wtMA += kWidthPos * widthPrev * la; wtMStep += kWidthPos * (widthCur * lb - widthPrev * la) * k; }
+                    for (int j = 0; j < 3; ++j) { const double t = std::tan (3.141592653589793 * std::min (0.45, apCorner[j] * incB)); apA[j] = (t - 1.0) / (t + 1.0); }
+                }
                 o2On = la > 0.0f || lb > 0.0f;
                 o2Pm = o2On && target.osc2Route == 1; o2Ring = o2On && target.osc2Route == 2; o2Sync = o2On && target.osc2Route == 3;
                 if (o2On)
                 {
                     constexpr float k = 1.0f / (float) kControlPeriod;
                     float l0 = la, l1 = lb, p0 = unit (o2PosPrev + v.modPrev.o2pos), p1 = unit (o2PosCur + v.mod.o2pos), w0 = 0.0f, w1 = 0.0f, f0 = 0.0f, f1 = 0.0f;
+                    if (widthOn && ! o2Pm && ! o2Ring) { p0 = unit (p0 - kWidthPos * widthPrev); p1 = unit (p1 - kWidthPos * widthCur); if (target.osc2Pulse) { w0 = -kWidthPos * widthPrev; w1 = -kWidthPos * widthCur; } }
                     bal1 = 1.0f; bal1S = 0.0f;
                     if (ripOn)                                              // timbre drift of oscillator 2: walks of its own
                     {
                         const float* a = tdPrev[&v - &voices[0]]; const float* b = tdW[&v - &voices[0]]; float d0, d1;
                         timbreMotion (tables2, p0, p1, a[twPos2], b[twPos2], a[twRipple2], b[twRipple2], target.osc2Pulse, d0, d1, rip2);
-                        if (target.osc2Pulse) { w0 = kTimbreWidth * tdPrevAmt * a[twPos2]; w1 = kTimbreWidth * tdCur * b[twPos2]; }                      // the pulse breathes in width instead of position
+                        if (target.osc2Pulse) { w0 += kTimbreWidth * tdPrevAmt * a[twPos2]; w1 += kTimbreWidth * tdCur * b[twPos2]; }                      // the pulse breathes in width instead of position
                         else { p0 += d0; p1 += d1; }
                         const float fine = o2Pm || o2Ring ? 0.5f * kTimbreFine2 : kTimbreFine2; f0 = fine * tdPrevAmt * a[twDetune2]; f1 = fine * tdCur * b[twDetune2];                                         // the beating no longer swings evenly
                         if (o2Pm || o2Ring) { l0 *= 1.0f + kTimbreDepth * tdPrevAmt * a[twBalance]; l1 *= 1.0f + kTimbreDepth * tdCur * b[twBalance]; l0 = std::min (1.0f, l0); l1 = std::min (1.0f, l1); }
@@ -1144,8 +1210,9 @@ private:
                     o2R = std::exp2 ((double) st0 / 12.0); const double rb = std::exp2 ((double) st / 12.0); o2RS = (rb - o2R) * (double) k;
                     o2Drift = driftFactor (v, kMaxUnison - 1, 7u);          // its own slow drift, so the two oscillators never lock
                     // as a modulator it is read two octaves darker: a bright phase modulator would only add aliasing
-                    mip2 = tables2.mipFor (std::max (incA * o2R, incB * rb) * o2Drift * (o2Pm ? 4.0 : 1.0));
-                    if (o2Sync && ! v.sync2Was) v.ph2 = v.phase;
+                    double top = 1.0; for (int u = 0; u < U2; ++u) { o2U[u] = u2Ratio[u] * (u > 0 ? driftFactor (v, kMaxUnison - 1 - u, 7u + (uint32_t) u) / o2Drift : 1.0); top = std::max (top, o2U[u]); }
+                    mip2 = tables2.mipFor (std::max (incA * o2R, incB * rb) * o2Drift * top * (o2Pm ? 4.0 : 1.0));
+                    if (o2Sync && ! v.sync2Was) for (auto& x : v.ph2) x = v.phase;
                 }
                 v.sync2Was = o2Sync;
             }
@@ -1157,7 +1224,7 @@ private:
             o2Os = target.oscOs && o2Sync;                                 // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
             if (osOn && ! v.osLive) { for (auto& hh : v.osH) for (auto& x : hh) x = 0.0f; v.osLive = true; }
             else if (! osOn) v.osLive = false;
-            if (o2Os && ! v.os2Live) for (auto& x : v.os2H) x = 0.0f;
+            if (o2Os && ! v.os2Live) for (auto& h : v.os2H) for (auto& x : h) x = 0.0f;
             v.os2Live = o2Os;
             for (int u = 0; u < U; ++u)
             {
@@ -1196,12 +1263,11 @@ private:
             const bool clickPreOn = target.clickPre && clickV > 1.0e-4f;
             const double inc = incA + incStep * (double) (tickPos + i);
             // oscillator 2: value(s) of this sample first (two half-steps when the 2x path runs), so oscillator 1 can use them as modulator
-            float o2s[2] { 0.0f, 0.0f }, o2Lv = 0.0f; double o2Phi = 0.0;
+            float o2s[2] { 0.0f, 0.0f }, o2sR[2] { 0.0f, 0.0f }, o2sL[2] { 0.0f, 0.0f }, o2Lv = 0.0f; double o2Phi = 0.0;
             if (o2On)
             {
                 const float k = (float) (tickPos + i);
                 o2Lv = o2L + o2LS * k; const float ps = o2P + o2PS * k; const double w = (double) (o2W + o2WS * k);
-                const double d2 = std::min (0.49, inc * (o2R + o2RS * (double) k) * o2Drift);
                 auto plain = [&] (double q) noexcept
                 {
                     q -= std::floor (q);
@@ -1212,11 +1278,14 @@ private:
                 };
                 const float r2 = rip2.a + rip2.s * k, r2g = rip2.g + rip2.gs * k; const double r2p = rip2.ph + rip2.phS * (double) k;
                 auto shape = [&] (double q) noexcept { if (! ripOn) return plain (q); q -= r2p; return r2g * plain (q) + r2 * plain (q + WavetableSet::kRippleShift); };
-                const int steps = o2Os || (osOn && (o2Pm || o2Ring)) ? 2 : 1; const double h = d2 / steps;
+                const int steps = o2Os || (osOn && (o2Pm || o2Ring)) ? 2 : 1;
+                for (int u2 = 0; u2 < U2; ++u2)
+                {
+                const double d2 = std::min (0.49, inc * (o2R + o2RS * (double) k) * o2Drift * o2U[u2]), h = d2 / steps; double& p2 = v.ph2[u2]; float& step2 = v.sdel2[u2];
                 double pm = v.phase; const double hm = inc * uRat[0] * driftMul[0] / steps;      // the master of the sync is the first oscillator 1
                 for (int s2 = 0; s2 < steps; ++s2)
                 {
-                    float o = shape (v.ph2);
+                    float o = shape (p2);
                     bool wrap = false; double after = 0.0;
                     if (o2Sync)
                     {
@@ -1224,14 +1293,16 @@ private:
                         if (left <= hm)                                                           // wraps within this step: step = value at the reset - value without it, both at the wrap
                         {
                             const double f = left / hm;
-                            v.sdel2 = shape (0.0) - shape (v.ph2 + f * h); o += 0.5f * v.sdel2 * polyBlep (pm, hm);
+                            step2 = shape (0.0) - shape (p2 + f * h); o += 0.5f * step2 * polyBlep (pm, hm);
                             wrap = true; after = (1.0 - f) * h;
                         }
-                        else if (pm < hm) o += 0.5f * v.sdel2 * polyBlep (pm, hm);
+                        else if (pm < hm) o += 0.5f * step2 * polyBlep (pm, hm);
                         pm += hm; pm -= std::floor (pm);
                     }
-                    o2s[s2] = o;
-                    if (wrap) v.ph2 = after; else { v.ph2 += h; v.ph2 -= std::floor (v.ph2); }
+                    if (U2 == 1) o2s[s2] = o; else o2s[s2] += norm2 * o;
+                    if (o2Stereo) { o2sL[s2] += norm2 * o * g2L[u2]; o2sR[s2] += norm2 * o * g2R[u2]; }
+                    if (wrap) p2 = after; else { p2 += h; p2 -= std::floor (p2); }
+                }
                 }
                 if (steps == 1) o2s[1] = o2s[0];
                 o2Phi = 0.7 * (double) o2Lv;                                                      // phase modulation: about +-0.5 cycles at level 1 with a sine
@@ -1331,18 +1402,29 @@ private:
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
-            if (o2On && ! o2Pm && ! o2Ring)                           // mix (with or without sync): centred, after the unison sum, its level does not depend on the number of oscillators
+            const float tk = (float) (tickPos + i);
+            if (widthOn)                                              // side = all-pass of the middle (the mono sum keeps its spectrum), then oscillator 1 turns to one side
             {
-                float o = o2s[0];
-                if (o2Os)
+                double x = 0.5 * ((double) osc + (double) oscR);
+                for (int j = 0; j < 3; ++j) { const double y = apA[j] * (x - v.apY[j]) + v.apX[j]; v.apX[j] = x; v.apY[j] = y; x = y; }
+                const float sd = (float) x * (img.k + imgS.k * tk), n = img.n + imgS.n * tk, l = osc * n + sd, r = oscR * n - sd, c = img.c1 + imgS.c1 * tk, s1 = img.s1 + imgS.s1 * tk;
+                osc = c * l + s1 * r; oscR = c * r - s1 * l;
+            }
+            if (o2On && ! o2Pm && ! o2Ring)                           // mix (with or without sync): after the unison sum of oscillator 1, its level does not depend on the number of oscillators
+            {
+                auto half = [&] (int ch, const float* in) noexcept
                 {
-                    float* hb = v.os2H; const unsigned w = v.osW, c = w + 1u - (unsigned) kOsC;
-                    hb[w & (kOsHist - 1)] = o2s[0]; hb[(w + 1) & (kOsHist - 1)] = o2s[1];
-                    o = osCentre * hb[c & (kOsHist - 1)];
+                    if (! o2Os) return in[0];
+                    float* hb = v.os2H[ch]; const unsigned w = v.osW, c = w + 1u - (unsigned) kOsC;
+                    hb[w & (kOsHist - 1)] = in[0]; hb[(w + 1) & (kOsHist - 1)] = in[1];
+                    float o = osCentre * hb[c & (kOsHist - 1)];
                     for (int k = 0; k < kOsK; ++k) { const unsigned j = (unsigned) (2 * k + 1); o += osK[k] * (hb[(c - j) & (kOsHist - 1)] + hb[(c + j) & (kOsHist - 1)]); }
-                }
-                if (ripOn) { const float g = bal1 + bal1S * (float) (tickPos + i); osc *= g; oscR *= g; }
-                osc += o * o2Lv; if (stereo) oscR += o * o2Lv;
+                    return o;
+                };
+                float oL = o2Stereo ? half (0, o2sL) : half (0, o2s), oR = o2Stereo ? half (1, o2sR) : oL;
+                if (widthOn) { const float c = img.c2 + imgS.c2 * tk, s2 = img.s2 + imgS.s2 * tk, l = c * oL - s2 * oR; oR = c * oR + s2 * oL; oL = l; }
+                if (ripOn) { const float g = bal1 + bal1S * tk; osc *= g; oscR *= g; }
+                osc += oL * o2Lv; if (stereo) oscR += oR * o2Lv;
             }
             if (osOn || o2Os) v.osW += 2u;
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
@@ -1470,6 +1552,8 @@ private:
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
     float o2LvlCur = 0.0f, o2LvlPrev = 0.0f, o2PosCur = 0.667f, o2PosPrev = 0.667f, o2PwCur = 0.5f, o2PwPrev = 0.5f, o2PitCur = 0.0f, o2PitPrev = 0.0f;   // oscillator 2, ramped over the tick
+    float o2DetCur = 0.0f, o2SprCur = 0.0f, o2PanCur = 0.0f, g2L[kMaxUnison2] {}, g2R[kMaxUnison2] {}, side1 = 0.0f, side2 = 0.0f, widthCur = 0.0f, widthPrev = 0.0f, vSprCur = 0.0f, vSprPrev = 0.0f;   // stereo image; side1/2 = share of the side in the power of oscillator 1/2
+    int unison2Cur = 1; double u2Ratio[kMaxUnison2] { 1, 1, 1, 1, 1 }; bool o2Wide = false;
     float tdX[kNumVoices][kNumTimbreWalks] {}, tdY[kNumVoices][kNumTimbreWalks] {}, tdW[kNumVoices][kNumTimbreWalks] {}, tdPrev[kNumVoices][kNumTimbreWalks] {}, tdA = 0.0f, tdB = 0.0f, tdNorm = 1.0f, tdCur = 0.0f, tdPrevAmt = 0.0f; uint32_t tdRng[kNumVoices][kNumTimbreWalks] {}; float tdRate = 0.5f;
     float driftX[kNumVoices][kMaxUnison] {}, driftY[kNumVoices][kMaxUnison] {}, driftW[kNumVoices][kMaxUnison] {}, driftA = 0.0f, driftB = 0.0f, driftNorm = 1.0f;
     uint32_t driftRng[kNumVoices][kMaxUnison] {};

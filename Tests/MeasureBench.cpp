@@ -1271,6 +1271,42 @@ static void aliveReport (const std::string& names, float v0, float v1, float rat
     std::printf ("| Mittel | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.1f |\n", s.diff / n, s.diffAc / n, s.mov0 / n, s.mov1 / n, s.luStd0 / n, s.luStd1 / n, s.luDiff / n, s.cents / n);
 }
 
+// ---- "image": Raumbild ohne Effekte. Seite/Mitte, Mono-Verlust (Mono-Summe gegen mittleren Kanal), Korrelation unter 150 Hz; eine gehaltene Note, 1 bis 5 s nach dem Anschlag.
+struct ImageNums { double sm = -200, mono = 0, low = 1, bal = 0; };
+static ImageNums imageOf (const Stereo& o, int from, int to)      // correlation below 150 Hz from the spectrum (Hann), counted only where that band holds at least -40 dB of the sound
+{
+    double m2 = 0, s2 = 0, l2 = 0, r2 = 0;
+    for (int i = from; i < to; ++i) { const double L = o.l[(size_t) i], R = o.r[(size_t) i], m = 0.5 * (L + R), s = 0.5 * (L - R); m2 += m * m; s2 += s * s; l2 += L * L; r2 += R * R; }
+    int order = 15; while (order < 17 && (2 << order) <= to - from) ++order;
+    const int n = 1 << order; juce::dsp::FFT fft (order); std::vector<float> a ((size_t) n * 2, 0.0f), b ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < std::min (n, to - from); ++i) { const float w = 0.5f - 0.5f * (float) std::cos (2.0 * kPi * i / n); a[(size_t) i] = w * o.l[(size_t) (from + i)]; b[(size_t) i] = w * o.r[(size_t) (from + i)]; }
+    fft.performRealOnlyForwardTransform (a.data()); fft.performRealOnlyForwardTransform (b.data());
+    double ll = 0, rr = 0, lr = 0, all = 0; const int top = (int) (150.0 * n / kSr);
+    for (int k = 1; k < n / 2; ++k) { const double x = a[(size_t) (2 * k)], y = a[(size_t) (2 * k + 1)], u = b[(size_t) (2 * k)], v = b[(size_t) (2 * k + 1)]; all += x * x + y * y + u * u + v * v; if (k < top) { ll += x * x + y * y; rr += u * u + v * v; lr += x * u + y * v; } }
+    auto p = [] (double x) { return 10.0 * std::log10 (x + 1e-30); };
+    return { p (s2 / (m2 + 1e-30)), p (m2 / (0.5 * (l2 + r2) + 1e-30)), ll + rr > 1.0e-4 * all ? lr / std::sqrt (ll * rr + 1e-30) : 1.0, p ((l2 + 1e-30) / (r2 + 1e-30)) };
+}
+static std::unique_ptr<WTSynthProcessor> dryProgram (int prog, const juce::StringPairArray& set)
+{
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog);
+    setParam (*p, "arp_on", 0.0f); setParam (*p, "echo_mix", 0.0f); setParam (*p, "chorus_mode", 0.0f); setParam (*p, "disp_amt", 0.0f); setParam (*p, "reverb_mix", 0.0f);
+    for (const auto& k : set.getAllKeys()) setParam (*p, k.toRawUTF8(), set[k].getFloatValue());
+    p->syncWavetable(); settle (*p); return p;
+}
+static void imageReport (const juce::String& names, const juce::String& sets)      // names or "from-to"; sets: "id=value;id=value"
+{
+    juce::StringPairArray set; for (const auto& kv : juce::StringArray::fromTokens (sets, ";", "")) if (kv.contains ("=")) set.set (kv.upToFirstOccurrenceOf ("=", false, false), kv.fromFirstOccurrenceOf ("=", false, false));
+    std::vector<int> progs; auto probe = std::make_unique<WTSynthProcessor>();
+    if (names.containsOnly ("0123456789-")) for (int i = names.upToFirstOccurrenceOf ("-", false, false).getIntValue(); i <= names.fromFirstOccurrenceOf ("-", false, false).getIntValue(); ++i) progs.push_back (i);
+    else for (const auto& n : juce::StringArray::fromTokens (names, ",", "")) progs.push_back (programByName (*probe, n.trim().toRawUTF8()));
+    std::printf ("| Programm | Note | Seite/Mitte dB | Mono-Verlust dB | Korrelation < 150 Hz | links/rechts dB |\n|---|---|---|---|---|---|\n");
+    for (int prog : progs) for (int n : { 36, 48, 60, 72 })
+    {
+        auto p = dryProgram (prog, set); const auto o = renderNote (*p, n, 100, 5.0, 5.0, 512); const auto m = imageOf (o, 48000, 240000);
+        std::printf ("| %s | %d | %.1f | %.2f | %.3f | %+.1f |\n", p->getProgramName (prog).toRawUTF8(), n, m.sm, m.mono, m.low, m.bal); std::fflush (stdout);
+    }
+}
+
 // ---- "sound": wie bewegt und wie voll klingt jedes Programm ohne Hall und Echo (Auswahl fuer die Erneuerung der Bibliothek), und wie aehnlich sind sich zwei Programme.
 // Eine gehaltene Note (Bass C2, sonst C4; Pads C3), 4 s nach dem Einschwingen, auf -22,5 LU gerechnet.
 //   Bewegung   = Streuung der Teiltonpegel 1-12 (200-ms-Fenster) um eine Parabel (ein Ausklingen zaehlt nicht), gemittelt ueber die Teiltoene bis 40 dB unter dem staerksten
@@ -1347,6 +1383,7 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
     if (argc > 5 && std::string (argv[2]) == "alive") { aliveReport (argv[3], (float) std::atof (argv[4]), (float) std::atof (argv[5]), argc > 6 ? (float) std::atof (argv[6]) : 0.5f); return 0; }
+    if (argc > 3 && std::string (argv[2]) == "image") { imageReport (argv[3], argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }

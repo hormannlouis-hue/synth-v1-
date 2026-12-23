@@ -249,6 +249,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "phase_angle", 1 }, "Osc Phase Angle", NormalisableRange<float> (0.0f, 360.0f, 0.1f), 0.0f));
         unit ("timbre_drift", "Timbre Drift", 0.0f);
         unit ("timbre_rate", "Timbre Drift Rate", 0.5f);
+        // engine 3 (docs/Messung-Motor-3.md), appended, neutral by default (with one oscillator 2 its detune and spread do nothing)
+        layout.add (std::make_unique<AudioParameterInt> (ParameterID { "osc2_unison", 1 }, "Osc 2 Unison", 1, wts::SynthEngine::kMaxUnison2, 1));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_detune", 1 }, "Osc 2 Unison Detune (ct)", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 12.0f));
+        unit ("osc2_spread", "Osc 2 Unison Spread", 0.5f);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "osc2_pan", 1 }, "Osc 2 Pan", NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+        unit ("voice_width", "Width", 0.0f);
+        unit ("voice_spread", "Voice Pan Spread", 0.0f);
     }
     return layout;
 }
@@ -357,6 +364,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
     p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
     p.timbreDrift = pCore[cTimbreDrift]->load(); p.timbreRate = pCore[cTimbreRate]->load();
+    p.osc2Unison = (int) pCore[cOsc2Unison]->load(); p.osc2Detune = pCore[cOsc2Detune]->load(); p.osc2Spread = pCore[cOsc2Spread]->load(); p.osc2Pan = pCore[cOsc2Pan]->load();
+    p.voiceWidth = pCore[cVoiceWidth]->load(); p.voiceSpread = pCore[cVoiceSpread]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
@@ -772,7 +781,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 8, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 10, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }

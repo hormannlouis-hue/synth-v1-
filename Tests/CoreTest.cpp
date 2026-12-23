@@ -580,6 +580,75 @@ void measureCpu()
 }
 } // namespace
 
+// ------------------------------------------------------------------------------------------------ engine 3, step 1: unison of oscillator 2 and stereo image
+struct Img { double sm, mono, low, bal; };       // side/mid dB, level of the mono sum re the mean channel dB, correlation below 150 Hz, left re right dB
+Img imageOf (const Out& o, int from, int to)      // correlation below 150 Hz from the spectrum (Hann), counted only where that band holds at least -40 dB of the sound
+{
+    double m2 = 0, s2 = 0, l2 = 0, r2 = 0;
+    for (int i = from; i < to; ++i) { const double L = o.l[(size_t) i], R = o.r[(size_t) i], m = 0.5 * (L + R), s = 0.5 * (L - R); m2 += m * m; s2 += s * s; l2 += L * L; r2 += R * R; }
+    int order = 15; while (order < 17 && (2 << order) <= to - from) ++order;
+    const int n = 1 << order; juce::dsp::FFT fft (order); std::vector<float> a ((size_t) n * 2, 0.0f), b ((size_t) n * 2, 0.0f);
+    for (int i = 0; i < std::min (n, to - from); ++i) { const float w = 0.5f - 0.5f * (float) std::cos (2.0 * kPi * i / n); a[(size_t) i] = w * o.l[(size_t) (from + i)]; b[(size_t) i] = w * o.r[(size_t) (from + i)]; }
+    fft.performRealOnlyForwardTransform (a.data()); fft.performRealOnlyForwardTransform (b.data());
+    double ll = 0, rr = 0, lr = 0, all = 0; const int top = (int) (150.0 * n / kFs);
+    for (int k = 1; k < n / 2; ++k) { const double x = a[(size_t) (2 * k)], y = a[(size_t) (2 * k + 1)], u = b[(size_t) (2 * k)], v = b[(size_t) (2 * k + 1)]; all += x * x + y * y + u * u + v * v; if (k < top) { ll += x * x + y * y; rr += u * u + v * v; lr += x * u + y * v; } }
+    auto p = [] (double x) { return 10.0 * std::log10 (x + 1e-30); };
+    return { p (s2 / (m2 + 1e-30)), p (m2 / (0.5 * (l2 + r2) + 1e-30)), ll + rr > 1.0e-4 * all ? lr / std::sqrt (ll * rr + 1e-30) : 1.0, p ((l2 + 1e-30) / (r2 + 1e-30)) };
+}
+wts::Params pairOf (float level, bool pulse = false) { auto p = plain(); p.osc2Level = level; p.osc2Pulse = pulse; p.osc2Pos = 2.0f / 3.0f; p.osc2Fine = 6.0f; p.osc2Phase = 0.3f; return p; }
+void testImage()
+{
+    std::puts ("engine 3, step 1: unison of oscillator 2, width, voice spread");
+    {
+        auto p = pairOf (0.7f); p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.6f; const auto a = render (p, busy(), 24000); p.osc2Detune = 40.0f; p.osc2Spread = 1.0f;
+        check (render (p, busy(), 24000) == a, "one oscillator 2: its detune and spread change nothing (bit-identical)");
+        auto q = pairOf (0.7f); const auto o = render (q, note (60), 48000), w = (q.voiceSpread = 1.0f, render (q, note (60), 48000)); check (o == w, "voice spread 1: a single note stays in the centre (bit-identical)");
+    }
+    for (int route = 0; route < 4; ++route)
+    {
+        auto p = pairOf (1.0f); p.osc2Route = route; p.osc2Semi = 7.0f; p.osc2Detune = 25.0f; const auto a = render (p, note (60), 96000).l; p.osc2Unison = 5; const auto b = render (p, note (60), 96000).l;
+        check (diffDb (a, b, 4800) > (route == 3 ? -15.0 : -10.0) && std::abs (dB (rms (b, 4800, 96000) / rms (a, 4800, 96000))) < 2.0, std::string (kRoutes[route]) + fmt (": osc2_unison 1 against 5 changes the signal by %.1f dB re itself, level %+.1f dB", diffDb (a, b, 4800), dB (rms (b, 4800, 96000) / rms (a, 4800, 96000))));
+    }
+    {
+        auto p = pairOf (1.0f); p.osc2Unison = 5; const auto a = render (p, note (60), 96000).l; p.osc2Detune = 25.0f; const auto b = render (p, note (60), 96000).l; p.osc2Spread = 1.0f; const auto c = render (p, note (60), 96000);
+        const auto i = imageOf (c, 24000, 96000); check (diffDb (a, b, 4800) > -10.0, fmt ("osc2_detune 0 against 25 ct: %.1f dB", diffDb (a, b, 4800))); check (i.sm > -12.0 && i.mono > -2.0, fmt ("osc2_spread 1: side/mid %.1f dB (0: mono), mono sum %.2f dB", i.sm, i.mono));
+        for (float pan : { -1.0f, 1.0f }) { auto q = pairOf (1.0f); q.osc2Pan = pan; const auto k = imageOf (render (q, note (72), 96000), 24000, 96000); check (k.bal * pan < -3.0, fmt ("osc2_pan %+.0f: left re right %+.1f dB", pan, k.bal)); }
+    }
+    struct Case { const char* name; wts::Params p; }; std::vector<Case> cs;
+    cs.push_back ({ "one oscillator", plain() }); { auto p = plain(); p.warpAmt = 0.4f; p.wtPos = 1.0f; cs.push_back ({ "one oscillator, warp", p }); }
+    cs.push_back ({ "pair, level 0.4", pairOf (0.4f) }); cs.push_back ({ "pair, level 0.7", pairOf (0.7f) }); cs.push_back ({ "pair, level 1", pairOf (1.0f) }); cs.push_back ({ "pair with pulse", pairOf (0.7f, true) });
+    { auto p = pairOf (0.8f); p.osc2Route = 1; cs.push_back ({ "PM route", p }); } { auto p = pairOf (0.8f); p.osc2Route = 3; p.osc2Semi = 7.0f; cs.push_back ({ "sync route", p }); }
+    { auto p = pairOf (0.6f); p.unison = 3; p.detuneCents = 12.0f; cs.push_back ({ "unison 3, no spread", p }); p.stereoSpread = 0.5f; cs.push_back ({ "unison 3, spread 0.5", p }); p.osc2Unison = 3; p.osc2Detune = 14.0f; p.osc2Spread = 0.6f; cs.push_back ({ "both in unison", p }); }
+    { auto p = pairOf (0.7f); p.timbreDrift = 0.6f; p.f2Type = 3; p.f2Hz = 2500.0f; p.f2Drive = 0.4f; cs.push_back ({ "pair, drift, ladder v2", p }); }
+    for (auto& c : cs)
+    {
+        for (int n : { 36, 48, 60, 72 })
+        {
+            auto p = c.p; p.voiceWidth = 1.0f; const auto o = render (p, note (n), 240000); const auto i = imageOf (o, 24000, 240000); p.voiceWidth = 0.0f; const auto z = render (p, note (n), 240000); const auto i0 = imageOf (z, 24000, 240000);
+            const double lev = dB (std::hypot (rms (o.l, 24000, 240000), rms (o.r, 24000, 240000)) / std::hypot (rms (z.l, 24000, 240000), rms (z.r, 24000, 240000)));
+            const double lo = n >= 60 ? -8.0 : n >= 48 ? -9.0 : -16.0;      // target -8..-4 dB; the fundamental of C3 (131 Hz) and below lies under the bass-mono corner (150 Hz) and stays in the middle
+            check (i.sm >= lo && i.sm <= -4.0 && i.mono >= -2.0 && i.low >= 0.9 && std::abs (lev) < (n >= 48 ? 1.5 : 2.0), std::string (c.name) + fmt (", note %d: width 0 -> 1 side/mid %.0f -> %.1f dB, mono sum %.2f dB, below 150 Hz %.3f, left/right %+.1f dB, level %+.1f dB", n, i0.sm, i.sm, i.mono, i.low, i.bal, lev));
+        }
+    }
+    {   // timbre per side, not only level: partial levels left against right, the common offset taken out
+        for (int k = 0; k < 2; ++k)
+        {
+            auto p = k == 0 ? plain() : pairOf (0.7f); p.osc2Fine = 0.0f; p.voiceWidth = 1.0f; const auto o = render (p, note (60), 96000); const auto a = partials (o.l, hzOf (60), 24, 24000), b = partials (o.r, hzOf (60), 24, 24000);
+            double mean = 0, sd = 0; for (size_t h = 0; h < a.size(); ++h) mean += (a[h] - b[h]) / (double) a.size(); for (size_t h = 0; h < a.size(); ++h) sd += std::pow (a[h] - b[h] - mean, 2) / (double) a.size();
+            check (std::sqrt (sd) > 1.0, fmt (k == 0 ? "one oscillator: the partials of the two sides differ by %.1f dB rms" : "pair: the partials of the two sides differ by %.1f dB rms", std::sqrt (sd)));
+        }
+    }
+    {
+        auto p = pairOf (0.6f); std::vector<Ev> ch; for (int n : { 60, 64, 67, 71, 74 }) ch.push_back ({ 0, { 0x90, (juce::uint8) n, 90 } }); p.voiceSpread = 0.0f; const auto a = imageOf (render (p, ch, 96000), 12000, 96000); p.voiceSpread = 1.0f; const auto b = imageOf (render (p, ch, 96000), 12000, 96000);
+        check (a.sm < -100.0 && b.sm > -12.0 && b.mono > -2.5 && std::abs (b.bal) < 2.0, fmt ("voice_spread 0 against 1, chord of five: side/mid %.0f -> %.1f dB, mono sum %.2f dB, left/right %+.1f dB", a.sm, b.sm, b.mono, b.bal));
+    }
+    for (int route = 0; route < 4; ++route)
+    {
+        auto p = pairOf (0.7f); p.osc2Route = route; p.osc2Unison = 4; p.osc2Detune = 18.0f; p.osc2Spread = 0.8f; p.osc2Pan = 0.3f; p.voiceWidth = 0.7f; p.voiceSpread = 0.8f; p.timbreDrift = 0.5f; p.driftCents = 3.0f; p.driftMode = 1; p.noiseLevel = 0.05f; p.unison = route == 2 ? 1 : 2; p.detuneCents = 9.0f; p.f2Type = 4;
+        check (blockInvariant (p, busy(), 24000), std::string (kRoutes[route]) + ": unison, pan, width and voice spread with stealing bit-identical at all block sizes");
+    }
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -602,6 +671,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "tables") testTables();
     if (only.empty() || only == "attack") testAttack();
     if (only.empty() || only == "drift") testDrift();
+    if (only.empty() || only == "image") testImage();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

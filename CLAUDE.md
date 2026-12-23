@@ -374,3 +374,10 @@ Ziel: EIN Ton ohne Effekte soll tragen. Neue Parameter stehen in `PluginProcesso
 - **Zwillinge messen:** `WTSynthMeasure <dir> sound <von> <bis>` → `Tools/similarity.py`; unter 5 dB = Zwilling. Auch gegen die *übrige* Bibliothek vergleichen, nicht nur innerhalb der Welle. Test `WTSynthHostTests wave1`: Zutaten, Tabellenzahl, Mod-Rad und Motion je ≥ 1 dB, Bässe 1–4 kHz, Würfel ohne Archiv.
 - **Zahlen:** Messung-Kern-2.md. Leads und Pads bewegen sich im Mittel nicht mehr als die abgelösten, der Gewinn liegt bei Bässen und Fülle.
 - **Halt nach diesem Auftrag:** Welle 2 erst nach Louis' Urteil über die 12 Punkte der Hör-Checkliste.
+
+## 41. Motor 3 (Auftrag vom 23.12.): Zahlen in `docs/Messung-Motor-3.md`, alles **ungehört**
+- **Schritt 1, Breite:** `osc2_unison/_detune/_spread/_pan`, `voice_width`, `voice_spread`. Breite = gegenläufige Drehung beider Oszillatoren plus Allpass von Osz. 1 nur im Seitensignal (`Image`, `imageAt`, `placeAt` in `voiceLoop`); aufgefüllt wird nur bis zum Ziel `kWidthAngle`. `WavetableSet::fundamentalAt` (Grundtonanteil, beim Bauen gemessen) gleicht den Verlust durch den Bass-Mono-Filter aus. Unter C4 bleiben dunkle Klänge schmaler, das ist Absicht (Bass mono).
+- **Falle:** Hilfswerte für `imageAt` vor dem Aufruf berechnen und als Argument geben, nie als Zustand über Ticks hinweg: `voiceLoop` läuft je Block neu, sonst bricht die Blockgrößen-Gleichheit.
+- **Stimmen-Streuung:** jede neue Stimme nimmt den ersten freien Platz (`freePanSlot`), eine einzelne Note bleibt in der Mitte.
+- **Editor:** neuer Detail-Reiter „Osz 2“ = `uiPage` 9. Seitennummern stehen im Projekt: neue Reiter bekommen neue Nummern, die Reihenfolge der Knöpfe steht in `place[]`.
+- **Messung:** `WTSynthMeasure <dir> image "<Namen>" "voice_width=1"` (Raumbild ohne Effekte), Test `WTSynthCoreTests part image`.

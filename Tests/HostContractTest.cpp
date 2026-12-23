@@ -172,14 +172,19 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const double sr = 44100.0;
     std::printf ("sizeof(WTSynthProcessor) = %zu bytes\n", sizeof (WTSynthProcessor));
+    // "block <n>": only the n-th block below (all of them can run side by side); "blocks": how many there are. Without arguments everything runs, as in the CI.
+    const int only = argc > 2 && std::string (argv[1]) == "block" ? std::atoi (argv[2]) : -1; int blocks = 0;
+    auto block = [&] { const int k = blocks++; return argc > 1 ? k == only : true; };
 
     std::puts ("host contract");
+    if (block())
     {
         WTSynthProcessor p;
         check (p.getTailLengthSeconds() > 0.0, "getTailLengthSeconds() > 0 (FL Smart Disable / export tail)");
         char m[96]; std::snprintf (m, sizeof m, "tail covers amp release (tail %.2f s, release default 0.2 s)", p.getTailLengthSeconds());
         check (p.getTailLengthSeconds() >= 0.2 * 1.6, m);
     }
+    if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
         juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
@@ -193,6 +198,7 @@ int main (int argc, char** argv)
         char s[96]; std::snprintf (s, sizeof s, "reset() silences sounding voices (peak before %.3f, after %.6f)", pk, after);
         check (pk > 0.001f && after == 0.0f, s);
     }
+    if (block())
     {   // Neon review part B: reset() must put every stage (engine, echo grid counter, space, reverb, crossover) back to the fresh state
         auto setup = [&] (WTSynthProcessor& p)
         {
@@ -213,6 +219,7 @@ int main (int argc, char** argv)
         char s2[160]; std::snprintf (s2, sizeof s2, "reset() after different odd-length histories gives identical output, all stages (max difference %.2e)", dmax);
         check (dmax == 0.0, s2);
     }
+    if (block())
     {   // Neon review part B: switching the distortion mode mid-signal must not click (A/B against the steady-state step size)
         const double fs = 48000.0; const float amp = 0.5f;
         auto render = [&] (int modeA, int modeB, int aa)
@@ -256,6 +263,7 @@ int main (int argc, char** argv)
             check (same, "distortion crossfade is bit-identical at block sizes 64/256/512");
         }
     }
+    if (block())
     {
         WTSynthProcessor p; setParam (p, "master", -48.0f);
         p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
@@ -266,6 +274,7 @@ int main (int argc, char** argv)
         char s[96]; std::snprintf (s, sizeof s, "master -48 dB is exactly 0.0f from sample 0 (peak %.6g)", pk);
         check (pk == 0.0f, s);
     }
+    if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
         juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
@@ -280,6 +289,7 @@ int main (int argc, char** argv)
         char s[96]; std::snprintf (s, sizeof s, "processBlock(0 samples) still handles note-off (level after 2.3 s: %.4f)", last);
         check (last < 1.0e-4f, s);
     }
+    if (block())
     {
         // choice parameter: is the raw value ever non-integral (truncation hazard)?
         WTSynthProcessor p; bool integral = true;
@@ -292,6 +302,7 @@ int main (int argc, char** argv)
         }
         check (integral, "filter_mode raw value is always integral over 1001 automation values (cast is safe)");
     }
+    if (block())
     {
         // Own GUI (pencil style): a single editor, logical size 960x600, renders non-trivially at several scales.
         WTSynthProcessor p;
@@ -322,6 +333,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("melody page (whole editor surface)");
+    if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
         bool allOk = true; char msg[200];
@@ -346,12 +358,13 @@ int main (int argc, char** argv)
             }
         }
     }
-    std::puts ("sound and detail pages (editor pages 2..8)");
+    std::puts ("sound and detail pages (editor pages 2..9)");
+    if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[7] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play" };
+        const char* names[8] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2" };
         bool allOk = true;
-        for (int pg = 2; pg <= 8; ++pg)
+        for (int pg = 2; pg <= 9; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -369,7 +382,7 @@ int main (int argc, char** argv)
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the six detail pages render");
+        check (allOk, "sound page and the seven detail pages render");
         {
             WTSynthProcessor p;
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
@@ -393,6 +406,7 @@ int main (int argc, char** argv)
         check (b.uiPage.load() == 7, "detail page index survives the state round trip");
     }
     std::puts ("round 4, M04: LFO 2 tempo sync");
+    if (block())
     {
         auto run = [&] (int sync, float rate)
         {
@@ -408,6 +422,7 @@ int main (int argc, char** argv)
         check (d2 < 1.0e-5f && d73 > 0.01f, ("LFO 2 sync 1/4 at 120 BPM = 2 Hz (difference to free 2 Hz " + juce::String (d2, 8) + ", to 7.3 Hz " + juce::String (d73, 3) + ")").toRawUTF8());   // the free knob snaps 2.0 to a rounded float
     }
     std::puts ("midi export");
+    if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
         setParam (p, "gen_build", 1.0f);
@@ -418,6 +433,7 @@ int main (int argc, char** argv)
         f.deleteFile();
     }
     std::puts ("start sound of a fresh instance (new standard: Core table, oscillator 2, new filter)");
+    if (block())
     {
         std::unique_ptr<juce::AudioProcessor> made (createPluginFilter()); auto& p = dynamic_cast<WTSynthProcessor&> (*made); WTSynthProcessor plain;
         auto raw = [&] (const char* id) { return (double) p.apvts.getRawParameterValue (id)->load(); };
@@ -437,9 +453,10 @@ int main (int argc, char** argv)
         const auto a = renderNote (p, 36, 100, 0.5, 0.8, 512), b = renderNote (plain, 36, 100, 0.5, 0.8, 512);
         check (raw ("osc2_level") == 0 && rmsOf (a.l, 0, 24000) > 0.001 && a.l == b.l && a.r == b.r, "an old project without the new parameters, loaded into a fresh instance: bit-identical to before");
     }
-    testTableThreads();
-    testWave1();
+    if (block()) testTableThreads();
+    if (block()) testWave1();
     std::puts ("start presets as host programs");
+    if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
         check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 179 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
@@ -467,6 +484,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("melody generator in the processor");
+    if (block())
     {
         const int total = 48000 * 6;
         auto off = renderGen (512, total, false), a = renderGen (512, total, true), b = renderGen (64, total, true), c = renderGen (1000, total, true);
@@ -477,6 +495,7 @@ int main (int argc, char** argv)
         check (a == b && a == c, "generator output bit-identical for block sizes 512 / 64 / 1000");
     }
     std::puts ("generator: own clock without host transport, follow the host, view state in the preset");
+    if (block())
     {
         const double sr2 = 48000.0; const int total = 48000 * 6;
         auto renderOwn = [&] (int blk, bool withHead, bool playing)
@@ -526,6 +545,7 @@ int main (int argc, char** argv)
         check (old.uiPage.load() == 0 && old.currentGenSettings().root == -1 && old.currentGenSettings().source == 0, "older state without generator data: synth page, Auto key/scale, formula mode");
     }
     std::puts ("effects in the processor (stage 2) and state versioning");
+    if (block())
     {
         const double sr2 = 48000.0;
         {
@@ -611,6 +631,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("round 2: stereo unison, 808, distortion, echo (measured through the processor)");
+    if (block())
     {
         char m[300]; const double sr2 = 48000.0;
         auto fat = [&] (int blk, int note, float spread, int unisonIdx = 6) {
@@ -730,6 +751,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("paket 1: LR4 crossover, dry bass band, fundamental removal, sub phase, echo duck, limiter, unison level");
+    if (block())
     {
         const double sr2 = 48000.0; char m[200];
         {   // LR4: lo + hi is flat (allpass), within 0.05 dB (Neon criterion) at and around the crossover
@@ -871,6 +893,7 @@ int main (int argc, char** argv)
             std::snprintf (m, sizeof m, "unison level: 1..7 voices differ by %.2f dB in rms (<= 0.8 dB)", hi - lo); check (hi - lo <= 0.8, m);
         }
     }
+    if (block())
     {   // state restore: a state saved at the defaults must bring back the defaults (found by pluginval strictness 10 on the new Paket 1 parameters)
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
         juce::MemoryBlock saved; p.getStateInformation (saved);
@@ -890,6 +913,7 @@ int main (int argc, char** argv)
             check (prm->getValue() == orig, (juce::String ("state restore exact for ") + id).toRawUTF8());
         }
     }
+    if (block())
     {   // Paket 2: generated wavetables through the real processor
         double lo = 1e9, hi = -1e9, coreLo = 1e9, coreHi = -1e9; bool fin = true; float pk = 0;
         for (int ti = 0; ti <= wts::wtgen::kNumTables + wts::wtgen::kNumCore; ++ti)      // incl. the bank Core
@@ -927,6 +951,7 @@ int main (int argc, char** argv)
         }
         check (ok, "switching the table every 4 blocks during a held note stays finite and <= 1");
     }
+    if (block())
     {   // Paket 2: chorus / disperser above the crossover
         auto rn = [&] (int note, int mode, float disp, int blk, float mix = 0.7f, float wtp = 0.667f)
         {
@@ -964,6 +989,7 @@ int main (int argc, char** argv)
         check (pk <= 1.0f && std::isfinite (pk), "space stage output finite and <= 1");
         (void) bothHi;
     }
+    if (block())
     {   // Paket 3: modulation matrix through the processor (global effect targets are handed to the effects per sample)
         auto rn = [&] (int blk, int src, int dst, float amt, bool withFx)
         {
@@ -993,6 +1019,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("round 4, step 1: reverb, ping-pong and arpeggiator in the factory presets");
+    if (block())
     {
         int nRevWanted = 0, nRev = 0, nPing = 0, nArp = 0; bool revRange = true, bassDry = true; std::string firstPad; int padIndex = -1;
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1049,6 +1076,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("category Kern: one note without effects");
+    if (block())
     {
         int n = 0, nPairs = 0; bool dry = true, two = true, pairOk = true; std::map<std::string, std::map<std::string, float>> byName;
         for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1070,6 +1098,7 @@ int main (int argc, char** argv)
         check (two, "every one of them uses at least two of the new blocks"); std::snprintf (m, sizeof m, "%d pairs alt/neu differ only in what they compare", nPairs); check (nPairs == 4 && pairOk, m);
     }
     std::puts ("filter 2, new types: resonance 0.9 to 1 through the whole plug-in (C3, cutoff 1500 Hz and more)");
+    if (block())
     for (const char* name : { "BAS Paar Sallen-Key neu", "BAS Paar Ladder neu" })
     {
         double worst = -99, top = -99;
@@ -1087,6 +1116,7 @@ int main (int argc, char** argv)
         char m[200]; std::snprintf (m, sizeof m, "%s: level rises by at most %.1f dB from resonance 0.9 to 1 (allowed 4), highest sample %.1f dBFS", name, worst, top); check (worst <= 4.0, m);
     }
     std::puts ("round 4, step 4: listening pairs old / new, played the way they are meant to be heard");
+    if (block())
     {
         struct Note { double on, off; int note; };
         const std::vector<Note> chord { { 0, 4, 48 }, { 0, 4, 52 }, { 0, 4, 55 }, { 0, 4, 59 } };
@@ -1145,6 +1175,7 @@ int main (int argc, char** argv)
             }
         }
     }
+    if (block())
     {   // PAD Atem neu: the breath noise sits behind the filters, so it is measurable above 1 kHz (against noise_level 0) but hardly changes the loudness
         double band[2][3] {}; double lu[2] {};
         for (int v = 0; v < 2; ++v)
@@ -1170,6 +1201,7 @@ int main (int argc, char** argv)
         char m[220]; std::snprintf (m, sizeof m, "PAD Atem neu: noise against none +%.1f dB (2-4k), +%.1f dB (4-8k), +%.1f dB (8-16k); loudness %+.2f LU", d1, d2, d3, lu[1] - lu[0]);
         check (d2 >= 6.0 && d3 >= 12.0 && std::abs (lu[1] - lu[0]) <= 0.3, m);
     }
+    if (block())
     {   // ARP Raum: a triad with the running arpeggiator must not reach the safety limiter (no "turn the master down" step when comparing). Measured with the limiter
         // OFF: the peak has to stay under its knee (-2.2 dBFS) with a margin, at velocity 127, several triads, 8 s. (Comparing limiter on/off bit by bit would not work:
         // the limiter scales by the ceiling and back, which rounds even below the knee.)
@@ -1198,6 +1230,7 @@ int main (int argc, char** argv)
             check (worst <= -2.5, m);
         }
     }
+    if (block())
     {   // the listening pairs are comparison copies: Smart Dice never takes one of them as its centre (its pool is what it was before they were added)
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.diceLevel = false; p.diceSeed (1u);
         int nPair = 0; const int rolls = 600;
@@ -1210,6 +1243,7 @@ int main (int argc, char** argv)
         char m[160]; std::snprintf (m, sizeof m, "Smart Dice never centres on a listening pair (%d of %d rolls did)", nPair, rolls); check (nPair == 0, m);
     }
     std::puts ("round 4, step 2: the drive macro cannot push a preset more than 6 LU");
+    if (block())
     {
         // Neon's case: a route "macro Grit -> distortion drive 0.8" added to a preset, macro from 0 to full
         for (const char* name : { "PAD Warm Analog", "INIT Saw", "LED Sync Fifth" })
@@ -1237,6 +1271,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("factory presets and sound dice (Paket 4)");
+    if (block())
     {
         // ---- measurement: dry (no echo/chorus/disperser), notes C1/C2/C3, velocity 100, level window 0.05 .. 0.5 s
         struct Meas { double rmsDb = -200, peakDb = -200, monoRatio = 1.0, monoHall = 1.0, lvlC[3] {}; bool perc = false; };
@@ -1643,6 +1678,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("round 4, step 2: the level after a dice roll is measured off the calling thread");
+    if (block())
     {
         char m[260];
         auto make = [] (bool background)
@@ -1707,6 +1743,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("master stage (roadmap 1e): no soft clip in front of the master gain");
+    if (block())
     {
         char m[220];
         auto chord = [&] (float masterDb, bool limiter)
@@ -1733,6 +1770,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("reverb (roadmap step 2): FDN, RT60, stability, correlation, bass, block size");
+    if (block())
     {
         char m[260];
         const double sr = 48000.0;
@@ -1852,6 +1890,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("echo ping-pong / offset / bar sync, ensemble chorus (roadmap step 2)");
+    if (block())
     {
         char m[260]; const double sr = 48000.0;
         auto setup = [&] (wts::Echo& e, float scale) { wts::EchoParams ep; ep.mix = 1.0f; ep.feedback = 0.7f; ep.lpHz = 20000.0f; ep.hpHz = 5.0f; ep.timeSec = 0.1f; ep.timeScale = scale; e.prepare (sr); e.setParams (ep); e.reset(); };
@@ -1904,6 +1943,7 @@ int main (int argc, char** argv)
     }
 
     std::puts ("arpeggiator (roadmap step 3)");
+    if (block())
     {
         char m[300]; const double sr = 48000.0, bpm = 120.0, spq = sr * 60.0 / bpm;   // 24000 samples per quarter; 1/16 = 6000
         struct Ev { long long t; int st, n, v; };
@@ -2006,6 +2046,7 @@ int main (int argc, char** argv)
         }
     }
 
+    if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

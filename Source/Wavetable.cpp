@@ -162,6 +162,7 @@ void WavetableSet::measureMotion()
             for (int k = 0; k < kFrameSize; ++k) { const double a = 2.0 * pi * (double) ((h * k) & kMask) / kFrameSize; re += t[k] * std::cos (a); im += t[k] * std::sin (a); }
             lv[(size_t) f][(size_t) h] = std::sqrt (re * re + im * im); hi = std::max (hi, lv[(size_t) f][(size_t) h]);
         }
+        const double first = lv[(size_t) f][1];
         top[(size_t) f] = 20.0 * std::log10 (hi);
         for (int h = 1; h <= 12; ++h)
         {
@@ -171,7 +172,7 @@ void WavetableSet::measureMotion()
         rippleOf[(size_t) f] = (float) (sum / std::max (1, n));
         const float* u = table (std::min (f + 1, numFrames - 1), 0); const int lag = (int) std::lround (kRippleShift * kFrameSize); double pw = 0, ac = 0, cr = 0;
         for (int k = 0; k < kFrameSize; ++k) { pw += (double) t[k] * t[k]; ac += (double) t[k] * t[(k + lag) & kMask]; cr += (double) t[k] * u[k]; }
-        corrOf[(size_t) f] = (float) (ac / (pw + 1e-12)); powerOf[(size_t) f] = (float) (pw / kFrameSize); crossOf[(size_t) f] = (float) (cr / kFrameSize);
+        corrOf[(size_t) f] = (float) (ac / (pw + 1e-12)); fundOf[(size_t) f] = (float) std::min (1.0, 2.0 * first * first / (kFrameSize * pw + 1e-12)); powerOf[(size_t) f] = (float) (pw / kFrameSize); crossOf[(size_t) f] = (float) (cr / kFrameSize);
     }
     std::array<float, kMaxFrames> raw {};
     for (int f = 0; f + 1 < numFrames; ++f)

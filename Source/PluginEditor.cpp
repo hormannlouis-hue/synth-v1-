@@ -745,7 +745,6 @@ static const DetailTile kTilesOsc[] = {
     { "timbre_drift", "Lebendig", 0 },
     { "timbre_rate", "Lebendig: Tempo", 0 },
 };
-// one line of its own at the top of the oscillator tab
 static const DetailTile kTilesOsc2[] = {
     { "osc2_level", "Pegel", 0 },
     { "osc2_table", "Tabelle", 1 },
@@ -755,6 +754,12 @@ static const DetailTile kTilesOsc2[] = {
     { "osc2_pos", "Position", 0 },
     { "osc2_pw", "Pulsbreite", 0 },
     { "osc2_phase", "Startphase", 0 },
+    { "osc2_unison", "Unisono", 0 },
+    { "osc2_detune", "Verstimmung (ct)", 0 },
+    { "osc2_spread", "Unisono-Breite", 0 },
+    { "osc2_pan", "Panorama", 0 },
+    { "voice_width", "Breite (ganze Stimme)", 0 },
+    { "voice_spread", "Akkord auff\xc3\xa4" "chern", 0 },
 };
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
@@ -840,8 +845,8 @@ struct DetailPage final : Component
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay) };
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2 };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2) };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -850,26 +855,17 @@ struct DetailPage final : Component
             {
                 Rectangle<int> r;
                 int w = 150;
-                if (t == 0) r = { 36 + (i % 4) * 225, 130 + (i / 4) * 51, 0, 0 };                 // below the line of oscillator 2
+                if (t == 0) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
+                else if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
-                Item it { tl[i], t, r, w, nullptr, false };
+                Item it { tl[i], t, r, w, nullptr };
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
                 else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t != kModTab ? w + 30 : 130, 30 }); it.w_ = c; }
                 else { auto* c = new BudToggle (prm (tl[i].id), assets); put (c, { r.getX(), y - 4, 34, 34 }); it.w_ = c; }
                 owned.add (it.w_); items.push_back (it);
             }
-        }
-        for (int i = 0; i < (int) std::size (kTilesOsc2); ++i)
-        {
-            static const int xs[] = { 36, 136, 310, 424, 528, 632, 736, 840 }, ws[] = { 92, 164, 104, 96, 96, 96, 96, 96 };      // the table name needs room
-            static_assert (std::size (xs) == std::size (kTilesOsc2));
-            const Rectangle<int> r (xs[i], 78, 0, 0);
-            Item it { kTilesOsc2[i], 0, r, ws[i], nullptr, true };
-            if (it.t.kind == 0) { auto* c = new PebbleSlider (prm (it.t.id), assets, false); put (c, { r.getX(), r.getY() + 20, ws[i], 26 }); it.w_ = c; }
-            else { auto* c = new ProfileButton (prm (it.t.id), assets); c->ink = kPaper; put (c, { r.getX(), r.getY() + 18, ws[i], 30 }); it.w_ = c; }
-            owned.add (it.w_); items.push_back (it);
         }
         for (int k = 0; k < wts::kNumModSlots; ++k)
         {
@@ -880,11 +876,12 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Oszillator", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel" };
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2" };
+        static const int place[kTabs] = { 0, 2, 3, 4, 5, 6, 1 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
         for (int t = 0; t < kTabs; ++t)
         {
             tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (272 + t * 111, 10, 106, 38);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (272 + place[t] * 94, 10, 90, 38);
         }
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
@@ -902,19 +899,17 @@ struct DetailPage final : Component
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 232, 50 }, 40.0f, kPaper);
-        if (tab == 0) text (u8 ("Oszillator 2  (ein St\xc3\xbc" "ck je Stimme, vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 54, 888, 22 }, 17.0f, kPaper);
+        if (tab == kOsc2Tab)
+        {
+            text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
+            text (u8 ("Raumbild der Stimme"), { 36, 316, 888, 22 }, 18.0f, kInk);
+        }
         for (auto& it : items)
         {
             if (it.page != tab) continue;
             const Colour c2 = it.r.getY() < 270 ? kPaper : kInk;
-            const Colour c = tab == 0 && ! it.line && it.r.getY() >= 270 && it.r.getY() < 300 && it.r.getX() != 261 ? kPaper : c2;      // oscillator tab: the labels of the fourth row lie on the sea, except on the hill in the second column
+            const Colour c = c2;
             String label = u8 (it.t.label);
-            if (it.line)      // oscillator 2: the value stands next to the name
-            {
-                if (it.t.kind == 0) label << "  " << static_cast<ParamWidget*> (it.w_)->param.getCurrentValueAsText().substring (0, 5);
-                text (label, { it.r.getX() + 2, it.r.getY(), it.w + 8, 20 }, 16.0f, c);
-                continue;
-            }
             if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
                 && (int) proc.apvts.getRawParameterValue ("drive_mode")->load() == 1)
                 label = u8 ("Hard: kein ADAA (2\xc3\x97 OS)");       // Hard has no closed-form antiderivative: ADAA is not applied, shown instead of silently ignored (Neon review part B)
@@ -947,16 +942,17 @@ struct DetailPage final : Component
                 "",
                 "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
-                "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt." };
+                "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
+                "Breite: Oszillator 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt in der Mitte. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
             if (tab == 0) g.drawFittedText (u8 (notes[tab]), { 180, 552, 740, 40 }, Justification::centredLeft, 2);
             else g.drawFittedText (u8 (notes[tab]), { 36, 480, 880, 48 }, Justification::topLeft, 2);
         }
     }
-    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; bool line; };
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 6, kModTab = 2;
+    static constexpr int kTabs = 7, kModTab = 2, kOsc2Tab = 6;
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
 };
 
