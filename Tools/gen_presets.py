@@ -364,6 +364,7 @@ mk(8, "ACD Bass neu hell", dict(presets[-1][2], f2_cutoff=880))
 # --------------------------------------------------------------------------------------- core rebuild, step 6: category "Kern" (own values, unheard)
 # One note without hall, echo, chorus, disperser and distortion has to carry the sound. Every preset uses at least two of the new blocks:
 # filter types 3/4, oscillator 2, the tables of the bank Core, the attack settings, timbre_drift (docs/Messung-Kern.md, section 6).
+# timbre_drift is four times stronger since docs/Messung-Kern-2.md, section 1: old value a -> (0.235 a)^(1/0.7), so these presets move as much as before.
 KERN = 12
 CORE = ["Basic Shapes", "Tilt Open", "Formant A-O", "Formant E-I", "Saw to Square", "Square to Hollow", "Pulse Narrowing", "PM 1-2", "PM 2-3", "Comb 2", "Comb 4", "Morph B", "Phase Dispersed Saw",
         "Analog Warmth", "Vocal A-E-I-O-U", "Wavefold Smooth", "Comb Glide", "Harmonic Stack", "Metallic Bell", "Reed Nasal", "Bowed String", "Spectral Glass"]
@@ -381,34 +382,34 @@ def kern(name, **kw): mk(KERN, name, LP1, **kw)
 
 # ---- basses (measured at C2)
 kern("BAS Leiter Tief", wt_table=t1("Tilt Open"), wt_pos=0.70, osc2_level=0.45, osc2_table=0, osc2_pw=0.5, osc2_semi=-12, osc2_fine=4, f2_type=3, ladder_comp=0.75, f2_cutoff=240, f2_res=0.38, f2_drive=0.35, f2_env=2.4,
-     timbre_drift=0.4, phase_mode=1, voice_mode=1, glide=0.03, amp_a=0.002, amp_d=0.8, amp_s=0.65, amp_r=0.15, flt_a=0.001, flt_d=0.35, flt_s=0.18, flt_r=0.15, env_decay_shape=-0.3, **slots(WHEEL, (9, 9, 0.5), (10, 2, 0.3)))
+     timbre_drift=0.034, phase_mode=1, voice_mode=1, glide=0.03, amp_a=0.002, amp_d=0.8, amp_s=0.65, amp_r=0.15, flt_a=0.001, flt_d=0.35, flt_s=0.18, flt_r=0.15, env_decay_shape=-0.3, **slots(WHEEL, (9, 9, 0.5), (10, 2, 0.3)))
 kern("BAS Knurr", wt_table=t1("Saw to Square"), wt_pos=0.35, osc2_level=0.45, osc2_table=t2("Formant A-O"), osc2_pos=0.35, osc2_fine=-6, f2_type=4, f2_cutoff=420, f2_res=0.52, f2_drive=0.60, f2_env=2.0,
-     timbre_drift=0.5, voice_mode=1, glide=0.04, amp_a=0.003, amp_d=0.7, amp_s=0.75, amp_r=0.15, flt_a=0.012, flt_d=0.30, flt_s=0.25, flt_r=0.15, flt_attack_curve=2, **slots(WHEEL, (9, 9, 0.4), (10, 24, 0.5)))
+     timbre_drift=0.047, voice_mode=1, glide=0.04, amp_a=0.003, amp_d=0.7, amp_s=0.75, amp_r=0.15, flt_a=0.012, flt_d=0.30, flt_s=0.25, flt_r=0.15, flt_attack_curve=2, **slots(WHEEL, (9, 9, 0.4), (10, 24, 0.5)))
 kern("BAS Holzrohr", wt_table=t1("Reed Nasal"), wt_pos=0.40, osc2_level=0.55, osc2_table=t2("Basic Shapes"), osc2_pos=0.0, osc2_semi=-12, f2_type=3, f2_cutoff=520, f2_res=0.18, f2_drive=0.25, f2_env=1.6,
-     timbre_drift=0.7, phase_mode=1, phase_angle=90, voice_mode=1, amp_a=0.002, amp_d=1.0, amp_s=0.55, amp_r=0.18, flt_a=0.030, flt_d=0.45, flt_s=0.30, flt_r=0.2, flt_attack_curve=2, env_decay_shape=0.3, **slots(WHEEL, (10, 2, 0.4)))
+     timbre_drift=0.076, phase_mode=1, phase_angle=90, voice_mode=1, amp_a=0.002, amp_d=1.0, amp_s=0.55, amp_r=0.18, flt_a=0.030, flt_d=0.45, flt_s=0.30, flt_r=0.2, flt_attack_curve=2, env_decay_shape=0.3, **slots(WHEEL, (10, 2, 0.4)))
 kern("BAS Stahlseil", wt_pos=0.0, osc2_level=0.34, osc2_table=1, osc2_pos=0.0, osc2_semi=0, osc2_route=PM, f2_type=4, f2_cutoff=900, f2_res=0.22, f2_drive=0.40, f2_env=1.5,
-     timbre_drift=0.4, phase_mode=1, voice_mode=1, glide=0.02, amp_a=0.001, amp_d=1.2, amp_s=0.5, amp_r=0.15, flt_a=0.001, flt_d=0.5, flt_s=0.2, flt_r=0.15, env_decay_shape=-0.4, menv_a=1, menv_d=350, **slots((2, 22, 0.35), WHEEL, (10, 22, 0.3)))
+     timbre_drift=0.075, phase_mode=1, voice_mode=1, glide=0.02, amp_a=0.001, amp_d=1.2, amp_s=0.5, amp_r=0.15, flt_a=0.001, flt_d=0.5, flt_s=0.2, flt_r=0.15, env_decay_shape=-0.4, menv_a=1, menv_d=350, **slots((2, 22, 0.35), WHEEL, (10, 22, 0.3)))
 # ---- leads (C4)
 VIB = (3, 1, 0.014)
 VIBSET = dict(lfo1_retrig=1, lfo_rate=5.3, lfo1_delay=350, lfo1_fade=600)
 kern("LED Stimme", wt_table=t1("Vocal A-E-I-O-U"), wt_pos=0.12, osc2_level=0.30, osc2_table=t2("Formant E-I"), osc2_pos=0.4, osc2_fine=7, f2_type=3, f2_cutoff=3200, f2_res=0.15, f2_drive=0.20, f2_env=0.8,
-     timbre_drift=0.7, voice_mode=2, glide=0.06, amp_a=0.02, amp_d=0.8, amp_s=0.8, amp_r=0.2, flt_a=0.06, flt_d=0.6, flt_s=0.5, flt_r=0.2, flt_attack_curve=2, menv_a=180, menv_d=900, **VIBSET, **slots(VIB, (2, 2, 0.55), (10, 2, 0.6), WHEEL))
+     timbre_drift=0.076, voice_mode=2, glide=0.06, amp_a=0.02, amp_d=0.8, amp_s=0.8, amp_r=0.2, flt_a=0.06, flt_d=0.6, flt_s=0.5, flt_r=0.2, flt_attack_curve=2, menv_a=180, menv_d=900, **VIBSET, **slots(VIB, (2, 2, 0.55), (10, 2, 0.6), WHEEL))
 kern("LED Zungenschlag", wt_table=t1("Analog Warmth"), wt_pos=0.80, osc2_level=0.80, osc2_table=1, osc2_pos=0.667, osc2_semi=7, osc2_route=SYNC, f2_type=4, f2_cutoff=2600, f2_res=0.25, f2_drive=0.35, f2_env=1.0,
-     timbre_drift=0.5, voice_mode=2, glide=0.04, amp_a=0.004, amp_d=0.6, amp_s=0.8, amp_r=0.15, flt_a=0.002, flt_d=0.4, flt_s=0.45, flt_r=0.2, menv_a=2, menv_d=600, **VIBSET, **slots(VIB, (2, 23, 0.9), (10, 23, 0.6), WHEEL))
+     timbre_drift=0.025, voice_mode=2, glide=0.04, amp_a=0.004, amp_d=0.6, amp_s=0.8, amp_r=0.15, flt_a=0.002, flt_d=0.4, flt_s=0.45, flt_r=0.2, menv_a=2, menv_d=600, **VIBSET, **slots(VIB, (2, 23, 0.9), (10, 23, 0.6), WHEEL))
 kern("LED Rohrblatt", wt_table=t1("Reed Nasal"), wt_pos=0.65, osc2_level=0.45, osc2_table=0, osc2_pw=0.32, osc2_fine=6, f2_type=3, f2_cutoff=1900, f2_res=0.22, f2_drive=0.30, f2_env=1.0,
-     timbre_drift=0.8, phase_mode=3, voice_mode=2, glide=0.05, amp_a=0.012, amp_d=0.6, amp_s=0.8, amp_r=0.15, flt_a=0.04, flt_d=0.5, flt_s=0.55, flt_r=0.2, flt_attack_curve=2, lfo2_rate=0.35, **VIBSET, **slots(VIB, (4, 25, 0.35), (10, 2, 0.4), WHEEL))
+     timbre_drift=0.092, phase_mode=3, voice_mode=2, glide=0.05, amp_a=0.012, amp_d=0.6, amp_s=0.8, amp_r=0.15, flt_a=0.04, flt_d=0.5, flt_s=0.55, flt_r=0.2, flt_attack_curve=2, lfo2_rate=0.35, **VIBSET, **slots(VIB, (4, 25, 0.35), (10, 2, 0.4), WHEEL))
 kern("LED Glasdraht", wt_table=t1("Spectral Glass"), wt_pos=0.30, osc2_level=0.35, osc2_table=1, osc2_pos=0.0, osc2_semi=12, osc2_fine=3, osc2_route=RING, f2_type=4, f2_cutoff=3800, f2_res=0.18, f2_drive=0.20, f2_env=0.8,
-     timbre_drift=0.6, voice_mode=1, glide=0.03, amp_a=0.003, amp_d=1.0, amp_s=0.6, amp_r=0.25, flt_a=0.001, flt_d=0.5, flt_s=0.4, flt_r=0.25, env_decay_shape=0.3, **VIBSET, **slots(VIB, (1, 2, 0.4), (10, 22, 0.6), WHEEL))
+     timbre_drift=0.061, voice_mode=1, glide=0.03, amp_a=0.003, amp_d=1.0, amp_s=0.6, amp_r=0.25, flt_a=0.001, flt_d=0.5, flt_s=0.4, flt_r=0.25, env_decay_shape=0.3, **VIBSET, **slots(VIB, (1, 2, 0.4), (10, 22, 0.6), WHEEL))
 # ---- pads (C4)
 kern("PAD Streicher Nah", wt_table=t1("Bowed String"), wt_pos=0.35, unison=2, detune=8, spread=0.45, uni_rand_phase=1, osc2_level=0.45, osc2_table=t2("Bowed String"), osc2_pos=0.70, osc2_semi=-12, osc2_fine=-5,
-     f2_type=3, f2_cutoff=1700, f2_res=0.12, f2_drive=0.20, f2_env=0.8, timbre_drift=1.0, phase_mode=3, amp_a=0.35, amp_d=1.5, amp_s=0.85, amp_r=0.9, flt_a=0.6, flt_d=1.5, flt_s=0.7, flt_r=0.9, attack_curve=1, lfo2_rate=0.15, **slots((4, 2, 0.35), (10, 2, 0.5), WHEEL))
+     f2_type=3, f2_cutoff=1700, f2_res=0.12, f2_drive=0.20, f2_env=0.8, timbre_drift=0.126, phase_mode=3, amp_a=0.35, amp_d=1.5, amp_s=0.85, amp_r=0.9, flt_a=0.6, flt_d=1.5, flt_s=0.7, flt_r=0.9, attack_curve=1, lfo2_rate=0.15, **slots((4, 2, 0.35), (10, 2, 0.5), WHEEL))
 kern("PAD Dunst", wt_table=t1("Phase Dispersed Saw"), wt_pos=0.30, unison=2, detune=10, spread=0.5, uni_rand_phase=1, osc2_level=0.55, osc2_table=t2("Comb Glide"), osc2_pos=0.25, osc2_fine=6, f2_type=4, f2_cutoff=1200, f2_res=0.20, f2_drive=0.25, f2_env=1.0,
-     timbre_drift=0.9, phase_mode=2, amp_a=0.8, amp_d=2.0, amp_s=0.9, amp_r=1.5, flt_a=1.2, flt_d=2.0, flt_s=0.6, flt_r=1.5, flt_attack_curve=2, lfo2_rate=0.10, **slots((4, 24, 0.6), (10, 24, 0.5), WHEEL))
+     timbre_drift=0.109, phase_mode=2, amp_a=0.8, amp_d=2.0, amp_s=0.9, amp_r=1.5, flt_a=1.2, flt_d=2.0, flt_s=0.6, flt_r=1.5, flt_attack_curve=2, lfo2_rate=0.10, **slots((4, 24, 0.6), (10, 24, 0.5), WHEEL))
 # ---- plucks (C4)
 kern("PLK Zupfdraht", wt_table=t1("Harmonic Stack"), wt_pos=0.45, osc2_level=0.40, osc2_table=t2("Pulse Narrowing"), osc2_pos=0.3, osc2_fine=4, f2_type=3, f2_cutoff=420, f2_res=0.25, f2_drive=0.30, f2_env=3.6,
-     timbre_drift=0.4, phase_mode=1, phase_angle=90, amp_a=0.001, amp_d=0.9, amp_s=0.0, amp_r=0.2, flt_a=0.001, flt_d=0.45, flt_s=0.0, flt_r=0.2, env_decay_shape=-0.2, mod_vel_cut=0.8, **slots((5, 14, 0.25), (10, 2, 0.4), WHEEL))
+     timbre_drift=0.034, phase_mode=1, phase_angle=90, amp_a=0.001, amp_d=0.9, amp_s=0.0, amp_r=0.2, flt_a=0.001, flt_d=0.45, flt_s=0.0, flt_r=0.2, env_decay_shape=-0.2, mod_vel_cut=0.8, **slots((5, 14, 0.25), (10, 2, 0.4), WHEEL))
 kern("PLK Metallstab", wt_table=t1("Metallic Bell"), wt_pos=0.35, osc2_level=0.30, osc2_table=1, osc2_pos=0.0, osc2_semi=19, osc2_route=PM, f2_type=4, f2_cutoff=1500, f2_res=0.12, f2_drive=0.20, f2_env=2.0,
-     timbre_drift=0.5, phase_mode=1, amp_a=0.001, amp_d=1.6, amp_s=0.0, amp_r=0.4, flt_a=0.001, flt_d=0.9, flt_s=0.0, flt_r=0.4, env_decay_shape=-0.3, menv_a=1, menv_d=180, **slots((2, 22, 0.35), (10, 22, 0.4), WHEEL))
+     timbre_drift=0.047, phase_mode=1, amp_a=0.001, amp_d=1.6, amp_s=0.0, amp_r=0.4, flt_a=0.001, flt_d=0.9, flt_s=0.0, flt_r=0.4, env_decay_shape=-0.3, menv_a=1, menv_d=180, **slots((2, 22, 0.35), (10, 22, 0.4), WHEEL))
 
 # ---- four listening pairs: "alt" and "neu" differ in exactly one thing
 def kpair(title, both, alt, neu):
@@ -418,7 +419,7 @@ _bass = dict(wt_pos=0.667, voice_mode=1, amp_a=0.002, amp_d=0.6, amp_s=0.7, amp_
 kpair("BAS Paar Ladder", dict(_bass, f2_cutoff=300, f2_res=0.65, f2_drive=0.5, f2_env=2.4, ladder_comp=0.75), dict(f2_type=1), dict(f2_type=3))
 kpair("BAS Paar Sallen-Key", dict(_bass, f2_cutoff=380, f2_res=0.65, f2_drive=0.5, f2_env=2.2), dict(f2_type=2), dict(f2_type=4))
 _lead = dict(voice_mode=1, amp_a=0.01, amp_d=0.8, amp_s=0.9, amp_r=0.2, flt_a=0.02, flt_d=0.6, flt_s=0.6, flt_r=0.2, f2_type=3, f2_cutoff=3000, f2_res=0.15, f2_drive=0.2)
-kpair("LED Paar Einzelton", dict(_lead, wt_table=t1("Bowed String"), wt_pos=0.4), {}, dict(timbre_drift=1.0))
+kpair("LED Paar Einzelton", dict(_lead, wt_table=t1("Bowed String"), wt_pos=0.4), {}, dict(timbre_drift=0.126))
 kpair("LED Paar Osz", dict(_lead, wt_table=t1("Analog Warmth"), wt_pos=0.7), {}, dict(osc2_level=0.7, osc2_table=0, osc2_pw=0.35, osc2_semi=-12, osc2_fine=5))
 
 # --------------------------------------------------------------------------------------- output

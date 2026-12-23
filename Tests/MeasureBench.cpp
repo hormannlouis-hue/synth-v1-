@@ -1052,15 +1052,15 @@ static void holdPeakReport()
 }
 
 // ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
-static void hashReport()
+static void hashReport (int from, int to, bool noDrift)       // programs from..to-1 (parallel runs); noDrift: timbre_drift forced to 0
 {
-    for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
+    for (int prog = from, nProg = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms()); prog < nProg; ++prog)
     {
         const std::string nm = std::make_unique<WTSynthProcessor>()->getProgramName (prog).toStdString();
         uint64_t h = 1469598103934665603ull;
         for (int pass = 0; pass < 2; ++pass)
         {
-            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable(); settle (*p);
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); if (noDrift) setParam (*p, "timbre_drift", 0.0f); p->syncWavetable(); settle (*p);
             if (pass == 1) { setParam (*p, "macro_grit", 1.0f); setParam (*p, "macro_motion", 1.0f); settle (*p); }
             struct E { int at; uint8_t b[3]; };
             const int s = (int) kSr;
@@ -1197,6 +1197,76 @@ static void diceReport (const char*)
     }
 }
 
+// ---- "Lebendig" in echten Presets: dieselben sechs Noten (je 5 s, Zupfklaenge zwoelf zu 2 s) mit timbre_drift = v0 und = v1. Teilton 1-12 in 200-ms-Hann-Fenstern (Schritt 100 ms), nur Fenster, in denen der Teilton
+// in beiden Fassungen hoechstens 50 dB unter dem staerksten Wert der Note liegt. "Unterschied" = Effektivwert von (Verlauf 1 - Verlauf 0) in dB, gemittelt ueber die Teiltoene;
+// "ohne Mittel" = dasselbe ohne den festen Versatz. Lautheit: Momentanwerte (400 ms). Tonhoehe gegen Fassung 0: gemeinsame Verschiebung aller 12 Teiltoene
+// ueber 0,5 s (Ausgleichsrechnung der Phasendrehungen, gewichtet mit der Leistung: was nur die Klangfarbe dreht, faellt heraus), 95-%-Wert. ----
+struct Alive { double diff = 0, diffAc = 0, mov0 = 0, mov1 = 0, luStd0 = 0, luStd1 = 0, luDiff = 0, cents = 0; };
+static Alive aliveOf (const Stereo& a, const Stereo& b, int note, int notes, double period, double hold)
+{
+    const double f0 = midiHz (note); const int N = 9600, hop = 4800; Alive r; int cnt = 0; std::vector<double> ct;
+    auto part = [&] (const std::vector<float>& x, int at, double f) { std::complex<double> s = 0; for (int i = 0; i < N; ++i) s += (double) x[(size_t) (at + i)] * (0.5 - 0.5 * std::cos (2 * kPi * i / N)) * std::polar (1.0, -2 * kPi * f * (double) (at + i) / kSr); return s * (4.0 / N); };
+    auto stdOf = [] (const std::vector<double>& v) { double m = 0, s = 0; for (double x : v) m += x; m /= (double) v.size(); for (double x : v) s += (x - m) * (x - m); return std::sqrt (s / (double) v.size()); };
+    for (int n = 0; n < notes; ++n)
+    {
+        const int from = (int) ((n * period + (hold < 3 ? 0.02 : 0.15)) * kSr), nw = (int) ((hold - 0.4) * kSr) / hop;
+        std::vector<std::vector<double>> A (12), B (12); double hiA = -300, hiB = -300; std::vector<std::vector<std::complex<double>>> pa (12), pb (12);
+        for (int h = 0; h < 12; ++h) for (int w = 0; w < nw; ++w)
+        {
+            const auto x = part (a.l, from + w * hop, f0 * (h + 1)) , y = part (b.l, from + w * hop, f0 * (h + 1)); pa[(size_t) h].push_back (x); pb[(size_t) h].push_back (y);
+            A[(size_t) h].push_back (db20 (std::abs (x))); B[(size_t) h].push_back (db20 (std::abs (y))); hiA = std::max (hiA, A[(size_t) h].back()); hiB = std::max (hiB, B[(size_t) h].back());
+        }
+        for (int h = 0; h < 12; ++h)
+        {
+            std::vector<double> d, x0, x1; for (int w = 0; w < nw; ++w) { const double x = A[(size_t) h][(size_t) w], y = B[(size_t) h][(size_t) w]; if (x > hiA - 50 && y > hiB - 50) { d.push_back (y - x); x0.push_back (x); x1.push_back (y); } }
+            if ((int) d.size() < (hold < 3 ? 2 : 5)) continue;   // a pluck loses its upper partials within half a second: they count as well
+            double s = 0; for (double v : d) s += v * v; r.diff += std::sqrt (s / (double) d.size()); r.diffAc += stdOf (d); r.mov0 += stdOf (x0); r.mov1 += stdOf (x1); ++cnt;
+        }
+        for (int w = 5; w < nw; ++w)
+        {
+            double num = 0, den = 0;
+            for (size_t h = 0; h < 12; ++h)
+            {
+                double turn = 0, pw = 1e9; for (int k = w - 4; k <= w; ++k) { const auto x1 = pa[h][(size_t) k], x0 = pa[h][(size_t) k - 1], y1 = pb[h][(size_t) k], y0 = pb[h][(size_t) k - 1]; turn += std::arg (y1 * std::conj (y0) * std::conj (x1 * std::conj (x0))); pw = std::min (pw, std::min (std::norm (x1), std::norm (y1))); }
+                num += pw * (double) (h + 1) * turn; den += pw * (double) ((h + 1) * (h + 1));
+            }
+            if (den > 1e-8) ct.push_back (std::abs (1200.0 * std::log2 (1.0 + num / den / (2 * kPi * 5 * hop / kSr) / f0)));
+        }
+        std::vector<double> l0, l1, ld; for (int w = 0; w + 4 <= nw; ++w) { const int p = from + w * hop; Stereo c, d; const int W = 2 * N; c.l.assign (a.l.begin() + p, a.l.begin() + p + W); c.r.assign (a.r.begin() + p, a.r.begin() + p + W); d.l.assign (b.l.begin() + p, b.l.begin() + p + W); d.r.assign (b.r.begin() + p, b.r.begin() + p + W);
+            const double x = loudnessLU (c, 0, W), y = loudnessLU (d, 0, W); if (x < -60 || y < -60) continue; l0.push_back (x); l1.push_back (y); ld.push_back (y - x); }
+        r.luStd0 += stdOf (l0) / notes; r.luStd1 += stdOf (l1) / notes; r.luDiff += stdOf (ld) / notes;
+    }
+    r.diff /= cnt; r.diffAc /= cnt; r.mov0 /= cnt; r.mov1 /= cnt; std::sort (ct.begin(), ct.end()); r.cents = ct.empty() ? -1.0 : ct[(size_t) (0.95 * (double) (ct.size() - 1))]; return r;
+}
+static Stereo renderAlive (const char* name, float drift, float rate, int note, int notes, double period, double hold)
+{
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (programByName (*p, name));
+    if (drift >= 0) setParam (*p, "timbre_drift", drift);
+    if (p->apvts.getParameter ("timbre_rate") != nullptr) setParam (*p, "timbre_rate", rate);
+    p->syncWavetable(); settle (*p); p->reset();
+    FakeHead head; p->setPlayHead (&head); Stereo o; juce::AudioBuffer<float> b (2, 480); const int total = (int) (notes * period * kSr);
+    for (int pos = 0; pos < total; pos += 480)
+    {
+        juce::MidiBuffer m; const int per = (int) (period * kSr), k = pos % per; if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0); if (k == (int) (hold * kSr)) m.addEvent (juce::MidiMessage::noteOff (1, note), 0);
+        b.clear(); p->processBlock (b, m); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 480); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + 480);
+    }
+    p->setPlayHead (nullptr); return o;
+}
+static void aliveReport (const std::string& names, float v0, float v1, float rate)
+{
+    std::printf ("Lebendig %.3f gegen %.3f, Tempo %.2f\n\n| Preset | Unterschied der Teiltonverlaeufe dB | ohne Mittel dB | Bewegung %.2f dB | Bewegung %.2f dB | Lautheit Std %.2f | Lautheit Std %.2f | Std des Unterschieds LU | Tonhoehe ct |\n|---|---|---|---|---|---|---|---|---|\n", v0, v1, rate, v0, v1, v0, v1);
+    size_t pos = 0; Alive s; int n = 0;
+    while (pos < names.size())
+    {
+        size_t q = names.find (',', pos); if (q == std::string::npos) q = names.size(); const std::string nm = names.substr (pos, q - pos); pos = q + 1;
+        const int note = nm.rfind ("BAS", 0) == 0 ? 36 : 60; const bool plk = nm.rfind ("PLK", 0) == 0; const double hold = plk ? 2.0 : 5.0, period = plk ? 3.0 : nm.rfind ("PAD", 0) == 0 ? 8.0 : 6.0; const int nn = plk ? 12 : 6;
+        const auto r = aliveOf (renderAlive (nm.c_str(), v0, 0.5f, note, nn, period, hold), renderAlive (nm.c_str(), v1, rate, note, nn, period, hold), note, nn, period, hold);
+        std::printf ("| %s | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.1f |\n", nm.c_str(), r.diff, r.diffAc, r.mov0, r.mov1, r.luStd0, r.luStd1, r.luDiff, r.cents); std::fflush (stdout); ++n;
+        s.diff += r.diff; s.diffAc += r.diffAc; s.mov0 += r.mov0; s.mov1 += r.mov1; s.luStd0 += r.luStd0; s.luStd1 += r.luStd1; s.luDiff += r.luDiff; s.cents += r.cents;
+    }
+    std::printf ("| Mittel | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.2f | %.1f |\n", s.diff / n, s.diffAc / n, s.mov0 / n, s.mov1 / n, s.luStd0 / n, s.luStd1 / n, s.luDiff / n, s.cents / n);
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -1208,7 +1278,8 @@ int main (int argc, char** argv)
         extReport (progs); return 0;
     }
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
-    if (argc > 2 && std::string (argv[2]) == "hash") { hashReport(); return 0; }
+    if (argc > 5 && std::string (argv[2]) == "alive") { aliveReport (argv[3], (float) std::atof (argv[4]), (float) std::atof (argv[5]), argc > 6 ? (float) std::atof (argv[6]) : 0.5f); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "acd") { acdReport(); return 0; }

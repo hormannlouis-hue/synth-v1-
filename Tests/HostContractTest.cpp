@@ -504,6 +504,12 @@ int main()
             check (xml != nullptr && xml->getIntAttribute ("wtsVersion") == 2 && xml->getChildByName ("Extra") != nullptr, "saved state carries wtsVersion 2 and a reserved Extra tree");
             WTSynthProcessor q; setParam (q, "unison", 3.0f); q.setStateInformation (out.getData(), (int) out.getSize());
             check (q.apvts.getRawParameterValue ("unison")->load() == 0.0f && std::abs (q.apvts.getRawParameterValue ("cutoff")->load() - 777.0f) < 0.5f, "round trip restores the saved values");
+            {   // timbre_drift from before timbre_rate existed: converted to the stronger scale; a state of today is left alone
+                juce::XmlElement st ("STATE"); auto* c = st.createNewChildElement ("PARAM"); c->setAttribute ("id", "timbre_drift"); c->setAttribute ("value", 1.0); juce::MemoryBlock m1; juce::AudioProcessor::copyXmlToBinary (st, m1);
+                WTSynthProcessor a, d; a.setStateInformation (m1.getData(), (int) m1.getSize()); const float v = a.apvts.getRawParameterValue ("timbre_drift")->load();
+                setParam (a, "timbre_drift", 0.5f); juce::MemoryBlock m2; a.getStateInformation (m2); d.setStateInformation (m2.getData(), (int) m2.getSize());
+                check (std::abs (v - 0.126f) < 0.002f && std::abs (d.apvts.getRawParameterValue ("timbre_drift")->load() - 0.5f) < 0.002f, "timbre_drift: 1.0 of an old state becomes 0.126, today's states keep their value");
+            }
             const char junk[] = "not a state"; q.setStateInformation (junk, (int) sizeof junk);
             check (true, "garbage state does not crash");
         }

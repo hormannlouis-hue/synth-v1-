@@ -108,19 +108,26 @@ public:
     // For the timbre drift: how much the levels of the audible partials 1..12 move around morph position `pos`, in dB rms per unit of position,
     // and how strongly they answer to the ripple partner read (see kRippleShift): mean |cos (2 pi h shift)|. Per table and position, so that the drift is as strong everywhere.
     static constexpr double kRippleShift = 0.21;
-    struct Motion { float perPos, ripple; };
+    struct Motion { float perPos, typical, ripple, corr; };     // perPos: the liveliest place within reach (limits the walk), typical: the mean there; corr: how much of the partner adds up in phase (autocorrelation of the frame at kRippleShift), for the level match
+    // level (power) of the morphed frame at `pos`: two frames with different phases dip in between; the drift takes that out again
+    float powerAt (float pos) const noexcept
+    {
+        pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
+        const float x = pos * (float) (numFrames - 1); const int f = std::min ((int) x, numFrames - 2); const float b = x - (float) f, a = 1.0f - b;
+        return a * a * powerOf[(size_t) f] + b * b * powerOf[(size_t) f + 1] + 2.0f * a * b * crossOf[(size_t) f] + 1.0e-9f;
+    }
     Motion motionAt (float pos) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
         const float x = pos * (float) (numFrames - 1), y = std::max (0.0f, x - 0.5f);
         const int f = std::min ((int) x, numFrames - 2), i = std::min ((int) y, numFrames - 2), j = std::min (i + 1, numFrames - 2);
         const float a = std::min (1.0f, y - (float) i), b = x - (float) f;
-        return { moveDb[(size_t) i] + (moveDb[(size_t) j] - moveDb[(size_t) i]) * a, rippleOf[(size_t) f] + (rippleOf[(size_t) f + 1] - rippleOf[(size_t) f]) * b };
+        return { moveDb[(size_t) i] + (moveDb[(size_t) j] - moveDb[(size_t) i]) * a, moveAvg[(size_t) i] + (moveAvg[(size_t) j] - moveAvg[(size_t) i]) * a, rippleOf[(size_t) f] + (rippleOf[(size_t) f + 1] - rippleOf[(size_t) f]) * b, corrOf[(size_t) f] + (corrOf[(size_t) f + 1] - corrOf[(size_t) f]) * b };
     }
 
 private:
     void measureMotion();
-    std::array<float, kMaxFrames> moveDb {}, rippleOf {};
+    std::array<float, kMaxFrames> moveDb {}, moveAvg {}, rippleOf {}, corrOf {}, powerOf {}, crossOf {};
     std::vector<float> data, dataNF;
 };
 }

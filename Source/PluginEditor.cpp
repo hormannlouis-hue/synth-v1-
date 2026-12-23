@@ -742,7 +742,8 @@ static const DetailTile kTilesOsc[] = {
     { "click_pre_flt", "Klick vor Filter", 2 },
     { "drift_mode", "Drift-Art", 1 },
     { "voice_var", "Varianz: Klang/Raum", 0 },
-    { "timbre_drift", "Lebendiger Einzelton", 0 },
+    { "timbre_drift", "Lebendig", 0 },
+    { "timbre_rate", "Lebendig: Tempo", 0 },
 };
 // one line of its own at the top of the oscillator tab
 static const DetailTile kTilesOsc2[] = {

@@ -248,6 +248,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "phase_mode", 1 }, "Osc Phase Mode", StringArray { "Classic", "Reset", "Random", "Free Run" }, 0));
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "phase_angle", 1 }, "Osc Phase Angle", NormalisableRange<float> (0.0f, 360.0f, 0.1f), 0.0f));
         unit ("timbre_drift", "Timbre Drift", 0.0f);
+        unit ("timbre_rate", "Timbre Drift Rate", 0.5f);
     }
     return layout;
 }
@@ -355,7 +356,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.osc2Semi = pCore[cOsc2Semi]->load(); p.osc2Fine = pCore[cOsc2Fine]->load(); p.osc2Phase = pCore[cOsc2Phase]->load(); p.osc2Pw = pCore[cOsc2Pw]->load(); p.osc2Route = (int) pCore[cOsc2Route]->load();
     p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
     p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
-    p.timbreDrift = pCore[cTimbreDrift]->load();
+    p.timbreDrift = pCore[cTimbreDrift]->load(); p.timbreRate = pCore[cTimbreRate]->load();
     p.f2Comp = pLadderComp->load(); p.preSat = pPreSat->load();
     p.noiseLevel = pNoiseLevel->load(); p.noiseColor = pNoiseColor->load(); p.noiseHp = pNoiseHp->load(); p.clickPre = pClickPre->load() > 0.5f; p.noisePost = pNoisePost->load() > 0.5f;
     p.monoPrio = (int) pMonoPrio->load(); p.glideMode = (int) pGlideMode->load(); p.glideFingered = pGlideFingered->load() > 0.5f; p.polyGlide = pPolyGlide->load() > 0.5f;
@@ -748,6 +749,9 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     const int version = (int) tree.getProperty ("wtsVersion", 1);        // no property = written before versioning (v1)
     // v1 -> v2: nothing to convert, new parameters take their defaults. Future migrations go here, keyed on `version`.
     (void) version;
+    // timbre_drift became about four times stronger together with the new parameter timbre_rate: a state without timbre_rate is converted, so it sounds about as it did
+    if (auto td = tree.getChildWithProperty ("id", "timbre_drift"); td.isValid() && ! tree.getChildWithProperty ("id", "timbre_rate").isValid())
+        td.setProperty ("value", std::pow (0.235 * juce::jlimit (0.0, 1.0, (double) td.getProperty ("value", 0.0)), 1.0 / 0.7), nullptr);
     invalidateRelevel();
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.

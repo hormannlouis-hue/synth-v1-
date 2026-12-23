@@ -483,19 +483,39 @@ void testDrift()
         auto p = plain(); p.unison = 3; p.detuneCents = 12.0f; p.stereoSpread = 0.6f; p.preSat = 0.4f; p.f2Type = 3; p.f2Drive = 0.4f; p.osc2Level = 0.4f; p.cutoffHz = 3000.0f; p.timbreDrift = 0.8f; p.warpAmt = 0.2f;
         check (blockInvariant (p, busy(), 24000), "with unison, saturation, ladder v2, warp, oscillator 2 and stealing: bit-identical at all block sizes");
     }
-    double lo5 = 1e9, hi5 = 0, lo1 = 1e9, hi1 = 0; std::string l5, h5, l1, h1;
+    {
+        auto p = plain(); p.osc2Level = 0.6f; p.osc2Route = 1; p.osc2Pulse = false; p.osc2Pos = 0.3f; p.timbreDrift = 1.0f; p.timbreRate = 0.9f; p.cutoffHz = 900.0f; p.osc2Semi = 7.0f;
+        check (blockInvariant (p, busy(), 24000), "oscillator 2 as phase modulator, full strength, fast: bit-identical at all block sizes");
+    }
+    double lo[3] { 1e9, 1e9, 1e9 }, hi[3] {}; std::string ln[3], hn[3]; const float amt[3] { 0.25f, 0.5f, 1.0f };
     for (int i = -1; i < wts::wtgen::kNumCore; ++i)
     {
         const std::function<void (wts::SynthEngine&)> set = i < 0 ? std::function<void (wts::SynthEngine&)>() : [i] (wts::SynthEngine& e) { loadCore (e, i); }; const float pos = i < 0 ? 2.0f / 3.0f : 0.5f; const std::string nm = i < 0 ? "Classic saw" : wts::wtgen::coreName (i);
-        const double a = meanOf (movement (alive (0.5f, pos), 6, set)), b = meanOf (movement (alive (1.0f, pos), 6, set));
-        if (a < lo5) { lo5 = a; l5 = nm; } if (a > hi5) { hi5 = a; h5 = nm; } if (b < lo1) { lo1 = b; l1 = nm; } if (b > hi1) { hi1 = b; h1 = nm; }
+        for (int k = 0; k < 3; ++k) { const double a = meanOf (movement (alive (amt[k], pos), 4, set)); if (a < lo[k]) { lo[k] = a; ln[k] = nm; } if (a > hi[k]) { hi[k] = a; hn[k] = nm; } }
     }
-    check (lo5 >= 0.4 && hi5 <= 0.6, fmt ("timbre_drift 0.5, every Core table: partials move by %.2f (%s) to %.2f dB (%s), wanted 0.4 to 0.6", lo5, l5.c_str(), hi5, h5.c_str()));
-    check (lo1 >= 0.8 && hi1 <= 1.2, fmt ("timbre_drift 1.0, every Core table: %.2f (%s) to %.2f dB (%s), wanted 0.8 to 1.2", lo1, l1.c_str(), hi1, h1.c_str()));
+    const double wl[3] { 0.9, 1.6, 2.6 }, wh[3] { 3.0, 4.5, 6.5 };
+    for (int k = 0; k < 3; ++k) check (lo[k] >= wl[k] && hi[k] <= wh[k], fmt ("timbre_drift %.2f, every Core table: partials move by %.2f (%s) to %.2f dB (%s), wanted %.1f to %.1f", amt[k], lo[k], ln[k].c_str(), hi[k], hn[k].c_str(), wl[k], wh[k]));
     check (meanOf (movement (alive (0.0f, 0.667f), 1)) < 0.01, "timbre_drift 0: a held saw does not move");
-    {   // loudness and pitch stay put
-        const auto o = render (alive (1.0f, 2.0f / 3.0f), note (48), 48000 * 6).l; double a = 1e9, b = 0; for (int i = 9600; i + 9600 < (int) o.size(); i += 9600) { const double r = rms (o, i, i + 9600); a = std::min (a, r); b = std::max (b, r); }
-        check (dB (b / a) < 2.0, fmt ("at 1.0 the loudness of the held note stays within %.1f dB", dB (b / a)));
+    {   // loudness stays put
+        const auto o = render (alive (1.0f, 2.0f / 3.0f), note (48), 48000 * 8).l; std::vector<double> v; for (int i = 9600; i + 9600 < (int) o.size(); i += 9600) v.push_back (dB (rms (o, i, i + 9600)));
+        double s = 0; for (double x : v) s += (x - meanOf (v)) * (x - meanOf (v)); s = std::sqrt (s / (double) v.size()); check (s < 0.8, fmt ("at 1.0 the level of the held note varies by %.2f dB (standard deviation), wanted < 0.8", s));
+    }
+    // level of one partial in 200 ms windows over 8 s, minus its mean
+    auto track = [] (wts::Params p, int partial) { const auto o = render (p, note (48), 48000 * 9).l; std::vector<double> v; for (int w = 0; w < 80; ++w) v.push_back (dB (amp (o, hzOf (48) * partial, 9600 + w * 4800, 9600))); const double m = meanOf (v); for (double& x : v) x -= m; return v; };
+    auto sd = [] (const std::vector<double>& v) { double s = 0; for (double x : v) s += x * x; return std::sqrt (s / (double) v.size()); };
+    {   // oscillator 2 alone carries the partials 5 and 7 (oscillator 1 is a sine): it moves by itself
+        auto p = plain(); p.wtPos = 0.0f; p.osc2Level = 0.7f; p.osc2Pulse = false; p.osc2Pos = 2.0f / 3.0f; const double a = sd (track (p, 5)); p.timbreDrift = 1.0f; const double b = sd (track (p, 5)), c = sd (track (p, 7));
+        check (a < 0.01 && b > 2.0 && c > 2.0, fmt ("oscillator 2: its partials 5 and 7 stand still at 0 (%.2f dB) and move by %.1f and %.1f dB at 1", a, b, c));
+        p.osc2Pulse = true; p.osc2Pw = 0.3f; const double d = sd (track (p, 5)); check (d > 1.5, fmt ("oscillator 2 as pulse: partial 5 moves by %.1f dB", d));
+    }
+    {   // a closed filter breathes, an open one does not: a sine at the corner of filter 1
+        auto p = plain(); p.wtPos = 0.0f; p.timbreDrift = 1.0f; p.cutoffHz = 18000.0f; const double open = sd (track (p, 1)); p.cutoffHz = 110.0f; const double closed = sd (track (p, 1));
+        check (closed > open + 0.5, fmt ("sine at filter 1: level moves by %.2f dB with the filter open, %.2f dB with it closed", open, closed));
+    }
+    {   // tempo: mean step between neighbouring windows against the spread
+        double q[3]; for (int k = 0; k < 3; ++k) { auto p = alive (1.0f, 2.0f / 3.0f); p.timbreRate = 0.5f * (float) k; double st = 0, sp = 0; for (int h : { 3, 5, 7 }) { const auto v = track (p, h); for (size_t i = 1; i < v.size(); ++i) st += std::abs (v[i] - v[i - 1]) / 79; sp += 1; } q[k] = st / sp; }
+        check (q[1] > 2.0 * q[0] && q[2] > 1.5 * q[1], fmt ("timbre_rate 0 / 0.5 / 1: partials change by %.2f / %.2f / %.2f dB per 100 ms", q[0], q[1], q[2]));
+        auto p = alive (1.0f, 2.0f / 3.0f); p.timbreRate = 1.0f; const double s = sd (track (p, 5)); check (s > 1.5, fmt ("timbre_rate 1: the movement keeps its size (%.1f dB)", s));
     }
     {   // saturation bias: a pure sine through the saturation has no second partial unless the bias moves
         auto p = plain(); p.wtPos = 0.0f; p.preSat = 1.0f; const auto a = render (p, note (48), 48000).l; p.timbreDrift = 1.0f; const auto b = render (p, note (48), 48000).l; const double f = hzOf (48);
@@ -508,7 +528,7 @@ void measureDrift()
     std::puts ("Mittel aus 8 Noten (kleinster-groesster Einzelton), C3, 4 s, 200-ms-Fenster, Teiltoene 1-12, dB\n\n| Tabelle | Position | 0 | 0,5 | 1,0 |\n|---|---|---|---|---|");
     auto row = [] (const char* name, float pos, const std::function<void (wts::SynthEngine&)>& set)
     {
-        std::string s; for (float a : { 0.0f, 0.5f, 1.0f }) { const auto m = movement (alive (a, pos), a == 0.0f ? 1 : 8, set); s += a == 0.0f ? fmt (" %.2f |", meanOf (m)) : fmt (" %.2f (%.2f-%.2f) |", meanOf (m), *std::min_element (m.begin(), m.end()), *std::max_element (m.begin(), m.end())); }
+        std::string s; for (float a : { 0.0f, 0.5f, 1.0f }) { const auto m = movement (alive (a, pos), a == 0.0f ? 1 : 6, set); s += a == 0.0f ? fmt (" %.2f |", meanOf (m)) : fmt (" %.2f (%.2f-%.2f) |", meanOf (m), *std::min_element (m.begin(), m.end()), *std::max_element (m.begin(), m.end())); }
         std::printf ("| %s | %.2f |%s\n", name, pos, s.c_str());
     };
     row ("Classic (Saege)", 2.0f / 3.0f, {});
@@ -545,11 +565,12 @@ int main (int argc, char** argv)
         if (w == "cpu") measureCpu();
         return 0;
     }
-    testFilter();
-    testOsc2();
-    testTables();
-    testAttack();
-    testDrift();
+    const std::string only = argc > 2 && std::string (argv[1]) == "part" ? argv[2] : "";        // one part alone, to run them side by side
+    if (only.empty() || only == "filter") testFilter();
+    if (only.empty() || only == "osc2") testOsc2();
+    if (only.empty() || only == "tables") testTables();
+    if (only.empty() || only == "attack") testAttack();
+    if (only.empty() || only == "drift") testDrift();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

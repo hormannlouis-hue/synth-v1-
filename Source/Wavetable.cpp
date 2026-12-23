@@ -169,6 +169,9 @@ void WavetableSet::measureMotion()
             if (v > -50.0) { sum += std::abs (std::cos (2.0 * pi * h * kRippleShift)); ++n; }
         }
         rippleOf[(size_t) f] = (float) (sum / std::max (1, n));
+        const float* u = table (std::min (f + 1, numFrames - 1), 0); const int lag = (int) std::lround (kRippleShift * kFrameSize); double pw = 0, ac = 0, cr = 0;
+        for (int k = 0; k < kFrameSize; ++k) { pw += (double) t[k] * t[k]; ac += (double) t[k] * t[(k + lag) & kMask]; cr += (double) t[k] * u[k]; }
+        corrOf[(size_t) f] = (float) (ac / (pw + 1e-12)); powerOf[(size_t) f] = (float) (pw / kFrameSize); crossOf[(size_t) f] = (float) (cr / kFrameSize);
     }
     std::array<float, kMaxFrames> raw {};
     for (int f = 0; f + 1 < numFrames; ++f)
@@ -184,8 +187,8 @@ void WavetableSet::measureMotion()
     const int reach = std::max (0, (int) std::lround (0.08 * (numFrames - 1)));      // the walk reaches into the neighbours: the liveliest of them counts
     for (int f = 0; f + 1 < numFrames; ++f)
     {
-        float m = 0; for (int k = std::max (0, f - reach); k <= std::min (numFrames - 2, f + reach); ++k) m = std::max (m, raw[(size_t) k]);
-        moveDb[(size_t) f] = m;
+        float m = 0, s = 0; int n = 0; for (int k = std::max (0, f - reach); k <= std::min (numFrames - 2, f + reach); ++k) { m = std::max (m, raw[(size_t) k]); s += raw[(size_t) k]; ++n; }
+        moveDb[(size_t) f] = m; moveAvg[(size_t) f] = s / (float) n;
     }
 }
 }
