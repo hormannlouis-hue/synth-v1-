@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -426,6 +426,86 @@ kpair("LED Paar Osz", dict(_lead, wt_table=t1("Analog Warmth"), wt_pos=0.7), {},
 mk(0, "INIT Kern", LP1, wt_table=t1("Analog Warmth"), wt_pos=0.70, osc2_level=0.55, osc2_table=0, osc2_pw=0.40, osc2_fine=6, f2_type=3, ladder_comp=0.5, f2_cutoff=5200, f2_res=0.12, f2_drive=0.2,
    timbre_drift=0.3, amp_a=0.004, amp_d=0.4, amp_s=0.9, amp_r=0.2, flt_a=0.004, flt_d=0.4, flt_s=0.6, flt_r=0.2, **slots(WHEEL, (10, 2, 0.4)))
 
+# --------------------------------------------------------------------------------------- library, wave 1 (docs/Messung-Kern-2.md, section 4): 24 old presets built anew on the new core.
+# The old versions keep their program number and their name and move to the last category "Archiv" (the dice never takes them as a model).
+ARCHIVE = 13
+REPLACED = ["SUB Hollow", "SAW Tight", "ACD Squelch", "ACD Deep", "ECH Sub Dub",
+            "LED PM Brass", "LED Sync Fifth", "LED Hollow Square", "LED Glide alt", "LED Glide neu", "LED Vibrato alt", "LED Vibrato neu", "LED Stack Saw", "LED Mono Glide",
+            "PAD Tape Soft", "PAD Warm Analog", "PAD Crystal Glass", "PAD Bowed Strings", "PAD Vowel Choir", "SPC Glass Horizon", "SPC Ether Halo", "SPC Slow Evolution",
+            "PLK Pizz", "PLK Square Pluck", "ARP Crisp Pluck", "ARP Glass Bell",
+            "LED Paar Einzelton alt", "LED Paar Einzelton neu", "LED Paar Osz alt"]
+ORIGIN = {n: c for n, c, _ in presets}
+presets[:] = [(n, ARCHIVE if n in REPLACED else c, d) for n, c, d in presets]
+assert sum(1 for p in presets if p[1] == ARCHIVE) == len(REPLACED)
+_tables = {}
+def wave(cat, name, osc1, pos, osc2, *more, **kw):
+    """osc1/osc2: names of Core tables; osc2 may be 'Pulse'"""
+    for t in (osc1, osc2):
+        if t != "Pulse": _tables[t] = _tables.get(t, 0) + 1
+    mk(cat, name, LP1, wt_table=t1(osc1), wt_pos=pos, osc2_table=0 if osc2 == "Pulse" else t2(osc2), **{k: v for m in more for k, v in m.items()}, **kw)
+def echo(mix, sync, fb, lp, hp, pingpong=0): return dict(echo_mix=mix, echo_sync=sync, echo_fb=fb, echo_lp=lp, echo_hp=hp, echo_mode=pingpong)
+def env(a, d, s, r): return dict(amp_a=a, amp_d=d, amp_s=s, amp_r=r)
+def flt(a, d, s, r): return dict(flt_a=a, flt_d=d, flt_s=s, flt_r=r)
+def arp(mode, rate, gate, swing, octs): return dict(arp_on=1, arp_mode=mode, arp_rate=rate, arp_gate=gate, arp_swing=swing, arp_oct=octs)
+def wide(n, det, spr): return dict(unison=n, detune=det, spread=spr, uni_rand_phase=1)
+MOT = lambda dst, amt: (10, dst, amt)         # macro Motion
+
+# ---- basses (C2): each with something to hear between 1 and 4 kHz
+wave(1, "SUB Kellerholz", "Square to Hollow", 0.35, "Pulse", env(0.003, 0.9, 0.75, 0.2), flt(0.002, 0.5, 0.35, 0.2), osc2_level=0.55, osc2_pw=0.38, osc2_semi=-12, osc2_fine=4,       # hollow wood, the pulse below breathes
+     f2_type=3, ladder_comp=0.75, f2_cutoff=700, f2_res=0.22, f2_drive=0.5, f2_env=1.6, timbre_drift=0.35, phase_mode=1, voice_mode=2, glide=0.04, lfo2_rate=0.3, **slots(WHEEL, (4, 25, 0.25), MOT(2, 0.5)))
+wave(2, "SAW Blechkante", "Wavefold Smooth", 0.65, "Saw to Square", env(0.002, 0.7, 0.8, 0.15), flt(0.001, 0.35, 0.35, 0.15), osc2_level=0.6, osc2_pos=0.15, osc2_fine=6,           # sheet metal: the fold snaps back after the attack
+     f2_type=4, f2_cutoff=1500, f2_res=0.42, f2_drive=0.6, f2_env=0.9, timbre_drift=0.40, voice_mode=1, glide=0.02, menv_a=1, menv_d=260, **slots(WHEEL, (8, 2, 0.35), (2, 2, 0.6), (9, 9, 0.4), MOT(24, 0.6)))
+wave(4, "ACD Quecksilber", "PM 1-2", 0.45, "Pulse", env(0.002, 0.5, 0.65, 0.09), flt(0.001, 0.26, 0.08, 0.12), osc2_level=0.5, osc2_pw=0.15, osc2_fine=-6,                 # liquid: slides, overtones that come and go by themselves
+     f2_type=4, f2_cutoff=420, f2_res=0.66, f2_drive=0.45, f2_env=3.1, f2_accmem=0.6, accent=0.6, timbre_drift=0.30, voice_mode=2, glide=0.07, lfo_rate=0.22, **slots(WHEEL, (3, 2, 0.5), (5, 14, 0.2), MOT(15, 0.25)))
+wave(4, "ACD Gummiband", "Morph B", 0.45, "Basic Shapes", env(0.002, 0.45, 0.55, 0.1), flt(0.001, 0.20, 0.10, 0.12), osc2_level=0.6, osc2_pos=0.0, osc2_semi=-12,                     # snaps up into the note from below
+     f2_type=3, ladder_comp=0.6, f2_cutoff=620, f2_res=0.55, f2_drive=0.55, f2_env=2.8, f2_accmem=0.5, accent=0.5, mod_env_pitch=-3, menv_a=0.5, menv_d=60, timbre_drift=0.25, voice_mode=2, glide=0.05, **slots(WHEEL, (1, 2, 0.5), MOT(2, 0.5)))
+wave(5, "ECH Tiefseekabel", "Formant A-O", 0.25, "Comb 2", {k: v for k, v in ECH.items() if k.startswith("echo")}, env(0.005, 0.8, 0.7, 0.25), flt(0.01, 0.6, 0.4, 0.25), osc2_level=0.5, osc2_pos=0.4, osc2_semi=-12, osc2_fine=5,   # a vowel far below, answered by the echo
+     f2_type=3, ladder_comp=0.75, f2_cutoff=620, f2_res=0.35, f2_drive=0.35, f2_env=1.4, timbre_drift=0.35, voice_mode=1, glide=0.05, lfo2_rate=0.12, **slots(WHEEL, (4, 2, 0.6), MOT(24, 0.6), MOT(2, 0.6)))
+# ---- leads (C4): the vibrato comes in late
+wave(9, "LED Nachtzug", "Saw to Square", 0.30, "Pulse", hall(0.18, 1.8, 0.45, 20, 250), echo(0.20, 3, 0.35, 4500, 350), env(0.006, 0.6, 0.85, 0.2), flt(0.004, 0.5, 0.5, 0.2), VIBSET, osc2_level=0.65, osc2_pw=0.30, osc2_semi=-12, osc2_fine=5,   # wide pulse an octave below
+     f2_type=3, ladder_comp=0.4, f2_cutoff=2400, f2_res=0.22, f2_drive=0.35, f2_env=1.2, timbre_drift=0.30, voice_mode=2, glide=0.08, lfo2_rate=0.55, **slots(VIB, (4, 25, 0.45), WHEEL, MOT(2, 0.5)))
+wave(9, "LED Kupferdraht", "PM 2-3", 0.55, "Comb 4", hall(0.18, 2.0, 0.40, 20, 250), echo(0.18, 4, 0.35, 5000, 400), env(0.002, 0.9, 0.7, 0.2), flt(0.001, 0.6, 0.45, 0.2), VIBSET, osc2_level=0.5, osc2_pos=0.35, osc2_fine=-7,          # struck wire: the overtones burn off
+     f2_type=4, f2_cutoff=3600, f2_res=0.18, f2_drive=0.3, f2_env=0.8, timbre_drift=0.25, phase_mode=1, voice_mode=1, glide=0.03, menv_a=1, menv_d=900, **slots(VIB, (2, 2, 0.8), (5, 2, 0.3), WHEEL, MOT(24, 0.7), MOT(2, 0.45)))
+wave(9, "LED Quinthorn", "Tilt Open", 0.40, "Reed Nasal", hall(0.20, 1.6, 0.50, 15, 200), env(0.03, 0.6, 0.85, 0.22), flt(0.09, 0.6, 0.6, 0.2), VIBSET, osc2_level=0.45, osc2_pos=0.35, osc2_semi=7, osc2_fine=3,                       # brass-like swell with a fifth
+     f2_type=3, ladder_comp=0.5, f2_cutoff=750, f2_res=0.15, f2_drive=0.4, f2_env=2.4, flt_attack_curve=2, timbre_drift=0.30, phase_mode=3, voice_mode=2, glide=0.04, **slots(VIB, (1, 2, 0.5), (11, 14, 0.3), WHEEL, MOT(22, 0.3)))
+wave(9, "LED Atemrohr", "Basic Shapes", 0.42, "Square to Hollow", hall(0.22, 2.4, 0.40, 25, 250), env(0.05, 0.5, 0.85, 0.2), flt(0.03, 0.3, 0.6, 0.2), VIBSET, osc2_level=0.6, osc2_pos=0.70, osc2_fine=-5,                              # tube with breath
+     noise_level=0.14, noise_color=0.3, noise_hp=1200, f2_type=3, f2_cutoff=3400, f2_res=0.25, f2_drive=0.15, f2_env=0.7, timbre_drift=0.45, timbre_rate=0.6, phase_mode=3, voice_mode=2, glide=0.05, lfo2_rate=0.25, **slots(VIB, (4, 24, 0.5), (11, 2, 0.5), WHEEL, MOT(2, 0.6)))
+wave(9, "LED Zwielicht", "Formant E-I", 0.25, "Vocal A-E-I-O-U", hall(0.20, 2.2, 0.40, 20, 250), echo(0.20, 4, 0.36, 4500, 350), env(0.015, 0.6, 0.85, 0.22), flt(0.02, 0.6, 0.6, 0.2), VIBSET, osc2_level=0.55, osc2_pos=0.55, osc2_fine=6,   # two vowels drift apart, the wheel speaks
+     f2_type=4, f2_cutoff=4200, f2_res=0.12, f2_drive=0.25, f2_env=0.6, timbre_drift=0.30, voice_mode=2, glide=0.06, lfo2_rate=0.18, **slots(VIB, (8, 2, 0.9), (4, 24, 0.6), MOT(24, 0.8)))
+wave(9, "LED Sturmfront", "Phase Dispersed Saw", 0.35, "Analog Warmth", hall(0.22, 1.8, 0.45, 20, 250), echo(0.20, 3, 0.35, 4800, 350), wide(4, 13, 0.75), env(0.004, 0.4, 0.9, 0.25), flt(0.002, 0.3, 0.5, 0.25), VIBSET, osc2_level=0.6, osc2_pos=0.85, osc2_fine=6,   # the big stack, playable in chords
+     f2_type=3, ladder_comp=0.4, f2_cutoff=3200, f2_res=0.15, f2_drive=0.3, f2_env=1.4, timbre_drift=0.30, xover_hz=120, **slots(VIB, (1, 2, 0.5), WHEEL, (8, 2, 0.6), MOT(4, 0.25)))
+wave(9, "LED Funkenflug", "Wavefold Smooth", 0.20, "PM 1-2", hall(0.16, 1.6, 0.45, 15, 250), echo(0.22, 3, 0.38, 5200, 400), env(0.002, 0.5, 0.75, 0.18), flt(0.001, 0.3, 0.35, 0.18), VIBSET, osc2_level=0.45, osc2_pos=0.45, osc2_semi=12, osc2_fine=4,   # harder keys throw sparks
+     f2_type=4, f2_cutoff=1300, f2_res=0.55, f2_drive=0.5, f2_env=2.4, timbre_drift=0.25, timbre_rate=0.65, voice_mode=1, glide=0.02, **slots(VIB, (5, 2, 0.9), (1, 24, 0.5), WHEEL, MOT(2, 0.7)))
+# ---- pads (C3 chord)
+wave(10, "PAD Morgenrot", "Analog Warmth", 0.45, "Phase Dispersed Saw", hall(0.34, 3.2, 0.50, 20, 200), wide(2, 9, 0.6), env(0.7, 2.0, 0.9, 1.8), flt(1.8, 3.0, 0.6, 1.8), osc2_level=0.6, osc2_pos=0.40, osc2_fine=6,                     # opens like a sunrise
+     f2_type=3, ladder_comp=0.4, f2_cutoff=750, f2_res=0.15, f2_drive=0.25, f2_env=2.3, flt_attack_curve=2, timbre_drift=0.40, timbre_rate=0.4, lfo2_rate=0.08, xover_hz=80, **slots((4, 24, 0.5), WHEEL, MOT(2, 0.6)))
+wave(10, "PAD Chorraum", "Vocal A-E-I-O-U", 0.35, "Formant A-O", hall(0.36, 4.0, 0.45, 30, 220), wide(2, 10, 0.7), env(0.45, 1.5, 0.9, 1.4), flt(0.5, 1.5, 0.7, 1.4), osc2_level=0.6, osc2_pos=0.50, osc2_fine=-6,                         # the choir walks through the vowels
+     f2_type=4, f2_cutoff=3400, f2_res=0.12, f2_drive=0.2, f2_env=0.5, noise_level=0.04, noise_color=0.4, noise_hp=2500, timbre_drift=0.40, phase_mode=2, lfo_rate=0.09, lfo2_rate=0.13, xover_hz=80, **slots((3, 2, 0.9), (4, 24, 0.7), WHEEL, MOT(2, 0.6)))
+wave(10, "PAD Eisblume", "Spectral Glass", 0.60, "Metallic Bell", hall(0.40, 5.0, 0.25, 25, 250), wide(1, 6, 0.5), env(0.20, 2.5, 0.75, 2.2), flt(0.2, 2.0, 0.5, 2.0), osc2_level=0.45, osc2_pos=0.25, osc2_semi=12, osc2_fine=4,       # cold and glassy, without weight
+     filter_mode=1, cutoff=320, f2_type=4, f2_cutoff=5200, f2_res=0.20, f2_drive=0.1, f2_env=0.6, timbre_drift=0.45, phase_mode=2, lfo2_rate=0.16, xover_hz=80, **slots((4, 24, 0.7), (7, 2, 0.4), WHEEL, (8, 24, 0.6), MOT(22, 0.3)))
+wave(10, "PAD Cellobogen", "Bowed String", 0.55, "Bowed String", hall(0.28, 2.8, 0.45, 15, 200), wide(2, 8, 0.55), env(0.28, 1.2, 0.9, 0.9), flt(0.35, 1.2, 0.65, 0.9), osc2_level=0.65, osc2_pos=0.15, osc2_semi=-12, osc2_fine=5,    # low strings, vibrato after the bow has settled
+     lfo1_retrig=1, lfo_rate=4.7, lfo1_delay=700, lfo1_fade=900, f2_type=3, ladder_comp=0.4, f2_cutoff=1500, f2_res=0.14, f2_drive=0.35, f2_env=1.0, attack_curve=1, timbre_drift=0.45, timbre_rate=0.55, phase_mode=3, xover_hz=80, **slots((3, 1, 0.009), (1, 2, 0.5), WHEEL, MOT(24, 0.6), MOT(2, -0.5)))
+wave(10, "PAD Moosgrund", "Morph B", 0.40, "Comb 2", hall(0.36, 2.4, 0.65, 10, 200), wide(2, 11, 0.7), env(0.5, 2.0, 0.85, 1.6), flt(0.6, 2.0, 0.5, 1.6), osc2_level=0.6, osc2_pos=0.30, osc2_fine=7,                                    # dark and soft, every note a little different
+     f2_type=3, ladder_comp=0.5, f2_cutoff=650, f2_res=0.32, f2_drive=0.3, f2_env=0.9, timbre_drift=0.50, timbre_rate=0.45, phase_mode=2, voice_var=0.8, lfo2_rate=0.12, xover_hz=80, **slots((7, 2, 0.6), (4, 14, 0.18), (4, 24, 0.6), WHEEL, MOT(2, 0.6)))
+# ---- spacey
+wave(10, "SPC Nordlicht", "Comb Glide", 0.30, "Spectral Glass", hall(0.42, 6.0, 0.30, 40, 250), echo(0.40, 5, 0.62, 8000, 450, 1), wide(4, 14, 0.8), env(1.8, 3.0, 0.85, 5.5), flt(1.5, 3.0, 0.7, 5.0), osc2_level=0.55, osc2_pos=0.5, osc2_fine=6,   # curtains: two slow waves against each other
+     f2_type=4, f2_cutoff=3600, f2_res=0.22, f2_drive=0.1, f2_env=0.8, timbre_drift=0.45, timbre_rate=0.4, chorus_mode=2, chorus_mix=0.45, lfo_rate=0.11, lfo2_rate=0.07, xover_hz=70, **slots((4, 2, 1.0), (3, 24, 0.8), WHEEL, (8, 2, 0.7), MOT(11, 0.25)))
+wave(10, "SPC Tiefenrausch", "Harmonic Stack", 0.30, "Metallic Bell", hall(0.45, 6.0, 0.55, 30, 300), echo(0.35, 7, 0.65, 5000, 400), wide(3, 12, 0.9), env(2.2, 3.0, 0.9, 6.0), flt(2.5, 3.5, 0.6, 5.0), osc2_level=0.5, osc2_pos=0.45, osc2_semi=-12, osc2_fine=7,   # deep water, bells far below
+     f2_type=3, ladder_comp=0.5, f2_cutoff=700, f2_res=0.38, f2_drive=0.35, f2_env=1.8, timbre_drift=0.50, timbre_rate=0.35, disp_amt=0.5, lfo2_rate=0.06, xover_hz=70, **slots((4, 14, 0.2), (4, 24, 0.9), WHEEL, MOT(2, 0.7)))
+wave(10, "SPC Sternstaub", "PM 1-2", 0.25, "Comb 4", hall(0.40, 5.5, 0.30, 40, 250), echo(0.42, 5, 0.65, 9000, 500, 1), wide(2, 9, 1.0), env(0.9, 2.5, 0.7, 4.5), flt(0.8, 2.5, 0.5, 4.0), osc2_level=0.5, osc2_pos=0.5, osc2_semi=12, osc2_fine=5,   # twinkles: a quicker triangle moves the overtones of the upper voice
+     f2_type=4, f2_cutoff=4600, f2_res=0.25, f2_drive=0.1, f2_env=0.6, timbre_drift=0.45, timbre_rate=0.7, chorus_mode=1, chorus_mix=0.5, lfo_shape=1, lfo_rate=1.7, lfo2_rate=0.09, xover_hz=70, **slots((3, 24, 0.7), (4, 2, 0.7), (7, 24, 0.5), WHEEL, (8, 24, 0.5), MOT(2, 0.7)))
+# ---- arp / pluck
+wave(11, "ARP Regentropfen", "Metallic Bell", 0.30, "Basic Shapes", echo(0.32, 3, 0.48, 8000, 500, 1), arp(3, 4, 0.8, 50, 1), env(0.001, 0.45, 0.0, 0.4), flt(0.001, 0.35, 0.0, 0.3), osc2_level=0.6, osc2_pos=0.0, osc2_semi=-12, osc2_fine=3,   # no drop like the other
+     f2_type=4, f2_cutoff=2600, f2_res=0.18, f2_drive=0.15, f2_env=1.8, timbre_drift=0.30, phase_mode=1, spread=0.3, **slots((7, 2, 0.8), (6, 14, 0.2), (5, 14, 0.25), MOT(2, 0.6), WHEEL, (8, 2, 0.5)))
+wave(11, "ARP Zahnrad", "Comb 4", 0.40, "Pulse", echo(0.24, 3, 0.40, 5500, 350), arp(0, 2, 0.5, 54, 1), env(0.001, 0.30, 0.15, 0.16), flt(0.001, 0.16, 0.08, 0.14), osc2_level=0.55, osc2_pw=0.18, osc2_fine=6,                          # teeth: a slow wave runs through the pattern
+     f2_type=3, ladder_comp=0.4, f2_cutoff=850, f2_res=0.38, f2_drive=0.4, f2_env=2.8, timbre_drift=0.25, lfo_rate=0.35, lfo2_rate=0.21, **slots((3, 2, 0.8), (4, 25, 0.35), (5, 14, 0.25), WHEEL, MOT(14, 0.35)))
+wave(7, "PLK Daumenklavier", "Harmonic Stack", 0.10, "PM 2-3", env(0.001, 1.1, 0.0, 0.35), flt(0.001, 0.6, 0.0, 0.3), osc2_level=0.65, osc2_pos=0.75, osc2_semi=19, osc2_fine=-4,                                                      # tine with a short bright tongue
+     f2_type=4, f2_cutoff=1800, f2_res=0.15, f2_drive=0.2, f2_env=1.9, menv_a=0.5, menv_d=110, timbre_drift=0.30, phase_mode=1, **slots((2, 24, 0.8), (7, 2, 0.4), (5, 14, 0.25), MOT(24, 0.6), WHEEL, (8, 2, 0.5)))
+wave(7, "PLK Nylon", "Formant E-I", 0.45, "Tilt Open", env(0.001, 0.9, 0.0, 0.2), flt(0.001, 0.45, 0.05, 0.2), osc2_level=0.55, osc2_pos=0.45, osc2_semi=-12, osc2_fine=-5,                                                                             # finger on a string: soft click, quickly darker
+     click_level=0.10, click_ms=8, f2_type=3, ladder_comp=0.3, f2_cutoff=1000, f2_res=0.2, f2_drive=0.35, f2_env=2.8, menv_a=0.5, menv_d=160, timbre_drift=0.30, **slots((2, 2, 0.7), (5, 14, 0.25), (7, 24, 0.6), MOT(24, 0.6), MOT(2, 0.5), WHEEL))
+assert max(_tables.values()) <= 3, _tables
+print("wave 1, Core tables:", ", ".join(f"{k} {v}" for k, v in sorted(_tables.items(), key=lambda x: -x[1])))
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -444,7 +524,7 @@ for i, (name, cat, d) in enumerate(presets):
     d = dict(d); d["master"] = -6.0; d["out_trim"] = masters.get(name, 0.0)   # level matching: master stays in the middle, the preset's level sits in the fixed output trim (CLAUDE.md section 32)
     for k in d: assert k in ids, (name, k)
     out.append(f'const FactoryParam p{i}[] = {{ ' + ', '.join(f'{{ "{k}", {float(v)!r}f }}' for k, v in sorted(d.items())) + ' };')
-    entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)} }}')
+    entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)}, {ORIGIN.get(name, cat)} }}')
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']
 open(os.path.join(ROOT, 'Source', 'FactoryPresets.cpp'), 'w').write('\n'.join(out))

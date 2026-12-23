@@ -2,7 +2,7 @@
 """Reads the output of `WTSynthMeasure <dir> sound` (';' separated) and prints a table (movement, fullness, presence) and, for the chosen presets, the closest pairs.
 Usage: similarity.py <sound.csv> [file with preset names, one per line]
 Distance of two presets = rms difference of 26 third-octave bands in four time sections (note C3, normalised to the highest band, floor -50 dB), in dB.
-Below 5 dB two presets count as twins (the pairs "LED Vibrato alt/neu", which differ in the vibrato alone, are at about 1..3 dB)."""
+Below 5 dB two presets count as twins (the pairs "alt/neu" of round 4 are at 0 to 2.5 dB, "ECH Dub Roller" and "ECH Dotted Dub" at 0.2)."""
 import sys, math
 rows = [l.rstrip('\n').split(';') for l in open(sys.argv[1]) if l.count(';') > 50]
 names = [l.strip() for l in open(sys.argv[2])] if len(sys.argv) > 2 else None

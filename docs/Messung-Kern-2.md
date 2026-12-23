@@ -99,3 +99,60 @@ Kein Wurf (Einzelnote) über -0,3 dBTP. Arp und Keys liegen nur nach unten daneb
 - *Stumme Würfe.* Weil Filter 1 jetzt bis 14 kHz offen steht, konnte ein Hochpass dort landen (ein Lead-Wurf mit -112 LU). Neue Regel: Hochpass höchstens 900 Hz (FX 4 kHz), Bandpass höchstens 3 kHz, und Filter 2 schließt nicht darunter.
 - *Absturz beim Tabellenwechsel (alter Fehler).* Timer und Host-Thread konnten gleichzeitig dieselbe Reserve-Tabelle bauen, und nach zwei schnellen Wechseln konnte der Audio-Thread noch in der Tabelle lesen, die gerade neu gebaut wurde. Der neue Test „table changes from two threads“ stürzte damit in 4 von 4 Läufen ab. Jetzt baut nur ein Thread zur Zeit (`buildMutex`), und der Audio-Thread meldet ohne Sperre, welche Tabelle er liest (`PinTables`).
 - *pluginval unter Volllast.* pluginval stürzt gelegentlich in seiner eigenen Linux-Ereignisschleife ab (`juce::RunLoop::registerEventHandler`, Aufrufstapel ohne unser Plugin). Das passiert auch mit dem Plugin von vor diesem Auftrag. Allein gestartet läuft pluginval durch.
+
+## 4. Bibliothek, Welle 1: 24 Presets auf dem neuen Kern
+
+**Auswahl der alten.** Aus dem Klangbericht (`WTSynthMeasure <dir> sound <von> <bis>`): Bewegung = mittlere Schwankung der Teiltonpegel 1–12 um ihren glatten Verlauf, trocken (kurze Zupfklänge liegen deshalb nahe 0), Fülle = Zahl der Terzbänder, die höchstens 30 dB unter dem lautesten liegen. Je Gruppe die schwächsten zuerst. PLK Perc Click blieb, weil es Schlagzeug sein soll.
+Ersetzt: SUB Hollow, SAW Tight, ACD Squelch, ACD Deep, ECH Sub Dub; LED PM Brass, Sync Fifth, Hollow Square, Glide, Vibrato, Stack Saw, Mono Glide; PAD Tape Soft, Warm Analog, Crystal Glass, Bowed Strings, Vowel Choir; SPC Glass Horizon, Ether Halo, Slow Evolution; PLK Pizz, Square Pluck; ARP Crisp Pluck, Glass Bell.
+
+**Archiv.** Diese 24 Klänge (Glide und Vibrato sind je ein Paar „alt/neu“), dazu LED Paar Einzelton alt/neu und LED Paar Osz alt: 29 Einträge im letzten Reiter. Sie behalten ihre Programmnummer, alte Projekte finden sie also wieder. Der Würfel nimmt sie nicht als Vorbild (700 Würfe, 0 aus dem Archiv).
+
+**Mittelwerte**, ersetzte gegen neue:
+
+| Gruppe | Bewegung dB alt / neu | Fülle alt / neu |
+|---|---|---|
+| Bass (5) | 0,1 / 2,7 | 5,4 / 12,4 |
+| Lead (7) | 3,1 / 3,2 | 10,6 / 10,7 |
+| Pad (5) | 3,7 / 3,5 | 10,2 / 11,8 |
+| Spacey (3) | 3,4 / 4,1 | 12,3 / 11,3 |
+| Arp/Pluck (4) | 0,0 / 0,9 | 6,0 / 8,8 |
+| **alle 24** | **2,1 / 2,9** | **8,9 / 11,0** |
+
+Der große Sprung liegt bei den Bässen. **Bei Leads und Pads ist der Mittelwert praktisch gleich geblieben**: Die alten bewegten sich durch Unisono-Schwebung schon genauso viel. Neu ist dort die *Art* der Bewegung (Vokalfahrt, spätes Vibrato, Mod-Rad), und die zählt diese Zahl nicht. Ob es besser klingt, entscheidet das Ohr.
+
+| Preset | Idee | Bewegung dB | Fülle | 1–4 kHz dBFS | ähnlichstes der 24 (Abstand dB) |
+|---|---|---|---|---|---|
+| SUB Kellerholz | Säge zu Hohl, Puls eine Oktave tiefer atmet | 2,2 | 12 | -50,8 | ACD Gummiband (5,8) |
+| SAW Blechkante | Faltung schnappt nach dem Anschlag zurück | 3,4 | 14 | -42,5 | LED Funkenflug (5,8) |
+| ACD Quecksilber | Obertöne kommen und gehen von selbst, gleitet | 4,1 | 11 | -43,4 | SAW Blechkante (7,0) |
+| ACD Gummiband | schnappt von unten in den Ton | 1,4 | 12 | -48,9 | SUB Kellerholz (5,8) |
+| ECH Tiefseekabel | tiefer Vokal, das Echo antwortet | 2,5 | 13 | -35,2 | SUB Kellerholz (8,2) |
+| LED Nachtzug | breiter Puls eine Oktave tiefer | 2,6 | 13 | -33,6 | LED Quinthorn (8,3) |
+| LED Kupferdraht | angeschlagener Draht, Obertöne brennen ab | 3,8 | 12 | -27,1 | LED Sturmfront (7,8) |
+| LED Quinthorn | Bläser-Schwellen mit Quinte | 2,6 | 10 | -34,6 | SUB Kellerholz (7,3) |
+| LED Atemrohr | Rohr mit Atemrauschen | 2,8 | 9 | -41,6 | LED Sturmfront (5,3) |
+| LED Zwielicht | zwei Vokale, das Mod-Rad spricht | 4,0 | 11 | -24,3 | LED Sturmfront (7,6) |
+| LED Sturmfront | breiter Stapel, als Akkord spielbar | 3,8 | 10 | -32,1 | LED Atemrohr (5,3) |
+| LED Funkenflug | harte Anschläge sprühen | 2,8 | 10 | -30,7 | SAW Blechkante (5,8) |
+| PAD Morgenrot | öffnet sich über 2 s | 3,2 | 10 | -41,3 | PAD Moosgrund (6,6) |
+| PAD Chorraum | Chor wandert durch die Vokale | 4,6 | 14 | -26,7 | LED Zwielicht (8,6) |
+| PAD Eisblume | kalt und gläsern, ohne Gewicht | 3,1 | 13 | -33,3 | SPC Sternstaub (7,2) |
+| PAD Cellobogen | tiefe Streicher, Vibrato kommt spät | 3,1 | 13 | -44,8 | LED Quinthorn (7,7) |
+| PAD Moosgrund | dunkel und weich, jede Note anders | 3,5 | 9 | -38,5 | PAD Morgenrot (6,6) |
+| SPC Nordlicht | zwei langsame Wellen gegeneinander | 4,3 | 13 | -32,2 | LED Sturmfront (8,9) |
+| SPC Tiefenrausch | Glocken weit unten | 4,4 | 10 | -38,8 | ECH Tiefseekabel (9,3) |
+| SPC Sternstaub | Oberstimme funkelt | 3,7 | 11 | -35,6 | PAD Eisblume (7,2) |
+| ARP Regentropfen | kein Tropfen wie der andere | 0,0 | 9 | -67,2 | PLK Nylon (9,5) |
+| ARP Zahnrad | langsame Welle läuft durchs Muster | 3,2 | 7 | -33,2 | SAW Blechkante (6,8) |
+| PLK Daumenklavier | Zinke mit kurzer heller Zunge | 0,1 | 8 | -54,4 | PLK Nylon (10,8) |
+| PLK Nylon | Finger auf Saite, tiefe Oktave dabei | 0,2 | 11 | -47,1 | ARP Regentropfen (9,5) |
+
+- **Zutaten** (Test): alle mit Osc 2 (Pegel 0,45 bis 0,65), Core-Tabelle, Ladder v2 oder Sallen-Key v2, „Lebendig“, Mod-Rad, Makro „Motion“ und einer eigenen Bewegung. 21 der 22 Core-Tabellen kommen vor, keine öfter als dreimal (beide Oszillatoren gezählt).
+- **Mod-Rad und Motion wirken** (Test): Jeder der beiden ändert die Teiltöne 1–16 in jedem Preset um mindestens 1 dB (schwächstes: SUB Kellerholz, Mod-Rad 1,1 dB). Elf Presets lagen zuerst darunter und wurden nachgebessert.
+- **Zwillinge.** Abstand = Effektivwert der Pegelunterschiede in 26 Terzbändern zu vier Zeitpunkten, alle Presets auf derselben Note C3 (`Tools/similarity.py`). Unter 5 dB gilt als Zwilling; die alten Paare „alt/neu“ liegen bei 0 bis 2,5. Unter den 24 ist der kleinste Abstand 5,3 dB. Gegen die übrige Bibliothek waren ACD Quecksilber (3,1 zu Echo Bass) und PLK Nylon (3,3 zu PLK Zupfdraht) zu nah und wurden neu gebaut (jetzt 5,6 und 7,5).
+- **Bleibt nah an Älterem:** SAW Blechkante an LED Rohrblatt (3,6; Bass gegen Lead), LED Sturmfront an LED Zungenschlag (3,9; breiter Stapel gegen Mono-Sync), PAD Moosgrund an PAD Atem alt (4,0), LED Atemrohr an INIT Kern (4,5), SUB Kellerholz an BAS Holzrohr (4,8). Breite, Rauschen und Spielbewegung misst der Abstand nicht.
+- **Bässe auf kleinen Lautsprechern:** Energie 1–4 kHz bei C2 gegen Fat Saw Bass, dB: SUB Kellerholz -2,4, SAW Blechkante +2,1, ACD Quecksilber +1,0, ACD Gummiband -9,2, ECH Tiefseekabel +1,7. Alle fünf liegen innerhalb von 10 dB (gefordert drei).
+- **Niveau:** alle 24 bei -22,5 LU, Abweichung höchstens 0,01 LU (Bässe C2, sonst C4, wie der ganze Rest). Hall und Echo wie bisher je Kategorie.
+- **Mono:** Summe mindestens 85 % des Stereo-Pegels in allen Presets (C1, C2, C3, ohne Hall). PAD Eisblume und SPC Nordlicht lagen zuerst bei 84 % und sind jetzt etwas schmaler.
+- **Oberfläche:** Reiter „Archiv“ mit fünf Spalten, die übrigen Reiter etwas schmaler.
+- **Bitgleich:** alle 155 bisherigen Programme, auch die im Archiv. Jetzt 179 Programme.

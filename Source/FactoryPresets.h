@@ -4,11 +4,12 @@
 namespace wts
 {
 struct FactoryParam { const char* id; float v; };
-struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; };
+struct FactoryPreset { const char* name; int category; const FactoryParam* params; int count; int origin; };     // origin: the category it was made and level-calibrated in (differs from `category` only in the archive)
 extern const FactoryPreset kFactoryPresets[];
 extern const int kNumFactoryPresets;
-inline constexpr int kNumPresetCategories = 13;
-inline constexpr const char* kPresetCategories[kNumPresetCategories] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern" };
-// Measuring note of the level calibration (C2 or C4) for a category; the category "Kern" holds basses next to leads, pads and plucks.
+inline constexpr int kNumPresetCategories = 14;
+inline constexpr int kArchiveCategory = 13;     // replaced old versions: still there under their program number, but no model for the dice
+inline constexpr const char* kPresetCategories[kNumPresetCategories] = { "Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv" };
+// Measuring note of the level calibration (C2 or C4) for a category (FactoryPreset::origin); the category "Kern" holds basses next to leads, pads and plucks.
 inline bool playsHigh (int category, bool bass) noexcept { return category >= 9 && ! (category == 12 && bass); }
 }

@@ -890,7 +890,7 @@ void WTSynthProcessor::diceSmart()
     if (diceTargetCls.load() > 0) cls = diceTargetCls.load() - 1;
     else { int pick = rng.below (100); for (int k = 0; k < 7; ++k) { if (pick < w[k]) { cls = classes[k]; break; } pick -= w[k]; } }
     std::vector<int> pool;
-    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (classOfName (wts::kFactoryPresets[i].name) == cls && ! isListeningCopy (wts::kFactoryPresets[i].name)) pool.push_back (i);
+    for (int i = 0; i < wts::kNumFactoryPresets; ++i) if (wts::kFactoryPresets[i].category != wts::kArchiveCategory && classOfName (wts::kFactoryPresets[i].name) == cls && ! isListeningCopy (wts::kFactoryPresets[i].name)) pool.push_back (i);
     if (pool.empty()) for (int i = 0; i < wts::kNumFactoryPresets; ++i) pool.push_back (i);
     const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
     const int cat = fp.category;

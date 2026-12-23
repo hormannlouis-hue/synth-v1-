@@ -667,12 +667,12 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 38 + i * 68, 62, 66, 34 }; }
-    // 4 columns; rows 40 px apart, closer when a category has more than 5 rows (the dice area starts at 318)
+    Rectangle<int> tabRect (int i) const { return { 38 + i * 63, 62, 61, 34 }; }
+    // 4 columns (5 for more than 28 programs); rows 40 px apart, closer when a category has more than 5 rows (the white names have to end above the pale hill)
     Rectangle<int> cellRect (int k) const
     {
-        const int n = (int) programsOf (cat).size(), rows = juce::jmax (5, (n + 3) / 4), pitch = juce::jmin (40, 205 / rows);
-        return { 40 + (k % 4) * 222, 110 + (k / 4) * pitch, 214, pitch - (pitch >= 40 ? 6 : 3) };
+        const int n = (int) programsOf (cat).size(), cols = n > 28 ? 5 : 4, rows = juce::jmax (5, (n + cols - 1) / cols), pitch = rows > 5 ? 175 / rows : 40, w = 888 / cols;
+        return { 40 + (k % cols) * w, 110 + (k / cols) * pitch, w - 8, pitch - (pitch >= 40 ? 6 : 3) };
     }
     void mouseDown (const MouseEvent& e) override
     {

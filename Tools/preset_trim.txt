@@ -151,3 +151,27 @@ LED Paar Einzelton neu 4.09
 LED Paar Osz alt 4.17
 LED Paar Osz neu 2.94
 INIT Kern 2.22
+SUB Kellerholz 5.08
+PAD Morgenrot -2.52
+PAD Chorraum -4.24
+PAD Eisblume -4.61
+PAD Cellobogen 0.7
+PAD Moosgrund -0.49
+SPC Nordlicht -3.83
+SPC Tiefenrausch 3.32
+SPC Sternstaub -3.54
+ARP Regentropfen 9.39
+ARP Zahnrad 12.41
+SAW Blechkante 2.05
+ACD Quecksilber 2.03
+ACD Gummiband 9.39
+ECH Tiefseekabel 1.94
+PLK Daumenklavier 7.07
+PLK Nylon 10.96
+LED Nachtzug 0.23
+LED Kupferdraht 0.0
+LED Quinthorn 1.77
+LED Atemrohr 3.09
+LED Zwielicht -1.59
+LED Sturmfront 0.72
+LED Funkenflug 0.42
