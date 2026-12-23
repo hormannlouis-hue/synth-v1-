@@ -52,6 +52,6 @@ Kein klassischer Sample-Player. Freie Aufnahmen werden mit derselben Analyse zu 
 
 Alle 11 liegen mit dem besseren Modell unter Neons Ziel von 6 dB. Bei 4 von 11 gewinnt das freie Modell: Punkt 3 oben (beide rechnen, besseres nehmen) bestätigt sich. Ob es gut klingt, sagt die Messung nicht; das entscheidet Louis.
 
-**Umfang:** rund 40 Klänge mit je 3 bis 4 Tonhöhen (Formanten wandern sonst mit). Speicher grob geschätzt 0,1 MB je Modell, zusammen 10 bis 20 MB. Notennamen in den Dateien liegen oft eine Oktave tiefer als üblich (Psalter "C4" klingt mit 523 Hz): Tonhöhe messen, nicht dem Dateinamen glauben.
+**Umfang:** Ziel 150 Klänge in drei Wellen (40, 55, 55) mit je 3 bis 4 Tonhöhen (Formanten wandern sonst mit). Zuerst nur Welle 1 aus den beiden CC0-Bibliotheken, dann hört Louis. Welle 2 und 3 auch aus weiteren, einzeln geprüften Quellen. Speicher grob geschätzt 0,1 MB je Modell: Welle 1 etwa 12 bis 16 MB, alle zusammen etwa 45 bis 60 MB. Die Klänge liegen in einer eigenen Bibliotheksdatei neben dem Plugin und werden erst bei Benutzung geladen. Notennamen in den Dateien liegen oft eine Oktave tiefer als üblich (Psalter "C4" klingt mit 523 Hz): Tonhöhe messen, nicht dem Dateinamen glauben.
 
 **Nachweis:** `docs/Klangquellen.md` mit Klang, Quelldatei, Bibliothek, Lizenz. Namensnennung ist bei CC0 keine Pflicht, wir nennen Versilian Studios trotzdem. Keine rohen Aufnahmen ins Repo, nur Modelle und das Umrechnungsskript.
