@@ -2,3 +2,4 @@ build*/
 .vscode/
 *.user
 external/JUCE/
+__pycache__/
