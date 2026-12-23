@@ -8,10 +8,12 @@
 #include "DynSmooth.h"
 #include "Filter2.h"
 #include "Motion.h"
+#include "SpectralVoice.h"
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <vector>
 #include <cmath>
 
 namespace wts
@@ -22,7 +24,21 @@ namespace wts
 struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
 // Sources 11 aftertouch, 12 LFO 3, 13 / 14 envelope 3 / 4, 15 / 16 curve 1 / 2, 17 steps. Targets 13..21 sync, filter 2 cutoff / resonance, warp, PM, amp, pan, echo time, space mix;
 // 22..25 oscillator 2 level, pitch, position, pulse width; 26 width (1), 27..29 oscillator 3 level (1), pitch (12 semitones), position (0.5), 30 all PM depths (times 1 + x), 31 timbre drift (1), 32 reverb time (2 oct).
-inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 33;
+// 33 oscillator 1 level (1); second engine ("recording", SpectralVoice.h): 34 level (1), 35 pitch (12 semitones), 36 position (1), 37 tempo (2), 38 tone / breath (1), 39 formant (12 semitones),
+// 40 formant follows key (1), 41 natural pitch movement (1), 42 width (1), 43 stretch (0.2), 44 even / odd (2), 45 tilt (6 dB/oct), 46 sound A -> B (1).
+inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 47;
+
+// Controls of the second engine (one instance per voice, no unison). Level 0 = off: no work at all, bit-identical.
+struct SpectralParams
+{
+    enum Value { level, semi, pos, tempo, tone, formant, track, nature, width, stretch, evenOdd, tilt, morph, kNumValues };
+    float v[kNumValues] { 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };      // in the order of the matrix targets 34..46; semi contains the fine tuning
+    bool  post = false;        // behind the filters (envelope and velocity only) instead of in front of filter 1
+    int   mode = 0;            // 0 the better model, 1 harmonic, 2 free
+    bool  saving = false;      // at most 64 partials
+    static constexpr float kScale[kNumValues] { 1.0f, 12.0f, 1.0f, 2.0f, 1.0f, 12.0f, 1.0f, 1.0f, 1.0f, 0.2f, 2.0f, 6.0f, 1.0f };       // matrix depth 1 moves the control by this much
+    static constexpr float kLow[kNumValues] { 0.0f, -60.0f, 0.0f, -4.0f, 0.0f, -24.0f, 0.0f, 0.0f, 0.0f, 0.8f, -1.0f, -12.0f, 0.0f }, kHigh[kNumValues] { 1.0f, 60.0f, 1.0f, 4.0f, 1.0f, 24.0f, 1.0f, 1.0f, 1.0f, 1.4f, 1.0f, 12.0f, 1.0f };
+};
 
 struct Params
 {
@@ -136,6 +152,8 @@ struct Params
     int   lfo3Shape = 0; float lfo3Phase = 0.0f, lfo3FadeMs = 0.0f;
     CurveShape curve[2]; float curveLoop[2] { 0.0f, 0.0f };     // per note only: from here on the curve repeats after the first pass
     StepShape steps;
+    float osc1Level = 1.0f;    // 1 = as ever; 0 = oscillator 1 silent (its phases run on, sync and the others keep working)
+    SpectralParams spc;
     EnvParams env3 { 0.01f, 0.5f, 0.0f, 0.3f }, env4 { 0.5f, 1.0f, 1.0f, 1.0f };
     bool  preSatAdaa = true;   // first-order antiderivative anti-aliasing (not a plugin parameter; off only in the measurement)
     // Round 4 (M05), all neutral = bit-identical
@@ -163,6 +181,7 @@ public:
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
+    static constexpr float kSpectralGain = 2.0f;    // the models are stored at rms 0.25: level 1 = as loud as oscillator 1
     static constexpr float kTimbreDb = 5.0f;        // wanted rms movement of the partial levels at timbre_drift 1 (docs/Messung-Kern-2.md, section 1)
     static constexpr float kTimbrePitch = 0.01f, kTimbreFine2 = 0.015f;   // semitones per unit of the walk: the note +-2 ct, oscillator 2 against it +-3 ct (as a modulator half of that)
     static constexpr float kTimbreBalance = 0.16f, kTimbreDepth = 0.25f, kTimbreWidth = 0.03f;   // per unit of the walk: balance of the oscillators (radians), depth of oscillator 2 as a modulator (relative), pulse width
@@ -200,6 +219,21 @@ public:
         for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
         accumulate (last, sums);
     }
+    // Second engine: two sounds (A and B). As with the wavetables the audio thread reads the active one of a pair, the other one is filled off the audio thread.
+    // nullptr / empty = nothing loaded. Several writers exclude each other in the processor.
+    void setSound (int slot, const spec::Sound* s)
+    {
+        auto& idx = spcIdx[slot].v; const int spare = idx.load() == 0 ? 1 : 0;
+        if (s == nullptr || s->zones.empty()) { idx.store (-1); return; }
+        while (spcRead[slot].v.load() == spare) std::this_thread::sleep_for (std::chrono::microseconds (100));
+        spcSets[slot][spare] = *s; idx.store (spare);
+    }
+    const spec::Sound* sound (int slot) const noexcept { const int k = spcIdx[slot].v.load(); return k < 0 ? nullptr : &spcSets[slot][k]; }      // for the thread that calls setSound
+    double soundSeconds() const noexcept      // for the display: where the voice that was started last is in the recording, -1 = none
+    {
+        const Voice* last = nullptr; for (auto& v : voices) if (v.active && v.spcLive && (last == nullptr || v.age > last->age)) last = &v;
+        return last != nullptr ? spcVoices[(size_t) (last - &voices[0])].seconds() : -1.0;
+    }
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept
@@ -223,6 +257,7 @@ public:
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         accMemDecay = (float) std::exp (-(double) kControlPeriod / (0.25 * sr));
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
+        spcBank.prepare (sr);
         reset();
     }
 
@@ -242,7 +277,7 @@ public:
         noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
         o2LvlCur = o2LvlPrev = target.osc2Level; o2PosCur = o2PosPrev = target.osc2Pos; o2PwCur = o2PwPrev = target.osc2Pw; o2PitCur = o2PitPrev = target.osc2Semi + 0.01f * target.osc2Fine;
         o3LvlCur = o3LvlPrev = target.osc3Level; o3PosCur = o3PosPrev = target.osc3Pos; o3PitCur = o3PitPrev = target.osc3Semi + 0.01f * target.osc3Fine; pmAmtCur = pmAmtPrev = target.pmEnvAmt;
-        o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; vSprCur = vSprPrev = target.voiceSpread;
+        o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; o1Cur = o1Prev = target.osc1Level; for (int k = 0; k < SpectralParams::kNumValues; ++k) spcCur[k] = target.spc.v[k]; spcPrevLevel = target.spc.v[0]; vSprCur = vSprPrev = target.voiceSpread;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -328,10 +363,10 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false;
         float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
         float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
@@ -379,6 +414,7 @@ private:
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
         v.pk0 = v.pk1 = v.pk2 = 0.0f;
+        v.spcLive = false;
         v.rng3 = v.seed * 1664525u + 0x3C6EF372u; v.lp3 = v.lp3b = v.nz3 = 0.0f;
         v.noiseRng = v.seed ^ 0xA511E9B3u; v.noiseRng2 = v.seed * 1664525u + 0x6C8E9CF5u;
         for (auto& c : v.npk) for (auto& x : c) x = 0.0f;
@@ -619,7 +655,7 @@ private:
         accumulate (&v, acc);
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
-        v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31];   // roadmap step 1b
+        v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
         {
@@ -735,6 +771,7 @@ private:
         v.polyAt = 0.0f; if (fresh) v.polyAtSm = 0.0f;                                  // a new note starts without the pressure of the old one
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
         v.pmDecay = false; if (fresh) startPmEnv (v);
+        else if (v.spcLive) spcVoices[(size_t) (&v - &voices[0])].restart();      // a sounding voice: the recording starts anew, its partials glide there
         v.lfoAge = 0;
         if (fresh) { v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs); }
         if (lfo1PerVoice())
@@ -994,6 +1031,7 @@ private:
             if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
             widthRouted = false; for (int k = 0; k < kNumModSlots; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
+            spcWideRouted = false; for (int k = 0; k < kNumModSlots; ++k) spcWideRouted = spcWideRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 42) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 42);
             advanceMovers();
             float acc[kNumModTargets];
             accumulateGlobal (acc);
@@ -1042,6 +1080,7 @@ private:
             auto snap = [this] (float& x, float to) { x += (to - x) * smoothCoef; if (std::abs (to - x) < 1.0e-5f) x = to; };
             o3LvlPrev = o3LvlCur; snap (o3LvlCur, target.osc3Level); o3PosPrev = o3PosCur; snap (o3PosCur, target.osc3Pos); o3PitPrev = o3PitCur; snap (o3PitCur, target.osc3Semi + 0.01f * target.osc3Fine);
             pmAmtPrev = pmAmtCur; snap (pmAmtCur, target.pmEnvAmt);
+            o1Prev = o1Cur; snap (o1Cur, target.osc1Level); spcPrevLevel = spcCur[0]; for (int k = 0; k < SpectralParams::kNumValues; ++k) snap (spcCur[k], target.spc.v[k]);
             widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
             snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f; side2 = 0.0f;
@@ -1206,7 +1245,9 @@ private:
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         float wdA = 0.0f, wdB = 0.0f, tdA_ = 0.0f, tdB_ = 0.0f;       // width and timbre drift with the matrix, start and end of the tick: set in setupTick (a note that starts inside the block brings its own)
         const bool widthOn = dstR != nullptr && (widthPrev > 0.0f || widthCur > 0.0f || widthRouted), o2Stereo = dstR != nullptr && o2Wide && (target.osc2Route == 0 || target.osc2Route == 3);
-        const bool stereo = dstR != nullptr && ((U > 1 && spreadCur > 1.0e-4f) || widthOn || o2Stereo);
+        const bool spcHere = pinnedA != nullptr || pinnedB != nullptr, spcWide = dstR != nullptr && spcHere && (spcCur[SpectralParams::width] > 0.0f || spcWideRouted) && (spcCur[0] > 0.0f || spcPrevLevel > 0.0f || v.mod.spc[0] != 0.0f || v.modPrev.spc[0] != 0.0f);
+        const bool stereo = dstR != nullptr && ((U > 1 && spreadCur > 1.0e-4f) || widthOn || o2Stereo || spcWide);
+        bool spcOn = false, o1Off = false, o1Scaled = false; float sL0 = 0.0f, sLS = 0.0f, o1L = 1.0f, o1LS = 0.0f; spec::Settings spcSet; spec::Voice& spcV = spcVoices[(size_t) (&v - &voices[0])]; double spcRatio = 1.0;
         const int U2 = unison2Cur; const float norm2 = U2 > 1 ? (target.osc2Route == 3 ? std::pow ((float) U2, -0.8f) : 1.0f / std::sqrt ((float) U2)) : 1.0f;      // synced copies share their period and add up more than free ones
          double o2U[kMaxUnison2] { 1, 1, 1, 1, 1 };
         // width: rotation of the two oscillators against each other (cosine, sine), what is still missing comes from an all-pass of oscillator 1 as side signal
@@ -1281,6 +1322,8 @@ private:
             {
                 auto unit = [] (float x) { return std::min (1.0f, std::max (0.0f, x)); };
                 const float la = unit (o2LvlPrev + v.modPrev.o2lvl), lb = unit (o2LvlCur + v.mod.o2lvl);
+                const float o1A = unit (o1Prev + v.modPrev.o1lvl), o1B = unit (o1Cur + v.mod.o1lvl);
+                o1Scaled = o1A != 1.0f || o1B != 1.0f; o1Off = o1A == 0.0f && o1B == 0.0f; o1L = o1A; o1LS = (o1B - o1A) / (float) kControlPeriod;
                 if (widthOn)
                 {
                     const bool mixed = target.osc2Route == 0 || target.osc2Route == 3; constexpr float k = 1.0f / (float) kControlPeriod;
@@ -1294,7 +1337,13 @@ private:
                         const double turn = 2.0 * (std::atan (1.0 / apCorner[0]) + std::atan (1.0 / apCorner[1]) + std::atan (1.0 / apCorner[2])), kept = std::max (0.05, f1 * h2 + 1.0 - f1);
                         return imageAt (w, l, (float) kept, (float) (f1 * h2 * std::cos (turn) / kept));
                     };
-                    img = placeAt (incA, wtBase, wdA, mixed ? la : 0.0f); const Image e = placeAt (incB, wtEnd, wdB, mixed ? lb : 0.0f);
+                    // with oscillator 1 turned down the louder one of the two is the reference
+                    auto placeRel = [&] (double inc, float pos, float w, float l, float o1)
+                    {
+                        if (o1 >= 1.0f || l <= o1) return placeAt (inc, pos, w, o1 >= 1.0f ? l : (o1 > 0.0f ? l / o1 : 0.0f));
+                        Image g = placeAt (inc, pos, w, o1 / l); std::swap (g.c1, g.c2); std::swap (g.s1, g.s2); return g;
+                    };
+                    img = placeRel (incA, wtBase, wdA, mixed ? la : 0.0f, o1A); const Image e = placeRel (incB, wtEnd, wdB, mixed ? lb : 0.0f, o1B);
                     imgS = { (e.c1 - img.c1) * k, (e.s1 - img.s1) * k, (e.c2 - img.c2) * k, (e.s2 - img.s2) * k, (e.k - img.k) * k, (e.n - img.n) * k };
                     if (mixed) { wtMA += kWidthPos * wdA * la; wtMStep += kWidthPos * (wdB * lb - wdA * la) * k; }
                     for (int j = 0; j < 3; ++j) { const double t = std::tan (3.141592653589793 * std::min (0.45, apCorner[j] * incB)); apA[j] = (t - 1.0) / (t + 1.0); }
@@ -1372,7 +1421,22 @@ private:
                 driftMul[u] = dm;
                 uRat[u] = U > 1 ? (v.mod.detune != 0.0f ? unisonRatio (u, std::min (100.0f, std::max (0.0f, detuneCur + v.mod.detune))) : uRatio[u]) : 1.0;
                 wtOff[u] = target.uniWtSpread > 1.0e-4f ? 0.15f * target.uniWtSpread * uPos[u] : 0.0f;
-                const double ib = incB * uRat[u] * dm; mip[u] = wavetables.mipFor (ib * slope); mute[u] = ib >= 0.5;
+                const double ib = incB * uRat[u] * dm; mip[u] = wavetables.mipFor (ib * slope); mute[u] = ib >= 0.5 || o1Off;
+            }
+            {
+                auto val = [&] (int k) { return std::min (SpectralParams::kHigh[k], std::max (SpectralParams::kLow[k], spcCur[k] + v.mod.spc[k])); };
+                const float l0 = std::min (1.0f, std::max (0.0f, spcPrevLevel + v.modPrev.spc[0])), l1 = val (0);
+                spcOn = spcHere && (l0 > 0.0f || l1 > 0.0f);
+                if (spcOn)
+                {
+                    if (! v.spcLive) { spcV.start (v.seed); v.spcLive = true; }
+                    sL0 = l0 * kSpectralGain; sLS = (l1 - l0) * kSpectralGain / (float) kControlPeriod;
+                    using S = SpectralParams;
+                    spcRatio = std::exp2 ((double) val (S::semi) / 12.0) * driftFactor (v, 2, 17u) * sr;
+                    spcSet.pos = val (S::pos); spcSet.tempo = val (S::tempo); spcSet.balance = val (S::tone); spcSet.formant = val (S::formant); spcSet.track = val (S::track); spcSet.nature = val (S::nature);
+                    spcSet.width = spcWide ? val (S::width) : 0.0f; spcSet.stretch = val (S::stretch); spcSet.evenOdd = val (S::evenOdd); spcSet.tilt = val (S::tilt); spcSet.morph = val (S::morph);
+                    spcSet.partials = target.spc.saving ? 64 : spec::kMaxPartials; spcSet.mode = target.spc.mode;
+                }
             }
         };
         setupTick();
@@ -1560,6 +1624,7 @@ private:
                 }
                 osc *= uniGain; oscR *= uniGain;
             }
+            if (o1Scaled) { const float g = o1L + o1LS * (float) (tickPos + i); osc *= g; oscR *= g; }
             if (o3On && target.osc3Route == 0) { osc += o3s[0] * o3Lv; if (stereo) oscR += o3s[0] * o3Lv; }      // in front of the width stage, so it takes part in the image of oscillator 1
             const float tk = (float) (tickPos + i);
             if (widthOn)                                              // side = all-pass of the middle (the mono sum keeps its spectrum), then oscillator 1 turns to one side
@@ -1586,6 +1651,15 @@ private:
                 osc += oL * o2Lv; if (stereo) oscR += oR * o2Lv;
             }
             if (osOn || o2Os) v.osW += 2u;
+            float spL = 0.0f, spR = 0.0f;
+            if (spcOn)                                                // second engine: beside oscillator 1, or behind the filters
+            {
+                spcSet.hz = (float) (inc * spcRatio);                 // read when the player starts its next stretch of 64 samples
+                spcV.next (pinnedA, pinnedB, spcSet, spcBank, sr, spL, spR);
+                const float g = sL0 + sLS * (float) (tickPos + i); spL *= g; spR *= g;
+                if (! stereo) spL = 0.5f * (spL + spR);
+                if (! target.spc.post) { osc += spL; oscR += spR; }
+            }
             v.velSmooth += (v.velocity - v.velSmooth) * velCoef;
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float vg = amp * velG * kVoiceGain * resGain * (ampA + ampStep * (float) (tickPos + i));
@@ -1620,6 +1694,11 @@ private:
             {
                 fl += noiseSample (v, 0) * noiseLvl * vg;
                 if (stereo) noiseR = noiseSample (v, 1) * noiseLvl * vg;
+            }
+            if (spcOn && target.spc.post)
+            {
+                const float g = amp * velG * kVoiceGain * (ampA + ampStep * (float) (tickPos + i));
+                fl += spL * g; noiseR += spR * g;
             }
             float flL = fl, flR = fl;
             if (! clickPreOn && clickV > 1.0e-4f && v.clickAge < clickSamples)       // note-on noise burst, after the filter, shaped by the velocity only
@@ -1683,7 +1762,10 @@ public:
     void useClassicWavetables3() noexcept { wt3Idx.v.store (-1); }
 private:
     static constexpr int kNotReading = -2;
-    ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading }, wt3Read { kNotReading };
+    ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading }, wt3Read { kNotReading }, spcRead[2] { { kNotReading }, { kNotReading } }, spcIdx[2] { { -1 }, { -1 } };
+    spec::Sound spcSets[2][2]; const spec::Sound *pinnedA = nullptr, *pinnedB = nullptr;
+    std::vector<spec::Voice> spcVoices { (size_t) kNumVoices }; spec::NoiseBank spcBank;      // on the heap: 13 KB per voice
+    float spcCur[SpectralParams::kNumValues] {}, spcPrevLevel = 0.0f, o1Cur = 1.0f, o1Prev = 1.0f; bool spcWideRouted = false;
     const WavetableSet *pinned1 = nullptr, *pinned2 = nullptr, *pinned3 = nullptr;       // valid during render()
     struct PinTables
     {
@@ -1691,9 +1773,10 @@ private:
         explicit PinTables (SynthEngine& en) noexcept : e (en)
         {
             const int a = pin (e.wtActiveIdx, e.wtRead), b = pin (e.wt2Idx, e.wt2Read), c = pin (e.wt3Idx, e.wt3Read);
+            const int sa = pin (e.spcIdx[0], e.spcRead[0]), sb = pin (e.spcIdx[1], e.spcRead[1]); e.pinnedA = sa < 0 ? nullptr : &e.spcSets[0][sa]; e.pinnedB = sb < 0 ? nullptr : &e.spcSets[1][sb];
             e.pinned1 = &e.wtSets[a]; e.pinned2 = b < 0 ? e.classic2 : &e.wt2Sets[b]; e.pinned3 = c < 0 ? e.classic2 : &e.wt3Sets[c];
         }
-        ~PinTables() { e.wtRead.v.store (kNotReading); e.wt2Read.v.store (kNotReading); e.wt3Read.v.store (kNotReading); }
+        ~PinTables() { for (auto& r : e.spcRead) r.v.store (kNotReading); e.wtRead.v.store (kNotReading); e.wt2Read.v.store (kNotReading); e.wt3Read.v.store (kNotReading); }
         static int pin (ActiveIdx& active, ActiveIdx& reading) noexcept { int k; do { k = active.v.load(); reading.v.store (k); } while (active.v.load() != k); return k; }   // sequentially consistent: either the builder sees the mark or we see the new index
     };
     static const WavetableSet& sharedClassic() { static const WavetableSet s; return s; }      // built by the first engine that is constructed (message thread), read-only afterwards

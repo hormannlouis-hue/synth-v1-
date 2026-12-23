@@ -95,11 +95,17 @@ public:
 
     void start (uint32_t seed) noexcept
     {
-        at = kChunk; travelled = 0.0; atk = 0.0; fresh = true; noiseOn = false; rng = seed * 747796405u + 2891336453u;
-        std::memset (aL, 0, sizeof aL); std::memset (aR, 0, sizeof aR); std::memset (used, 0, sizeof used);
+        at = kChunk; travelled = 0.0; atk = 0.0; fresh = true; noiseOn = false; rng = seed * 747796405u + 2891336453u; sideClock = (double) (hash32 (seed) & 0xffffu) / 1024.0;
+        std::memset (aL, 0, sizeof aL); std::memset (aR, 0, sizeof aR); std::memset (used, 0, sizeof used); std::memset (inc, 0, sizeof inc);       // inc: a partial that joins later must not carry the phase of the note before
         std::memset (nz, 0, sizeof nz); std::memset (nL, 0, sizeof nL); std::memset (nR, 0, sizeof nR);
         for (int k = 0; k < kMaxPartials; ++k) ph[k] = (uint32_t) (int32_t) ((double) (int32_t) hash32 ((uint32_t) k + 77u) * (0.7 / 3.14159265358979));      // partials start together, at most 0.7 rad apart
         for (int k = kMaxPartials; k < kSlots; ++k) ph[k] = hash32 ((uint32_t) k + 977u);                                                                              // free partials have no common start
+    }
+    void restart() noexcept { travelled = 0.0; atk = 0.0; fresh = true; }        // while sounding: the current stretch is finished, then the partials glide to the beginning
+    void next (const Sound* a, const Sound* b, const Settings& s, const NoiseBank& bank, double sr, float& l, float& r) noexcept      // one sample
+    {
+        if (at >= kChunk) { chunk (a, b, s, bank, sr); at = 0; }
+        l = outL[at]; r = outR[at]; ++at;
     }
     bool started() const noexcept { return ! fresh; }
     double seconds() const noexcept { return shownAt; }          // place in the recording right now (for the display)
@@ -156,7 +162,7 @@ private:
     void chunk (const Sound* a, const Sound* b, const Settings& s, const NoiseBank& bank, double sr) noexcept
     {
         std::memset (outL, 0, sizeof outL); std::memset (outR, 0, sizeof outR);
-        Part part[4]; const float mu = b != nullptr ? std::max (0.0f, std::min (1.0f, s.morph)) : 0.0f;
+        Part part[4]; const float mu = b == nullptr ? 0.0f : a == nullptr ? 1.0f : std::max (0.0f, std::min (1.0f, s.morph));
         int np = choose (a, 1.0f - mu, s, travelled, part); np += choose (b, mu, s, travelled, part + np);
         if (np == 0) { fresh = false; wide = false; return; }
         const float nyq = (float) (0.5 * sr), still = std::min (1.0f, std::abs (s.tempo) * 4.0f) * s.nature;     // a frozen sound stands on its key, not on the deviation of one moment
@@ -228,7 +234,7 @@ private:
         }
         const float level = tone * (shaped && after > 1.0e-12f ? std::min (4.0f, std::sqrt (before / after)) : 1.0f);
         const float middle = leanAll > 1.0e-12f ? leanSum / leanAll : 0.0f;      // both sides equally loud, whatever the strongest partials do
-        auto spread = [&] (int s0, int n) { if (wide) for (int k = s0; k < s0 + n; ++k) { const float a = tL[k] * wNorm, x = lean[k] - middle; tL[k] = a * (1.0f + x); tR[k] = a * (1.0f - x); } bankOf (s0, n, level); };
+        auto spread = [&] (int s0, int n) { if (wide) for (int k = s0; k < s0 + n; ++k) { const float lin = tL[k] * wNorm, x = lean[k] - middle; tL[k] = lin * (1.0f + x); tR[k] = lin * (1.0f - x); } bankOf (s0, n, level); };
         spread (0, nH); for (int j = 0; j < kFreeLayers; ++j) spread (kMaxPartials + j * kFreeMax, nF[j]);
         noise (part, np, bank, noiseGain, moved, w, wNorm);
         attack (part, np, noiseGain, sr);

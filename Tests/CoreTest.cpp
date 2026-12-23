@@ -5,6 +5,7 @@
 #include "SynthEngine.h"
 #include "WtGen.h"
 #include "Fft.h"
+#include "ArtSignals.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <chrono>
@@ -883,6 +884,72 @@ void testMotion()
     check (heapInRender == 0, fmt ("no heap call inside setParams / setTransport / render in all of this (%lld)", heapInRender));
 }
 
+// ---- second engine inside the voice (docs/Messung-Motor-2.md); artificial signals only
+static wts::spec::Sound modelOf (const std::vector<Vec>& recordings)
+{
+    wts::spec::Sound s; for (auto& x : recordings) { wts::spec::Model m; wts::spec::AnalysisInfo i; wts::spec::AnalysisOptions o; o.trim = false; if (wts::spec::analyse (x.data(), (int) x.size(), kFs, m, i, o)) s.zones.push_back (m); }
+    std::sort (s.zones.begin(), s.zones.end(), [] (auto& a, auto& b) { return a.rootHz < b.rootHz; }); return s;
+}
+static void testSpectral()
+{
+    std::puts ("second engine: recording as a source of the voice"); using P = wts::Params; using S = wts::SpectralParams;
+    const auto voiceX = art::artVoice (2.0, hzOf (48)); const auto sung = modelOf ({ voiceX, art::artVoice (2.0, hzOf (60)) }), glass = modelOf ({ art::artGlass (2.0) });
+    check (sung.valid() && glass.valid(), "models built"); const long long before = heapInRender;
+    auto load = [&] (const wts::spec::Sound* a, const wts::spec::Sound* b) { return [a, b] (wts::SynthEngine& e) { e.setSound (0, a); e.setSound (1, b); }; };
+    const auto both = load (&sung, &glass), one = load (&sung, nullptr), none = load (nullptr, nullptr);
+    auto spc = [] (float level = 1.0f) { auto p = plain(); p.osc1Level = 0.0f; p.spc.v[S::level] = level; return p; };
+    auto run = [&] (const P& p, const std::vector<Ev>& ev, int n = 48000, const std::function<void (wts::SynthEngine&)>& s = {}) { return render (p, ev, n, [] { return 512; }, kFs, s ? s : both); };
+    {   // off = nothing, and nothing loaded = nothing
+        auto p = plain(); p.osc2Level = 0.4f; p.unison = 3; p.detuneCents = 8.0f; const auto a = render (p, busy(), 48000), b = run (p, busy()); check (a == b, "level 0: bit-identical, whether or not a sound is loaded");
+        auto q = p; q.spc.v[S::level] = 1.0f; check (run (q, busy(), 48000, none) == a, "level 1 without a sound: bit-identical");
+        const double lp = rms (run (plain(), note (48)).l, 9600, 48000), ls = rms (run (spc(), note (48)).l, 9600, 48000); check (std::abs (dB (ls / lp)) < 3.0, fmt ("level 1 is about as loud as oscillator 1 (%+.1f dB)", dB (ls / lp)));
+        q = plain(); q.osc1Level = 0.0f; check (rms (run (q, note (48), 48000, none).l, 4800, 48000) < 1.0e-6, "osc1_level 0 silences oscillator 1"); q.osc1Level = 0.5f; check (std::abs (dB (rms (run (q, note (48)).l, 9600, 48000) / lp) + 6.02) < 0.05, "osc1_level 0.5 = -6 dB");
+        q = plain(); q.osc1Level = 0.0f; q.osc2Level = 0.7f; q.voiceWidth = 1.0f; const auto w = run (q, note (60)); check (std::abs (dB (rms (w.l, 9600, 48000) / rms (w.r, 9600, 48000))) < 1.0, "width with oscillator 1 turned off stays in the centre");
+    }
+    {   // default = the recording: against the model played on its own, and against the signal
+        auto p = spc(); p.amp = { 0.001f, 0.3f, 1.0f, 0.1f }; auto a = run (p, note (48), 96000); { const float g = (float) (rms (voiceX, 9600, 90000) / rms (a.l, 9600, 90000)); for (auto* x : { &a.l, &a.r }) for (float& v : *x) v *= g; } const double d = wts::spec::spectralDistance (voiceX, a.l), alone = wts::spec::spectralDistance (voiceX, wts::spec::renderNatural (sung.zones[0], 0));
+        check (d < alone + 0.5, fmt ("default settings at the recorded pitch: %.1f dB from the recording (the model alone %.1f)", d, alone)); check (a.l == a.r, "and mono");
+    }
+    {   // every control 0 against 1, on the knob and through the matrix
+        struct C { const char* name; int k; float lo, hi; bool glassOnly; }; const C cs[] { { "level", S::level, 0.2f, 1.0f, false }, { "pitch", S::semi, 0.0f, 7.0f, false }, { "position", S::pos, 0.1f, 0.8f, false }, { "tempo", S::tempo, 0.0f, 2.0f, false }, { "tone / breath", S::tone, 0.0f, 1.0f, false }, { "formant", S::formant, 0.0f, 7.0f, false }, { "formant follows key", S::track, 0.0f, 1.0f, false }, { "natural pitch", S::nature, 0.0f, 1.0f, false }, { "width", S::width, 0.0f, 1.0f, false }, { "stretch", S::stretch, 1.0f, 1.2f, false }, { "even / odd", S::evenOdd, -1.0f, 1.0f, false }, { "tilt", S::tilt, -6.0f, 6.0f, false }, { "A -> B", S::morph, 0.0f, 1.0f, false } };
+        for (auto& c : cs)
+        {
+            auto p = spc(); p.spc.v[S::tempo] = 0.5f; auto q = p; p.spc.v[c.k] = c.lo; q.spc.v[c.k] = c.hi; const int n = c.k == S::track ? 54 : 48; const auto a = run (p, note (n)), b = run (q, note (n)); const double d = std::max (diffDb (a.l, b.l, 4800), diffDb (a.r, b.r, 4800));
+            check (d > -14.0 && finite (b.l, 4.0f), std::string (c.name) + fmt (": 0 against 1 changes the signal by %.1f dB re itself", d));
+            auto z = spc(); z.spc.v[S::tempo] = 0.5f; if (c.k == S::level) z.spc.v[0] = 0.0f; auto m = z; const float depth = c.k == S::nature ? -1.0f : 1.0f; m.lfo3Shape = 2; m.moverClock[0] = { 0, 0.0f, 3.0f }; z.lfo3Shape = 2; z.moverClock[0] = m.moverClock[0]; m.slots[13] = { 12, 34 + c.k, 0, depth };
+            const auto za = run (z, note (n)), mb = run (m, note (n)); const double dm = std::max (diffDb (za.l, mb.l, 4800), diffDb (za.r, mb.r, 4800)); check (dm > -17.0 || c.k == S::level, std::string ("  as a target of the matrix") + fmt (": %.1f dB", dm)); if (c.k == S::level) check (rms (mb.l, 4800, 48000) > 0.005, "  the matrix alone can switch the engine on");
+            m.lfo3Shape = 0; m.moverClock[0].hz = 17.0f; m.unison = 2; m.osc1Level = 0.4f; m.osc2Level = 0.3f; const auto ref = render (m, busy(), 24000, [] { return 1; }, kFs, both); bool same = true; unsigned r = 5; for (int bs : { 17, 64, 480, 512, 1000, 4096, 0 }) same = same && render (m, busy(), 24000, [&] { return bs > 0 ? bs : 1 + (int) ((r = r * 1103515245u + 12345u) >> 16) % 700; }, kFs, both) == ref; check (same, "  bit-identical at all block sizes");
+        }
+        auto p = plain(), q = p; q.osc1Level = 0.0f; q.slots[3] = { 10, 33, 0, 1.0f }; q.macroMotion = 1.0f; check (diffDb (run (p, note (48)).l, run (q, note (48)).l, 9600) < -60.0, "matrix target oscillator 1 level brings it back");
+        p = spc(); q = p; q.spc.post = true; p.cutoffHz = q.cutoffHz = 400.0f; const auto a = run (p, note (48)), b = run (q, note (48)); check (dB (amp (b.l, 6 * hzOf (48), 9600, 32768) / amp (a.l, 6 * hzOf (48), 9600, 32768)) > 6.0, "behind the filters a closed filter does not touch it");
+        q = p = spc(); q.spc.saving = true; p.spc.v[S::semi] = q.spc.v[S::semi] = -12.0f; check (! (run (p, note (48)) == run (q, note (48))), "saving mode uses fewer partials"); q = p = spc(); q.spc.mode = 2; check (diffDb (run (p, note (48)).l, run (q, note (48)).l, 4800) > -14.0, "harmonic / free can be switched");
+    }
+    {   // playing: mono, legato, stealing, retrigger, sample rates; no clicks; a sound exchanged while it sounds
+        auto click = [] (const Vec& x, int from, int to) { float m = 0; for (int i = from; i < to; ++i) m = std::max (m, std::abs (x[(size_t) i] - 2 * x[(size_t) (i - 1)] + x[(size_t) (i - 2)])); return m; };
+        for (int mode : { 0, 1, 2 })
+        {
+            auto p = spc(); p.voiceMode = mode; p.glideSec = 0.05f; std::vector<Ev> ev { { 0, { 0x90, 48, 100 } }, { 20000, { 0x90, (juce::uint8) (mode == 0 ? 48 : 55), 100 } } }; const auto a = run (p, ev, 40000);
+            const float at = click (a.l, 19990, 20300), rest = std::max (click (a.l, 8000, 19000), click (a.l, 24000, 39000)); check (at < 1.6f * rest, std::string (mode == 0 ? "same key again" : mode == 1 ? "mono retrigger" : "legato") + fmt (": no click (%.4f against %.4f elsewhere)", (double) at, (double) rest));
+        }
+        auto p = spc (0.6f); p.spc.v[S::width] = 0.6f; std::vector<Ev> many; for (int i = 0; i < 24; ++i) many.push_back ({ i * 700, { 0x90, (juce::uint8) (36 + 2 * i), 100 } }); const auto big = run (p, many); check (finite (big.l, 1.01f) && finite (big.r, 1.01f), "24 notes on 16 voices: finite, below the ceiling");
+        const auto swapped = render (spc(), note (48), 48000, [] { return 480; }, kFs, one, [&] (wts::SynthEngine& e, int at) { if (at == 24000) { const bool c = counting; counting = false; e.setSound (0, &glass); counting = c; } });
+        check (click (swapped.l, 23900, 24200) < 2.0f * click (swapped.l, 25000, 47000) + 0.02f && diffDb (swapped.l, run (spc(), note (48), 48000, one).l, 30000) > -10.0, "another sound while a note is held: heard, no click");
+        for (double fs : { 44100.0, 96000.0 }) { const auto a = render (spc(), note (48), (int) fs, [] { return 512; }, fs, one); const double e0 = amp (a.l, 2 * hzOf (48), (int) (0.2 * fs), (int) (0.5 * fs), fs); check (std::abs (dB (e0 / amp (run (spc(), note (48), 48000, one).l, 2 * hzOf (48), 9600, 24000))) < 1.5, fmt ("same sound at %.0f Hz", fs)); }
+        wts::SynthEngine copy; copy.setSound (0, &sung); auto twin = std::make_unique<wts::SynthEngine> (copy); check (twin->sound (0) != nullptr && twin->sound (0)->zones.size() == 2, "a copied engine keeps its sounds");
+    }
+    check (heapInRender == before, fmt ("no heap call inside setParams / render (%lld)", heapInRender - before));
+}
+static void measureSpectralCpu()
+{
+    using S = wts::SpectralParams; const auto sung = modelOf ({ art::artVoice (2.0, hzOf (48)), art::artVoice (2.0, hzOf (60)) }), glass = modelOf ({ art::artGlass (2.0) }); std::puts ("16 voices, Block 512, 48 kHz: % eines Kerns");
+    auto row = [&] (const char* name, const wts::Params& p, int base)
+    {
+        std::vector<Ev> ev; for (int i = 0; i < 16; ++i) ev.push_back ({ 0, { 0x90, (juce::uint8) (base + i), 100 } }); auto eng = std::make_unique<wts::SynthEngine>(); eng->setSound (0, &sung); eng->setSound (1, &glass); eng->setParams (p); eng->prepare (kFs);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; for (auto& e : ev) m.addEvent (e.b, 3, 0); double best = 1e9; for (int rep = 0; rep < 4; ++rep) { const auto t0 = std::chrono::steady_clock::now(); for (int k = 0; k < 94; ++k) { eng->render (b, m, 0, 512); m.clear(); } best = std::min (best, std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / (94 * 512 / kFs)); } std::printf ("  %-44s %5.1f\n", name, 100 * best);
+    };
+    auto p = plain(); row ("Osz. 1 allein (Motor aus)", p, 36); auto q = p; q.osc1Level = 0; row ("Osz. 1 auf 0", q, 36); q.spc.v[S::level] = 1; row ("Aufnahme allein, C2..", q, 36); row ("Aufnahme allein, C4..", q, 60); q.spc.saving = true; row ("  Sparmodus, C2..", q, 36); q.spc.saving = false; q.spc.v[S::width] = 0.7f; row ("  mit Breite, C2..", q, 36); q.spc.v[S::morph] = 0.5f; q.spc.v[S::tilt] = 2; q.spc.v[S::stretch] = 1.05f; row ("  A und B halb, verbogen, C2..", q, 36);
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -898,6 +965,7 @@ int main (int argc, char** argv)
         if (w == "drift") measureDrift();
         if (w == "osc3") measureOsc3();
         if (w == "cpu") measureCpu();
+        if (w == "spectral") measureSpectralCpu();
         return 0;
     }
     const std::string only = argc > 2 && std::string (argv[1]) == "part" ? argv[2] : "";        // one part alone, to run them side by side
@@ -909,6 +977,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "image") testImage();
     if (only.empty() || only == "osc3") testOsc3();
     if (only.empty() || only == "motion") testMotion();
+    if (only.empty() || only == "spectral") testSpectral();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

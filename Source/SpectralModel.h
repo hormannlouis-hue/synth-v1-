@@ -75,7 +75,7 @@ struct AnalysisInfo
 {
     bool ok = false, cancelled = false; std::string error;      // error: why nothing could be made of it (German, for the user)
     double seconds = 0.0, cutFront = 0.0, cutBack = 0.0;        // length used, silence removed
-    float conf = 0.0f, distance = 0.0f; bool poorFit = false;   // poorFit: the model stands far from the recording (chords, speech with a lot going on)
+    float conf = 0.0f, distance = 0.0f; bool poorFit = false, chord = false;   // chord: more than one harmonic series in it; poorFit: the model stands far from the recording (chords, speech with a lot going on)
 };
 struct AnalysisOptions
 {
@@ -92,6 +92,8 @@ std::vector<float> resampleTo48k (const float* x, int n, double sr);
 void trimSilence (std::vector<float>& x, double& cutFront, double& cutBack);
 double spectralDistance (const std::vector<float>& a, const std::vector<float>& b, double lo = 80.0, double hi = 8000.0);     // dB, as in the prototype (lsd)
 std::vector<float> renderNatural (const Model&, int mode, int partials = kMaxPartials);                                        // the model as it is, at its own pitch, 48 kHz
+
+bool looksLikeChord (const Model&, float* share = nullptr);       // share: part of the energy that belongs to a second harmonic series
 
 // ---- storage: versioned, checked; a damaged block is refused, never half read
 void write (const Sound&, std::vector<uint8_t>& out);

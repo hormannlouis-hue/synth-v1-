@@ -250,6 +250,25 @@ std::vector<float> renderNatural (const Model& m, int mode, int partials)
     Settings q; q.hz = m.rootHz; q.mode = mode; q.partials = partials; std::vector<float> y ((size_t) (m.frames * kHop)); v->process (&s, nullptr, q, bank, kRate, y.data(), nullptr, (int) y.size()); return y;
 }
 
+// Several notes at once: after the partials of the strongest harmonic series are taken away, what is left forms another complete series. A bell leaves partials behind too, but they do not line up.
+bool looksLikeChord (const Model& m, float* share)
+{
+    struct P { double f, p; bool used; }; std::vector<P> v; double total = 0.0, top = 0.0; if (share != nullptr) *share = 0.0f;
+    for (int k = 0; k < m.nFree; ++k) { double p = 0; for (int f = 0; f < m.frames; ++f) p += std::pow (10.0, dbOf (m.freeAmp[(size_t) (f * m.nFree + k)]) / 10.0); v.push_back ({ (double) m.freeHz[(size_t) k], p, false }); top = std::max (top, p); }
+    v.erase (std::remove_if (v.begin(), v.end(), [top] (const P& q) { return q.p < top * 1.0e-4; }), v.end()); for (auto& q : v) total += q.p; if (v.size() < 6 || total <= 0.0) return false;
+    auto series = [&] (double f0, int& hits, int& low) { double e = 0; hits = low = 0; for (auto& q : v) { if (q.used) continue; const double k = std::round (q.f / f0); if (k >= 1.0 && k <= 16.0 && std::abs (q.f - k * f0) < std::max (3.0, 0.012 * q.f)) { e += q.p; ++hits; low += k <= 6.0; } } return e; };
+    auto best = [&] (double& e, int& hits, int& low) { double f = 0, s = 0; e = 0; hits = low = 0; for (auto& q : v) if (! q.used && q.f > 50.0 && q.f < 1200.0) { int h, l; const double en = series (q.f, h, l), sc = en * std::min (1.0, h / 5.0); if (sc > s * 1.001) { s = sc; f = q.f; e = en; hits = h; low = l; } } return f; };
+    double e1, e2; int h1, h2, l1, l2; const double f1 = best (e1, h1, l1); if (f1 <= 0.0 || h1 < 4) return false;
+    for (auto& q : v) { const double k = std::round (q.f / f1); if (k >= 1.0 && std::abs (q.f - k * f1) < std::max (3.0, 0.012 * q.f)) q.used = true; }
+    const double f2 = best (e2, h2, l2); if (f2 <= 0.0) return false; const double sh = e2 / total; if (share != nullptr) *share = (float) sh;
+    if (! (sh > 0.06 && h2 >= 4 && l2 >= 3)) return false;
+    // Vibrato, a choir or a weak fundamental leave a second series behind as well (28 of 120 recorded single notes did). A chord differs in the pitch that was found: it is the common divisor
+    // of its notes, so that series has no fundamental and more holes; or the notes have no common divisor and the tracker is unsure (surer than in noise).
+    double low[7] {}, strongest = 1.0e-30; for (int k = 0; k < m.nHarm; ++k) { double p = 0; for (int f = 0; f < m.frames; ++f) p += std::pow (10.0, dbOf (m.harm[(size_t) (f * m.nHarm + k)]) / 10.0); if (k < 7) low[k] = p; strongest = std::max (strongest, p); }
+    int holes = 0; for (int k = 0; k < std::min (7, m.nHarm); ++k) holes += low[k] < strongest * 0.01;
+    return (m.nHarm >= 7 && low[0] < strongest * 0.01 && holes >= 2) || (m.conf > 0.38f && m.conf < 0.65f && sh > 0.1);
+}
+
 bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& info, const AnalysisOptions& opt, Progress* prog)
 {
     info = {}; out = {}; auto fail = [&info] (const char* why) { info.error = why; return false; }; auto cancelled = [&info] { info.cancelled = true; return false; };
@@ -259,7 +278,7 @@ bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& inf
     { double mean = 0; for (float v : x) mean += v; mean /= (double) x.size(); for (float& v : x) v -= (float) mean; }
     if (opt.trim) trimSilence (x, info.cutFront, info.cutBack);
     if (x.size() > (size_t) (opt.maxSeconds * kRate)) { x.resize ((size_t) (opt.maxSeconds * kRate)); for (int i = 0; i < 2400; ++i) x[x.size() - 1 - (size_t) i] *= (float) i / 2400.0f; }
-    float pk = 0.0f; for (float v : x) pk = std::max (pk, std::abs (v)); if (pk < 1.0e-4f) return fail ("Die Aufnahme ist stumm oder viel zu leise."); if (x.size() < 2400) return fail ("Die Aufnahme ist zu kurz (unter 0,05 Sekunden).");
+    float pk = 0.0f; for (float v : x) pk = std::max (pk, std::abs (v)); if (pk < 0.002f) return fail ("Die Aufnahme ist stumm oder viel zu leise."); if (x.size() < 2400) return fail ("Die Aufnahme ist zu kurz (unter 0,05 Sekunden).");
     for (float& v : x) v *= 0.7f / pk;
     info.seconds = (double) x.size() / kRate;
     std::vector<double> f0, conf; trackPitch (x, f0, conf); if (stop (prog, 0.2f)) return cancelled();
@@ -269,16 +288,25 @@ bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& inf
     out.frames = (int) x.size() / kHop + 1; out.rootHz = (float) root; { auto c = conf; out.conf = (float) median (c); } info.conf = out.conf;
 
     std::vector<double> X, S; std::vector<Peak> peaks; std::vector<std::vector<Peak>> early;
-    {   // harmonic model
-        const int nh = std::max (1, std::min (kMaxPartials, (int) (21000.0 / root))); Frames fr (x, windowFor (root), out.frames); out.nHarm = nh; out.harm.assign ((size_t) (out.frames * nh), 0); out.dev.resize ((size_t) out.frames); out.noiseH.assign ((size_t) (out.frames * kNoiseBands), 0); early.clear();
-        for (int m = 0; m < out.frames; ++m)
+    // Harmonic model, measured with two or three windows: the long one separates the partials cleanly, a short one follows
+    // vibrato, choirs and swells better. Whichever comes closer to the recording stays.
+    auto harmonic = [&] (Model& to, int window, float from, float share)
+    {
+        const int nh = std::max (1, std::min (kMaxPartials, (int) (21000.0 / root))); Frames fr (x, window, to.frames); to.nHarm = nh; to.harm.assign ((size_t) (to.frames * nh), 0); to.dev.resize ((size_t) to.frames); to.noiseH.assign ((size_t) (to.frames * kNoiseBands), 0); early.clear();
+        for (int m = 0; m < to.frames; ++m)
         {
-            fr.at (m, X); peaks.clear(); const double f = f0[(size_t) m]; out.dev[(size_t) m] = (float) std::log2 (f / root);
-            for (int k = 0; k < nh; ++k) { const double ft = (k + 1) * f; if (ft > 0.46 * kRate) break; const auto p = peakIn (X, fr.df, ft - 0.25 * f, ft + 0.25 * f); peaks.push_back (p); out.harm[(size_t) (m * nh + k)] = byteOf (p.amp); }
-            residual (fr, X, peaks, S, out.noiseH.data() + m * kNoiseBands); if (m < 64) early.push_back (peaks);
-            if ((m & 15) == 0 && stop (prog, 0.2f + 0.25f * (float) m / (float) out.frames)) return cancelled();
+            fr.at (m, X); peaks.clear(); const double f = f0[(size_t) m]; to.dev[(size_t) m] = (float) std::log2 (f / root);
+            for (int k = 0; k < nh; ++k) { const double ft = (k + 1) * f; if (ft > 0.46 * kRate) break; const auto p = peakIn (X, fr.df, ft - 0.25 * f, ft + 0.25 * f); peaks.push_back (p); to.harm[(size_t) (m * nh + k)] = byteOf (p.amp); }
+            residual (fr, X, peaks, S, to.noiseH.data() + m * kNoiseBands); if (m < 64) early.push_back (peaks);
+            if ((m & 15) == 0 && stop (prog, from + share * (float) m / (float) to.frames)) return false;
         }
-        attackResidual (fr, early, out.atkH, out.atkGainH);
+        attackResidual (fr, early, to.atkH, to.atkGainH); to.distH = (float) spectralDistance (x, renderNatural (to, 1)); return ! stop (prog, from + share);
+    };
+    if (! harmonic (out, windowFor (root), 0.2f, 0.12f)) return cancelled();
+    float from = 0.32f;
+    for (int w = windowFor (root) / 2; w >= 512 && w * root / kRate >= 3.0; w /= 2, from += 0.09f)
+    {
+        Model fast; fast.frames = out.frames; fast.rootHz = out.rootHz; fast.conf = out.conf; if (! harmonic (fast, w, from, 0.09f)) return cancelled(); if (fast.distH < out.distH) out = std::move (fast);
     }
     {   // free model
         const auto hz = fixedPeaks (x, Voice::kFreeMax);
@@ -296,9 +324,9 @@ bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& inf
         }
     }
     // the better of the two, by the same measure as everything else here: distance of the played sound to the recording
-    out.distH = (float) spectralDistance (x, renderNatural (out, 1)); if (stop (prog, 0.87f)) return cancelled();
+    if (stop (prog, 0.8f)) return cancelled();
     if (out.hasFree()) out.distF = (float) spectralDistance (x, renderNatural (out, 2));
-    out.preferFree = out.hasFree() && out.distF < out.distH; info.distance = out.preferFree ? out.distF : out.distH; info.poorFit = info.distance > 6.0f;
+    out.preferFree = out.hasFree() && out.distF < out.distH; info.distance = out.preferFree ? out.distF : out.distH; info.chord = looksLikeChord (out); info.poorFit = info.distance > 6.0f || info.chord;
     if (out.preferFree)       // the pitch tracker averages over inharmonic partials: the key belongs to the partial next to its result
     {
         int best = -1; double most = 0.0; for (int k = 0; k < out.nFree; ++k) if (std::abs (std::log2 (out.freeHz[(size_t) k] / root)) < 1.0 / 12.0) { double p = 0; for (int m = 0; m < out.frames; ++m) p += std::pow (10.0, dbOf (out.freeAmp[(size_t) (m * out.nFree + k)]) / 10.0); if (p > most) { most = p; best = k; } }
