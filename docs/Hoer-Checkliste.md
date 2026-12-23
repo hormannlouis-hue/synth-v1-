@@ -1,36 +1,38 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand 23.12.
+# Hör-Checkliste für FL Studio (WT Synth), Stand Motor 3
 
-Nichts davon ist gehört, außer du hast es selbst gemeldet. Zwölf Punkte, wichtigste zuerst. Welle 2 der Bibliothek beginnt erst nach deinem Urteil.
-Frühere Listen (Reiter „Kern“, Runde 4) liegen unverändert in `docs/Hoer-Checkliste-Archiv.md`.
+Nichts davon ist gehört oder von Hand in FL ausprobiert. Zwölf Punkte, wichtigste zuerst.
+Frühere Listen (Welle 1, Reiter „Kern“, Runde 4) liegen unverändert in `docs/Hoer-Checkliste-Archiv.md`.
 
 Vorbereitung: Plugin in einen leeren Kanal, 140 BPM, Lautstärke am Interface einmal einstellen und dann lassen.
 Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App Control. Bitte melden, **nichts abschalten**.
 
-- [ ] **1. „Lebendig“ 0 / 50 / 100 %** (Synth-Seite, neben „Wellenform“) an zwei Presets: **LED Rohrblatt** (C4, 6 s halten) und **PAD Streicher Nah** (Akkord, 8 s).
-  Hörst du jetzt den Unterschied? Welche Stellung gefällt dir, ab wann ist es zu viel? Danach „Lebendig: Tempo“ (Details > Oszillator) ganz links und ganz rechts.
-- [ ] **2. Startklang.** Plugin frisch laden (INIT Kern): Ist das ein Ton, von dem aus du weiterdrehen willst?
-- [ ] **3. SUB Kellerholz, SAW Blechkante, ECH Tiefseekabel** (C1 bis G2): Trägt der Bass, hat jeder einen eigenen Charakter?
-- [ ] **4. Dieselben drei über Handy oder Laptop**, im Wechsel mit Fat Saw Bass: Ist die Basslinie noch zu erkennen?
-- [ ] **5. ACD Quecksilber, ACD Gummiband** (kurze und gebundene Töne, mit Akzenten): flüssig gegen schnappend. Nervt das Schnappen von unten in den Ton?
-- [ ] **6. LED Nachtzug, LED Quinthorn, LED Atemrohr** (C3 bis C5, lange Töne): Vibrato setzt spät ein. Zu viel, zu wenig?
-- [ ] **7. LED Kupferdraht, LED Zwielicht, LED Sturmfront, LED Funkenflug** (Mod-Rad und harte Anschläge): Spricht Zwielicht am Mod-Rad? Sprühen bei Funkenflug harte Anschläge?
-- [ ] **8. PAD Morgenrot, Chorraum, Eisblume, Cellobogen, Moosgrund** (Akkord, 8 s, Makro „Motion“ langsam auf): Klingen es fünf verschiedene Flächen?
-- [ ] **9. SPC Nordlicht, Tiefenrausch, Sternstaub** (ein Ton, 10 s, loslassen): Bewegung angenehm oder unruhig, Hall zu viel?
-- [ ] **10. ARP Regentropfen, ARP Zahnrad, PLK Daumenklavier, PLK Nylon** (Dreiklang bzw. einzelne Töne laut und leise).
-- [ ] **11. Resonanz.** BAS Paar Sallen-Key neu, C3: Resonanz von Filter 2 von 80 auf 100 %. Pfeift es noch schön, ohne zu springen?
-- [ ] **12. Würfel** (Smart Dice, je Ziel fünf Würfe): Klingen die Würfe nach dem neuen Kern? Wie viele von fünf würdest du behalten?
+- [ ] **1. Breite** (Details > Osz 2+3) auf 0 / 50 / 100 % bei **LED Nachtzug** und **LED Quinthorn**, C4 halten, Kopfhörer und Lautsprecher.
+  Ist das breit, ohne hohl oder schief zu werden? Danach denselben Ton mit dem Mono-Schalter in FL.
+- [ ] **2. Leads, weit:** LED Nordwind, Doppelhelix, Stahlseil, Leuchtspur, Zitterpappel (C3 bis C5, lange Töne). Hat jeder einen eigenen Charakter?
+- [ ] **3. Leads, eigenwillig:** LED Glutfaden (Tasten nachdrücken, falls Aftertouch da ist), Brandung (Akkorde), Flackerlicht. Scherenschnitt und Waldhorn sind mit Absicht mono: Fehlt da etwas?
+- [ ] **4. Tasten und Glocken:** KEY Mondklavier, Glasklavier, Holzorgel, BEL Turmuhr, Schneekugel, dieselbe Phrase leise und hart. Reagieren sie genug auf den Anschlag, oder zu viel?
+- [ ] **5. Flächen:** PAD Weitblick, Nebelbank, Samtpfote, Gezeiten (Akkord, 8 bis 16 s, FL laufen lassen). Stört das Atmen im Takt oder trägt es?
+- [ ] **6. Flächen, Teil 2:** PAD Kathedrale, Windharfe, Polarnacht, Herbstlaub. Bei Windharfe: Ist die gezupfte Linie schön oder lenkt sie ab?
+- [ ] **7. Spacey:** SPC Raumfahrer, Zeitlupe, Quallentanz, Echolot, Kometenschweif (ein Ton, 10 s, loslassen). Zu viel Hall, zu unruhig?
+- [ ] **8. Arp und Muster:** ARP Murmelbahn, Kolibri, Uhrwerk, Spiegelsaal (Dreiklang halten, FL läuft). Sitzt alles im Takt? Uhrwerk hackt ohne Arpeggiator.
+- [ ] **9. Kurve und Schritte zeichnen** (Details > Bewegung): einen Punkt ziehen, eine Linie biegen, Balken malen, „Muster vorschlagen“ und „Melodie folgen“ probieren. Versteht man es ohne Anleitung?
+- [ ] **10. Quelle ziehen und Ringe:** auf der Synth-Seite „Modulation“ klicken, eine Quelle auf „Cutoff“ ziehen, mit der rechten Maustaste die Tiefe ändern. Klappt das in FL? Ist die Schrift überall lesbar?
+- [ ] **11. Harte Akkorde:** PLK Daumenklavier und PLK Nylon, fünf Töne mit voller Stärke. Hörst du den Begrenzer im Anschlag? Wenn ja, nehme ich dort etwa 3 dB weg.
+- [ ] **12. Noch offen aus der letzten Liste:** Mit „Lebendig“ 0 / 50 / 100 % an PAD Streicher Nah: Welche Stellung ist richtig? Und welche Presets aus Welle 1 sollen weg?
 
 **Kurzurteil je Preset** (behalten / ändern / weg):
 
-| Bass | | Lead | | Pad, Spacey | | Arp, Pluck | |
+| Lead | | Fläche | | Spacey, Tasten | | Glocke, Arp | |
 |---|---|---|---|---|---|---|---|
-| SUB Kellerholz | | LED Nachtzug | | PAD Morgenrot | | ARP Regentropfen | |
-| SAW Blechkante | | LED Kupferdraht | | PAD Chorraum | | ARP Zahnrad | |
-| ACD Quecksilber | | LED Quinthorn | | PAD Eisblume | | PLK Daumenklavier | |
-| ACD Gummiband | | LED Atemrohr | | PAD Cellobogen | | PLK Nylon | |
-| ECH Tiefseekabel | | LED Zwielicht | | PAD Moosgrund | | | |
-| | | LED Sturmfront | | SPC Nordlicht | | | |
-| | | LED Funkenflug | | SPC Tiefenrausch | | | |
-| | | | | SPC Sternstaub | | | |
+| LED Nordwind | | PAD Weitblick | | SPC Raumfahrer | | BEL Turmuhr | |
+| LED Glutfaden | | PAD Nebelbank | | SPC Zeitlupe | | BEL Schneekugel | |
+| LED Scherenschnitt | | PAD Samtpfote | | SPC Quallentanz | | ARP Murmelbahn | |
+| LED Zitterpappel | | PAD Gezeiten | | SPC Echolot | | ARP Kolibri | |
+| LED Doppelhelix | | PAD Kathedrale | | SPC Kometenschweif | | ARP Uhrwerk | |
+| LED Stahlseil | | PAD Windharfe | | KEY Mondklavier | | ARP Spiegelsaal | |
+| LED Waldhorn | | PAD Polarnacht | | KEY Glasklavier | | | |
+| LED Leuchtspur | | PAD Herbstlaub | | KEY Holzorgel | | | |
+| LED Brandung | | | | | | | |
+| LED Flackerlicht | | | | | | | |
 
 Notizen:

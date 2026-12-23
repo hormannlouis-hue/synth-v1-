@@ -122,3 +122,73 @@ Alle 179 Programme sind bitgleich zum Stand davor (Prüfsummen `f421be5`, lokal 
 - **Lesbarkeit:** Auf der Wiese lag der Kontrast dunkler Schrift stellenweise bei 2,4 zu 1. Schriftfarbe und Untergrund richten sich jetzt nach der gemessenen Helligkeit des Bildes an dieser Stelle (Ziel 5 zu 1).
 
 Geprüft mit künstlichen Mausereignissen im Host-Test und auf Bildern aller Seiten (Linux, ohne Fenster). In FL und von Hand mit der Maus ist nichts davon erprobt. **Ziele ohne Ring:** Tonhöhe, Panorama und „alle PM-Tiefen“ haben keinen eigenen Regler, sie gehen nur über die Tabelle.
+
+## 5. Bibliothek, Welle 2
+
+32 neue Presets am Ende angehängt, Programme 179 bis 210 (**211 Programme** = 3 + 208): 10 Leads, 8 Flächen, 5 Spacey, 5 Tasten und Glocken, 4 Arp/Sequenz, keine Bässe. Jedes nutzt mindestens zwei der neuen Bausteine. Keine Core-Tabelle kommt öfter als viermal vor (ein reiner Sinus zählt nicht mit).
+
+Seite/Mitte ohne Effekte bei C3 / C4 / C5 in dB. „Gehalten“ ist die Lautheit eines gehaltenen C4 in LU mit allen Effekten, gemittelt über 2 s nach dem Anstieg (Flächen und Spacey 4 s). „5 Töne“ ist die Spitze des Akkords C3-G3-C4-E4-G4 bei Anschlag 127 ohne Begrenzer in dBFS, Arpeggiator aus.
+
+| Preset | Idee | Bausteine | Seite/Mitte | Gehalten | 5 Töne | nächster Nachbar (dB) |
+|---|---|---|---|---|---|---|
+| LED Nordwind | kalter Wind, Obertöne kommen und gehen über zwei Takte | Breite, Osz. 3 (Rauschen), Kurve | −9,1 / −8,2 / −7,9 | −25,7 | −15,9 | 6,13 (LED Sturmfront) |
+| LED Glutfaden | glüht beim Anschlag auf und kühlt ab | Breite, Osz. 3 als PM | −6,9 / −7,6 / −11,2 | −24,3 | −17,3 | 5,44 (SAW Ring Edge) |
+| LED Scherenschnitt | schmal und scharf, 13 Schnitte gegen den Takt | Osz. 3, Schritte | mono | −24,1 | −17,0 | 7,35 (LED Nachtzug) |
+| LED Zitterpappel | Zittern setzt spät ein, in Lautstärke, Atem und Breite | Breite, Osz. 3 (Rauschen) | −7,6 / −5,9 / −4,1 | −24,2 | −16,3 | 9,86 (LED Scherenschnitt) |
+| LED Doppelhelix | zwei Stränge laufen gegeneinander | Breite, zwei Kurven | −10,6 / −9,9 / −9,8 | −24,0 | −13,8 | 9,17 (LED Nachtzug) |
+| LED Stahlseil | angeschlagenes Seil, das nach dem Schlag ausschwingt, Kette 3 auf 2 auf 1 | Osz. 3 als PM-Kette, Kurve | −8,2 / −5,2 / −5,0 | −25,0 | −14,5 | 5,55 (LED Brandung) |
+| LED Waldhorn | schmal, erst Atem, dann Ton von unten | Osz. 3 (Rauschen), Kurve | mono | −24,9 | −14,6 | 6,11 (Echo Bass) |
+| LED Leuchtspur | jede Note schießt an ihren Platz, eine Quinte leuchtet mit | Breite, Osz. 3, Kurve | −11,3 / −7,8 / −6,3 | −24,9 | −17,1 | 6,21 (LED Nachtzug) |
+| LED Brandung | Akkord-Lead, rollt zweimal je Takt zurück | Breite, Kurve | −8,0 / −6,8 / −8,3 | −24,5 | −5,8 | 5,08 (LED Flackerlicht) |
+| LED Flackerlicht | flackert nach den Ziffern von Pi | Breite, Osz. 3, Schritte | −5,4 / −5,3 / −6,9 | −23,9 | −14,5 | 5,08 (LED Brandung) |
+| PAD Weitblick | so weit wie möglich, öffnet über vier Takte | Breite, Osz. 3, Kurve | −9,9 / −5,9 / −6,0 | −26,3 | −8,0 | 7,23 (PAD Samtpfote) |
+| PAD Nebelbank | Nebel, der sich über acht Takte verdichtet | Breite, Osz. 3 (Rauschen), Kurve | −8,0 / −9,2 / −12,2 | −25,7 | −6,6 | 6,51 (SPC Raumfahrer) |
+| PAD Samtpfote | dunkel, nach zwei Sekunden kommt eine Oktave darunter hervor | Breite, Osz. 3 | −11,9 / −10,5 / −8,9 | −26,5 | −7,2 | 5,24 (PAD Cellobogen) |
+| PAD Gezeiten | Helligkeit und Breite schwellen gemeinsam | Breite, Kurve | −12,3 / −11,2 / −10,1 | −25,9 | −7,3 | 5,05 (PAD Morgenrot) |
+| PAD Kathedrale | Pfeifen und Stimmen im Steinraum | Breite, Osz. 3 | −7,5 / −6,3 / −7,3 | −27,4 | −9,6 | 5,51 (INIT Kern) |
+| PAD Windharfe | Osz. 3 zupft eine Linie aus Obertönen | Breite, Osz. 3, Schritte | −6,7 / −6,6 / −6,2 | −25,2 | −7,0 | 5,17 (PAD Dunst) |
+| PAD Polarnacht | Licht über dunklem Himmel, nur aus PM | Breite, Osz. 3 als PM, Kurve | −6,9 / −6,6 / −7,2 | −25,4 | −4,9 | 5,92 (PAD Samtpfote) |
+| PAD Herbstlaub | keine zwei Noten gleich, unregelmäßiger Wind | Breite, Schritte | −8,2 / −9,2 / −11,3 | −25,0 | −5,9 | 5,77 (LED Funkenflug) |
+| SPC Raumfahrer | Funkverkehr: Rauschstöße durch einen langsamen Chor | Breite, Osz. 3 (Rauschen), Schritte | −6,4 / −6,3 / −6,9 | −25,6 | −6,5 | 6,48 (LED Nordwind) |
+| SPC Zeitlupe | jede Note schwillt an wie ein Band rückwärts | Breite, zwei Kurven | −5,4 / −5,3 / −5,0 | −28,1 | −5,4 | 6,79 (PAD Morgenrot) |
+| SPC Quallentanz | kurzer Stoß, langes Gleiten | Breite, Osz. 3, zwei Kurven | −8,6 / −8,8 / −10,4 | −25,6 | −5,1 | 6,99 (LED Flackerlicht) |
+| SPC Echolot | ein Ping, die Tiefe antwortet in anderer Farbe | Breite, Osz. 3 als PM, Schritte | −5,9 / −6,3 / −7,4 | −26,9 | −5,8 | 8,40 (ARP Raum neu) |
+| SPC Kometenschweif | heller Kopf, sinkender Staub | Breite, Osz. 3 (Rauschen) | −9,2 / −5,9 / −7,2 | −25,3 | −5,9 | 7,02 (LED Leuchtspur) |
+| KEY Mondklavier | leise rund, laut klingelnd | Breite, Osz. 3 als PM | −12,9 / −12,9 / −6,5 | −29,8 | −2,4 | 8,16 (ECH Skank) |
+| KEY Glasklavier | Hämmer auf Glas, weit offen | Breite, Osz. 3 als PM | −6,0 / −4,9 / −8,2 | −29,3 | −3,7 | 5,82 (PLK Zupfdraht) |
+| KEY Holzorgel | Holzpfeifen mit Anblasgeräusch | Breite, Osz. 3 (Rauschen), Kurve | −14,0 / −10,1 / −10,5 | −26,3 | −7,4 | 5,00 (LED Atemrohr) |
+| BEL Turmuhr | heller Schlag, langes dunkles Summen | Breite, Osz. 3 als PM | −5,7 / −5,7 / −7,0 | −28,1 | −6,4 | 12,53 (SPC Kometenschweif) |
+| BEL Schneekugel | kleine Glocken, ungleichmäßiges Glitzern | Breite, Osz. 3, Schritte | −7,1 / −5,9 / −6,4 | −28,4 | −6,1 | 8,55 (PLK Metallstab) |
+| ARP Murmelbahn | Akzente auf 13, Noten auf 16 | Breite, Osz. 3, Schritte | −7,2 / −7,6 / −9,1 | −28,3 | 0,8 | 5,38 (ARP Raum neu) |
+| ARP Kolibri | Zweiunddreißigstel, von einer Kurve geführt | Breite, Kurve | −5,2 / −5,2 / −5,9 | −25,5 | 0,8 | 6,44 (LED Nordwind) |
+| ARP Uhrwerk | hackt gehaltene Akkorde, ohne Arpeggiator | Breite, Osz. 3 (Rauschen), Schritte, Kurve | −10,4 / −8,6 / −8,3 | −27,7 | −3,7 | 7,09 (LED Nordwind) |
+| ARP Spiegelsaal | Osz. 3 springt in Quinten und Oktaven | Breite, Osz. 3, Schritte | −11,7 / −7,0 / −7,4 | −29,0 | 0,5 | 6,71 (ACD Bass neu) |
+
+- **Breite der Leads:** acht liegen bei allen drei Noten über −12 dB (schmalster Wert −11,3, Leuchtspur bei C3), Scherenschnitt und Waldhorn sind mit Absicht mono. Größter Mono-Verlust der Welle 1,4 dB (Zitterpappel).
+- **Breite muss hörbar sein:** Ein neuer Test dreht bei jedem Preset, das „Breite“ nutzt, den Regler auf 0. Bei Stahlseil, Brandung und Gezeiten änderte sich dabei fast nichts, weil ein breites Unisono alles verdeckte. Bei Brandung und Gezeiten ist das Unisono jetzt schmaler, Stahlseil nutzt statt Unisono und Breite eine Kurve als zweiten Baustein. Jetzt mindestens 1,2 dB.
+- **Mono-Prüfung:** Die bestehende Prüfung aller Presets fand zwei neue, die in Mono zu schwach waren (Glutfaden 0,77 der Kanallautstärke statt mindestens 0,85, Quallentanz mit Hall 0,65 statt 0,70). Beide sind jetzt schmaler, Quallentanz hat weniger Hall.
+- **Tasten und Glocken:** Anschlag 30 gegen 120 ändert die Lautstärke um 5,0 bis 10,0 dB und verschiebt den Schwerpunkt der Teiltöne um 0,33 bis 0,67 Oktaven nach oben (Test über das ganze Spektrum: mindestens 0,30).
+- **Mod-Rad und Motion** verändern jedes Preset um mindestens 1 dB. Bei sechs Presets lag das Mod-Rad im ersten Entwurf darunter, später auch einmal Motion (Raumfahrer); geändert wurden die Presets, nicht die Grenze.
+- **Niveau:** Referenz −22,5 LU, alle 32 innerhalb ±3 LU. Gehaltene Töne liegen innerhalb jeder Gruppe höchstens so weit auseinander: Leads 1,8, Flächen 2,4, Spacey 2,8, Tasten und Glocken 3,5, Arp 3,5 LU (Ziel 4). Dafür sind Holzorgel und Uhrwerk 1,5 dB leiser gestellt (`LESS` in `Tools/calc_trims.py`).
+- **Zusammen mit den älteren Presets derselben Kategorie:** Lead 2,1, Flächen und Spacey 3,9, Arp/Tasten/FX 4,8 LU. Das letzte verfehlt das Ziel wegen ARP Regentropfen (−30,3) und BEL Pure FM (−29,3) am leisen Ende; sie bleiben unverändert, weil bestehende Programme bitgleich sein sollen.
+- **Zwillinge:** Abstand wie in Welle 1 (unter 5 dB), gegen die ganze Bibliothek. Die zu ähnlichen Entwürfe wurden umgebaut; am Ende liegt kein Preset der Welle unter 5,0 dB.
+
+### Geänderte Prüfungen
+
+- **Würfel und Zeichnung:** Bisher hatte kein Vorbild-Preset gezeichnete Kurven oder Schritte, der Test verlangte deshalb eine leere Zeichnung. Jetzt prüft er in 40 Würfen, dass genau die Zeichnung des Vorbilds ankommt.
+- **Anschlag bei Glocken:** Die erste Fassung der neuen Prüfung zählte nur die Vielfachen des Grundtons und sah die Teiltöne der Glocken nicht. Sie misst jetzt das Spektrum in Terzbändern.
+
+### Akkorde gegen den Begrenzer
+
+Fünf Töne, Anschlag 127, 3 s gehalten. Der Begrenzer greift ab −2,5 dBFS.
+
+| Preset | Spitze ohne Begrenzer | Zeit über der Schwelle |
+|---|---|---|
+| PLK Daumenklavier | −0,2 dBFS | 1 % |
+| PLK Nylon | +0,6 dBFS | 1 % |
+| ARP Murmelbahn, Kolibri, Spiegelsaal (Arpeggiator aus) | +0,5 bis +0,8 dBFS | höchstens 1 % |
+| dieselben drei mit laufendem Arpeggiator | −8,0 bis −6,2 dBFS | 0 % |
+| ARP Tide Steps (älter, Arpeggiator aus) | +7,5 dBFS | 1 % |
+| alle übrigen der Welle 2 (Arp Uhrwerk −3,7) | höchstens −2,4 dBFS | 0 % |
+
+**Daumenklavier und Nylon** treffen den Begrenzer nur im Anschlag, nicht dauernd. Sie sind unverändert, weil bestehende Programme bitgleich bleiben sollen. Etwa 3 dB weniger Trim nähme die Spitze ganz heraus.

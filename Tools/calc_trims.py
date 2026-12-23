@@ -39,6 +39,9 @@ if only is not None:
 # fixed ceilings on the trim of single presets, for what the single-note rule cannot see (the measurement runs with the arpeggiator off):
 # ARP Raum: a triad with the running arpeggiator at velocity 127 has to stay under the limiter (HostContractTest checks it; Louis, after round 4).
 CEILING = {"ARP Raum alt": 8.3, "ARP Raum neu": 7.8}
+# trims taken back in dB, so that held notes of one group stay within 4 LU (Motor 3, step 5): sustained sounds next to decaying ones that sit at the peak cap
+LESS = {"KEY Holzorgel": 1.5, "ARP Uhrwerk": 1.5}
+res = [(n, t - LESS.get(n, 0.0), l - LESS.get(n, 0.0)) for n, t, l in res]
 res = [(n, min(t, CEILING.get(n, t)), l + min(t, CEILING.get(n, t)) - t) for n, t, l in res]
 # listening pairs "X alt" / "X neu": the two must be equally loud, otherwise the louder one wins the comparison. A single note is matched by the rule above;
 # where the pair is also measured as a chord (pads), the middle of the single-note and the chord difference is split off. Only the louder one is lowered;

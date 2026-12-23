@@ -100,7 +100,7 @@ static double toDb (double v) { return 10.0 * std::log10 (v + 1e-30); }
 static void testWave1()
 {
     std::puts ("library, wave 1: 24 presets on the new core, the old versions in the archive");
-    const double pi = 3.14159265358979323846; char m[300]; const int first = wts::kNumFactoryPresets - 24;
+    const double pi = 3.14159265358979323846; char m[300]; const int first = 152, last = first + 24;
     auto level = [&] (const std::vector<float>& x, int at, int n, double hz) { double c = 0, q = 0; const double w = 2 * pi * hz / 48000.0; for (int i = 0; i < n; ++i) { const double g = (0.5 - 0.5 * std::cos (2 * pi * i / n)) * x[(size_t) (at + i)]; c += g * std::cos (w * i); q += g * std::sin (w * i); } return (c * c + q * q) * 16.0 / ((double) n * n); };
     auto play = [&] (int program, int note, float motion, float wheel)
     {
@@ -112,7 +112,7 @@ static void testWave1()
     bool rec = true, route = true; std::map<int, int> tables; double least = 1e9; std::string leastName; std::vector<double> pres;
     auto presence = [&] (int program) { const auto x = play (program, 36, 0.0f, 0.0f); double e = 0; for (double f = 1000; f < 4000; f += 10) e += level (x, 960, 9600, f); return 10.0 * std::log10 (e + 1e-20); };
     const double fat = presence (0);
-    for (int k = first; k < wts::kNumFactoryPresets; ++k)
+    for (int k = first; k < last; ++k)
     {
         const auto& fp = wts::kFactoryPresets[k]; const std::string nm = fp.name; auto val = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
         const bool okRec = fp.category != wts::kArchiveCategory && val ("osc2_level") >= 0.45f && val ("wt_table") >= 31.0f && val ("f2_type") >= 3.0f && val ("timbre_drift") > 0.0f; if (! okRec) std::printf ("    recipe: %s\n", fp.name); rec &= okRec;
@@ -132,9 +132,63 @@ static void testWave1()
     int within = 0; for (double v : pres) within += v >= -10.0; std::snprintf (m, sizeof m, "basses, 1 to 4 kHz at C2 against Fat Saw Bass: %.1f %.1f %.1f %.1f %.1f dB, %d of 5 not more than 10 dB below (at least 3)", pres[0], pres[1], pres[2], pres[3], pres[4], within); check (pres.size() == 5 && within >= 3, m);
     {
         WTSynthProcessor p; p.diceLevel = false; bool clean = true; int fresh = 0; std::set<int> seen;
-        for (int i = 0; i < 700; ++i) { p.setDiceTarget (1 + i % wts::dice::kNumCls); p.diceSmart(); const int a2 = p.diceArchetype; seen.insert (a2); clean &= wts::kFactoryPresets[a2].category != wts::kArchiveCategory; fresh += a2 >= first; }
+        for (int i = 0; i < 700; ++i) { p.setDiceTarget (1 + i % wts::dice::kNumCls); p.diceSmart(); const int a2 = p.diceArchetype; seen.insert (a2); clean &= wts::kFactoryPresets[a2].category != wts::kArchiveCategory; fresh += a2 >= first && a2 < last; }
         std::snprintf (m, sizeof m, "Smart Dice, 700 rolls: never a model from the archive (%d different models, %d times one of the 24)", (int) seen.size(), fresh); check (clean && fresh > 0, m);
     }
+}
+
+// Motor 3, step 5: the 32 presets of wave 2 (rules of the task; the same numbers with more notes come from WTSynthMeasure <dir> check)
+static void testWave2()
+{
+    std::puts ("library, wave 2: 32 leads, pads, spacey, keys, bells and arps from the new building blocks");
+    const double pi = 3.14159265358979323846; char m[400]; const int first = 176, count = 32; check (wts::kNumFactoryPresets >= first + count, "32 presets behind wave 1");
+    struct Set { float motion = 0, wheel = 0, width = -1; bool plain = true, dry = true, limiter = true; };
+    auto play = [&] (int program, const std::vector<int>& notes, int vel, Set q, double sec)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program); setParam (*p, "arp_on", 0.0f); if (! q.limiter) setParam (*p, "limiter", 0.0f);
+        if (q.dry) for (const char* id : { "reverb_mix", "echo_mix", "chorus_mode", "disp_amt" }) setParam (*p, id, 0.0f);
+        if (q.plain) { setParam (*p, "timbre_drift", 0.0f); setParam (*p, "phase_mode", 1.0f); setParam (*p, "uni_rand_phase", 0.0f); }
+        if (q.width >= 0) setParam (*p, "voice_width", q.width);
+        setParam (*p, "macro_motion", q.motion); p->syncWavetable(); Stereo o; juce::AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 20; ++i) { b.clear(); juce::MidiBuffer mm; if (i == 0) mm.addEvent (juce::MidiMessage::controllerEvent (1, 1, (int) (q.wheel * 127.0f)), 0); p->processBlock (b, mm); }
+        for (int at = 0; at < (int) (sec * 48000.0); at += 512) { b.clear(); juce::MidiBuffer mm; if (at == 0) for (int n : notes) mm.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) vel), 0); p->processBlock (b, mm); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + 512); }
+        return o;
+    };
+    auto parts = [&] (const Stereo& o, int at) { std::vector<double> e; const int n = 9600; for (int h = 1; h <= 16; ++h) { double sum = 0; for (const auto* x : { &o.l, &o.r }) { double c = 0, q = 0; const double w = 2 * pi * 261.6256 * h / 48000.0; for (int i = 0; i < n; ++i) { const double g = (0.5 - 0.5 * std::cos (2 * pi * i / n)) * (*x)[(size_t) (at + i)]; c += g * std::cos (w * i); q += g * std::sin (w * i); } sum += (c * c + q * q) * 16.0 / ((double) n * n); } e.push_back (sum); } return e; };
+    auto change = [] (const std::vector<double>& a, const std::vector<double>& b) { double top = 0, e = 0; for (double v : a) top = std::max (top, v); for (size_t h = 0; h < a.size(); ++h) { const double d = 10 * std::log10 ((b[h] + top * 1e-5) / (a[h] + top * 1e-5)); e += d * d; } return std::sqrt (e / (double) a.size()); };
+    // centre of the amplitudes in third-octave bands, in octaves: bells have partials between the multiples of the note, so the multiples alone would miss them
+    auto bright = [] (const Stereo& o, int at) { const auto a = powSpec (o.l, at), b = powSpec (o.r, at); double n = 0, d = 1e-30; for (int k = 0; k < 24; ++k) { const double f = 80.0 * std::pow (2.0, k / 3.0), e = std::sqrt (bandPow (a, f, f * 1.259921) + bandPow (b, f, f * 1.259921)); n += e * k / 3.0; d += e; } return n / d; };
+    auto sideMid = [] (const Stereo& o, int at) { double s2 = 1e-20, m2 = 1e-20; for (size_t i = (size_t) at; i < o.l.size(); ++i) { const double a = 0.5 * (o.l[i] + o.r[i]), b = 0.5 * (o.l[i] - o.r[i]); m2 += a * a; s2 += b * b; } return 10 * std::log10 (s2 / m2); };
+    int kinds[4] {}, two = 0, routed = 0, narrow = 0, wideLeads = 0; std::map<int, int> tables; double least = 1e9, worstLimit = 0, leastTouch = 1e9, leastSide = 1e9, leastWidth = 1e9; std::string widthName, leastName, limitName, touchName, sideName;
+    for (int k = first; k < first + count && k < wts::kNumFactoryPresets; ++k)
+    {
+        const auto& fp = wts::kFactoryPresets[k]; const std::string nm = fp.name, kind = nm.substr (0, 3); auto val = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
+        ++kinds[kind == "LED" ? 0 : kind == "PAD" || kind == "SPC" ? 1 : kind == "KEY" || kind == "BEL" ? 2 : 3];
+        bool usesWidth = val ("voice_width") >= 0.3f, usesThree = val ("osc3_level") > 0.0f, usesCurve = false, usesSteps = false, wheel = false, motion = false;
+        for (int q = 1; q <= wts::kNumModSlots; ++q) { const std::string n = "m" + std::to_string (q); const int src = (int) val (n + "_src"), dst = (int) val (n + "_dst"); if (val (n + "_amt") == 0.0f || dst == 0) continue; usesCurve |= src == 15 || src == 16; usesSteps |= src == 17; usesWidth |= dst == 26; usesThree |= dst == 27; wheel |= src == 8 || (int) val (n + "_via") == 8; motion |= src == 10; }
+        if (usesWidth)      // a wide unison can hide the width control: it has to be heard at C4 to count as a building block
+        {
+            Set w; w.plain = false; const double a = val ("amp_a"); const int at = (int) ((a + 0.1) * 48000.0); const double own = sideMid (play (3 + k, { 60 }, 100, w, a + 2.1), at); w.width = 0; const double none = std::max (-60.0, sideMid (play (3 + k, { 60 }, 100, w, a + 2.1), at));
+            if (own - none < leastWidth) { leastWidth = own - none; widthName = nm; }
+        }
+        const int blocks = usesWidth + usesThree + usesCurve + usesSteps; two += blocks >= 2; routed += wheel && motion; if (blocks < 2 || ! wheel || ! motion) std::printf ("    [info] %s: %d building blocks, wheel %d, Motion %d\n", fp.name, blocks, wheel, motion);
+        for (const char* o : { "wt", "osc2" }) { const int t = (int) val (std::string (o) + "_table") - (o[0] == 'w' ? 31 : 32); if (t >= 0 && ! (t == 0 && val (std::string (o) + "_pos") <= 0.12f)) ++tables[t]; }
+        const double a = val ("amp_a"); const int at = (int) ((a + 0.1) * 48000.0), early = (int) ((std::min (a, 0.3) + 0.02) * 48000.0); Set q; const auto base = parts (play (3 + k, { 60 }, 100, q, a + 0.4), at);
+        q.motion = 1; const double dm = change (base, parts (play (3 + k, { 60 }, 100, q, a + 0.4), at)); q.motion = 0; q.wheel = 1; const double dw = change (base, parts (play (3 + k, { 60 }, 100, q, a + 0.4), at)); if (std::min (dm, dw) < least) { least = std::min (dm, dw); leastName = nm; }
+        double sm = 0; if (kind == "LED") { Set w; w.plain = false; double lo = 1e9; for (int n : { 48, 60, 72 }) lo = std::min (lo, sideMid (play (3 + k, { n }, 100, w, a + 3.0), at)); sm = lo; if (lo < -40.0) ++narrow; else { ++wideLeads; if (lo < leastSide) { leastSide = lo; sideName = nm; } } }
+        double touch = 0; if (kind == "KEY" || kind == "BEL") { Set v; const double so = bright (play (3 + k, { 60 }, 30, v, a + 1.0), early), ha = bright (play (3 + k, { 60 }, 120, v, a + 1.0), early); touch = ha - so; if (touch < leastTouch) { leastTouch = touch; touchName = nm; } }
+        Set c; c.plain = c.dry = c.limiter = false; const auto ch = play (3 + k, { 48, 55, 60, 64, 67 }, 127, c, a + 3.0); int over = 0, windows = 0; for (size_t i = 0; i + 480 <= ch.l.size(); i += 480) { float w = 0; for (size_t j = i; j < i + 480; ++j) w = std::max (w, std::max (std::abs (ch.l[j]), std::abs (ch.r[j]))); over += w > 0.75f; ++windows; } const double lim = 100.0 * over / windows; if (lim > worstLimit) { worstLimit = lim; limitName = nm; }
+        std::printf ("    %-18s Motion %.1f dB, mod wheel %.1f dB, limiter %.0f %%", fp.name, dm, dw, lim); if (kind == "LED") std::printf (", side/mid %.1f dB", sm); if (touch != 0) std::printf (", touch %.2f oct", touch); std::puts ("");
+    }
+    int mostUsed = 0; for (const auto& t : tables) mostUsed = std::max (mostUsed, t.second);
+    std::snprintf (m, sizeof m, "%d leads, %d pads and spacey, %d keys and bells, %d arps (10, 13, 5, 4)", kinds[0], kinds[1], kinds[2], kinds[3]); check (kinds[0] == 10 && kinds[1] == 13 && kinds[2] == 5 && kinds[3] == 4, m);
+    std::snprintf (m, sizeof m, "%d of 32 use at least two of width, oscillator 3, drawn curve, steps; %d of 32 have the mod wheel and Motion wired", two, routed); check (two == count && routed == count, m);
+    std::snprintf (m, sizeof m, "where the width is used, it widens the bare note by at least 1 dB side/mid (least %.1f: %s)", leastWidth, widthName.c_str()); check (leastWidth >= 1.0, m);
+    std::snprintf (m, sizeof m, "no Core table more than four times (most: %d, %d different)", mostUsed, (int) tables.size()); check (mostUsed <= 4, m);
+    std::snprintf (m, sizeof m, "Motion and the mod wheel change the partials 1..16 of every one by at least 1 dB rms (least %.1f: %s)", least, leastName.c_str()); check (least >= 1.0, m);
+    std::snprintf (m, sizeof m, "leads without effects: %d at -12 dB side/mid or wider at C3, C4 and C5 (narrowest %.1f: %s), %d narrow on purpose", wideLeads, leastSide, sideName.c_str(), narrow); check (wideLeads == 8 && narrow == 2 && leastSide >= -12.0, m);
+    std::snprintf (m, sizeof m, "keys and bells: velocity 30 to 120 moves the centre of the spectrum up by at least 0.25 octaves (least %.2f: %s)", leastTouch, touchName.c_str()); check (leastTouch >= 0.25, m);
+    std::snprintf (m, sizeof m, "five notes at velocity 127, 3 s: the limiter works in at most 3 %% of the time (most %.1f %%: %s)", worstLimit, limitName.c_str()); check (worstLimit <= 3.0, m);
 }
 
 // Motor 3, step 3: LFO 3, envelopes, drawn curves and steps through the whole plugin (the engine side is in CoreTest)
@@ -187,7 +241,19 @@ static void testMovement()
         auto fresh = [&] (WTSynthProcessor& p) { bool ok = value (p, "curve1_n") == 3.0f && value (p, "m16_src") == 0.0f; for (int k = 0; k < WTSynthProcessor::kNumMoveData; ++k) { const auto id = WTSynthProcessor::moveDataId (k); auto* q = p.apvts.getParameter (id); ok = ok && std::abs (q->getValue() - q->getDefaultValue()) < 0.001f; } return ok; };
         WTSynthProcessor p, q; draw (p); juce::MemoryBlock mb; p.getStateInformation (mb); q.setStateInformation (mb.getData(), (int) mb.getSize()); check (held (p) && held (q), "drawn curves, steps and slot 16 survive saving and loading");
         bool reset = true; for (const int prog : { 0, 1, 2, 3, 160 }) { draw (p); p.setCurrentProgram (prog); reset = reset && fresh (p); } check (reset, "a program change clears drawn curves, steps and slot 16");
-        p.diceLevel = false; draw (p); p.diceSmart(); check (fresh (p), "smart dice takes the drawing of its archetype (none here), nothing old stays behind");
+        p.diceLevel = false; int drawn = 0, wrong = 0; std::string which;      // since wave 2 some archetypes bring a drawing of their own
+        for (int roll = 0; roll < 40; ++roll)
+        {
+            draw (p); p.diceSmart(); const auto& fp = wts::kFactoryPresets[p.diceArchetype]; bool same = true, own = false;
+            for (int k = 0; k <= WTSynthProcessor::kNumMoveData; ++k)
+            {
+                const auto id = k < WTSynthProcessor::kNumMoveData ? WTSynthProcessor::moveDataId (k) : juce::String ("curve1_n"); auto* par = p.apvts.getParameter (id); float want = par->getDefaultValue();
+                for (int i = 0; i < fp.count; ++i) if (id == fp.params[i].id) { want = par->convertTo0to1 (fp.params[i].v); own = true; }
+                same = same && std::abs (par->getValue() - want) < 0.001f;
+            }
+            drawn += own; if (! same) { ++wrong; which = fp.name; }
+        }
+        std::snprintf (m, sizeof m, "smart dice takes exactly the drawing of its archetype in 40 rolls (%d with a drawing), nothing old stays behind (%d wrong %s)", drawn, wrong, which.c_str()); check (wrong == 0 && drawn >= 3, m);
         bool hidden = true; for (int k = 0; k < WTSynthProcessor::kNumMoveData; ++k) hidden = hidden && ! p.apvts.getParameter (WTSynthProcessor::moveDataId (k))->isAutomatable(); check (hidden && p.apvts.getParameter ("curve1_rate")->isAutomatable(), "the 122 drawn values are not in the automation list, their controls are");
     }
 }
@@ -223,6 +289,7 @@ int main (int argc, char** argv)
 {
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave1") { juce::ScopedJuceInitialiser_GUI gui; testWave1(); return failures > 0 ? 1 : 0; }
     std::setvbuf (stdout, nullptr, _IONBF, 0);      // unbuffered: if a platform crashes, the log shows the last section that ran
     juce::ScopedJuceInitialiser_GUI gui;
@@ -558,12 +625,13 @@ int main (int argc, char** argv)
     }
     if (block()) testTableThreads();
     if (block()) testWave1();
+    if (block()) testWave2();
     if (block()) testMovement();
     std::puts ("start presets as host programs");
     if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 179 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 211 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -1458,10 +1526,10 @@ int main (int argc, char** argv)
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (7), Pad/Spacey %d (9), Arp/Keys/FX %d (8), Kern %d (17), Archiv %d (29)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13]);
+        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13]);
         check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 7 && perCat[10] == 9 && perCat[11] == 8 && perCat[12] == 17 && perCat[13] == 29, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 179, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 211, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)

@@ -821,6 +821,7 @@ static void presetsReport (float masterDb, const char* csvPath)
         std::string nm; int cat = -1;
         { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
         if (prog >= 3) cat = wts::kFactoryPresets[prog - 3].category;
+        if ((std::getenv ("WT_FROM") != nullptr && prog < std::atoi (std::getenv ("WT_FROM"))) || (std::getenv ("WT_TO") != nullptr && prog >= std::atoi (std::getenv ("WT_TO")))) continue;      // a range of programs, for runs side by side
         if (std::getenv ("WT_CAT") != nullptr && cat != std::atoi (std::getenv ("WT_CAT"))) continue;      // one category only (calc_trims.py keeps the trims of the others)
         const int note = std::getenv ("WT_NOTE") != nullptr ? std::atoi (std::getenv ("WT_NOTE")) : (prog >= 3 && wts::playsHigh (originOf (prog), isBass (nm))) ? 60 : 36;   // WT_NOTE: diagnosis only
         for (int pass = 0; pass < 2; ++pass)
@@ -1307,6 +1308,35 @@ static void imageReport (const juce::String& names, const juce::String& sets)   
     }
 }
 
+
+// ---- "check": the rules of wave 2 (docs/Messung-Motor-3.md, section 5) for the programs from..to-1, one line each, ';' separated:
+// name; side/mid at C3, C4, C5 without effects; worst mono loss; lowest correlation < 150 Hz; loudness of a held note (C4, all effects, mean over 2 s after the attack, pads and spacey 4 s);
+// five notes at velocity 127 (WT_ARP=1: with the arpeggiator running): peak without the limiter, share of the 10 ms windows above the knee of the limiter (-2.5 dBFS); velocity 30 -> 120: level and brightness (centre of the partials, octaves);
+// mod wheel and Motion 0 -> 1: rms change of partials 1..16 ----
+static double partialShift (const Stereo& a, const Stereo& b, int note, int from, double* cent)
+{
+    const auto x = ampSpec (a.l, from), y = ampSpec (b.l, from), xr = ampSpec (a.r, from), yr = ampSpec (b.r, from); const double f0 = midiHz (note);
+    double A[24], B[24], hi = 1e-12; for (int h = 0; h < 24; ++h) { const double f = f0 * (h + 1); A[h] = std::hypot (bandMax (x, f * 0.985, f * 1.015), bandMax (xr, f * 0.985, f * 1.015)); B[h] = std::hypot (bandMax (y, f * 0.985, f * 1.015), bandMax (yr, f * 0.985, f * 1.015)); if (h < 16) hi = std::max (hi, std::max (A[h], B[h])); }
+    if (cent != nullptr) { double na = 0, nb = 0, ea = 1e-30, eb = 1e-30; for (int h = 0; h < 24; ++h) { na += A[h] * std::log2 (h + 1.0); nb += B[h] * std::log2 (h + 1.0); ea += A[h]; eb += B[h]; } *cent = nb / eb - na / ea; }
+    double e = 0; for (int h = 0; h < 16; ++h) { const double d = db20 ((B[h] + hi * 3e-3) / (A[h] + hi * 3e-3)); e += d * d; } return std::sqrt (e / 16);
+}
+static void checkReport (int from, int to)
+{
+    for (int prog = from; prog < std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms()); ++prog)
+    {
+        const juce::StringPairArray none; std::string nm; double at = 0; auto make = [&] (bool dry, bool lim) { auto p = dry ? dryProgram (prog, none) : std::make_unique<WTSynthProcessor>(); if (! dry) { p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); if (lim || std::getenv ("WT_ARP") == nullptr) setParam (*p, "arp_on", 0.0f); p->syncWavetable(); } if (! lim) setParam (*p, "limiter", 0.0f); settle (*p); return p; };
+        { auto p = make (false, true); nm = p->getProgramName (prog).toStdString(); at = p->apvts.getRawParameterValue ("amp_a")->load(); }
+        const int a0 = (int) ((at + 0.1) * kSr); std::printf ("%s", nm.c_str()); double mono = 0, low = 1;
+        for (int n : { 48, 60, 72 }) { auto p = make (true, true); const auto o = renderNote (*p, n, 100, at + 4.1, at + 4.1, 512); const auto m = imageOf (o, a0, a0 + 4 * (int) kSr - 512); std::printf (";%.1f", m.sm); mono = std::max (mono, std::abs (m.mono)); low = std::min (low, m.low); }
+        double held; { const double len = nm.rfind ("PAD", 0) == 0 || nm.rfind ("SPC", 0) == 0 ? 4.0 : 2.0; auto p = make (false, true); const auto o = renderNote (*p, 60, 100, at + len + 0.2, at + len + 0.2, 512); KWeight k; double e = 0; const int e0 = (int) (at * kSr), e1 = e0 + (int) (len * kSr); for (int i = 0; i < e1; ++i) { const double x = k.step (1, 0, k.step (0, 0, o.l[(size_t) i])), y = k.step (1, 1, k.step (0, 1, o.r[(size_t) i])); if (i >= e0) e += x * x + y * y; } held = -0.691 + db10 (e / (e1 - e0)); }
+        double pk = 0, over = 0; { auto p = make (false, false); const auto o = renderNotes (*p, { 48, 55, 60, 64, 67 }, 127, at + 4.0, at + 4.5, 512); int nw = 0; for (size_t i = 0; i + 480 <= o.l.size(); i += 480) { float w = 0; for (size_t q = i; q < i + 480; ++q) w = std::max (w, std::max (std::abs (o.l[q]), std::abs (o.r[q]))); pk = std::max (pk, (double) w); over += w > 0.75f; ++nw; } over *= 100.0 / nw; }
+        auto dry = [&] (int vel, float motion, float wheel) { auto p = make (true, true); setParam (*p, "macro_motion", motion); setParam (*p, "timbre_drift", 0.0f); setParam (*p, "phase_mode", 1.0f); setParam (*p, "uni_rand_phase", 0.0f); juce::AudioBuffer<float> b (2, 512); for (int i = 0; i < 40; ++i) { b.clear(); juce::MidiBuffer mm; if (i == 0) mm.addEvent (juce::MidiMessage::controllerEvent (1, 1, (int) (wheel * 127.0f)), 0); p->processBlock (b, mm); } return renderNote (*p, 60, vel, at + 1.0, at + 1.0, 512); };
+        const int f0 = (int) ((std::min (at, 0.3) + 0.02) * kSr), f1 = (int) ((at + 0.1) * kSr); const auto soft = dry (30, 0, 0), hard = dry (120, 0, 0), base = dry (100, 0, 0), mo = dry (100, 1, 0), wh = dry (100, 0, 1);
+        double c = 0; partialShift (soft, hard, 60, f0, &c); const double lv = db20 (rmsOf (hard.l, f0, f0 + 24000) / rmsOf (soft.l, f0, f0 + 24000));
+        std::printf (";%.2f;%.2f;%.1f;%.1f;%.0f;%.1f;%.2f;%.1f;%.1f\n", mono, low, held, db20 (pk), over, lv, c, partialShift (base, wh, 60, f1, nullptr), partialShift (base, mo, 60, f1, nullptr)); std::fflush (stdout);
+    }
+}
+
 // ---- "sound": wie bewegt und wie voll klingt jedes Programm ohne Hall und Echo (Auswahl fuer die Erneuerung der Bibliothek), und wie aehnlich sind sich zwei Programme.
 // Eine gehaltene Note (Bass C2, sonst C4; Pads C3), 4 s nach dem Einschwingen, auf -22,5 LU gerechnet.
 //   Bewegung   = Streuung der Teiltonpegel 1-12 (200-ms-Fenster) um eine Parabel (ein Ausklingen zaehlt nicht), gemittelt ueber die Teiltoene bis 40 dB unter dem staerksten
@@ -1384,6 +1414,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
     if (argc > 5 && std::string (argv[2]) == "alive") { aliveReport (argv[3], (float) std::atof (argv[4]), (float) std::atof (argv[5]), argc > 6 ? (float) std::atof (argv[6]) : 0.5f); return 0; }
     if (argc > 3 && std::string (argv[2]) == "image") { imageReport (argv[3], argc > 4 ? argv[4] : ""); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
