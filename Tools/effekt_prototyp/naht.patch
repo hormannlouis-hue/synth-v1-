@@ -1,0 +1,48 @@
+--- a/Source/SpectralModel.cpp
++++ b/Source/SpectralModel.cpp
+@@ -61,9 +61,10 @@
+     }
+     double lobeAt (double d) const { d = std::abs (d) * 16.0; const int i = (int) d; if (i >= 160) return 0.0; return lobe[(size_t) i] + (lobe[(size_t) i + 1] - lobe[(size_t) i]) * (d - i); }
+     // X: magnitudes of frame m, centred on sample m * hop. A window that reaches in front of the first sample is scaled up by the part it misses, so attacks keep their level.
+-    void at (int m, std::vector<double>& X, std::vector<Cx>* full = nullptr)
++    void at (int m, std::vector<double>& X, std::vector<Cx>* full = nullptr) { atSample (m * kHop, X, full); }
++    void atSample (int centre, std::vector<double>& X, std::vector<Cx>* full = nullptr)
+     {
+-        const int c = m * kHop - M / 2, n = (int) x->size(); std::fill (buf.begin(), buf.end(), Cx (0.0)); double got = 0.0;
++        const int c = centre - M / 2, n = (int) x->size(); std::fill (buf.begin(), buf.end(), Cx (0.0)); double got = 0.0;
+         for (int i = 0; i < M; ++i) { const int p = c + i; if (p >= 0 && p < n) { buf[(size_t) i] = (double) (*x)[(size_t) p] * win[(size_t) i]; got += win[(size_t) i]; } else if (p >= n) got += win[(size_t) i]; }
+         fft->run (buf.data()); const double g = 2.0 / std::max (0.35 * wsum, got); X.resize ((size_t) bins);
+         for (int i = 0; i < bins; ++i) X[(size_t) i] = std::abs (buf[(size_t) i]) * g;
+@@ -95,21 +96,26 @@
+     }
+ }
+ 
+-// The first 90 ms without the partials: every bin is turned down to the share the partials do not explain, phases kept
++// The first 90 ms without the partials: every bin is turned down to the share the partials do not explain, phases kept.
++// Own, tighter frames (at least four per window; the model's frames may stand side by side without overlap) and a second window on the way back: otherwise every seam clicks.
+ void attackResidual (Frames& fr, const std::vector<std::vector<Peak>>& peaks, std::vector<int16_t>& out, float& gain)
+ {
+-    constexpr int len = 4320, hop = kHop; std::vector<double> y ((size_t) (len + 2 * fr.nf), 0.0), norm (y.size(), 0.0), X, S; std::vector<Cx> full;
+-    const int last = std::min (fr.count, len / hop + fr.M / 2 / hop + 1);
++    constexpr int len = 4320; const int hop = std::min (kHop, fr.M / 4), coarse = std::min ((int) peaks.size(), fr.count); std::vector<double> back ((size_t) fr.M); for (int i = 0; i < fr.M; ++i) back[(size_t) i] = 0.5 - 0.5 * std::cos (2.0 * kPi * i / fr.M);
++    std::vector<double> y ((size_t) (len + 2 * fr.nf), 0.0), norm (y.size(), 0.0), X, S; std::vector<Cx> full;
++    if (coarse == 0) { out.clear(); gain = 0.0f; return; }
++    const int last = std::min ((fr.count - 1) * kHop / hop + 1, (len + fr.M / 2) / hop + 1); std::vector<Peak> now;
+     for (int m = 0; m < last; ++m)
+     {
+-        fr.at (m, X, &full); double got = 0.0; { const int c = m * kHop - fr.M / 2; for (int i = 0; i < fr.M; ++i) if (c + i >= 0) got += fr.win[(size_t) i]; }
+-        S.assign (X.size(), 0.0); for (const auto& p : peaks[(size_t) m]) if (p.amp > 0.0) { const double c = p.hz / fr.df; const int i = (int) (c + 0.5); for (int j = std::max (0, i - 10); j < std::min (fr.bins, i + 11); ++j) { const double v = p.amp * fr.lobeAt (j - c); S[(size_t) j] += v * v; } }
++        fr.atSample (m * hop, X, &full); const int c0 = std::min (m * hop / kHop, coarse - 1), c1 = std::min (c0 + 1, coarse - 1); const double t = std::min (1.0, (double) (m * hop - c0 * kHop) / kHop);
++        const auto &p0 = peaks[(size_t) c0], &p1 = peaks[(size_t) c1]; now.assign (std::max (p0.size(), p1.size()), {});
++        for (size_t k = 0; k < now.size(); ++k) { const Peak a = k < p0.size() ? p0[k] : Peak {}, b = k < p1.size() ? p1[k] : Peak {}; now[k] = { a.amp <= 0.0 ? b.hz : b.amp <= 0.0 ? a.hz : a.hz + (b.hz - a.hz) * t, a.amp + (b.amp - a.amp) * t }; }
++        S.assign (X.size(), 0.0); for (const auto& p : now) if (p.amp > 0.0) { const double c = p.hz / fr.df; const int i = (int) (c + 0.5); for (int j = std::max (0, i - 10); j < std::min (fr.bins, i + 11); ++j) { const double v = p.amp * fr.lobeAt (j - c); S[(size_t) j] += v * v; } }
+         for (int i = 0; i < fr.bins; ++i)
+         {
+             const double g = X[(size_t) i] > 1e-9 && i * fr.df > 40.0 ? std::sqrt (std::max (0.0, 1.0 - 1.1 * S[(size_t) i] / (X[(size_t) i] * X[(size_t) i]))) : 0.0; full[(size_t) i] *= g; if (i > 0 && i < fr.nf / 2) full[(size_t) (fr.nf - i)] *= g;
+         }
+         fr.fft->inverse (full.data());
+-        for (int i = 0; i < fr.M; ++i) { const int p = m * hop - fr.M / 2 + i; if (p >= 0 && p < len) { y[(size_t) p] += full[(size_t) i].real(); norm[(size_t) p] += fr.win[(size_t) i]; } }
++        for (int i = 0; i < fr.M; ++i) { const int p = m * hop - fr.M / 2 + i; if (p >= 0 && p < len) { y[(size_t) p] += full[(size_t) i].real() * back[(size_t) i]; norm[(size_t) p] += fr.win[(size_t) i] * back[(size_t) i]; } }
+     }
+     double pk = 0.0; std::vector<double> z ((size_t) len); for (int i = 0; i < len; ++i) { z[(size_t) i] = norm[(size_t) i] > 1e-3 ? y[(size_t) i] / norm[(size_t) i] : 0.0; z[(size_t) i] *= Voice::attackShare (i / kRate); pk = std::max (pk, std::abs (z[(size_t) i])); }
+     out.clear(); gain = 0.0f; if (pk < 1.0e-4) return;
