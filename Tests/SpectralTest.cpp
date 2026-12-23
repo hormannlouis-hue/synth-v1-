@@ -74,6 +74,21 @@ int main (int argc, char** argv)
         check (ip.ok && ! p.preferFree && p.distH < 4.0f, text ("plucked string: root %.1f Hz, distance %.2f dB (free %.2f)", (double) p.rootHz, (double) p.distH, (double) p.distF));
         check (v.loopB > v.loopA && p.loopB == 0 && g.loopB == 0, text ("a held sound gets a loop (%d..%d of %d), string and glass die away", v.loopA, v.loopB, v.frames));
     }
+    std::puts ("attack of a clean high tone (seams of the residual, docs/Effekte-Plan.md 1)");
+    for (double hz : { 220.0, 311.0, 440.0, 493.9, 523.25, 587.3, 659.3, 784.0, 880.0, 1046.5 })
+    {
+        std::vector<float> x (96000); uint32_t s = 7;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = (double) i / 48000.0, a = 1.0 - std::exp (-t / 0.02); double y = 0;
+            for (int k = 1; k <= 6 && k * hz < 20000; ++k) y += std::pow (0.35, k - 1) * std::sin (kTau * k * hz * (t + 0.0004 * std::sin (31.4 * t)));
+            s = s * 1664525u + 1013904223u; x[i] = (float) (0.4 * a * (y + 0.004 * ((int32_t) s / 2147483648.0)));
+        }
+        Model m; AnalysisInfo info; if (! analyse (x.data(), (int) x.size(), 48000.0, m, info)) { check (false, text ("%.1f Hz: %s", hz, info.error.c_str())); continue; }
+        const auto y = renderNatural (m, 0);           // a click = largest jump of the third difference in the attack (10..90 ms, the start of the tone lies before it) against the quiet part (0.3..0.8 s)
+        auto top = [&] (int a, int b) { double v = 0; for (int i = a; i < b; ++i) v = std::max (v, std::abs ((double) y[(size_t) i] - 3.0 * y[(size_t) i - 1] + 3.0 * y[(size_t) i - 2] - y[(size_t) i - 3])); return v; };
+        const double r = db (top (480, 4320) / top (14400, 38400)); check (r < 10.0, text ("%6.1f Hz: attack %+.1f dB against the held part (< 10)", hz, r));
+    }
     std::puts ("playback"); { NoiseBank b; b.prepare (kRate); }
     Settings def; def.hz = voice.zones[0].rootHz;
     {

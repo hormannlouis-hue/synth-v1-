@@ -202,6 +202,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             srcNames = { "Off", "Filter Env", "Mod Env", "LFO 1", "LFO 2", "Velocity", "Key", "Random", "Mod Wheel", "Grit", "Motion", "Aftertouch", "LFO 3", "Env 3", "Env 4", "Curve 1", "Curve 2", "Steps" };
             dstNames = { "Off", "Pitch", "WT Position", "Warp/PM", "Unison Detune", "Sub Level", "Click Level", "Cutoff", "Resonance", "Pre-Drive", "Dist Drive", "Echo Send", "LFO 1 Rate", "Sync Ratio", "Filter 2 Cutoff", "Filter 2 Resonance", "Warp", "PM", "Amp", "Pan", "Echo Time", "Space Mix", "Osc 2 Level", "Osc 2 Pitch", "Osc 2 Position", "Osc 2 Pulse Width", "Width", "Osc 3 Level", "Osc 3 Pitch", "Osc 3 Position", "PM Depths", "Timbre Drift", "Reverb Time",
                          "Osc 1 Level", "Sample Level", "Sample Pitch", "Sample Position", "Sample Tempo", "Sample Tone/Breath", "Sample Formant", "Sample Formant Key", "Sample Pitch Movement", "Sample Width", "Sample Stretch", "Sample Even/Odd", "Sample Tilt", "Sample A>B" };
+            for (int t = dstNames.size(); t < wts::kModTargetList; ++t)          // targets in the effects, then spare entries: this list has its final length now
+            {
+                String name = "(frei " + String (t) + ")";
+                for (int k = 0; k < wts::kNumFxMod; ++k) if (wts::kFxModTarget[k] == t) name = wts::kFxModNames[k];
+                dstNames.add (name);
+            }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
         }
         {   // wavetable choice: 0 = classic (sine, triangle, saw, square), 1.. = tables of the own generator (Source/WtGen.cpp)
@@ -357,6 +363,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         choice ("spc_model", "Sample Model", { "Automatisch", "Harmonisch", "Frei" }, 0);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "spc_saving", 1 }, "Sample Saving Mode", false));
     }
+    for (const auto& d : wts::kFxParams)         // the effect section, appended in one go (Source/FxParams.h)
+    {
+        const ParameterID id { d.id, 1 }; const auto* def = &d;
+        if (d.kind == wts::FxKind::toggle) layout.add (std::make_unique<AudioParameterBool> (id, d.name, d.def > 0.5f));
+        else if (d.kind == wts::FxKind::choice)
+        {
+            StringArray names; for (int k = 0; k < d.listLength; ++k) names.add (k < d.numNames ? String::fromUTF8 (d.names[k]) : "(frei " + String (k) + ")");
+            layout.add (std::make_unique<AudioParameterChoice> (id, d.name, names, (int) d.def));
+        }
+        else layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, [def] (float, float, float n) { return wts::fxFromNorm (*def, n); }, [def] (float, float, float v) { return wts::fxToNorm (*def, v); }), d.def,
+                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { const float a = std::abs (v); return a >= 100.0f ? String (roundToInt (v)) : String (v, a >= 10.0f ? 1 : 2); })));
+    }
     return layout;
 }
 
@@ -365,6 +383,7 @@ WTSynthProcessor::WTSynthProcessor()
       apvts (*this, nullptr, "STATE", createLayout())
 {
     for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
+    for (int k = 0; k < wts::kNumFxParams; ++k) pFx[k] = apvts.getRawParameterValue (wts::kFxParams[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
     pMaster = apvts.getRawParameterValue ("master");
     pWtPos  = apvts.getRawParameterValue ("wt_pos");
@@ -623,14 +642,14 @@ void WTSynthProcessor::syncSounds()          // under buildMutex
 }
 void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
     for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
-        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound });
+        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack });
     syncSounds();
 }
 WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, const juce::String& name)
 {
     SoundSlot r; r.key = key; r.name = name; if (key.isEmpty()) return r;
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
-    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; } return r; }
+    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; r.oldAttack = o.oldAttack; } return r; }
     wts::LibraryEntry e; if (lib->find (key, e)) { r.name = e.name; r.sound = lib->load (key); }
     if (r.name.isEmpty()) r.name = key;
     return r;
@@ -701,7 +720,7 @@ void WTSynthProcessor::applyStart (int which)
     for (auto* q : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (q))
         {
-            if (prm->paramID.startsWith ("gen_") || prm->paramID == "master" || prm->paramID == "limiter") continue;
+            if (staysOnPresetChange (prm->paramID) || prm->paramID == "master" || prm->paramID == "limiter") continue;
             float n = prm->getDefaultValue();
             for (auto* l : { &base, &own6[which] }) for (auto& v : *l) if (prm->paramID == v.id) n = prm->convertTo0to1 (v.v);
             if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
@@ -725,16 +744,11 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
-    gateBuf.assign (subBuf.size(), 0.0f); duckBuf.assign (subBuf.size(), 1.0f); lowL.assign (subBuf.size(), 0.0f); lowR.assign (subBuf.size(), 0.0f);
+    gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
-    xoverCur = pXoverHz->load(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); xoCount = 0; xoWasOn = false; duckCur = 1.0f;
-    xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
-    space.prepare (sr); reverb.prepare (sr);
-    distortion.prepare (sr); echo.prepare (sr); distortionR.prepare (sr); echoR.prepare (sr);
-    setLatencySamples ((int) std::ceil (distortion.latencySamples()));   // the oversampling filter delays the signal
-    subDelay.setDelay ((int) std::ceil (distortion.latencySamples()));
-    lowDelayL.setDelay ((int) std::ceil (distortion.latencySamples())); lowDelayR.setDelay ((int) std::ceil (distortion.latencySamples()));
+    fx.prepare (sr, pXoverHz->load());
+    setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
     engine.prepare (sr);
@@ -802,71 +816,30 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data() };
+    float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
-    {   // effects on the (mono) engine signal, then copied to the other channels
-        float* ch0 = buffer.getWritePointer (0);
-        float* ch1 = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
-        const float drv = pDrive->load(); const int dm = (int) pDriveMode->load(); const float toneHz = pTone->load();
-        const int aa = (int) pDistAa->load(); const float dBias = pDistBias->load(), dFb = pDistFb->load(), dComp = pDistComp->load();
-        distortion.setTone (toneHz); distortion.setCharacter (aa, dBias, dFb, dComp);
-        distortionR.setTone (toneHz); distortionR.setCharacter (aa, dBias, dFb, dComp);
-        // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
-        const bool dry = haveSub && pXoverDry->load() > 0.5f;
-        if (dry && ! xoWasOn) { xoL.reset(); xoR.reset(); lowDelayL.reset(); lowDelayR.reset(); }
-        xoWasOn = dry;
-        if (dry)
+    {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
+        float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
+        wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm;
+        if (haveSub)
         {
-            const float tgtHz = pXoverHz->load();
-            for (int i = 0; i < n; ++i)
-            {
-                if (xoCount == 0) { xoverCur += (tgtHz - xoverCur) * xoCoef; xoL.setFreq (xoverCur, getSampleRate()); xoR.setFreq (xoverCur, getSampleRate()); }
-                xoCount = (xoCount + 1) & 15;
-                float lo, hi;
-                xoL.process (ch0[i], lo, hi); ch0[i] = hi; lowL[(size_t) i] = lo;
-                if (ch1 != nullptr) { xoR.process (ch1[i], lo, hi); ch1[i] = hi; lowR[(size_t) i] = lo; }
-            }
+            b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();
+            b.echoModUsed = fxm.echoUsed; for (int t = 0; t < wts::kNumFxMod; ++t) b.mod[t] = fxMod[t];
+            for (int k = 0; k < wts::kNumModSlots; ++k) if (pSlot[k][0]->load() > 0.5f && pSlot[k][2]->load() != 0.0f) for (int t = 0; t < wts::kNumFxMod; ++t) if ((int) pSlot[k][1]->load() == wts::kFxModTarget[t]) b.modUsed |= 1u << t;
         }
-        const float* dMod = haveSub ? modDriveBuf.data() : nullptr, *mMod = haveSub ? modMixBuf.data() : nullptr, *fMod = haveSub ? modFbBuf.data() : nullptr, *tMod = haveSub ? modTimeBuf.data() : nullptr, *sMod = haveSub ? modSpaceBuf.data() : nullptr;
-        distortion.process (ch0, n, drv, dm, 0, dMod);
-        if (ch1 != nullptr) distortionR.process (ch1, n, drv, dm, 0, dMod);
-        if (dry)
-        {
-            lowDelayL.process (lowL.data(), n); for (int i = 0; i < n; ++i) ch0[i] += lowL[(size_t) i];
-            if (ch1 != nullptr) { lowDelayR.process (lowR.data(), n); for (int i = 0; i < n; ++i) ch1[i] += lowR[(size_t) i]; }
-        }
-        if (haveSub && pSubBypass->load() > 0.5f)       // sub past the distortion, delayed by the same latency so it stays in phase
-        {
-            subDelay.process (subBuf.data(), n);
-            for (int i = 0; i < n; ++i) ch0[i] += subBuf[(size_t) i];
-            if (ch1 != nullptr) for (int i = 0; i < n; ++i) ch1[i] += subBuf[(size_t) i];
-        }
-        wts::EchoParams ep;
-        ep.mix = pEchoMix->load(); ep.feedback = pEchoFb->load(); ep.lpHz = pEchoLp->load(); ep.hpHz = pEchoHp->load();
-        ep.timeSec = echoTimeSeconds();
-        echo.setParams (ep);
-        const float* duckP = nullptr;
-        if (haveSub && pEchoDuck->load() > 0.05f && (ep.mix > 0.0f || fxm.echoUsed))       // wet ducking while a key is held (per sample, from the engine's gate flag)
-        {
-            const float lin = juce::Decibels::decibelsToGain (-pEchoDuck->load()), ca = (float) (1.0 - std::exp (-1.0 / (0.008 * getSampleRate()))), cr = (float) (1.0 - std::exp (-1.0 / (0.25 * getSampleRate())));
-            for (int i = 0; i < n; ++i) { const float t = gateBuf[(size_t) i] > 0.5f ? lin : 1.0f; duckCur += (t - duckCur) * (t < duckCur ? ca : cr); duckBuf[(size_t) i] = duckCur; }
-            duckP = duckBuf.data();
-        }
-        else duckCur = 1.0f;
-        if (ch1 != nullptr && pEchoMode->load() > 0.5f) { echoR.setParams (ep); wts::Echo::processPingPong (echo, echoR, ch0, ch1, n, duckP, mMod, fMod, tMod); }
-        else
-        {
-            echo.process (ch0, n, duckP, mMod, fMod, tMod);
-            if (ch1 != nullptr) { auto er = ep; er.timeScale = 1.0f + pEchoOff->load(); echoR.setParams (er); echoR.process (ch1, n, duckP, mMod, fMod, tMod); }
-        }
-        {   // space stage (chorus / disperser above the crossover). No soft clip in front of the master gain any more (roadmap 1e): one safety limiter behind it.
-            space.process (ch0, ch1, n, (int) pChorusMode->load(), pChorusMix->load(), pDisp->load(), pXoverHz->load(), sMod);
-            reverb.process (ch0, ch1, n, pRevMix->load(), pRevTime->load(), pRevDamp->load(), pRevPre->load(), pRevLow->load(), nullptr, haveSub ? modRevBuf.data() : nullptr);
-            if (ch1 != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), ch0, n);
-        }
+        wts::FxClassic c;
+        c.drive = pDrive->load(); c.driveMode = (int) pDriveMode->load(); c.tone = pTone->load(); c.aa = (int) pDistAa->load(); c.bias = pDistBias->load(); c.fb = pDistFb->load(); c.comp = pDistComp->load();
+        c.dryBass = haveSub && pXoverDry->load() > 0.5f; c.xoverHz = pXoverHz->load(); c.cleanSub = haveSub && pSubBypass->load() > 0.5f ? subBuf.data() : nullptr;
+        c.echo.mix = pEchoMix->load(); c.echo.feedback = pEchoFb->load(); c.echo.lpHz = pEchoLp->load(); c.echo.hpHz = pEchoHp->load(); c.echo.timeSec = echoTimeSeconds();
+        c.pingPong = pEchoMode->load() > 0.5f; c.echoOffset = pEchoOff->load(); c.duckDb = pEchoDuck->load();
+        c.chorusMode = (int) pChorusMode->load(); c.chorusMix = pChorusMix->load(); c.disp = pDisp->load();
+        c.revMix = pRevMix->load(); c.revTime = pRevTime->load(); c.revDamp = pRevDamp->load(); c.revPre = pRevPre->load(); c.revLow = pRevLow->load();
+        fx.process (b, c);
+        if (b.r != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), b.l, n);
     }
 
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
@@ -966,6 +939,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("ladder_comp", 0.0f); set ("pre_sat", 0.0f);   // M02: neutral
     set ("drift_mode", 0.0f); set ("voice_var", 0.0f);   // M01: neutral
     for (const char* id : kCoreIds) if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));   // core rebuild: neutral
+    for (const auto& d : wts::kFxParams) if (! staysOnPresetChange (d.id)) set (d.id, d.def);                          // effect section: the old chain
     for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
@@ -985,8 +959,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset(); arp.reset(); ownPpq = 0.0;
-    engine.reset(); reverb.reset(); distortion.reset(); echo.reset(); distortionR.reset(); echoR.reset(); subDelay.reset(); wasPlaying = false;
-    space.reset(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, getSampleRate()); xoR.setFreq (xoverCur, getSampleRate()); lowDelayL.reset(); lowDelayR.reset(); xoCount = 0; xoWasOn = false; duckCur = 1.0f;   // Neon review part B: every stage back to the fresh state                              // FL Studio "reset plugins on transport"
+    engine.reset(); fx.reset(); wasPlaying = false;
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
@@ -1021,7 +994,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         {
             juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr);
             for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); sp.appendChild (t, nullptr); }
-            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); sp.appendChild (t, nullptr); }
+            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); if (! r.oldAttack) t.setProperty ("an", kAnalysisVersion, nullptr); sp.appendChild (t, nullptr); }
             extra.appendChild (sp, nullptr);
         }
     }
@@ -1060,7 +1033,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         own.clear(); const auto sp = tree.getChildWithName ("Extra").getChildWithName ("Spectral"); std::array<SoundSlot, 2> next; int slot = 0;
         for (const auto& t : sp) if (t.hasType ("Recording") && (int) own.size() < kMaxRecordings)
         {
-            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString();
+            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString(); r.oldAttack = (int) t.getProperty ("an", 1) < 2;
             if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
             if (r.sound != nullptr) own.push_back (std::move (r));
         }
@@ -1069,7 +1042,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 11, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 12, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
@@ -1100,7 +1073,7 @@ void WTSynthProcessor::applyFactory (int index)
     juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! prm->paramID.startsWith ("gen_")) { prms.add (prm); norm.push_back (prm->getDefaultValue()); }     // everything but the generator goes back to its default
+            if (! staysOnPresetChange (prm->paramID)) { prms.add (prm); norm.push_back (prm->getDefaultValue()); }     // everything but the generator goes back to its default
     for (int k = 0; k < fp.count; ++k)
         for (int j = 0; j < prms.size(); ++j)
             if (prms[j]->paramID == fp.params[k].id) { norm[(size_t) j] = prms[j]->convertTo0to1 (fp.params[k].v); break; }
@@ -1111,6 +1084,24 @@ void WTSynthProcessor::applyFactory (int index)
         }
 }
 
+// Puts a module on a place of the effect chain. Every module exists once: if it stands somewhere else already, the two places change their contents.
+void WTSynthProcessor::plugEffect (int place, int module)
+{
+    if (place < 0 || place >= wts::kFxSlots) return;
+    for (int k = 0; k < wts::kFxSlots; ++k) if (k != place && module != wts::fxOff && (int) pFx[wts::pSlot0 + k]->load() == module) { swapEffects (k, place); return; }
+    setPlain (wts::kFxParams[wts::pSlot0 + place].id, (float) module); if (module != wts::fxOff) setPlain (wts::kFxParams[wts::pOn0 + place].id, 1.0f);
+}
+void WTSynthProcessor::swapEffects (int a, int b)
+{
+    if (a == b || a < 0 || b < 0 || a >= wts::kFxSlots || b >= wts::kFxSlots) return;
+    for (int first : { (int) wts::pSlot0, (int) wts::pOn0 }) { const float x = pFx[first + a]->load(), y = pFx[first + b]->load(); setPlain (wts::kFxParams[first + a].id, y); setPlain (wts::kFxParams[first + b].id, x); }
+}
+void WTSynthProcessor::setPlain (const char* id, float plain)
+{
+    auto* q = apvts.getParameter (id); const float n = q->convertTo0to1 (plain); if (std::abs (q->getValue() - n) < 1.0e-7f) return;
+    q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture();
+}
+
 void WTSynthProcessor::pushUndo()
 {
     auto& snap = undoStack[(size_t) undoHead];
@@ -1118,7 +1109,7 @@ void WTSynthProcessor::pushUndo()
     snap.clear(); { const std::lock_guard<std::recursive_mutex> only (buildMutex); undoSlots[(size_t) undoHead] = slots; }
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! prm->paramID.startsWith ("gen_")) snap.push_back (prm->getValue());
+            if (! staysOnPresetChange (prm->paramID)) snap.push_back (prm->getValue());
     undoHead = (undoHead + 1) % kUndoDepth; undoCount = std::min (kUndoDepth, undoCount + 1);
     invalidateRelevel();                                     // a roll follows: a result for the sound before it must not be applied
 }
@@ -1132,7 +1123,7 @@ bool WTSynthProcessor::diceUndo()
     size_t k = 0;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! prm->paramID.startsWith ("gen_") && k < snap.size())
+            if (! staysOnPresetChange (prm->paramID) && k < snap.size())
             {
                 const float v = snap[k++];
                 if (juce::exactlyEqual (prm->getValue(), v)) continue;
@@ -1239,6 +1230,9 @@ void WTSynthProcessor::diceSmart()
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
+    if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)          // effect chain and its modules: from the archetype
+        for (const auto& d : wts::kFxParams)
+            if (! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (int m = 0; m < kNumMoveData; ++m)      // drawn curves and steps belong to the archetype
     {
         const auto id = moveDataId (m); auto* prm = apvts.getParameter (id);

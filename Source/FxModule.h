@@ -1,0 +1,73 @@
+#pragma once
+// What every module of the effect chain gets per call, and the small tools they share. Own code, no JUCE.
+// Rules for all modules: parameters move on the 16-sample grid of the module or per sample, never per block; no allocation outside prepare(); nothing below `fx_bass_hz` gets
+// wider or wet (Split); no latency in the dry way.
+#include "FxParams.h"
+#include "Crossover.h"
+#include <vector>
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
+
+namespace wts
+{
+struct FxBlock
+{
+    float *l = nullptr, *r = nullptr; int n = 0;                          // in place; r is never null for the new modules
+    const float* v = nullptr;                                            // plain values of kFxParams
+    double bpm = 120.0;
+    const float* mod[kNumFxMod] {};                                      // sum of the matrix per sample, null = target not used
+    const float* gate = nullptr;                                         // per sample: 1 while a key is held, null = unknown
+    const float *drive = nullptr, *echoMix = nullptr, *echoFb = nullptr, *echoTime = nullptr, *space = nullptr, *revTime = nullptr;      // matrix targets of the older effects
+    bool echoModUsed = false; uint32_t modUsed = 0;                      // which of the matrix targets above are in use at all (bit = FxMod)
+    bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full
+    FxBlock at (int offset, int m) const noexcept
+    {
+        FxBlock b = *this; b.n = m; b.l += offset; if (b.r != nullptr) b.r += offset;
+        for (auto& p : b.mod) if (p != nullptr) p += offset;
+        for (auto** p : { &b.gate, &b.drive, &b.echoMix, &b.echoFb, &b.echoTime, &b.space, &b.revTime }) if (*p != nullptr) *p += offset;
+        return b;
+    }
+    float m (int which, int i) const noexcept { return mod[which] != nullptr ? mod[which][i] : 0.0f; }
+};
+
+// Value that glides to its target, one step per grid tick; the first step after reset() jumps
+struct FxGlide
+{
+    float cur = 0.0f; bool fresh = true;
+    void reset() noexcept { fresh = true; }
+    float step (float target, float coef) noexcept { if (fresh) { cur = target; fresh = false; } else { cur += (target - cur) * coef; if (std::abs (target - cur) < 1.0e-7f) cur = target; } return cur; }
+};
+inline float fxCoef (double sec, double sr, int samples = 1) noexcept { return (float) (1.0 - std::exp (-(double) samples / (sec * sr))); }
+
+// Lines of the big modules are cleared piece by piece while the module is not in use: a memset of megabytes inside one block would be heard as a dropout
+struct FxCleaner
+{
+    std::vector<float>* line[40] {}; int count = 0, at = 0; size_t pos = 0;
+    void add (std::vector<float>& v) noexcept { if (count < 40) line[count++] = &v; }
+    void clearList() noexcept { count = 0; begin(); }
+    void begin() noexcept { at = 0; pos = 0; }
+    size_t left() const noexcept { size_t n = 0; for (int k = at; k < count; ++k) n += line[k]->size(); return n - pos; }
+    bool work (size_t floats) noexcept                                   // true = all clean
+    {
+        while (at < count && floats > 0)
+        {
+            const size_t m = std::min (floats, line[at]->size() - pos); std::fill_n (line[at]->begin() + (std::ptrdiff_t) pos, m, 0.0f); pos += m; floats -= m;
+            if (pos >= line[at]->size()) { ++at; pos = 0; }
+        }
+        return at >= count;
+    }
+};
+
+// Stereo split at `fx_bass_hz`: the low part goes round the effect. lo + hi = allpass (flat).
+struct FxSplit
+{
+    Lr4 l, r; FxGlide hz; float set = 0.0f; double sr = 48000.0;
+    void prepare (double s) noexcept { sr = s; reset(); }
+    void reset() noexcept { l.reset(); r.reset(); hz.reset(); set = 0.0f; }
+    void tick (float target) noexcept { const float f = hz.step (target, fxCoef (0.02, sr, 16)); if (f != set) { set = f; l.setFreq (f, sr); r.a1 = l.a1; r.a2 = l.a2; r.a3 = l.a3; } }
+    void process (float x, float y, float& loL, float& loR, float& hiL, float& hiR) noexcept { l.process (x, loL, hiL); r.process (y, loR, hiR); }
+};
+inline float fxFlush (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
+inline float fxSmoothstep (float x) noexcept { x = std::min (1.0f, std::max (0.0f, x)); return x * x * (3.0f - 2.0f * x); }
+}

@@ -27,6 +27,7 @@ braucht davon allein gut 6 min, also im Hintergrund starten. Teile einzeln aufru
 
     build/WTSynthHostTests blocks         # Anzahl der Blöcke
     build/WTSynthHostTests block 12       # nur Block 12 (zählt ab 0)
+    build/WTSynthHostTests fx 2           # Effekte, Teil 2 (ohne Zahl: alle)
     build/WTSynthCoreTests_artefacts/Release/WTSynthCoreTests part osc2   # Namen: main() in Tests/CoreTest.cpp
 
 - Nach jeder Änderung an Motor oder Prozessor: alle ctest-Tests und pluginval mit Strictness 10 (Aufruf in `build.yml`).
@@ -53,8 +54,8 @@ Gilt für `processBlock` und alles, was es aufruft.
   Programme, die nicht gemeint waren, müssen dieselbe Prüfsumme behalten.
 
 ## Neuer Parameter
-In `createLayout` anhängen, in `kCoreIds` samt Enum `CoreParam` eintragen (damit Presetwechsel und Smart Dice ihn mitnehmen)
-und eine Kachel in `PluginEditor.cpp` geben. Der Host-Test
+In `createLayout` anhängen, in `kCoreIds` samt Enum `CoreParam` eintragen (damit Presetwechsel und Smart Dice ihn mitnehmen;
+Effektregler stehen stattdessen in `kFxParams` in `Source/FxParams.h`) und eine Kachel in `PluginEditor.cpp` geben. Der Host-Test
 listet Parameter ohne Bedienelement nur als `[info]`, er schlägt deshalb nicht fehl.
 
 ## Erzeugte Dateien

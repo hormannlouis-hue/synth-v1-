@@ -366,7 +366,9 @@ struct ProfileButton final : ParamWidget
     {
         const int n = static_cast<AudioParameterChoice&> (param).choices.size();
         const int cur = roundToInt (norm * (float) (n - 1));
-        attachment->setValueAsCompleteGesture ((float) ((cur + d + n) % n));
+        const auto& names = static_cast<AudioParameterChoice&> (param).choices; int to = (cur + d + n) % n;
+        while (to != cur && names[to].startsWith ("(frei")) to = (to + d + n) % n;            // spare entries for later are not offered
+        attachment->setValueAsCompleteGesture ((float) to);
     }
     void mouseDown (const MouseEvent& e) override { step (e.mods.isRightButtonDown() ? -1 : 1); }
 };
@@ -979,21 +981,6 @@ static const DetailTile kTilesFx[] = {
     { "f2_env", "F2 H\xc3\xbc" "llkurve", 0 },
     { "f2_key", "F2 Tastatur", 0 },
     { "f2_accmem", "Akzent-Speicher", 0 },
-    { "dist_aa", "Verzerrung: Gl\xc3\xa4" "ttung", 1 },
-    { "dist_bias", "Asymmetrie", 0 },
-    { "dist_fb", "R\xc3\xbc" "ckkopplung", 0 },
-    { "dist_comp", "Auto-Gain", 0 },
-    { "echo_duck", "Echo-Ducking (dB)", 0 },
-    { "chorus_mode", "Chorus", 1 },
-    { "chorus_mix", "Chorus-Mix", 0 },
-    { "disp_amt", "Disperser", 0 },
-    { "echo_mode", "Echo-Art", 1 },
-    { "reverb_mix", "Hall-Anteil", 0 },
-    { "reverb_time", "Hall-Zeit (s)", 0 },
-    { "reverb_damp", "Hall-D\xc3\xa4" "mpfung", 0 },
-    { "reverb_pre", "Hall-Vorlauf (ms)", 0 },
-    { "reverb_low", "Hall-Tiefschnitt", 0 },
-    { "echo_offset", "Echo-Versatz L/R", 0 },
     { "ladder_comp", "Ladder: Bass halten", 0 },
     { "svf_res_comp", "Filter 1: Pegel halten", 0 },
     { "pre_sat", "S\xc3\xa4ttigung je Stimme", 0 },
@@ -1300,6 +1287,7 @@ struct SoundPicture final : ParamWidget
         if (s.sound != drawn) { drawn = s.sound; const auto& z = drawn->zones; picture = draw (z[z.size() / 2], getWidth() - 28, getHeight() - 30); seconds = z[z.size() / 2].seconds(); }
         g.drawImage (picture, Rectangle<float> (kPad, 8.0f, w - 2.0f * kPad, h - 30.0f));
         if (isMoved()) { float a, b, at; moveNorms (a, b, at); g.setColour (kAmber.withAlpha (0.22f)); g.fillRect (X (jmin (a, b)), 8.0f, X (jmax (a, b)) - X (jmin (a, b)), h - 30.0f); g.setColour (kPaper); g.fillEllipse (X (at) - 3.5f, h - 26.0f, 7.0f, 7.0f); }
+        if (s.oldAttack) { g.setFont (handFont (assets, 16.0f)); g.setColour (kAmber); g.drawText (u8 ("Neu laden f\xc3\xbcr saubereren Anschlag"), Rectangle<float> (w - 300.0f, 8.0f, 284.0f, 20.0f), Justification::centredRight, false); }
         const float sec = proc.uiSoundSec.load (std::memory_order_relaxed); if (sec >= 0.0f && seconds > 0.0) { const float x = X (jlimit (0.0f, 1.0f, (float) (sec / seconds))); g.setColour (kAmber.withAlpha (0.25f)); g.drawLine (x, 8.0f, x, h - 22.0f, 5.0f); g.setColour (kAmber); g.drawLine (x, 8.0f, x, h - 22.0f, 1.6f); }
         const float x = X (norm); pencilLine (g, { { x, 8.0f }, { x, h * 0.5f }, { x, h - 22.0f } }, kPaper, 1.6f, 9.0f); g.drawImage (assets.pebble, Rectangle<float> (x - 11.0f, h - 25.0f, 22.0f, 22.0f), RectanglePlacement::stretchToFit);
         g.setFont (handFont (assets, 14.0f)); g.setColour (kPaper.withAlpha (0.85f)); g.drawText (String (norm * (float) seconds, 2) + " s", Rectangle<float> (x > w - 80.0f ? x - 66.0f : x + 14.0f, h - 24.0f, 52.0f, 18.0f), x > w - 80.0f ? Justification::centredRight : Justification::centredLeft, false);
@@ -1456,6 +1444,8 @@ struct SoundTab final : Component
     std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false;
 };
 
+#include "PluginEditorFx.h"
+
 struct DetailPage final : Component
 {
     DetailPage (WTSynthProcessor& p, const Assets& as, std::function<void (int)> go) : proc (p), assets (as), goPage (std::move (go))
@@ -1494,14 +1484,15 @@ struct DetailPage final : Component
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter / FX", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme" };
-        static const int place[kTabs] = { 0, 3, 4, 6, 7, 8, 1, 5, 2 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte" };
+        static const int place[kTabs] = { 0, 3, 5, 7, 8, 9, 1, 6, 2, 4 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
         for (int t = 0; t < kTabs; ++t)
         {
             tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (242 + place[t] * 77, 10, 75, 38);
+            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (238 + place[t] * 70, 10, 69, 38);
         }
         sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
+        fx = std::make_unique<FxTab> (p, as); addChildComponent (*fx); fx->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); fx->toBack(); fx->setComponentID ("fxTab");
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         slotPager = std::make_unique<PencilButton> (as, [this] { return u8 (slotPage == 0 ? "Verbindungen 9-16 \xe2\x86\x92" : "\xe2\x86\x90 Verbindungen 1-8"); }, [this] { slotPage ^= 1; setTab (tab); });
         addChildComponent (*slotPager); slotPager->setBounds (410, 434, 220, 36);
@@ -1527,7 +1518,7 @@ struct DetailPage final : Component
         tab = t;
         for (auto& it : items) it.w_->setVisible (it.page == t && (t != kMoveTab || it.sub == moveView));
         for (size_t i = 0; i < slotW.size(); ++i) slotW[i]->setVisible (t == kModTab && (int) (i / 32) == slotPage);      // four controls per connection
-        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab);
+        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show();
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
@@ -1554,7 +1545,7 @@ struct DetailPage final : Component
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
-        if (tab == kSoundTab) return;
+        if (tab == kSoundTab || tab == kFxTab) return;
         if (tab == kOsc2Tab)
         {
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
@@ -1566,9 +1557,6 @@ struct DetailPage final : Component
             const Colour c2 = it.r.getY() < 270 ? kPaper : kInk;
             const Colour c = c2;
             String label = u8 (it.t.label);
-            if (it.page == 1 && juce::String (it.t.id) == "dist_aa" && proc.apvts.getRawParameterValue ("dist_aa")->load() > 0.5f
-                && (int) proc.apvts.getRawParameterValue ("drive_mode")->load() == 1)
-                label = u8 ("Hard: kein ADAA (2\xc3\x97 OS)");       // Hard has no closed-form antiderivative: ADAA is not applied, shown instead of silently ignored (Neon review part B)
             text (label, { it.r.getX(), it.r.getY(), it.page != kModTab ? it.w + 30 : 140, 20 }, 16.0f, c);
             if (it.t.kind == 0)
             {
@@ -1607,7 +1595,7 @@ struct DetailPage final : Component
         {
             static const char* const notes[kTabs] = {
                 "Alle Regler hier stehen auf Aus/Neutral, bis du sie aufdrehst (Klang dann bitgleich wie ohne). Alles ungeh\xc3\xb6" "rt.",
-                "Hall-Anteil 0 = Hall aus. Echo-Menge, Zeit und R\xc3\xbc" "ckkopplung stehen auf der Synth-Seite.",
+                "Filter 2 liegt hinter Filter 1. Verzerrung, Echo, Chorus, Hall und alles Neue stehen im Reiter Effekte.",
                 "",
                 "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
@@ -1620,7 +1608,7 @@ struct DetailPage final : Component
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 9, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8; std::unique_ptr<SoundTab> sound;
+    static constexpr int kTabs = 10, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told;
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
@@ -1817,7 +1805,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     }
     void refresh()
     {
-        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else if (page >= 3) detail->repaint(); else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else if (page >= 3) { if (page == 12) detail->fx->tick(); detail->repaint(); } else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
     }
 
     void tick()

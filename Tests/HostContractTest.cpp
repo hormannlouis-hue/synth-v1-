@@ -7,6 +7,7 @@
 #include "Loudness.h"
 #include "PluginEditor.h"
 #include "ArpLevel.h"
+#include "FxTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -369,6 +370,8 @@ int main (int argc, char** argv)
 {
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "sounds") { juce::ScopedJuceInitialiser_GUI gui; soundtest::run(); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "fx")      // effects: one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fxtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fxtest::run (k, check); std::printf ("fx parts %d, failures %d\n", fxtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -567,9 +570,9 @@ int main (int argc, char** argv)
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[10] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound" };
+        const char* names[11] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain" };
         bool allOk = true;
-        for (int pg = 2; pg <= 11; ++pg)
+        for (int pg = 2; pg <= 12; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -2303,6 +2306,8 @@ int main (int argc, char** argv)
             check (same && fin && pk > 0.01f && pk <= 1.0f && a.l != off.l, "arp on through the processor: audible, finite, bit-identical at block sizes 512/64/1000/17, differs from the held chord");
         }
     }
+
+    for (int k = 0; k < fxtest::count(); ++k) if (block()) fxtest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);

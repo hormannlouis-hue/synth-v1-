@@ -4,7 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SynthEngine.h"
 #include "Space.h"
-#include "Reverb.h"
+#include "FxChain.h"
 #include "Arpeggiator.h"
 #include "Sequencer.h"
 #include "Effects.h"
@@ -53,7 +53,8 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-11 detail tabs (saved in the Extra tree)
+    void plugEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-12 detail tabs (saved in the Extra tree)
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kNumModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
@@ -67,8 +68,9 @@ public:
 
     // Second engine: two sound slots (0 = A, 1 = B). A slot holds a sound of the library file (only its id is saved) or an own recording (saved completely with the project).
     // All of it on the message thread or, for a state restore, a host thread; never the audio thread.
-    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
-    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; };        // packed: exactly what goes into the project
+    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool oldAttack = false; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
+    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; bool oldAttack = false; };        // packed: exactly what goes into the project. oldAttack: analysed before kAnalysisVersion 2, its attack can click
+    static constexpr int kAnalysisVersion = 2;                                          // saved with every recording; 2 = attack residual without seams
     static constexpr int kMaxRecordings = 4, kMaxPacked = 12 << 20;                    // as many recordings as a project keeps; the oldest one that no slot uses makes room
     SoundSlot soundSlot (int s) const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return slots[(size_t) s]; }
     std::vector<Recording> recordings() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return own; }
@@ -153,12 +155,13 @@ private:
     std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); }
-    void regenerateIfNeeded();
+    void regenerateIfNeeded(); void setPlain (const char* id, float plain);
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
-    wts::Distortion distortion, distortionR; wts::Echo echo, echoR;   // L and R run the same chain (identical for mono signals)
-    wts::SampleDelay subDelay;                  // aligns the sub oscillator (bypassing the distortion) with the oversampler latency
+    wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
+    std::atomic<float>* pFx[wts::kNumFxParams] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
+    static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets"; }     // not part of a sound: presets, dice and undo leave it alone
     std::vector<float> subBuf;                  // sized in prepareToPlay
     bool wasPlaying = false;
     std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
@@ -225,13 +228,11 @@ private:
     mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
-    std::vector<float> gateBuf, duckBuf, lowL, lowR, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
+    std::vector<float> gateBuf, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
     // Paket 3 modulation
     std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
     std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;
-    wts::Space space; wts::Reverb reverb;
     std::atomic<float> *pEchoMode = nullptr, *pEchoOff = nullptr, *pRevMix = nullptr, *pRevTime = nullptr, *pRevDamp = nullptr, *pRevPre = nullptr, *pRevLow = nullptr;
-    wts::Lr4 xoL, xoR; wts::SampleDelay lowDelayL, lowDelayR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     std::atomic<float>* pAmp[4] {};
     std::atomic<float>* pFlt[4] {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthProcessor)

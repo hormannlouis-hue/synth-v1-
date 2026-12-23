@@ -222,9 +222,9 @@ LED Blechschatten 0.73
 LED Saxkehle -0.98
 LED Orgeldraht -1.25
 PLK Harfenbogen 0.39
-PLK Daumenglocke 3.01
+PLK Daumenglocke 3.06
 PLK Bordunlaute 3.59
-PLK Kammerton 3.55
+PLK Kammerton 3.53
 PLK Runenharfe 2.19
 BAS Darmsaite 3.4
 BAS Knurrhahn 2.6

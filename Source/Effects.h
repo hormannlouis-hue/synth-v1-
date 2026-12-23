@@ -238,12 +238,17 @@ public:
     }
     void reset() noexcept
     {
-        std::fill (buf.begin(), buf.end(), 0.0f);
+        std::fill (buf.begin(), buf.end(), 0.0f); restart();
+    }
+    std::vector<float>& line() noexcept { return buf; }
+    void restart() noexcept            // everything but the delay line itself
+    {
         w = 0; counter = 0; lpState = hpState = 0.0f;
         mixCur = 0.0f; fbCur = target.feedback; lpCur = target.lpHz; hpCur = target.hpHz; timeCur = target.timeSec * target.timeScale * (float) sr;
         updateCoefs();
     }
     void setParams (const EchoParams& p) noexcept { target = p; }
+    void startAtFullMix() noexcept { snap = true; }        // the chain fades the whole effect in, so its own stepwise glide of the mix is not wanted
 
     // Cubic (Catmull-Rom) read `delay` samples behind the write head.
     float readCubic (float delay) const noexcept
@@ -316,6 +321,7 @@ private:
     {
         const float c = 1.0f - std::exp (-(float) kGrid / (0.01f * (float) sr));    // ~10 ms parameter smoothing
         const float tMix = std::max (0.0f, target.mix + mixAdd);
+        if (snap) { mixCur = tMix; snap = false; }
         mixCur += (tMix - mixCur) * c; if (tMix == 0.0f && mixCur < 1.0e-6f) mixCur = 0.0f;
         fbCur += (std::max (0.0f, std::min (target.feedback + fbAdd, 0.95f)) - fbCur) * c;
         lpCur += (target.lpHz - lpCur) * c; hpCur += (target.hpHz - hpCur) * c;
@@ -331,7 +337,7 @@ private:
     double sr = 44100.0;
     EchoParams target;
     float timeCoef = 0.001f, timeCur = 1000.0f, mixCur = 0.0f, fbCur = 0.35f, lpCur = 5000.0f, hpCur = 100.0f, lpA = 0.5f, hpA = 0.01f, lpState = 0.0f, hpState = 0.0f;
-    int counter = 0;
+    int counter = 0; bool snap = false;
 };
 
 // Tempo-sync divisions in beats (quarter notes); index 0 = free time.
