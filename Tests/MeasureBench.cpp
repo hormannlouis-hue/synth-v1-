@@ -1433,6 +1433,18 @@ static void soundReport (int from, int to)
     }
 }
 
+// Library file of the second engine: size, time to open and to load, memory per sound, extrapolated to 150 sounds
+static void libraryReport()
+{
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; auto ms = [] { return juce::Time::getMillisecondCounterHiRes(); };
+    double best = 1e9; size_t n = 0; for (int i = 0; i < 5; ++i) { lib->rescan(); const double t = ms(); n = lib->entries().size(); best = std::min (best, ms() - t); } if (n == 0) { std::puts ("no library file next to this program"); return; }
+    const double file = (double) lib->file().getSize() / 1048576.0; double sum = 0, worst = 0, mem = 0, most = 0; std::vector<wts::SoundPtr> held; std::puts ("| Klang | Tonhoehen | im File (KB) | im Speicher (KB) | Laden (ms) |\n|---|---|---|---|---|");
+    for (const auto& e : lib->entries()) { const double t = ms(); auto s = lib->load (e.id); const double d = ms() - t; if (s == nullptr) continue; held.push_back (s); const double kb = (double) s->bytes() / 1024.0; sum += d; worst = std::max (worst, d); mem += kb; most = std::max (most, kb); std::printf ("| %s | %d | %.0f | %.0f | %.1f |\n", e.name.toRawUTF8(), e.zones, (double) e.size / 1024.0, kb, d); }
+    std::printf ("\n%d sounds: file %.1f MB, table of contents %.2f ms, one sound %.1f ms (slowest %.1f), %.0f KB in memory (largest %.0f), all together %.1f MB and %.0f ms\n", (int) n, file, best, sum / (double) n, worst, mem / (double) n, most, mem / 1024.0, sum);
+    const double k = 150.0 / (double) n; std::printf ("150 sounds (scaled): file %.0f MB, table of contents %.2f ms, everything loaded at once %.0f MB\n", file * k, best * k, mem / 1024.0 * k);
+    { const double t = ms(); auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); std::printf ("plugin start with the library present: %.0f ms\n", ms() - t); }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -1467,6 +1479,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "oscpu") { osCpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "808") { report808(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "fat") { reportFat(); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "lib") { libraryReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }

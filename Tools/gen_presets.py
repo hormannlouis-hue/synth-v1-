@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -640,6 +640,74 @@ wave(11, "ARP Spiegelsaal", "Reed Nasal", 0.25, "Comb Glide", echo(0.34, 4, 0.50
 assert max(_tables.values()) <= 4, _tables
 print("wave 2, Core tables:", ", ".join(f"{k} {v}" for k, v in sorted(_tables.items(), key=lambda x: -x[1])))
 
+# --------------------------------------------------------------------------------------- second engine, wave 1 (docs/Messung-Motor-2.md): 24 presets on the sounds of the library file
+# "Sample" is the engine that plays an analysed recording; sounds are named by the identifier of docs/Klangliste.csv (Tools/werkklaenge/bauen.py, kennung).
+WERK = 14
+SOUNDS = {}
+_ids = set()
+import csv as _csv, unicodedata as _ud
+def kennung(name):
+    t = _ud.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode(); return "-".join("".join(c if c.isalnum() else " " for c in t).split())
+for _r in _csv.DictReader(open(os.path.join(ROOT, "docs", "Klangliste.csv"), encoding="utf-8"), delimiter=";"):
+    if _r["welle"] == "1": _ids.add(kennung(_r["name"]))
+SPL, SPP, SPO, SPT, SPH, SPF, SPW, SPS, SPE, SPI, AB = 34, 35, 36, 37, 38, 39, 42, 43, 44, 45, 46          # matrix targets: level, pitch, position, tempo, tone/breath, formant, width, stretch, even/odd, tilt, A>B
+MENV, L1, L2_, RND, AFT, KEYT = 2, 3, 4, 7, 11, 6
+SBASE = dict(LP1, osc1_level=0, spc_level=1.0, f2_type=4, f2_cutoff=9000, f2_res=0.05, f2_drive=0.05)
+def werk(name, a, b, *more, **kw):
+    assert a in _ids and (b is None or b in _ids), (name, a, b)
+    SOUNDS[name] = (a, b); mk(WERK, name, SBASE, **{**{k: v for m in more for k, v in m.items()}, **kw})
+SVIB = dict(lfo1_retrig=1, lfo_rate=5.1, lfo1_delay=650, lfo1_fade=900); SV = (L1, SPP, 0.016)            # a late, small vibrato
+SW = (8, SPI, 0.4)                            # mod wheel: brighter (the filter of these presets is open already)
+# ---- pads: the second sound comes in by itself (slow LFO, envelope) or with Motion
+werk("PAD Klosterhof", "chor-alt-ee", "pfeifenorgel", hall(0.40, 4.5, 0.35, 30, 220), env(0.5, 2, 0.95, 1.8), spc_morph=0.40, spc_width=0.6, spc_tempo=0.7, spc_nature=0.8, spc_tilt=-0.8, lfo2_rate=0.07, f2_cutoff=6500,
+     **slots((L2_, AB, 0.35), (VEL, 14, 0.25), SW, MOT(AB, 0.6), MOT(SPW, 0.3)))
+werk("PAD Polarchor", "weinglas-gerieben", "chor-sopran-ee", hall(0.42, 5.0, 0.25, 35, 260), env(0.8, 2, 0.95, 2.4), spc_morph=0.05, spc_width=0.8, spc_tempo=0.6, spc_tilt=-0.5, menv_a=2000, menv_d=5000, lfo2_rate=0.09,
+     **slots((MENV, AB, 0.75), (L2_, SPO, 0.10), (VEL, 14, 0.25), SW, MOT(SPS, 0.25), MOT(SPH, -0.35)))
+werk("PAD Bogenlicht", "vibrafon-gestrichen", "psalter-gestrichen", hall(0.36, 4.0, 0.30, 25, 240), env(0.6, 2, 0.95, 2.0), spc_morph=0.45, spc_width=0.7, spc_tempo=0.6, spc_tilt=-1.0, lfo2_rate=0.11,
+     **slots((L2_, AB, 0.45), (VEL, 14, 0.25), SW, MOT(SPI, 0.5), MOT(AB, 0.5)))
+werk("PAD Cellonebel", "cellogruppe-vibrato", "chor-bass-ah", hall(0.36, 3.6, 0.40, 25, 200), env(0.7, 2, 0.95, 1.6), spc_morph=0.15, spc_width=0.65, spc_tempo=0.8, spc_tilt=-1.0, menv_a=2000, menv_d=5000, lfo2_rate=0.08, f2_cutoff=5200,
+     **slots((MENV, AB, 0.6), (L2_, SPO, 0.08), (VEL, 14, 0.25), SW, MOT(SPH, -0.4), MOT(AB, 0.4)))
+werk("PAD Strandstimme", "meerestrommel", "chor-alt-ee", hall(0.42, 5.0, 0.35, 35, 240), env(0.9, 2, 0.95, 2.6), spc_morph=0.55, spc_width=0.9, spc_tempo=0.6, spc_tone=0.42, lfo2_rate=0.06,          # surf that turns into a voice and back
+     **slots((L2_, AB, 0.40), (VEL, 14, 0.25), SW, MOT(AB, 0.4), MOT(SPO, 0.3)))
+werk("PAD Zinkhimmel", "cyborg-zink", None, hall(0.38, 4.2, 0.30, 30, 240), env(0.7, 2, 0.95, 2.0), spc_width=0.85, spc_tempo=0.4, spc_tilt=-1.8, spc_stretch=1.01, lfo2_rate=0.10, f2_cutoff=4200,
+     **slots((L2_, SPO, 0.20), (L2_, SPE, 0.35), (VEL, 14, 0.25), (8, SPI, 0.9), WHEEL, MOT(SPS, 0.3), MOT(SPI, 0.4)))
+werk("PAD Beckenmeer", "becken-gestrichen", "weinglas-gerieben", hall(0.40, 5.0, 0.30, 30, 280), env(1.0, 2, 0.95, 2.6), spc_morph=0.65, spc_width=0.8, spc_tempo=0.5, spc_tilt=-1.4, spc_tone=0.4, lfo2_rate=0.08, f2_cutoff=5000,
+     **slots((L2_, AB, 0.33), (VEL, 14, 0.25), SW, MOT(AB, -0.4), MOT(SPF, 0.3)))
+werk("PAD Atemzug", "floete-ohne-vibrato", None, hall(0.38, 3.8, 0.35, 25, 240), env(0.6, 2, 0.95, 1.6), spc_width=0.7, spc_tempo=0.6, spc_tone=0.72, spc_tilt=-0.6, lfo2_rate=0.14,
+     **slots((L2_, SPH, 0.22), (VEL, 14, 0.25), SW, MOT(SPH, 0.4), MOT(SPF, 0.4)))
+# ---- leads: plain, close to the recording
+LEADS = dict(voice_mode=2, glide=0.045, glide_fingered=1, spc_width=0.12)
+werk("LED Erhu Abend", "erhu-gestrichen", None, LEADS, hall(0.22, 2.4, 0.4, 25, 300), env(0.02, 0.6, 0.95, 0.35), SVIB, **slots(SV, (VEL, SPI, 0.25), SW, (L1, SPP, 0.025, 8), MOT(SPH, 0.35), MOT(SPO, 0.4)))
+werk("LED Holzwind", "floete-ohne-vibrato", "klarinette", LEADS, hall(0.22, 2.2, 0.4, 20, 300), env(0.02, 0.6, 0.95, 0.25), SVIB, menv_a=900, menv_d=5000,          # begins as a flute, a held note turns into a clarinet
+     **slots(SV, (MENV, AB, 0.9), (VEL, SPI, 0.25), SW, MOT(AB, 0.8), MOT(SPE, 0.4)))
+werk("LED Okarina", "okarina", None, LEADS, hall(0.24, 2.4, 0.35, 25, 320), env(0.015, 0.6, 0.95, 0.3), spc_nature=0.9, **slots((VEL, SPI, 0.25), SW, MOT(SPH, 0.4), MOT(SPF, 0.4)))
+werk("LED Blechschatten", "trompete-harmon-daempfer", "baritonsax-growl", LEADS, hall(0.20, 2.0, 0.4, 20, 300), env(0.015, 0.6, 0.95, 0.22), SVIB, menv_a=1400, menv_d=5000, spc_tilt=-0.6,
+     **slots(SV, (MENV, AB, 0.7), (VEL, SPI, 0.25), SW, MOT(AB, 0.7), MOT(SPH, 0.3)))
+werk("LED Saxkehle", "altsax-weresax", "chor-tenor-ah", LEADS, hall(0.22, 2.2, 0.4, 20, 280), env(0.02, 0.6, 0.95, 0.25), SVIB, menv_a=1600, menv_d=5000,
+     **slots(SV, (MENV, AB, 0.8), (VEL, SPI, 0.25), SW, MOT(AB, 0.8), MOT(SPF, 0.3)))
+werk("LED Orgeldraht", "transistororgel-trompette", "cyborg-zink", LEADS, hall(0.20, 2.0, 0.4, 20, 300), env(0.005, 0.6, 0.95, 0.2), echo(0.16, 3, 0.35, 5000, 350, 1), spc_morph=0.2, spc_tilt=-1.0, lfo2_rate=0.23,
+     **slots((L2_, AB, 0.2), (VEL, SPI, 0.25), SW, MOT(AB, 0.8), MOT(SPS, 0.25)))
+# ---- plucked: the attack belongs to A, the tail to B
+werk("PLK Harfenbogen", "psalter-gezupft", None, hall(0.20, 2.6, 0.3, 15, 300), env(0.001, 4, 0.0, 0.8), spc_width=0.4, **slots((VEL, 14, 0.4), (RND, SPO, 0.01), SW, MOT(SPS, 0.3), MOT(SPE, 0.4)))
+werk("PLK Daumenglocke", "mbira-nyamaropa", "hand-chimes", hall(0.20, 2.8, 0.3, 15, 300), env(0.001, 3.5, 0.0, 0.9), menv_a=220, menv_d=5000, spc_width=0.4,
+     **slots((MENV, AB, 0.9), (VEL, 14, 0.4), SW, MOT(SPS, 0.2), MOT(SPI, 0.3)))
+werk("PLK Bordunlaute", "strumstick", "psalter-gezupft", hall(0.14, 1.8, 0.4, 10, 300), env(0.001, 3.0, 0.0, 0.5), menv_a=350, menv_d=4000, spc_width=0.3,
+     **slots((MENV, AB, 0.8), (VEL, 14, 0.4), SW, MOT(SPE, 0.4), MOT(SPH, 0.3)))
+werk("PLK Kammerton", "pianet-t", "hand-chimes", hall(0.18, 2.2, 0.35, 15, 300), env(0.001, 4.5, 0.0, 0.4), menv_a=600, menv_d=5000, spc_width=0.35,
+     **slots((MENV, AB, 0.8), (VEL, 14, 0.4), SW, MOT(SPS, 0.2), MOT(SPI, 0.4)))
+werk("PLK Runenharfe", "tagelharpa-gezupft", "erhu-gestrichen", hall(0.20, 2.6, 0.35, 20, 280), env(0.001, 2.6, 0.15, 0.6), menv_a=500, menv_d=5000, spc_width=0.4,          # plucked, and then somebody takes the bow
+     **slots((MENV, AB, 0.9), (VEL, 14, 0.4), SW, MOT(SPS, 0.25), MOT(SPH, 0.4)))
+# ---- basses: mono, dry
+SBAS = dict(voice_mode=2, glide=0.03, spc_nature=0.4)
+werk("BAS Darmsaite", "ergo-gezupft", None, SBAS, env(0.001, 3.0, 0.2, 0.15), sub_level=0.25, sub_oct=2, sub_bypass=1, f2_cutoff=2600, **slots((VEL, 14, 0.4), SW, MOT(SPH, 0.4), MOT(SPE, 0.4)))
+werk("BAS Knurrhahn", "growlybass", "didgeridoo", SBAS, env(0.001, 1.5, 0.85, 0.15), f2_cutoff=3200, f2_drive=0.3, menv_a=500, menv_d=3000,
+     **slots((MENV, AB, 0.7), (VEL, 14, 0.4), SW, MOT(AB, 0.6), MOT(SPF, 0.4)))
+werk("BAS Weichsaite", "pastabass", None, SBAS, env(0.001, 3.0, 0.35, 0.15), sub_level=0.20, sub_oct=2, sub_bypass=1, f2_cutoff=2200, **slots((VEL, 14, 0.4), SW, MOT(SPE, 0.5), MOT(SPI, 0.4)))
+werk("BAS Erdhorn", "didgeridoo", "kriegstuba-lang", SBAS, env(0.02, 1.5, 0.95, 0.2), spc_morph=0.4, lfo2_rate=0.20, f2_cutoff=2600, spc_tempo=0.8,
+     **slots((L2_, AB, 0.4), (VEL, 14, 0.4), SW, MOT(AB, 0.6), MOT(SPF, 0.4)))
+werk("BAS Tiefstrich", "kontrabass-gestrichen-1958", None, SBAS, env(0.03, 1.5, 0.95, 0.2), spc_nature=0.7, f2_cutoff=2800, **slots((VEL, 14, 0.4), SW, MOT(SPH, 0.4), MOT(SPI, 0.5)))
+assert len(SOUNDS) == 24 and sum(b is not None for _, b in SOUNDS.values()) >= 10
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -649,7 +717,7 @@ if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
             n, v = ln.rsplit(' ', 1); masters[n] = float(v)
 src = open(os.path.join(ROOT, 'Source', 'PluginProcessor.cpp')).read()
 ids = set(re.findall(r'ParameterID \{ "([a-z0-9_]+)"', src)) | set(re.findall(r'(?:lfoMs|unit) \("([a-z0-9_]+)"', src)) | {f"{a}_{s}" for a in ("amp", "flt") for s in "adsr"} | {f"m{k}_{s}" for k in range(1, 17) for s in ("src", "dst", "amt", "via")} \
-    | set(re.findall(r'(?:choice|rate) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
+    | set(re.findall(r'(?:choice|rate|range) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
     | {f"c{k}_x{i}" for k in (1, 2) for i in range(2, 16)} | {f"c{k}_{a}{i}" for k in (1, 2) for a in "yb" for i in range(1, 17)} | {f"st_v{i}" for i in range(1, 33)}
 names = set()
 out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory presets (Paket 4): parameter overrides on top of the parameter defaults.',
@@ -660,7 +728,8 @@ for i, (name, cat, d) in enumerate(presets):
     d = dict(d); d["master"] = -6.0; d["out_trim"] = masters.get(name, 0.0)   # level matching: master stays in the middle, the preset's level sits in the fixed output trim (CLAUDE.md section 32)
     for k in d: assert k in ids, (name, k)
     out.append(f'const FactoryParam p{i}[] = {{ ' + ', '.join(f'{{ "{k}", {float(v)!r}f }}' for k, v in sorted(d.items())) + ' };')
-    entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)}, {ORIGIN.get(name, cat)} }}')
+    snd = ''.join(', "' + x + '"' if x else ', nullptr' for x in SOUNDS[name]) if name in SOUNDS else ''
+    entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)}, {ORIGIN.get(name, cat)}{snd} }}')
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']
 open(os.path.join(ROOT, 'Source', 'FactoryPresets.cpp'), 'w').write('\n'.join(out))

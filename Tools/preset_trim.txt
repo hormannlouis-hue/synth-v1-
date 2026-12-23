@@ -207,3 +207,27 @@ ARP Murmelbahn 6.65
 ARP Kolibri 9.4
 ARP Uhrwerk 3.95
 ARP Spiegelsaal 6.05
+PAD Klosterhof 5.32
+PAD Polarchor 1.35
+PAD Bogenlicht -2.47
+PAD Cellonebel -2.17
+PAD Strandstimme -3.63
+PAD Zinkhimmel -2.11
+PAD Beckenmeer 0.52
+PAD Atemzug -1.67
+LED Erhu Abend -0.25
+LED Holzwind 0.9
+LED Okarina 0.85
+LED Blechschatten 0.73
+LED Saxkehle -0.98
+LED Orgeldraht -1.25
+PLK Harfenbogen 0.39
+PLK Daumenglocke 3.01
+PLK Bordunlaute 3.59
+PLK Kammerton 3.55
+PLK Runenharfe 2.19
+BAS Darmsaite 3.4
+BAS Knurrhahn 2.6
+BAS Weichsaite 0.68
+BAS Erdhorn 4.63
+BAS Tiefstrich 2.24

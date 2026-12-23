@@ -69,3 +69,20 @@ Keine Rechtsberatung.
 core.js / MelodyCore: laut Louis eigene Arbeit des Projekts; die Urheberschaft kann ich aus dem Repo nicht pruefen.
 Die 13 UI-Bilder (docs/ui-assets): Nutzungsrechte weiterhin OFFEN (Entscheidung Louis).
 Neu in den Schritten 1-3 (Motor, Hall, Echo-Modi, Ensemble, Arpeggiator): kein fremder Code, keine neue Abhaengigkeit.
+
+--------------------------------------------------------------------------------
+Klangbibliothek WT-Synth-Klaenge.wtlib (zweiter Klangmotor)
+--------------------------------------------------------------------------------
+Die Datei enthaelt keine Aufnahmen, sondern daraus berechnete Spektralmodelle. Jede benutzte Datei steht in docs/Klangquellen.md.
+
+CC BY 4.0 (vier Chorklaenge), bearbeitet: in Spektralmodelle umgerechnet
+  Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
+  https://doi.org/10.5281/zenodo.1442513 - epic-choir by thepok, https://github.com/thepok/epic-choir
+  Lizenz: https://creativecommons.org/licenses/by/4.0/
+CC BY 3.0 (zwei E-Pianos: Pianet T, Wurlitzer), bearbeitet: in Spektralmodelle umgerechnet
+  Greg Sullivan, https://github.com/sfzinstruments/GregSullivan.E-Pianos
+  Lizenz: https://creativecommons.org/licenses/by/3.0/
+CC0 1.0 (alle uebrigen, keine Pflicht zur Nennung, mit Dank)
+  Versilian Studios (VSCO 2 Community Edition, VCSL), Karoryfer Samples, D. Smolken, sfzinstruments
+
+Analyse und Synthese (Source/SpectralModel.*, Source/SpectralVoice.h) sind eigene Umsetzungen, kein fremder Code.

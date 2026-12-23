@@ -279,6 +279,65 @@ static void testArpLevels()
 static float value (WTSynthProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); }
 #include "SoundHostTest.h"
 
+// Second engine, step 5: the library file next to the program and the 24 presets that play its sounds
+static void testLibraryPresets()
+{
+    std::puts ("sound library: 40 sounds, 24 presets"); char m[400]; const double pi = 3.14159265358979323846;
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; const auto file = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName); lib->useFile (file);
+    const auto all = lib->entries(); std::map<juce::String, int> cats; bool named = true, credit = true, loads = true; int zones = 0, by = 0;
+    for (const auto& e : all) { ++cats[e.category]; const auto s = lib->load (e.id); loads &= s != nullptr && s->valid() && (int) s->zones.size() == e.zones; zones += e.zones; named &= e.name.isNotEmpty() && e.id.isNotEmpty() && ! e.name.contains ("ae") && ! e.name.contains ("oe"); by += e.note.startsWith ("CC BY"); }
+    credit = by == 6; std::snprintf (m, sizeof m, "library file: %d sounds in %d categories, %d pitches, all of them load; %d carry the CC BY remark", (int) all.size(), (int) cats.size(), zones, by); check (all.size() == 40 && loads && named && credit && cats.size() >= 5, m);
+    const int first = 208, count = 24; int kinds[4] {}, bothSounds = 0, moves = 0, wired = 0, known = 0; double least = 1e9, worst = 0; std::string leastName, worstName; check (wts::kNumFactoryPresets >= first + count, "24 presets behind wave 2");
+    auto play = [&] (int program, const std::vector<int>& notes, float motion, float wheel, bool morph, bool wet, double sec)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program);
+        if (! wet) for (const char* id : { "reverb_mix", "echo_mix" }) setParam (*p, id, 0.0f); else setParam (*p, "limiter", 0.0f);
+        if (! morph) for (int q = 1; q <= wts::kNumModSlots; ++q) { const auto n = "m" + std::to_string (q); if ((int) p->apvts.getRawParameterValue (n + "_dst")->load() == 46) setParam (*p, (n + "_amt").c_str(), 0.0f); }
+        setParam (*p, "macro_motion", motion); p->syncWavetable(); Stereo o; juce::AudioBuffer<float> b (2, 512);
+        for (int i = 0; i < 20; ++i) { b.clear(); juce::MidiBuffer mm; if (i == 0) mm.addEvent (juce::MidiMessage::controllerEvent (1, 1, (int) (wheel * 127.0f)), 0); p->processBlock (b, mm); }
+        for (int at = 0; at < (int) (sec * 48000.0); at += 512) { b.clear(); juce::MidiBuffer mm; if (at == 0) for (int n : notes) mm.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) (wet ? 127 : 100)), 0); p->processBlock (b, mm); o.l.insert (o.l.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); o.r.insert (o.r.end(), b.getReadPointer (1), b.getReadPointer (1) + 512); }
+        return o;
+    };
+    auto parts = [&] (const Stereo& o, int at, double hz)
+    {
+        std::vector<double> e; const int n = 14400;
+        for (int h = 1; h <= 16; ++h) { double sum = 0; for (const auto* x : { &o.l, &o.r }) { double c = 0, q = 0; const double w = 2 * pi * hz * h / 48000.0; for (int i = 0; i < n; ++i) { const double g = (0.5 - 0.5 * std::cos (2 * pi * i / n)) * (*x)[(size_t) (at + i)]; c += g * std::cos (w * i); q += g * std::sin (w * i); } sum += c * c + q * q; } e.push_back (sum); }
+        return e;
+    };
+    auto change = [] (const std::vector<double>& a, const std::vector<double>& b) { double top = 1e-30, e = 0; for (double v : a) top = std::max (top, v); for (size_t h = 0; h < a.size(); ++h) { const double d = 10 * std::log10 ((b[h] + top * 1e-5) / (a[h] + top * 1e-5)); e += d * d; } return std::sqrt (e / (double) a.size()); };
+    for (int k = first; k < first + count && k < wts::kNumFactoryPresets; ++k)
+    {
+        const auto& fp = wts::kFactoryPresets[k]; const std::string kind = std::string (fp.name).substr (0, 3); auto val = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
+        ++kinds[kind == "PAD" ? 0 : kind == "LED" ? 1 : kind == "PLK" ? 2 : 3]; wts::LibraryEntry e; known += fp.soundA != nullptr && lib->find (fp.soundA, e) && (fp.soundB == nullptr || lib->find (fp.soundB, e)); bothSounds += fp.soundB != nullptr;
+        bool wheel = false, motion = false; for (int q = 1; q <= wts::kNumModSlots; ++q) { const auto n = "m" + std::to_string (q); if (val (n + "_amt") == 0.0f || val (n + "_dst") == 0.0f) continue; wheel |= val (n + "_src") == 8.0f; motion |= val (n + "_src") == 10.0f; } wired += wheel && motion;
+        const int note = kind == "BAS" ? 36 : 60; const double hz = kind == "BAS" ? 65.4064 : 261.6256, a = val ("amp_a"); const int at = (int) ((a + 0.1) * 48000.0); const auto base = parts (play (3 + k, { note }, 0, 0, true, false, a + 0.5), at, hz);
+        const double dm = change (base, parts (play (3 + k, { note }, 1, 0, true, false, a + 0.5), at, hz)), dw = change (base, parts (play (3 + k, { note }, 0, 1, true, false, a + 0.5), at, hz)); if (std::min (dm, dw) < least) { least = std::min (dm, dw); leastName = fp.name; }
+        double blend = 0; if (fp.soundB != nullptr) { const auto x = play (3 + k, { note }, 0, 0, true, false, 5.0), y = play (3 + k, { note }, 0, 0, false, false, 5.0); for (const double t : { 0.3, 1.0, 2.5, 4.5 }) blend = std::max (blend, change (parts (y, (int) (t * 48000.0), hz), parts (x, (int) (t * 48000.0), hz))); moves += blend >= 1.0; }
+        const bool poly = val ("voice_mode") == 0.0f; const auto ch = play (3 + k, poly ? std::vector<int> { 48, 55, 60, 64, 67 } : std::vector<int> { note }, 0, 0, true, true, a + 3.0); int over = 0, windows = 0; for (size_t i = 0; i + 480 <= ch.l.size(); i += 480) { float w = 0; for (size_t j = i; j < i + 480; ++j) w = std::max (w, std::max (std::abs (ch.l[j]), std::abs (ch.r[j]))); over += w > 0.75f; ++windows; }
+        const double lim = 100.0 * over / windows; if (lim > worst) { worst = lim; worstName = fp.name; }
+        std::printf ("    %-18s Motion %.1f dB, mod wheel %.1f dB, A becomes B %.1f dB, limiter %.0f %%\n", fp.name, dm, dw, blend, lim);
+    }
+    std::snprintf (m, sizeof m, "%d pads, %d leads, %d plucks, %d basses (8, 6, 5, 5); %d find their sounds, %d have the mod wheel and Motion wired", kinds[0], kinds[1], kinds[2], kinds[3], known, wired); check (kinds[0] == 8 && kinds[1] == 6 && kinds[2] == 5 && kinds[3] == 5 && known == count && wired == count, m);
+    std::snprintf (m, sizeof m, "%d of %d with two sounds audibly go from one to the other by themselves while a note is held (at least 10)", moves, bothSounds); check (moves >= 10, m);
+    std::snprintf (m, sizeof m, "Motion and the mod wheel change the partials 1..16 of every one by at least 1 dB rms (least %.1f: %s)", least, leastName.c_str()); check (least >= 1.0, m);
+    std::snprintf (m, sizeof m, "five notes (mono: one) at velocity 127, 3 s: the limiter works in at most 3 %% of the time (most %.1f %%: %s)", worst, worstName.c_str()); check (worst <= 3.0, m);
+    {   // the pages with the real library: browser, the two sounds of a preset, category page, credits
+        WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (3 + first + 1); p.uiPage.store (11); std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); ed->setSize (960, 600);
+        auto click = [&] (const char* id, juce::Point<float> at) { auto* c = soundtest::byId (*ed, id); if (c == nullptr) return false; const juce::MouseEvent ev (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, c, c, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false); c->mouseDown (ev); c->mouseUp (ev); return true; };
+        soundtest::shot (*ed, "werk_preset"); const bool found = click ("browse", { 10, 10 }); soundtest::shot (*ed, "werk_klaenge"); const bool rolled = click ("pair", { 10, 10 }); std::snprintf (m, sizeof m, "the dice for sound pairs loads two different sounds (%s / %s)", p.soundSlot (0).name.toRawUTF8(), p.soundSlot (1).name.toRawUTF8());
+        check (found && rolled && p.soundSlot (0).sound != nullptr && p.soundSlot (1).sound != nullptr && p.soundSlot (0).key != p.soundSlot (1).key, m);
+        p.uiPage.store (0); ed.reset (p.createEditor()); ed->setSize (960, 600); auto* about = soundtest::byId (*ed, "about"); check (about != nullptr, "credits window"); if (about != nullptr) { about->setVisible (true); about->toFront (false); soundtest::shot (*ed, "info"); }
+        p.setCurrentProgram (3 + first); p.uiPage.store (2); ed.reset (p.createEditor()); ed->setSize (960, 600); soundtest::shot (*ed, "werk_presets"); check (p.getCurrentProgram() == 3 + first, "category page with the new presets");
+    }
+    {   // no library file: nothing breaks, the preset says what is missing, the dice leaves these presets alone, the file coming back is enough
+        lib->useFile (file.getSiblingFile ("fehlt.wtlib")); WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (3 + first); juce::AudioBuffer<float> b (2, 512); bool fin = true;
+        for (int i = 0; i < 60; ++i) { b.clear(); juce::MidiBuffer mm; if (i == 0) mm.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0); p.processBlock (b, mm); for (int j = 0; j < 512; ++j) fin &= std::isfinite (b.getSample (0, j)); }
+        check (fin && p.soundSlot (0).missing(), "without the library file: no crash, the slot says that its sound is missing"); bool other = true; p.diceLevel = false; for (int i = 0; i < 60; ++i) { p.setDiceTarget (1 + i % wts::dice::kNumCls); p.diceSmart(); other &= wts::kFactoryPresets[p.diceArchetype].soundA == nullptr; } check (other, "without the library file: Smart Dice takes none of its presets as a model");
+        juce::MemoryBlock state; p.setCurrentProgram (3 + first); p.getStateInformation (state); lib->useFile (file); WTSynthProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512); q.setStateInformation (state.getData(), (int) state.getSize()); check (q.soundSlot (0).sound != nullptr && q.soundSlot (1).sound != nullptr, "a project saved without the file finds its sounds again as soon as the file is there");
+    }
+}
+
+
 static void testTableThreads()
 {
     const double sr = 48000.0;
@@ -652,11 +711,12 @@ int main (int argc, char** argv)
     if (block()) testArpLevels();
     if (block()) soundtest::run();
     if (block()) testMovement();
+    if (block()) testLibraryPresets();
     std::puts ("start presets as host programs");
     if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 211 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 235 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -1533,8 +1593,8 @@ int main (int argc, char** argv)
             if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
             else if (fp.category >= 9)
             {   // wave 2: Lead (LED) / Pad+Spacey (PAD, SPC) / Arp+Keys+FX (ARP, KEY, BEL, FX)
-                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" } };
-                bool okp = false; for (const char* sp : okPre[(size_t) fp.category - 9]) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
+                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" }, { "PAD", "LED", "PLK", "BAS" } };
+                bool okp = false; for (const char* sp : okPre.at ((size_t) fp.category - 9)) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
             }
             else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
             auto val = [&] (const char* id, float dflt) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return dflt; };
@@ -1551,10 +1611,10 @@ int main (int argc, char** argv)
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13]);
+        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14]);
         check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 211, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2, 24 of the sound library)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 235, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)
@@ -1720,7 +1780,8 @@ int main (int argc, char** argv)
             for (int i = 0; i < 7; ++i) { if (i % 2) p.diceSmart(); else p.diceMutate(); states.push_back (snapshot()); }
             check (p.diceUndoDepth() == 5, "undo stack keeps the last 5 steps");
             bool undoOk = true;
-            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); undoOk &= (snapshot() == states[(size_t) k]); }
+            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); const auto now = snapshot(); const auto& want = states[(size_t) k]; undoOk &= now == want;
+                if (now != want) { size_t i = 0; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) { if (now[i] != want[i]) std::printf ("    [info] undo to state %d: %s is %.9g, was %.9g\n", k, r->paramID.toRawUTF8(), (double) now[i], (double) want[i]); ++i; } } }
             check (undoOk && ! p.diceUndo(), "5 x undo restores the 5 previous states exactly, the 6th finds nothing");
             p.setCurrentProgram (3 + 20); p.diceLevel = false;
             p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);

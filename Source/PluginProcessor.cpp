@@ -1135,7 +1135,13 @@ bool WTSynthProcessor::diceUndo()
             if (! prm->paramID.startsWith ("gen_") && k < snap.size())
             {
                 const float v = snap[k++];
-                if (std::abs (prm->getValue() - v) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v); prm->endChangeGesture(); }
+                if (juce::exactlyEqual (prm->getValue(), v)) continue;
+                // a skewed range does not always give back the number it was set to (last bit): take the neighbour that does, so that undo is exact
+                float n = v, up = v, down = v;
+                for (int i = 0; i < 8 && ! juce::exactlyEqual (prm->convertTo0to1 (prm->convertFrom0to1 (n)), v); ++i)
+                { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
+                if (! juce::exactlyEqual (prm->convertTo0to1 (prm->convertFrom0to1 (n)), v)) n = v;
+                prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture();
             }
     invalidateRelevel();
     const auto again = undoLevel[(size_t) undoHead];

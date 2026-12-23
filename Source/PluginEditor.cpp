@@ -868,7 +868,7 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 38 + i * 63, 62, 61, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 38 + i * 59, 62, 57, 34 }; }
     // 4 columns (5 for more than 28 programs); rows 40 px apart, closer when a category has more than 5 rows (the white names have to end above the pale hill)
     Rectangle<int> cellRect (int k) const
     {
@@ -1762,7 +1762,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         addDisp (new WaveDisplay (s, assets), 40);
         addDisp (new FilterDisplay (s, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
-        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430);
+        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430); about->setComponentID ("about");
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
         melody = std::make_unique<MelodyPage> (p, assets, [this] { setPage (0); });

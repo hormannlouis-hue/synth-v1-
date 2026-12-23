@@ -36,7 +36,7 @@ def main():
     if art == "bauen" and p.returncode == 0: quellen(roh, rows)
     return p.returncode
 
-KATEGORIE = {"Ungewoehnlich gespielt": "Ungewöhnlich gespielt", "Geraeusch": "Geräusch", "Blaeser": "Bläser"}
+KATEGORIE = {"Ungewoehnlich gespielt": "Besonders", "Glas und Metall": "Glas, Metall", "Geraeusch": "Geräusch", "Blaeser": "Bläser"}
 
 def quellen(roh, rows):        # docs/Klangquellen.md: Klang, Quelldatei, Bibliothek, Lizenz
     staende = dict(l.split() for l in open(os.path.join(roh, "staende.txt")) if len(l.split()) == 2); o = []
