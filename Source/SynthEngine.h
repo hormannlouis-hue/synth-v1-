@@ -1,4 +1,5 @@
 #pragma once
+#include "FxParams.h"
 #include "DcBlock.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "Wavetable.h"
@@ -26,7 +27,7 @@ struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
 // 22..25 oscillator 2 level, pitch, position, pulse width; 26 width (1), 27..29 oscillator 3 level (1), pitch (12 semitones), position (0.5), 30 all PM depths (times 1 + x), 31 timbre drift (1), 32 reverb time (2 oct).
 // 33 oscillator 1 level (1); second engine ("recording", SpectralVoice.h): 34 level (1), 35 pitch (12 semitones), 36 position (1), 37 tempo (2), 38 tone / breath (1), 39 formant (12 semitones),
 // 40 formant follows key (1), 41 natural pitch movement (1), 42 width (1), 43 stretch (0.2), 44 even / odd (2), 45 tilt (6 dB/oct), 46 sound A -> B (1).
-inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 47;
+inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 61;
 
 // Controls of the second engine (one instance per voice, no unison). Level 0 = off: no work at all, bit-identical.
 struct SpectralParams
@@ -284,7 +285,7 @@ public:
         sustainPedal = false;
         modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
-        fxDrive = fxEchoMix = fxEchoFb = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
+        fxDrive = fxEchoMix = fxEchoFb = 0.0f; for (auto& x : fxMore) x = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
         resetDrift();
         beatPos = 0.0; quietBeats = 1.0e9; transportOn = false; transportClock = 0; for (int m = 0; m < kNumMovers; ++m) { moverPos[m] = 0.0; moverOut[m] = moverHeld[m] = 0.0f; } fxReverbTime = 0.0f;
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
@@ -306,7 +307,7 @@ public:
     // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
     // Per-sample additive modulation of the global effects (constant within a 16-sample tick, so block-size independent): the processor adds
     // drive[i] to the distortion drive and echoMix[i] / echoFb[i] to the echo send and feedback. echoUsed is set when any echo value was non-zero.
-    struct FxModOut { float* drive = nullptr; float* echoMix = nullptr; float* echoFb = nullptr; bool echoUsed = false; float* echoTime = nullptr; float* spaceMix = nullptr; float* reverbTime = nullptr; };
+    struct FxModOut { float* drive = nullptr; float* echoMix = nullptr; float* echoFb = nullptr; bool echoUsed = false; float* echoTime = nullptr; float* spaceMix = nullptr; float* reverbTime = nullptr; float* const* more = nullptr; /* kNumFxMod buffers */ };
 
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr, FxModOut* fx = nullptr) noexcept
     {
@@ -977,6 +978,7 @@ private:
             if (fxOut != nullptr)
             {
                 for (int i = 0; i < m; ++i) { fxOut->drive[off + i] = fxDrive; fxOut->echoMix[off + i] = fxEchoMix; fxOut->echoFb[off + i] = fxEchoFb; if (fxOut->echoTime != nullptr) fxOut->echoTime[off + i] = fxEchoTime; if (fxOut->spaceMix != nullptr) fxOut->spaceMix[off + i] = fxSpaceMix; if (fxOut->reverbTime != nullptr) fxOut->reverbTime[off + i] = fxReverbTime; }
+                if (fxOut->more != nullptr) for (int t = 0; t < kNumFxMod; ++t) std::fill_n (fxOut->more[t] + off, m, fxMore[t]);
                 if (fxEchoMix != 0.0f) fxOut->echoUsed = true;
             }
             for (auto& v : voices) renderVoice (v, dst, dstR, sub, m, kControlPeriod - countdown);
@@ -1036,7 +1038,7 @@ private:
             float acc[kNumModTargets];
             accumulateGlobal (acc);
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
-            fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32];
+            fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
             lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
             pmDecayCoef = (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, target.pmEnvDecayMs * 0.001f) * sr));
@@ -1795,7 +1797,7 @@ private:
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};
     double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;
     float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f, pmDecayCoef = 0.99f;
-    FxModOut* fxOut = nullptr;
+    FxModOut* fxOut = nullptr; float fxMore[kNumFxMod] {};
     float accMemDecay = 0.99f, warpCur = 0.0f, pmCur = 0.0f, syncCur = 1.0f, ringCur = 0.0f, clickCur = 0.0f;
     float noiseCur = 0.0f, noiseColCur = 0.0f, noiseHpCur = 20.0f, noiseHpG = 0.0f, preSatCur = 0.0f, resCompCur = kResComp;
     double beatPos = 0.0, quietBeats = 1.0e9, samplesPerBeat = 24000.0, transportAt = 0.0, moverPos[kNumMovers] {}; uint64_t transportClock = 0; bool transportOn = false, envUsed = false, widthRouted = false; unsigned moverUsed = 0;

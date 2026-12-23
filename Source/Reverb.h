@@ -42,6 +42,11 @@ public:
     void reset() noexcept
     {
         for (auto& b : lineBuf) std::fill (b.begin(), b.end(), 0.0f);
+        restart();
+    }
+    template <typename F> void eachLine (F&& f) { for (auto& b : lineBuf) f (b); }
+    void restart() noexcept            // everything but the long lines
+    {
         for (auto& a : ap) std::fill (a.begin(), a.end(), 0.0f);
         std::fill (preBuf.begin(), preBuf.end(), 0.0f);
         wpos = 0; preW = 0; counter = 0; mixCur = 0.0f; rtLog = std::log (1.0f); rtInit = false;

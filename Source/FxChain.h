@@ -1,0 +1,308 @@
+#pragma once
+// The effect chain: six places in any order plus one send way (order "Effekte", docs/Effekte-Plan.md section 2). Own code.
+// - Reported latency is always the 38 samples of the distortion's oversampler: where the distortion is not plugged in, a plain delay of 38 samples stands at the head.
+// - A change of the order is a gap of about 11 ms: 5 ms down, switch in silence, 1 ms for what is still in the 38 samples, 5 ms up. The gain of the gap sits in front of every
+//   module and behind the last one, so nothing that already rings (echo, reverb) sees a step, and tails of modules that stay go on ringing.
+// - Switching one module on or off, or its engine (Classic / Hall 2 ...), is a 10 ms crossfade of that module alone; the dry signal goes on.
+// - What is not in use costs nothing: a new module whose amount is 0 does not run. Its lines are cleared in small pieces (FxCleaner), never at once.
+#include "FxModule.h"
+#include "Effects.h"
+#include "Space.h"
+#include "Reverb.h"
+
+namespace wts
+{
+// the parameters of the older effects, read by the processor once per block
+struct FxClassic
+{
+    float drive = 0, tone = 20000, bias = 0, fb = 0, comp = 0; int driveMode = 0, aa = 0; bool dryBass = false; float xoverHz = 150;
+    EchoParams echo; bool pingPong = false; float echoOffset = 0, duckDb = 0;
+    int chorusMode = 0; float chorusMix = 0, disp = 0; float revMix = 0, revTime = 2, revDamp = 0.4f, revPre = 15, revLow = 200;
+    const float* cleanSub = nullptr;                                     // sub oscillator that goes round the distortion, null = already in the signal
+};
+
+class FxChain
+{
+public:
+    static constexpr int kSegment = 2048;
+    // a unit = one sound engine; a module (place in the chain) uses one of them at a time. Units 0..20 are the modules' own ones
+    enum Unit { uHall2 = kNumFxModules, uEcho2, uDrive2, uChorus2, kNumUnits };
+
+    void prepare (double sampleRate, float xoverHz)
+    {
+        sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr);
+        lat = (int) std::ceil (distL.latencySamples());
+        for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
+        for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
+        xoverCur = xoverHz; xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
+        warmLen = std::max (16, (int) (0.005 * sr)) + 2 * lat + 8; fadeLen = std::max (16, (int) (0.005 * sr)); holdLen = std::max (lat + 8, (int) (0.001 * sr)); onLen = std::max (16, (int) (0.010 * sr));
+        for (auto& c : cleaner) c.clearList();
+        cleaner[fxEcho].add (echoL.line()); cleaner[fxEcho].add (echoR.line());
+        reverb.eachLine ([this] (std::vector<float>& v) { cleaner[fxHall].add (v); });
+        reset();
+    }
+    void reset() noexcept                                                // host reset: everything at once, nothing is playing
+    {
+        for (int u = 1; u < kNumUnits; ++u) { cleaner[u].begin(); cleaner[u].work (~(size_t) 0 >> 1); dirty[u] = running[u] = false; wait[u] = 0; restart (u); }
+        for (auto& s : state) s = {};
+        for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->reset();
+        fresh = true; phase = Phase::idle; pos = fadeLen; hold = 0; sendHpL = sendHpR = {}; sendHz.reset(); sendLvl = -1.0f; sendCount = 0;
+    }
+    int latencySamples() const noexcept { return lat; }
+    const FxRouting& routing() const noexcept { return now; }
+    bool switching() const noexcept { return phase != Phase::idle; }
+
+    // b: whole block, in place. b.r may be null (mono output): the older effects then run on one channel as before.
+    void process (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        int want[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
+        const FxRouting target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]);
+        if (fresh) { now = target; fresh = false; }
+        else if (target != now && (phase == Phase::idle || phase == Phase::up)) phase = Phase::down;
+        else if (target == now && phase == Phase::down) phase = Phase::up;
+        for (int at = 0; at < b.n;)
+        {
+            // a piece ends where a crossfade or a cleaning ends, so nothing depends on the block size
+            int m = std::min ({ b.n - at, (int) kSegment, onLen, warmLen }); const float* g = nullptr;
+            for (auto& s : state) { if (s.pos > 0 && s.pos < onLen) m = std::min ({ m, s.pos, onLen - s.pos }); if (s.warm > 0) m = std::min (m, s.warm); }
+            for (int u = 1; u < kNumUnits; ++u) if (wait[u] > 0) m = std::min (m, wait[u]);
+            if (phase != Phase::idle)
+            {
+                if (phase == Phase::down && pos == 0) { switchTo (target); phase = Phase::still; }
+                m = std::min (m, phase == Phase::still ? hold : phase == Phase::down ? pos : std::max (1, fadeLen - pos));
+                for (int i = 0; i < m; ++i) { if (phase == Phase::down) --pos; else if (phase == Phase::up && pos < fadeLen) ++pos; gap[(size_t) i] = pos >= fadeLen ? 1.0f : fxSmoothstep ((float) pos / (float) fadeLen); }
+                g = gap.data();
+                if (phase == Phase::still && (hold -= m) <= 0) phase = Phase::up;
+            }
+            segment (b.at (at, m), c, c.cleanSub != nullptr ? c.cleanSub + at : nullptr, g);
+            if (phase == Phase::up && pos >= fadeLen) phase = Phase::idle;
+            at += m;
+        }
+    }
+
+private:
+    enum class Phase { idle, down, still, up };
+    struct State { int pos = -1, unit = 0, warm = 0; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard
+    static constexpr int kCleanRate = 256;                                // floats per sample
+    static void times (float* x, const float* g, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] *= g[i]; }
+    static void add (float* x, const float* y, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] += y[i]; }
+
+    static int unitOf (int module, const float*, bool) noexcept
+    {
+        return module;
+    }
+    // does the module have anything to do? The older ones always run (their own code decides, bit-identical to before)
+    static bool wanted (int unit, const FxBlock&) noexcept
+    {
+        return unit <= fxHall;
+    }
+
+    void switchTo (const FxRouting& t) noexcept
+    {
+        hold = holdLen;
+        for (int m = 1; m < kNumFxModules; ++m)
+        {
+            const bool moved = t.uses (m) != now.uses (m) || (t.send == m) != (now.send == m); if (! moved) continue;
+            if (running[state[m].unit]) retire (state[m].unit);
+            state[m] = {};                                                // a module whose lines are still being cleared joins a little later, with its own crossfade
+        }
+        if (t.placeOf (fxDrive) != now.placeOf (fxDrive)) { restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR }) d->reset(); }
+        tapL.reset(); tapR.reset(); if (t.send != now.send) sendLvl = 0.0f;
+        now = t;
+    }
+    // A unit has fallen silent: its lines are cleared bit by bit, until then it cannot start again (at most a few dozen milliseconds)
+    void retire (int u) noexcept
+    {
+        running[u] = false; cleaner[u].begin(); const size_t left = cleaner[u].left();
+        dirty[u] = left > 0; wait[u] = left > 0 ? (int) (left / (size_t) kCleanRate) + 1 : 0;
+    }
+    // back to the fresh state except for the long lines, which are clean already
+    void restart (int u) noexcept
+    {
+        switch (u)
+        {
+            case fxDrive: distL.reset(); distR.reset(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); lowDelayL.reset(); lowDelayR.reset(); xoCount = 0; xoWasOn = false; break;
+            case fxEcho:  echoL.restart(); echoR.restart(); duckCur = 1.0f; break;
+            case fxSpace: space.reset(); break;
+            case fxHall:  reverb.restart(); break;
+            default: break;
+        }
+    }
+
+    void fullMix (int u) noexcept { if (u == fxEcho) { echoL.startAtFullMix(); echoR.startAtFullMix(); } else if (u == fxSpace) space.startAtFullMix(); }
+
+    void segment (const FxBlock& b, const FxClassic& c, const float* sub, const float* g) noexcept
+    {
+        const int n = b.n; const bool send = now.sendSrc > 0, haveSub = sub != nullptr;
+        if (haveSub) std::copy_n (sub, n, subTmp.begin());
+        if (g != nullptr) { times (b.l, g, n); times (b.r, g, n); if (haveSub) times (subTmp.data(), g, n); }
+        const int drivePlace = now.placeOf (fxDrive);
+        if (send && now.sendSrc == 1) tap (b, true);
+        if (drivePlace < 0) { headL.process (b.l, n); if (b.r != nullptr) headR.process (b.r, n); if (haveSub) addSub (b); }
+        for (int k = 0; k < kFxSlots; ++k)
+        {
+            const int id = now.slot[k];
+            if (id != fxOff)
+            {
+                if (g != nullptr && k > 0) { times (b.l, g, n); times (b.r, g, n); }
+                place (id, b, c, b.v[pOn0 + k] > 0.5f, haveSub);
+            }
+            if (k == 2 && send && now.sendSrc == 2) tap (b, drivePlace > 2);
+        }
+        if (send) runSend (b, c, g);
+        if (g != nullptr) { times (b.l, g, n); times (b.r, g, n); }
+        for (int u = 1; u < kNumUnits; ++u)
+            if (wait[u] > 0) { cleaner[u].work ((size_t) n * (size_t) kCleanRate); if ((wait[u] -= n) <= 0) { wait[u] = 0; dirty[u] = false; } }
+    }
+
+    // Moves the crossfade of module m on by n samples. Returns the unit that has to run now (0 = none) and its share per sample (null = 1). A unit that starts while music
+    // plays runs unheard for a moment first and gets its input faded in (into l and r): an echo would otherwise repeat the hard beginning, the oversampler would jump.
+    int advance (int m, bool on, int unit, const FxBlock& b, float* l, float* r, const float*& w) noexcept
+    {
+        State& s = state[m]; const int n = b.n; w = nullptr;
+        on = on && (b.wetOnly || wanted (unit, b));
+        if (s.pos < 0) { s = {}; s.unit = unit; s.pos = on && ! dirty[unit] ? onLen : 0; if (s.pos > 0) { restart (unit); if (phase != Phase::idle) fullMix (unit); running[unit] = true; } }
+        const bool up = on && s.unit == unit;
+        if (s.pos == 0 && s.warm > 0 && up)
+        {
+            const int done = warmLen - s.warm;
+            for (int i = 0; i < n; ++i) { const float g = done + i >= fadeLen ? 1.0f : fxSmoothstep ((float) (done + i) / (float) fadeLen); l[i] *= g; if (r != nullptr) r[i] *= g; share[(size_t) i] = 0.0f; }
+            if ((s.warm -= n) <= 0) { s.warm = 0; s.pos = 1; }
+            w = share.data(); return s.unit;
+        }
+        if (s.pos == 0)
+        {
+            s.warm = 0; if (running[s.unit]) retire (s.unit);
+            if (! on || dirty[unit]) return 0;                           // off, or its lines are still being cleared
+            s.unit = unit; restart (unit); fullMix (unit); running[unit] = true; s.warm = warmLen; return advance (m, on, unit, b, l, r, w);
+        }
+        if (up && s.pos >= onLen) return s.unit;
+        for (int i = 0; i < n; ++i) { if (up) { if (s.pos < onLen) ++s.pos; } else if (s.pos > 0) --s.pos; share[(size_t) i] = s.pos >= onLen ? 1.0f : fxSmoothstep ((float) s.pos / (float) onLen); }
+        w = share.data(); return s.unit;
+    }
+
+    void place (int id, const FxBlock& b, const FxClassic& c, bool on, bool haveSub) noexcept
+    {
+        const int n = b.n; const State& s = state[id]; const int unit = unitOf (id, b.v, false);
+        const bool steady = s.pos >= onLen && s.unit == unit && on, keep = id == fxDrive || ! steady;
+        if (keep) { std::copy_n (b.l, n, keepL.begin()); if (b.r != nullptr) std::copy_n (b.r, n, keepR.begin()); }
+        if (id == fxDrive) { dryL.process (keepL.data(), n); dryR.process (keepR.data(), n); }       // the untouched signal, as late as the distorted one
+        const float* w = nullptr; const int u = advance (id, on, unit, b, b.l, b.r, w);
+        if (u != 0) run (u, b, c);
+        if (u == 0) { if (id == fxDrive) { std::copy_n (keepL.begin(), n, b.l); if (b.r != nullptr) std::copy_n (keepR.begin(), n, b.r); } }
+        else if (w != nullptr)
+            for (int i = 0; i < n; ++i)
+            {
+                b.l[i] = keepL[(size_t) i] + w[i] * (b.l[i] - keepL[(size_t) i]);
+                if (b.r != nullptr) b.r[i] = keepR[(size_t) i] + w[i] * (b.r[i] - keepR[(size_t) i]);
+            }
+        if (id == fxDrive && haveSub) addSub (b);
+    }
+
+    void run (int unit, const FxBlock& in, const FxClassic& c) noexcept
+    {
+        FxBlock b = in;
+        if (b.r == nullptr && unit > fxHall) { std::copy_n (b.l, b.n, monoR.begin()); b.r = monoR.data(); }
+        switch (unit)
+        {
+            case fxDrive: runDrive (b, c); break;
+            case fxEcho:  runEcho (b, c); break;
+            case fxSpace: space.process (b.l, b.r, b.n, c.chorusMode, c.chorusMix, c.disp, c.xoverHz, b.space); break;
+            case fxHall:
+                if (b.wetOnly) { std::copy_n (b.l, b.n, wetL.begin()); std::copy_n (b.r, b.n, wetR.begin()); }
+                reverb.process (b.l, b.r, b.n, b.wetOnly ? 1.0f : c.revMix, c.revTime, c.revDamp, c.revPre, c.revLow, nullptr, b.revTime);
+                if (b.wetOnly) for (int i = 0; i < b.n; ++i) { b.l[i] -= wetL[(size_t) i]; b.r[i] -= wetR[(size_t) i]; }
+                break;
+            default: break;
+        }
+    }
+
+    void addSub (const FxBlock& b) noexcept       // clean sub: past the distortion, delayed by the same latency so it stays in phase
+    {
+        subDelay.process (subTmp.data(), b.n); add (b.l, subTmp.data(), b.n); add (b.r, subTmp.data(), b.n);
+    }
+
+    void runDrive (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        float *ch0 = b.l, *ch1 = b.r; const int n = b.n;
+        distL.setTone (c.tone); distL.setCharacter (c.aa, c.bias, c.fb, c.comp); distR.setTone (c.tone); distR.setCharacter (c.aa, c.bias, c.fb, c.comp);
+        // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
+        const bool dry = c.dryBass;
+        if (dry && ! xoWasOn) { xoL.reset(); xoR.reset(); lowDelayL.reset(); lowDelayR.reset(); }
+        xoWasOn = dry;
+        if (dry)
+            for (int i = 0; i < n; ++i)
+            {
+                if (xoCount == 0) { xoverCur += (c.xoverHz - xoverCur) * xoCoef; xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); }
+                xoCount = (xoCount + 1) & 15;
+                float lo, hi;
+                xoL.process (ch0[i], lo, hi); ch0[i] = hi; lowBufL[(size_t) i] = lo;
+                if (ch1 != nullptr) { xoR.process (ch1[i], lo, hi); ch1[i] = hi; lowBufR[(size_t) i] = lo; }
+            }
+        distL.process (ch0, n, c.drive, c.driveMode, 0, b.drive);
+        if (ch1 != nullptr) distR.process (ch1, n, c.drive, c.driveMode, 0, b.drive);
+        if (dry)
+        {
+            lowDelayL.process (lowBufL.data(), n); add (ch0, lowBufL.data(), n);
+            if (ch1 != nullptr) { lowDelayR.process (lowBufR.data(), n); add (ch1, lowBufR.data(), n); }
+        }
+    }
+
+    // wet ducking while a key is held (per sample, from the engine's gate flag); null = none
+    const float* ducking (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        if (b.gate == nullptr || c.duckDb <= 0.05f || ! (c.echo.mix > 0.0f || b.echoModUsed)) { duckCur = 1.0f; return nullptr; }
+        const float lin = std::pow (10.0f, -c.duckDb * 0.05f), ca = (float) (1.0 - std::exp (-1.0 / (0.008 * sr))), cr = (float) (1.0 - std::exp (-1.0 / (0.25 * sr)));
+        for (int i = 0; i < b.n; ++i) { const float t = b.gate[i] > 0.5f ? lin : 1.0f; duckCur += (t - duckCur) * (t < duckCur ? ca : cr); duck[(size_t) i] = duckCur; }
+        return duck.data();
+    }
+    void runEcho (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        EchoParams ep = c.echo; if (b.wetOnly) ep.mix = 1.0f;
+        echoL.setParams (ep); const float* duckP = ducking (b, c); const int n = b.n;
+        if (b.wetOnly) { std::copy_n (b.l, n, wetL.begin()); if (b.r != nullptr) std::copy_n (b.r, n, wetR.begin()); }
+        if (b.r != nullptr && c.pingPong) { echoR.setParams (ep); Echo::processPingPong (echoL, echoR, b.l, b.r, n, duckP, b.echoMix, b.echoFb, b.echoTime); }
+        else
+        {
+            echoL.process (b.l, n, duckP, b.echoMix, b.echoFb, b.echoTime);
+            if (b.r != nullptr) { auto er = ep; er.timeScale = 1.0f + c.echoOffset; echoR.setParams (er); echoR.process (b.r, n, duckP, b.echoMix, b.echoFb, b.echoTime); }
+        }
+        if (b.wetOnly) for (int i = 0; i < n; ++i) { b.l[i] -= wetL[(size_t) i]; if (b.r != nullptr) b.r[i] -= wetR[(size_t) i]; }
+    }
+
+    // --- send way: tap, high-pass, level, one module that gives its wet signal alone, added behind the last place
+    void tap (const FxBlock& b, bool late) noexcept                      // late: the distortion comes behind the tap, so the send has to wait for its latency
+    {
+        std::copy_n (b.l, b.n, sendL.begin()); std::copy_n (b.r != nullptr ? b.r : b.l, b.n, sendR.begin());
+        if (late) { tapL.process (sendL.data(), b.n); tapR.process (sendR.data(), b.n); }
+    }
+    void runSend (const FxBlock& b, const FxClassic& c, const float* g) noexcept
+    {
+        const int n = b.n; const float to = b.v[pSendLvl], co = fxCoef (0.01, sr);
+        if (sendLvl < 0.0f) sendLvl = to;
+        for (int i = 0; i < n; ++i)
+        {
+            if (sendCount == 0) { const double w = std::tan (3.14159265358979 * (double) sendHz.step (b.v[pSendHp], fxCoef (0.02, sr, 16)) / sr); sa1 = 1.0 / (1.0 + w * (w + 1.41421356237)); sa2 = w * sa1; sa3 = w * sa2; }
+            sendCount = (sendCount + 1) & 15; sendLvl += (to - sendLvl) * co; double lp, hp; const float q = sendLvl * (g != nullptr ? g[i] : 1.0f);
+            sendHpL.process ((double) sendL[(size_t) i], sa1, sa2, sa3, lp, hp); sendL[(size_t) i] = q * (float) hp;
+            sendHpR.process ((double) sendR[(size_t) i], sa1, sa2, sa3, lp, hp); sendR[(size_t) i] = q * (float) hp;
+        }
+        FxBlock s = b; s.l = sendL.data(); s.r = sendR.data(); s.wetOnly = true;
+        const float* w = nullptr; const int u = advance (now.send, true, unitOf (now.send, b.v, true), s, s.l, s.r, w);
+        if (u == 0) return;
+        run (u, s, c);
+        if (w != nullptr) { times (s.l, w, n); times (s.r, w, n); }
+        add (b.l, s.l, n); add (b.r, s.r, n);
+    }
+
+    double sr = 48000.0; int lat = 38, fadeLen = 240, warmLen = 324, holdLen = 48, onLen = 480;
+    FxRouting now; bool fresh = true; Phase phase = Phase::idle; int pos = 240, hold = 0;
+    State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
+    int wait[kNumUnits] {};
+    std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb;                    // L and R run the same chain (identical for mono signals)
+    SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
+    Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
+    Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;
+};
+}

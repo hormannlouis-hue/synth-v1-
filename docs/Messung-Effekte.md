@@ -33,3 +33,19 @@ Es sind genau die fünf Presets aus dem Plan, dazu knapp Daumenglocke.
 **Pegel** nachgezogen: PLK Kammerton 3,55 → 3,53 dB, PLK Daumenglocke 3,01 → 3,06 dB. Bei der Messnote C2 waren es nur 0,05 dB (der Plan nennt 0,2 bis 0,3 LU, dort über mehrere Tasten).
 **Hinweis bei älteren eigenen Aufnahmen.** Neue Aufnahmen tragen im Projekt die Kennung `an` = 2. Fehlt sie, zeigt der Reiter „Aufnahme“ „Neu laden für saubereren Anschlag“ (`WTSynthHostTests fx 1`).
 **Programme.** 0 bis 210 bitgleich zum Stand `3762076`; geändert sind nur die Werkklang-Presets 211 bis 234 (21 davon, 212, 214 und 216 blieben gleich).
+
+## Stufe 1: Kette
+`Source/FxChain.h` (Reihenfolge, Umstecken, Send), `Source/FxParams.h` (eine Tabelle aller 122 neuen Regler). Tests: `WTSynthHostTests fx 2` bis `fx 6`.
+
+| Messziel | Ergebnis |
+|---|---|
+| alle Programme bitgleich bei Standardbelegung | ja, 235 von 235 (gegen Stufe 0) |
+| alte Regler an ihrem Platz | ja, 405 von 405; Bereiche, Startwerte und Listenlängen gleich, nur die 16 Ziellisten sind jetzt 128 lang |
+| Projekt aus `3762076` mit belegten Modulations-Plätzen | alle Werte und alle 16 Ziele gleich |
+| 720 Reihenfolgen, kein NaN | ja, 720 von 720 |
+| 38 Samples Latenz in jeder Reihenfolge | ja, ein Klick kommt 1440-mal von 1440 nach genau 38 Samples (720 Reihenfolgen, mit und ohne Verzerrung in der Kette) |
+| Umstecken bei laufendem Ton ohne Knackser | ja, 124 Wechsel (tauschen, an/aus, leeren, Send), schärfster Knick +5,6 dB über dem gehaltenen Akkord (Knackser = +6) |
+| unabhängig von der Blockgröße, auch beim Umstecken | ja, Unterschied 0 bei 1, 17, 64, 480, 1000 und zufälligen Blöcken |
+
+**Gefunden beim Messen:** Ein Echo, das mitten im Ton eingeschaltet wird, wiederholte dessen harten Anfang nach einer Echozeit (+63 dB); die Verzerrung sprang um ihre 38 Samples. Ein neu eingeschaltetes Modul läuft deshalb zuerst etwa 7 ms ungehört und bekommt sein Eingangssignal eingeblendet.
+**Umstecken** ist eine Lücke von etwa 11 ms (5 ab, 1 still, 5 auf). An/Aus blendet nur das Modul selbst, das trockene Signal läuft weiter. Ein Modul, das gerade abgeschaltet wurde, wird stückweise geleert und kann deshalb bis etwa 60 ms später wieder einsetzen.

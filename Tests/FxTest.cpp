@@ -2,6 +2,9 @@
 #include "FxTest.h"
 #include "PluginProcessor.h"
 #include "FactoryPresets.h"
+#include "FxChain.h"
+#include <map>
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -87,8 +90,135 @@ static void oldRecording()
     o->addRecording (0, "Probe", sound); report (! o->soundSlot (0).oldAttack, "loaded again: the hint is gone");
 }
 
+// ------------------------------------------------ stage 1: the chain
+static juce::File fixture (const char* name) { return juce::File (WTSYNTH_TESTS_DIR).getChildFile (name); }
+static juce::RangedAudioParameter* ranged (juce::AudioProcessorParameter* q) { return dynamic_cast<juce::RangedAudioParameter*> (q); }
+
+// The project and its list of parameters were written by the state 3762076 (all 16 connections in use).
+static void oldProject()
+{
+    std::puts ("parameters and projects of the state before the effect section");
+    auto p = make(); const auto& all = p->getParameters(); juce::StringArray lines; lines.addLines (fixture ("projekt_3762076.txt").loadFileAsString()); lines.removeEmptyStrings();
+    int order = 0, range = 0, grown = 0;
+    for (int k = 0; k < lines.size(); ++k)
+    {
+        const auto f = juce::StringArray::fromTokens (lines[k], ";", ""); auto* q = k < all.size() ? ranged (all[k]) : nullptr;
+        if (q == nullptr || q->paramID != f[0]) { ++order; continue; }
+        const bool target = q->paramID.startsWith ("m") && q->paramID.endsWith ("_dst"); const auto& r = q->getNormalisableRange(); const int steps = q->getNumSteps(), was = f[3].getIntValue();
+        if (target) { grown += steps == 128 && was == 47; continue; }
+        range += steps != was || std::abs (q->getDefaultValue() - f[4].getFloatValue()) > 2.0e-6f || std::abs (r.start - f[5].getFloatValue()) > 1.0e-4f || std::abs (r.end - f[6].getFloatValue()) > std::abs (f[6].getFloatValue()) * 2.0e-6f;
+    }
+    report (lines.size() == 405 && order == 0, "the %d older parameters stand at their old places (%d moved)", lines.size(), order);
+    report (range == 0 && grown == 16, "ranges, defaults and lengths of lists unchanged (%d differ), the 16 target lists are 128 long (%d)", range, grown);
+    int bad = 0; for (int k = 0; k < wts::kNumFxParams; ++k) { auto* q = ranged (all[lines.size() + k]); const auto& d = wts::kFxParams[k]; bad += q == nullptr || q->paramID != d.id || (d.kind == wts::FxKind::choice && q->getNumSteps() != d.listLength) || std::abs (q->convertFrom0to1 (q->getDefaultValue()) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); }
+    report (all.size() == lines.size() + wts::kNumFxParams && bad == 0, "%d new parameters behind them, in the order of the table (%d wrong)", (int) wts::kNumFxParams, bad);
+    int length = 0; for (auto [id, n] : std::map<std::string, int> { { "fx_slot0", 32 }, { "fx_slot5", 32 }, { "fx_send_slot", 16 }, { "rev2_char", 16 }, { "echo_engine", 16 }, { "drive_ext", 16 }, { "chorus_ext", 16 }, { "mecho_mode", 16 } }) { auto* c = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter (id)); std::set<juce::String> names (c->choices.begin(), c->choices.end()); length += c->choices.size() != n || (int) names.size() != n; }
+    report (length == 0, "the new lists have their reserve, every entry its own name");
+    juce::MemoryBlock m; fixture ("projekt_3762076.bin").loadFileAsData (m); p->setStateInformation (m.getData(), (int) m.getSize());
+    int value = 0, route = 0, routes = 0; for (int k = 0; k < lines.size(); ++k)
+    {
+        const auto f = juce::StringArray::fromTokens (lines[k], ";", ""); auto* q = ranged (all[k]); const float v = q->convertFrom0to1 (q->getValue());
+        value += std::abs (v - f[1].getFloatValue()) > 1.0e-3f * std::max (1.0f, std::abs (v)); if (f[0].startsWith ("m") && f[0].endsWith ("_dst")) { ++routes; route += q->getCurrentValueAsText() != f[2]; }
+    }
+    report (m.getSize() > 1000 && value == 0 && routes == 16 && route == 0, "a project of 3762076 loads with every value (%d differ) and the same 16 targets (%d differ)", value, route);
+    int fresh = 0; for (const auto& d : wts::kFxParams) fresh += std::abs (p->apvts.getRawParameterValue (d.id)->load() - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); report (fresh == 0, "and with the old chain in its old order");
+}
+
+// All six modules sound; returns the order as text
+static const int kSix[6] = { wts::fxDrive, wts::fxEcho, wts::fxSpace, wts::fxHall, wts::fxPhaser, wts::fxCrush };
+static void soundingEffects (WTSynthProcessor& p)
+{
+    for (auto [id, v] : std::initializer_list<std::pair<const char*, float>> { { "drive", 0.4f }, { "echo_mix", 0.4f }, { "echo_time", 0.05f }, { "echo_sync", 0.0f }, { "echo_fb", 0.4f }, { "chorus_mode", 2.0f }, { "chorus_mix", 0.5f }, { "disp_amt", 0.4f }, { "reverb_mix", 0.4f }, { "reverb_time", 1.0f },
+         { "phaser_mix", 0.5f }, { "crush_mix", 0.4f }, { "crush_bits", 8.0f } }) setParam (p, id, v);
+}
+static void orders()
+{
+    std::puts ("all 720 orders of six modules");
+    auto p = make(); p->setCurrentProgram (0); soundingEffects (*p); run (*p, nullptr, 512); int order[6] { 0, 1, 2, 3, 4, 5 }, n = 0, bad = 0, late = 0, loud = 0; std::set<std::vector<float>> heard;
+    do
+    {
+        for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) kSix[order[k]]);
+        p->reset(); Stereo o; run (*p, &o, 6144, notes ({ 48, 55 })); double e = 0; bool ok = true; for (auto* c : { &o.l, &o.r }) for (float x : *c) { ok &= std::isfinite (x) && std::abs (x) <= 1.0f; e += x * x; }
+        bad += ! ok; loud += e > 0.5; late += p->getLatencySamples() != 38; heard.insert (std::vector<float> (o.l.end() - 64, o.l.end())); ++n;
+    }
+    while (std::next_permutation (order, order + 6));
+    report (n == 720 && bad == 0 && late == 0 && loud == n, "%d orders through the plugin: %d with NaN or over full scale, %d with another reported latency, %d sound", n, bad, late, loud);
+    std::printf ("  [info] %d different results\n", (int) heard.size());
+    // the reported latency is the real one: a click through the chain comes out 38 samples later, whatever stands where, also without the distortion
+    wts::FxChain chain; chain.prepare (48000.0, 150.0f); float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = wts::kFxParams[k].def; wts::FxClassic c; int wrong = 0, tried = 0;
+    for (int skip = 0; skip < 2; ++skip)
+    {
+        for (int k = 0; k < 6; ++k) order[k] = k;
+        do
+        {
+            for (int k = 0; k < 6; ++k) { const int m = kSix[order[k]]; v[wts::pSlot0 + k] = (float) (skip == 1 && m == wts::fxDrive ? wts::fxOff : m); }
+            chain.reset(); std::vector<float> l (256, 0.0f), r (256, 0.0f); l[10] = r[10] = 0.5f; wts::FxBlock b; b.l = l.data(); b.r = r.data(); b.n = 256; b.v = v; chain.process (b, c); ++tried;
+            wrong += (int) (std::max_element (l.begin(), l.end()) - l.begin()) != 48 || (int) (std::max_element (r.begin(), r.end()) - r.begin()) != 48;
+        }
+        while (std::next_permutation (order, order + 6));
+    }
+    report (wrong == 0, "a click comes out 38 samples later in %d of %d orders, with and without the distortion in the chain", tried - wrong, tried);
+}
+
+// Sharpest bend (third difference) in steps of 64 samples: a jump anywhere stands out against the held chord
+static double sharpest (const Stereo& o, int from, int to) { double m = 0; for (auto* c : { &o.l, &o.r }) for (int i = std::max (3, from); i < to; ++i) { const auto& x = *c; const size_t j = (size_t) i; m = std::max (m, std::abs ((double) x[j] - 3.0 * x[j - 1] + 3.0 * x[j - 2] - x[j - 3])); } return m; }
+static std::unique_ptr<WTSynthProcessor> heldChord (double sr = 48000.0)                 // dark, steady, all effects sounding: a click cannot hide
+{
+    auto p = make (sr); p->setCurrentProgram (0); soundingEffects (*p);
+    for (auto [id, v] : std::initializer_list<std::pair<const char*, float>> { { "wt_pos", 0.0f }, { "wt_table", 0.0f }, { "amp_s", 1.0f }, { "amp_a", 0.05f }, { "cutoff", 2000.0f }, { "resonance", 0.0f }, { "flt_env_amt", 0.0f }, { "click_level", 0.0f }, { "sub_level", 0.0f }, { "crush_mix", 0.0f }, { "drive", 0.2f }, { "unison", 0.0f }, { "voice_mode", 0.0f }, { "master", -18.0f }, { "fund_remove", 0.0f } }) setParam (*p, id, v);
+    return p;
+}
+static void replug()
+{
+    std::puts ("re-plugging, switching on and off while a chord sounds: no click");
+    using Act = std::function<void (WTSynthProcessor&)>; std::vector<std::pair<std::string, Act>> acts;
+    for (int a = 0; a < 6; ++a) for (int b = a + 1; b < 6; ++b) acts.push_back ({ "swap " + std::to_string (a + 1) + "/" + std::to_string (b + 1), [a, b] (WTSynthProcessor& p) { p.swapEffects (a, b); } });
+    for (int k = 0; k < 6; ++k) { acts.push_back ({ "off " + std::to_string (k + 1), [k] (WTSynthProcessor& p) { setParam (p, wts::kFxParams[wts::pOn0 + k].id, p.apvts.getRawParameterValue (wts::kFxParams[wts::pOn0 + k].id)->load() > 0.5f ? 0.0f : 1.0f); } });
+                                  acts.push_back ({ "empty " + std::to_string (k + 1), [k] (WTSynthProcessor& p) { const int m = (int) p.apvts.getRawParameterValue (wts::kFxParams[wts::pSlot0 + k].id)->load(); p.plugEffect (k, m == wts::fxOff ? kSix[k] : wts::fxOff); } }); }
+    for (int s = 1; s < 5; ++s) acts.push_back ({ "send " + std::to_string (s), [s] (WTSynthProcessor& p) { const bool on = p.apvts.getRawParameterValue ("fx_send_src")->load() > 0.5f; setParam (p, "fx_send_slot", (float) s); setParam (p, "fx_send_lvl", 0.6f); setParam (p, "fx_send_src", on ? 0.0f : 1.0f + (float) (s & 1)); } });
+    double worst = 0; std::string at; int clicks = 0, moves = 0;
+    auto p = heldChord(); for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) kSix[k]);
+    for (auto& [name, act] : acts)
+        for (int blk : { 64, 512 })
+        {
+            p->reset(); run (*p, nullptr, 48000, notes ({ 50, 57, 62 }), 512); Stereo o; run (*p, &o, 24000, {}, blk); act (*p); run (*p, &o, 12000 + 37 * blk, {}, blk); act (*p); run (*p, &o, 24000, {}, blk); moves += 2;
+            const double calm = sharpest (o, 0, 24000), then = sharpest (o, 24000, (int) o.l.size()), k = db (then / calm); if (k > worst) { worst = k; at = name; } if (k > 6.0) { ++clicks; std::printf ("    %s (blocks of %d): %+.1f dB\n", name.c_str(), blk, k); }
+        }
+    report (clicks == 0, "%d changes: the sharpest bend is at most %+.1f dB over the held chord (%s; a click = more than +6)", moves, worst, at.c_str());
+}
+static void chainBlocks()
+{
+    std::puts ("the chain does not depend on the block size, also while it is changed");
+    const int at[] = { 9600, 9600 + 1920, 24000, 25920, 38400 }; std::vector<Stereo> all;
+    for (int blk : { 480, 1, 17, 64, 1000, 0 })
+    {
+        auto p = make (48000.0, 1024); p->setCurrentProgram (0); soundingEffects (*p); for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) kSix[k]); setParam (*p, "fx_send_slot", 2.0f); setParam (*p, "fx_send_lvl", 0.5f);
+        run (*p, nullptr, 480); p->reset(); Stereo o; juce::MidiBuffer m = notes ({ 40, 52, 59 }); juce::Random rnd (7); int pos = 0;
+        for (int step = 0; step < 6; ++step)
+        {
+            const int to = step < 5 ? at[step] : 48000;
+            while (pos < to) { const int n = std::min (to - pos, blk > 0 ? blk : 1 + rnd.nextInt (700)); run (*p, &o, n, m, n); m.clear(); pos += n; }
+            if (step == 0) p->swapEffects (0, 3); else if (step == 1) p->swapEffects (1, 4); else if (step == 2) setParam (*p, "fx_send_src", 2.0f); else if (step == 3) setParam (*p, "fx_on2", 0.0f); else if (step == 4) { setParam (*p, "fx_on2", 1.0f); setParam (*p, "fx_send_src", 0.0f); }
+        }
+        all.push_back (std::move (o));
+    }
+    double worst = 0; for (size_t k = 1; k < all.size(); ++k) for (size_t i = 0; i < all[0].l.size(); ++i) worst = std::max ({ worst, (double) std::abs (all[k].l[i] - all[0].l[i]), (double) std::abs (all[k].r[i] - all[0].r[i]) });
+    report (worst == 0.0, "blocks of 1, 17, 64, 480, 1000 and random: largest difference %g", worst);
+}
+// Rules for double places and the send way; the switch for the factory presets is no part of a sound
+static void rules()
+{
+    std::puts ("rules of the chain"); using namespace wts; auto from = [] (std::initializer_list<int> w, int src, int entry) { int s[6] {}; std::copy (w.begin(), w.end(), s); return FxRouting::from (s, src, entry); };
+    auto a = from ({ fxHall, fxEcho, fxHall, fxSpectral, 25, fxDrive }, 0, 0); report (a.slot[0] == fxHall && a.slot[2] == fxOff && a.slot[3] == fxOff && a.slot[4] == fxOff && a.slot[5] == fxDrive, "the first of two equal places counts, reserved entries are empty");
+    auto b = from ({ fxDrive, fxEcho, fxSpace, fxHall }, 1, 1); report (b.send == fxHall && b.slot[3] == fxOff && from ({ fxHall }, 0, 1).slot[0] == fxHall && from ({ fxHall }, 1, 5).send == fxOff, "a module in the send way is silent in the row; without a source or with a reserved entry the send is off");
+    auto p = make(); p->plugEffect (0, fxHall); auto slot = [&] (int k) { return (int) p->apvts.getRawParameterValue (kFxParams[pSlot0 + k].id)->load(); }; report (slot (0) == fxHall && slot (3) == fxDrive, "choosing a module that is plugged in elsewhere swaps the two places");
+    p->plugEffect (0, fxPhaser); report (slot (0) == fxPhaser && slot (3) == fxDrive, "a new module simply takes the place");
+    setParam (*p, "fx_hall2_presets", 1.0f); setParam (*p, "phaser_mix", 0.7f); p->setCurrentProgram (1); const bool kept1 = p->apvts.getRawParameterValue ("fx_hall2_presets")->load() > 0.5f, back1 = slot (0) == fxDrive && p->apvts.getRawParameterValue ("phaser_mix")->load() < 0.001f;
+    p->plugEffect (0, fxPhaser); p->setCurrentProgram (40); report (kept1 && back1 && slot (0) == fxDrive && p->apvts.getRawParameterValue ("fx_hall2_presets")->load() > 0.5f, "a preset brings the old chain back and leaves the switch \"Werk-Presets mit Hall 2\" alone");
+}
+
 using Part = void (*)();
-static const Part parts[] = { libraryKeyboard, oldRecording };
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, Check c) { check = c; parts[part](); }
 }
