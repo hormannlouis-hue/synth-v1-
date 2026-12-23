@@ -193,6 +193,13 @@ public:
     // Read-only introspection for tests: is `note` currently sounding (not merely queued behind a steal)?
     bool isNoteSounding (int note) const noexcept { for (auto& v : voices) if (v.active && ! v.pending && v.note == note) return true; return false; }
 
+    // For the display only: how far the matrix moves each target right now (raw sums, as heard by the voice that was started last)
+    void readMoves (float* sums) const noexcept
+    {
+        const Voice* last = nullptr;
+        for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
+        accumulate (last, sums);
+    }
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept

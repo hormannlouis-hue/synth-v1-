@@ -25,12 +25,68 @@ struct Assets
     Image play = ImageCache::getFromMemory (BinaryData::play_png, BinaryData::play_pngSize);
     Image stop = ImageCache::getFromMemory (BinaryData::stop_png, BinaryData::stop_pngSize);
     Typeface::Ptr hand = Typeface::createSystemTypefaceFor (BinaryData::PatrickHandRegular_ttf, BinaryData::PatrickHandRegular_ttfSize);
+
+    // How bright the landscape is behind a place of the page (960 x 600), 0..1 linear; measured once on a coarse grid
+    static constexpr int kCell = 10, kGridW = 96, kGridH = 60;
+    std::vector<float> light = [this]
+    {
+        std::vector<float> v ((size_t) (kGridW * kGridH), 0.1f); if (! bg.isValid()) return v;
+        const Image::BitmapData px (bg, Image::BitmapData::readOnly); const int w = bg.getWidth(), h = bg.getHeight();
+        for (int y = 0; y < kGridH; ++y) for (int x = 0; x < kGridW; ++x)
+        {
+            float sum = 0.0f; constexpr int n = 5;
+            for (int i = 0; i < n * n; ++i) { const auto c = px.getPixelColour (jmin (w - 1, (int) (((float) x + ((float) (i % n) + 0.5f) / n) * (float) w / kGridW)), jmin (h - 1, (int) (((float) y + ((float) (i / n) + 0.5f) / n) * (float) h / kGridH))); sum += linearLight (c); }
+            v[(size_t) (y * kGridW + x)] = sum / (float) (n * n);
+        }
+        return v;
+    }();
+    static float linearLight (Colour c)
+    {
+        auto lin = [] (float u) { return u <= 0.04045f ? u / 12.92f : std::pow ((u + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * lin (c.getFloatRed()) + 0.7152f * lin (c.getFloatGreen()) + 0.0722f * lin (c.getFloatBlue());
+    }
+    float lightBehind (Rectangle<int> r) const
+    {
+        const int x0 = jlimit (0, kGridW - 1, r.getX() / kCell), x1 = jlimit (x0, kGridW - 1, (r.getRight() - 1) / kCell), y0 = jlimit (0, kGridH - 1, r.getY() / kCell), y1 = jlimit (y0, kGridH - 1, (r.getBottom() - 1) / kCell);
+        float sum = 0.0f; for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x) sum += light[(size_t) (y * kGridW + x)];
+        return sum / (float) ((x1 - x0 + 1) * (y1 - y0 + 1));
+    }
 };
 
 Font handFont (const Assets& a, float h) { return FontOptions (a.hand).withHeight (h); }
 String u8 (const char* s) { return String (CharPointer_UTF8 (s)); }
 
 const Colour kPaper = Colour (0xfff6f0e2), kAmber = Colour (0xfff3c97a), kInk = Colour (0xff17231c);
+
+// Text on the landscape: paper or ink, whichever stands out more, over a breath of the other colour where that alone is under 5 : 1
+String shortValue (const RangedAudioParameter& p)         // whole numbers from 100 on, fewer digits the larger the value; words stay as they are
+{
+    const auto t = p.getCurrentValueAsText(); if (t.isEmpty() || ! t.containsOnly ("-0123456789.")) return t.substring (0, 7);
+    if (! t.containsChar ('.')) return t;
+    const double v = t.getDoubleValue(), a = std::abs (v); return a >= 99.95 ? String (roundToInt (v)) : String (v, a >= 9.995 ? 1 : a >= 0.0995 || a == 0.0 ? 2 : 3);
+}
+struct Reading { Colour text, wash; };
+Reading readingAt (const Assets& a, Rectangle<int> r)
+{
+    static const float paper = Assets::linearLight (kPaper) + 0.05f, ink = Assets::linearLight (kInk) + 0.05f;
+    const float bg = a.lightBehind (r) + 0.05f; const bool dark = bg / ink > paper / bg; const float have = dark ? bg / ink : paper / bg;
+    return { dark ? kInk : kPaper, (dark ? kPaper : kInk).withAlpha (have >= 5.0f ? 0.0f : jmin (0.5f, 0.14f * (5.0f - have) + 0.08f)) };
+}
+void washBehind (Graphics& g, const Reading& c, Rectangle<float> r) { if (c.wash.getAlpha() > 0) { g.setColour (c.wash); g.fillRoundedRectangle (r, 6.0f); } }
+void pageText (Graphics& g, const Assets& a, const String& t, Rectangle<int> r, float h, Colour c, Justification j, bool dots)
+{
+    const auto f = handFont (a, h); g.setFont (f);
+    if (c != kInk && c != kPaper) { g.setColour (c); g.drawText (t, r, j, dots); return; }
+    const float w = jmin ((float) r.getWidth(), GlyphArrangement::getStringWidth (f, t)); if (w < 1.0f) return;
+    const auto box = j.appliedToRectangle (Rectangle<float> (w, jmin (h, (float) r.getHeight())), r.toFloat()); const auto q = readingAt (a, box.getSmallestIntegerContainer());
+    washBehind (g, q, box.expanded (4.0f, 0.0f)); g.setColour (q.text); g.drawText (t, r, j, dots);
+}
+void pageNote (Graphics& g, const Assets& a, const String& t, Rectangle<int> r, float h, int lines)      // a longer hint, one patch behind all its lines
+{
+    const auto f = handFont (a, h); const float w = GlyphArrangement::getStringWidth (f, t); const int need = jlimit (1, lines, (int) std::ceil (w * 1.04f / (float) r.getWidth()));
+    const auto box = r.withHeight (jmin (r.getHeight(), (int) std::ceil (h * 1.12f) * need + 4)).withWidth (need > 1 ? r.getWidth() : jmin (r.getWidth(), (int) w + 6)); const Reading q { kPaper, kInk.withAlpha (0.45f) };
+    washBehind (g, q, box.toFloat().expanded (6.0f, 2.0f)); g.setFont (f); g.setColour (q.text); g.drawFittedText (t, r, Justification::topLeft, lines, 0.95f);
+}
 
 // ---------------------------------------------------------------- pencil line
 float smoothNoise (float x, float seed)
@@ -57,6 +113,98 @@ void pencilLine (Graphics& g, const std::vector<Point<float>>& pts, Colour c, fl
 }
 
 // ---------------------------------------------------------------- widgets
+// Which control belongs to which matrix target ("also": a second target that moves the same control)
+struct MoveTarget { const char* id; int target, also; const char* name; };
+const MoveTarget kMoveTargets[] = {
+    { "wt_pos", 2, 0, "Position" }, { "osc_warp", 16, 3, "Phasen-Warp" }, { "pm_depth", 17, 3, "PM-Tiefe" }, { "detune", 4, 0, "Verstimmung" }, { "sub_level", 5, 0, "Sub" }, { "click_level", 6, 0, "Klick" },
+    { "cutoff", 7, 0, "Cutoff" }, { "resonance", 8, 0, "Resonanz" }, { "f2_drive", 9, 0, "F2 Pre-Drive" }, { "drive", 10, 0, "Verzerrung" }, { "echo_mix", 11, 0, "Echo" }, { "lfo_rate", 12, 0, "LFO-1-Tempo" },
+    { "sync_ratio", 13, 0, "Sync" }, { "f2_cutoff", 14, 0, "F2 Cutoff" }, { "f2_res", 15, 0, "F2 Resonanz" }, { "master", 18, 0, "Lautst\xc3\xa4rke" }, { "echo_time", 20, 0, "Echo-Zeit" }, { "chorus_mix", 21, 0, "Chorus-Mix" },
+    { "osc2_level", 22, 0, "Osz 2 Pegel" }, { "osc2_semi", 23, 0, "Osz 2 Tonh\xc3\xb6he" }, { "osc2_pos", 24, 0, "Osz 2 Position" }, { "osc2_pw", 25, 0, "Pulsbreite" }, { "voice_width", 26, 0, "Breite" },
+    { "osc3_level", 27, 0, "Osz 3 Pegel" }, { "osc3_semi", 28, 0, "Osz 3 Tonh\xc3\xb6he" }, { "osc3_pos", 29, 0, "Osz 3 Position" }, { "timbre_drift", 31, 0, "Lebendig" }, { "reverb_time", 32, 0, "Hall-Zeit" } };
+
+// The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
+struct MoveView
+{
+    explicit MoveView (WTSynthProcessor& p) : proc (p)
+    {
+        for (int k = 0; k < wts::kNumModSlots; ++k)
+        {
+            const String n ("m" + String (k + 1));
+            slot[k] = { p.apvts.getParameter (n + "_src"), p.apvts.getParameter (n + "_dst"), p.apvts.getParameter (n + "_via"), p.apvts.getParameter (n + "_amt") };
+        }
+        for (int& l : last) l = -1;
+    }
+    struct Slot { RangedAudioParameter *src, *dst, *via, *amt; };
+    static int whole (RangedAudioParameter* p) { return roundToInt (p->convertFrom0to1 (p->getValue())); }
+    String sourceName (int s) const { return static_cast<AudioParameterChoice*> (slot[0].src)->choices[s]; }
+    void range (int s, float& a, float& b) const                       // what a source can put out
+    {
+        auto raw = [this] (const String& id) { return proc.apvts.getRawParameterValue (id)->load(); };
+        a = (s == 3 && raw ("lfo1_uni") < 0.5f) || s == 4 || s == 6 || s == 7 || s == 12 ? -1.0f : 0.0f; b = 1.0f;
+        if (s < 15) return;
+        a = 1.0f; b = -1.0f; auto take = [&] (float v) { a = jmin (a, v); b = jmax (b, v); };
+        if (s == 17) { for (int i = 0; i < proc.stepsLength(); ++i) take (proc.stepsValue (i)); return; }
+        const String c (s - 14); const int n = roundToInt (raw ("curve" + c + "_n")); for (int i = 1; i <= n; ++i) take (raw ("c" + c + "_y" + String (i)));
+    }
+    bool still (int s) const { float a, b; range (s, a, b); return b - a < 0.001f; }        // nothing drawn yet
+    void update()
+    {
+        for (int t = 0; t < wts::kNumModTargets; ++t) { lo[t] = hi[t] = 0.0f; now[t] = proc.uiMoves[t].load (std::memory_order_relaxed); }
+        for (auto& sl : slot)
+        {
+            const int s = whole (sl.src), d = whole (sl.dst); const float amt = sl.amt->convertFrom0to1 (sl.amt->getValue());
+            if (s <= 0 || d <= 0 || std::abs (amt) < 0.0005f) continue;
+            float a, b; range (s, a, b); if (whole (sl.via) > 0) { a = jmin (0.0f, a); b = jmax (0.0f, b); }
+            lo[d] += jmin (a * amt, b * amt); hi[d] += jmax (a * amt, b * amt);
+        }
+        if (saidFor > 0) --saidFor;
+    }
+    static float moved (int t, float plain, float x)                   // the value of a control after the matrix has moved it by the sum x
+    {
+        switch (t)
+        {
+            case 2: case 24: case 29: return plain + 0.5f * x;
+            case 4: return plain + 50.0f * x;
+            case 7: case 14: return plain * std::exp2 (4.0f * x);
+            case 12: case 32: return plain * std::exp2 (2.0f * x);
+            case 13: return plain + 3.0f * x;
+            case 18: return plain + Decibels::gainToDecibels (jmax (0.0f, 1.0f + x), -60.0f);
+            case 20: return plain * std::exp2 (x);
+            case 23: case 28: return plain + 12.0f * x;
+            case 25: return plain + 0.45f * x;
+            default: return plain + x;
+        }
+    }
+    static void put (RangedAudioParameter* p, float plain) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (plain)); p->endChangeGesture(); }
+    int slotOf (int target) const                                      // the connection that the right mouse button changes: the one laid last, else the strongest
+    {
+        const int l = last[target]; if (l >= 0 && whole (slot[l].dst) == target && whole (slot[l].src) > 0) return l;
+        int best = -1; float most = -1.0f;
+        for (int k = 0; k < wts::kNumModSlots; ++k) if (whole (slot[k].dst) == target && whole (slot[k].src) > 0) { const float a = std::abs (slot[k].amt->convertFrom0to1 (slot[k].amt->getValue())); if (a > most) { most = a; best = k; } }
+        return best;
+    }
+    int connect (int source, int target)                               // returns the connection that carries it, -1 = all in use
+    {
+        int k = -1;
+        for (int i = 0; i < wts::kNumModSlots && k < 0; ++i) if (whole (slot[i].src) == source && whole (slot[i].dst) == target) k = i;
+        if (k < 0)
+        {
+            for (int i = 0; i < wts::kNumModSlots && k < 0; ++i) if (whole (slot[i].src) == 0 && whole (slot[i].dst) == 0) k = i;
+            for (int i = 0; i < wts::kNumModSlots && k < 0; ++i) if (whole (slot[i].src) == 0 || whole (slot[i].dst) == 0) k = i;      // half wired: silent, may be used
+            if (k < 0) return -1;
+            put (slot[k].via, 0.0f); put (slot[k].amt, 0.3f); put (slot[k].src, (float) source); put (slot[k].dst, (float) target);
+        }
+        last[target] = k; return k;
+    }
+    String describe (int k) const { const float a = slot[k].amt->convertFrom0to1 (slot[k].amt->getValue()); return sourceName (whole (slot[k].src)) + "  " + (a >= 0.0f ? "+" : "") + String (a, 2) + "   (Verbindung " + String (k + 1) + ")"; }
+    void say (const String& t, Point<int> at) { said = t; saidAt = at; saidFor = 100; }
+
+    WTSynthProcessor& proc; Slot slot[wts::kNumModSlots]; int last[wts::kNumModTargets];
+    float lo[wts::kNumModTargets] {}, hi[wts::kNumModTargets] {}, now[wts::kNumModTargets] {};
+    int dragged = 0; Point<int> dragFrom, dragAt;                      // source on its way to a control, in the coordinates of the page
+    String said; Point<int> saidAt; int saidFor = 0;
+};
+
 struct ParamWidget : Component
 {
     ParamWidget (RangedAudioParameter& prm, const Assets& as) : param (prm), assets (as)
@@ -72,6 +220,30 @@ struct ParamWidget : Component
         repaint();
     }
     void resetToDefault() { setNorm (param.getDefaultValue(), false); }
+
+    // --- movement by the matrix
+    void watch (MoveView& v) { if (auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&param)) for (auto& t : kMoveTargets) if (q->paramID == t.id) { view = &v; target = &t; } }
+    bool isMoved() const { return view != nullptr && (view->hi[target->target] - view->lo[target->target] > 0.0005f || (target->also > 0 && view->hi[target->also] - view->lo[target->also] > 0.0005f)); }
+    void moveNorms (float& a, float& b, float& at) const               // the way and the present place, in 0..1 of this control
+    {
+        const float plain = param.convertFrom0to1 (norm); const int t = target->target, u = target->also;
+        auto where = [&] (const float* sums) { return param.convertTo0to1 (jlimit (param.getNormalisableRange().start, param.getNormalisableRange().end, MoveView::moved (t, plain, sums[t] + (u > 0 ? sums[u] : 0.0f)))); };
+        a = where (view->lo); b = where (view->hi); at = where (view->now);
+    }
+    bool depthDown (const MouseEvent& e)                               // right mouse button on a moved control: depth of its connection
+    {
+        depthSlot = -1; if (view == nullptr || ! e.mods.isRightButtonDown()) return false;
+        depthSlot = view->slotOf (target->target); if (depthSlot < 0) return false;
+        auto* p = view->slot[depthSlot].amt; depth0 = p->convertFrom0to1 (p->getValue()); p->beginChangeGesture(); tell(); return true;
+    }
+    bool depthDrag (const MouseEvent& e)
+    {
+        if (depthSlot < 0) return false;
+        auto* p = view->slot[depthSlot].amt; p->setValueNotifyingHost (p->convertTo0to1 (jlimit (-1.0f, 1.0f, depth0 - (float) e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 600.0f : 150.0f)))); tell(); return true;
+    }
+    bool depthUp() { if (depthSlot < 0) return false; view->slot[depthSlot].amt->endChangeGesture(); depthSlot = -1; return true; }
+    void tell() { Component* top = this; Point<int> at (getWidth() / 2, getHeight()); while (top->getParentComponent() != nullptr && top->getComponentID() != "content") { at += top->getPosition(); top = top->getParentComponent(); } view->say (view->describe (depthSlot), at); }
+    MoveView* view = nullptr; const MoveTarget* target = nullptr; bool wasMoved = false; int depthSlot = -1; float depth0 = 0.0f;
 
     RangedAudioParameter& param;
     const Assets& assets;
@@ -90,15 +262,23 @@ struct Knob final : ParamWidget
         const float k = s / (float) assets.knob.getWidth();
         g.drawImageTransformed (assets.knob, AffineTransform::scale (k).rotated (angle, s * 0.5f, s * 0.5f)
                                                 .translated ((getWidth() - s) * 0.5f, (getHeight() - s) * 0.5f));
+        if (! isMoved()) return;
+        float a, b, at; moveNorms (a, b, at); const float r = s * 0.5f - 3.0f, cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f;
+        auto turn = [] (float n) { return degreesToRadians (-135.0f + 270.0f * n); };
+        std::vector<Point<float>> arc; const int n = 2 + (int) (40.0f * std::abs (b - a)); for (int i = 0; i <= n; ++i) { const float w = turn (a + (b - a) * (float) i / (float) n); arc.push_back ({ cx + r * std::sin (w), cy - r * std::cos (w) }); }
+        g.setColour (kInk.withAlpha (0.55f)); { Path p; p.startNewSubPath (arc[0]); for (auto& q : arc) p.lineTo (q); g.strokePath (p, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
+        pencilLine (g, arc, kAmber, 3.2f, 6.0f);
+        const float w = turn (at); g.setColour (kPaper); g.fillEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f); g.setColour (kInk); g.drawEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f, 1.0f);
     }
-    void mouseDown (const MouseEvent&) override { attachment->beginGesture(); dragNorm = norm; }
+    void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); dragNorm = norm; }
     void mouseDrag (const MouseEvent& e) override
     {
+        if (depthDrag (e)) return;
         dragNorm += (float) (e.getDistanceFromDragStartY() * -1 - lastDy * -1) / (e.mods.isShiftDown() ? 1200.0f : 200.0f);
         lastDy = e.getDistanceFromDragStartY();
         setNorm (dragNorm, true);
     }
-    void mouseUp (const MouseEvent&) override { lastDy = 0; attachment->endGesture(); }
+    void mouseUp (const MouseEvent&) override { if (depthUp()) return; lastDy = 0; attachment->endGesture(); }
     void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { setNorm (norm + w.deltaY * 0.1f, false); }
     float dragNorm = 0.0f; int lastDy = 0;
@@ -112,13 +292,20 @@ struct PebbleSlider final : ParamWidget
     {
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
         g.drawImage (isLong ? assets.trackL : assets.trackS, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        const float d = 26.0f;
-        g.drawImage (assets.pebble, Rectangle<float> (xFor (norm) - d * 0.5f, ((float) getHeight() - d) * 0.5f, d, d), RectanglePlacement::stretchToFit);
+        const float d = 26.0f, cy = (float) getHeight() * 0.5f; float at = 0.0f; const bool mv = isMoved();
+        if (mv)       // the way of the movement on the track, the pebble stays where the hand put it
+        {
+            float a, b; moveNorms (a, b, at); const float x0 = xFor (jmin (a, b)), x1 = jmax (x0 + 3.0f, xFor (jmax (a, b)));
+            g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (x0 - 1.5f, cy - 4.0f, x1 - x0 + 3.0f, 8.0f, 4.0f);
+            pencilLine (g, { { x0, cy }, { (x0 + x1) * 0.5f, cy }, { x1, cy } }, kAmber, 4.0f, 6.0f);
+        }
+        g.setOpacity (1.0f); g.drawImage (assets.pebble, Rectangle<float> (xFor (norm) - d * 0.5f, ((float) getHeight() - d) * 0.5f, d, d), RectanglePlacement::stretchToFit);
+        if (mv) { g.setColour (kPaper); g.fillEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f); g.setColour (kInk); g.drawEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f, 1.0f); }
     }
     void setFromX (float x) { setNorm ((x - 15.0f) / ((float) getWidth() - 30.0f), true); }
-    void mouseDown (const MouseEvent& e) override { attachment->beginGesture(); setFromX ((float) e.x); }
-    void mouseDrag (const MouseEvent& e) override { setFromX ((float) e.x); }
-    void mouseUp (const MouseEvent&) override { attachment->endGesture(); }
+    void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); setFromX ((float) e.x); }
+    void mouseDrag (const MouseEvent& e) override { if (! depthDrag (e)) setFromX ((float) e.x); }
+    void mouseUp (const MouseEvent&) override { if (! depthUp()) attachment->endGesture(); }
     void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { setNorm (norm + w.deltaY * 0.1f, false); }
     bool isLong;
@@ -161,7 +348,8 @@ struct ProfileButton final : ParamWidget
     Colour ink = kInk;
     void paint (Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = readingAt (assets, getBounds()); const auto ink = q.text;
+        washBehind (g, q, r);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 2.0f);
         g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
@@ -349,7 +537,8 @@ struct PencilButton final : Component
     PencilButton (const Assets& as, std::function<String()> txt, std::function<void()> cb, Colour c = kInk) : assets (as), text (std::move (txt)), onClick (std::move (cb)), ink (c) {}
     void paint (Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (3.0f);
+        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = readingAt (assets, getBounds()); const auto ink = q.text;
+        washBehind (g, q, r);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 5.0f);
         g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
@@ -604,7 +793,7 @@ struct MelodyPage final : Component
     void paint (Graphics& g) override
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
-        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false); };
+        { pageText (g, assets, t, r, h, c, j, false); };
         text ("Melodie", { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (u8 ("Eine Formel macht die Melodie. Start spielt auch ohne FL-Play."), { 300, 14, 420, 26 }, 16.0f, kPaper, Justification::centredRight);
         const auto lab = [&] (const char* t, int x, int y, int w) { text (u8 (t), { x, y, w, 20 }, 15.0f, kInk); };
@@ -625,8 +814,8 @@ struct MelodyPage final : Component
         if (num && number.isNotEmpty())
         {
             text (u8 ("Die Melodie-Zahl (") + String (gs.reading == 1 ? "Basis 16" : "Basis 32") + "):", { 40, 528, 300, 20 }, 15.0f, kInk);
-            g.setFont (handFont (assets, 14.0f)); g.setColour (kInk.withAlpha (0.85f));
-            g.drawFittedText (number, Rectangle<int> (200, 530, 720, 60), Justification::topLeft, 3, 1.0f);
+            const int digits = number.length();           // up to 200 digits: the beginning, readable
+            text (digits > 96 ? number.substring (0, 88) + u8 ("\xe2\x80\xa6  (") + String (digits) + " Stellen)" : number, { 206, 528, 720, 20 }, 15.0f, kInk);
         }
     }
     WTSynthProcessor& proc; const Assets& assets;
@@ -684,7 +873,7 @@ struct SoundPage final : Component
     void paint (Graphics& g) override
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
-        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
+        { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
         for (int i = 0; i < wts::kNumPresetCategories; ++i)
@@ -1123,7 +1312,7 @@ struct DetailPage final : Component
     void paint (Graphics& g) override
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
-        { g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, true); };
+        { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 232, 50 }, 40.0f, kPaper);
         if (tab == kOsc2Tab)
         {
@@ -1143,7 +1332,7 @@ struct DetailPage final : Component
             if (it.t.kind == 0)
             {
                 auto* pw = static_cast<ParamWidget*> (it.w_);
-                text (pw->param.getCurrentValueAsText().substring (0, 7), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c2, Justification::centredLeft);
+                text (shortValue (pw->param), { it.r.getX() + it.w + 4, it.r.getY() + 20, 50, 26 }, 14.0f, c2, Justification::centredLeft);
             }
         }
         if (tab == kModTab)
@@ -1154,11 +1343,10 @@ struct DetailPage final : Component
             {
                 const int y = 112 + (k & 7) * 40; const Colour c = y < 262 ? kPaper : kInk;
                 text (String (k + 1), { 14, y, 20, 32 }, 18.0f, c, Justification::centred);
-                text (slotAmt[(size_t) k]->getCurrentValueAsText().substring (0, 6), { 576, y, 54, 32 }, 14.0f, c, Justification::centredRight);
+                text (shortValue (*slotAmt[(size_t) k]), { 576, y, 54, 32 }, 14.0f, c, Justification::centredRight);
             }
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
-            g.drawFittedText (u8 ("Tiefe -1 ... +1 (Mitte = aus). Via = zweite Quelle skaliert die Strecke. Globale Ziele (Verzerrung, Echo, LFO-1-Rate) h\xc3\xb6" "ren den zuletzt gespielten Ton."),
-                              { 36, 476, 590, 56 }, Justification::topLeft, 3);
+            pageNote (g, assets, u8 ("Eine Quelle von unten auf einen Regler ziehen, auch auf anderen Seiten; rechte Maustaste am Regler = Tiefe. Tiefe: Mitte = aus. Via = eine zweite Quelle regelt die Strecke. Verzerrung, Echo, Raum und LFO-1-Tempo folgen allen Stimmen zusammen."), { 36, 480, 596, 62 }, 17.0f, 3);
         }
         else if (tab == kMoveTab)
         {
@@ -1172,7 +1360,7 @@ struct DetailPage final : Component
                 const int m = proc.followMelodyLength(); const String s = m > 0 ? String (proc.stepsLength()) + " Schritte gegen " + String (m) + " der Melodie: das Muster wandert" : told;
                 text (s, { 430, 424, 490, 38 }, 18.0f, kInk);
             }
-            g.setFont (handFont (assets, 16.0f)); g.setColour (kInk); g.drawFittedText (u8 (hints[moveView]), { 36, 486, 880, 48 }, Justification::topLeft, 2, 0.95f);
+            pageNote (g, assets, u8 (hints[moveView]), { 36, 486, 880, 48 }, 17.0f, 2);
         }
         else
         {
@@ -1185,8 +1373,7 @@ struct DetailPage final : Component
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
                 "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
             g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
-            if (tab == 0) g.drawFittedText (u8 (notes[tab]), { 180, 552, 740, 40 }, Justification::centredLeft, 2);
-            else g.drawFittedText (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 480, 880, 44 }, Justification::topLeft, 2, 0.95f);
+            if (tab != 0) pageNote (g, assets, u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; };
@@ -1198,11 +1385,59 @@ struct DetailPage final : Component
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
 };
 
+// ---------------------------------------------------------------- sources to drag onto a control
+struct SourceStrip final : Component
+{
+    SourceStrip (MoveView& v, const Assets& a, std::function<void (Point<int>)> drop) : view (v), assets (a), onDrop (std::move (drop)) {}
+    static constexpr int kCols = 9, kCount = wts::kNumModSources - 1;
+    static int sourceAt (int i) { static const int order[kCount] = { 3, 4, 12, 15, 16, 17, 1, 2, 13, 14, 5, 6, 7, 11, 8, 9, 10 }; return order[i]; }        // movement first, then what the hands do
+    Rectangle<int> cell (int i) const { const int w = getWidth() / kCols; return { (i % kCols) * w, (i / kCols) * 24, w - 4, 22 }; }
+    int at (Point<int> p) const { for (int i = 0; i < kCount; ++i) if (cell (i).contains (p)) return i; return -1; }
+    void paint (Graphics& g) override
+    {
+        for (int i = 0; i < kCount; ++i)
+        {
+            const auto c = cell (i); const bool on = view.dragged == sourceAt (i);
+            g.setColour (on ? kAmber.withAlpha (0.85f) : kInk.withAlpha (0.55f)); g.fillRoundedRectangle (c.toFloat(), 6.0f);
+            g.setColour (on ? kInk : kAmber); g.drawRoundedRectangle (c.toFloat().reduced (0.6f), 6.0f, 1.0f);
+            g.setColour (on ? kInk : kPaper); g.setFont (handFont (assets, 16.0f)); g.drawText (view.sourceName (sourceAt (i)), c, Justification::centred, false);
+        }
+    }
+    Point<int> page (const MouseEvent& e) const { return e.getPosition() + getPosition(); }
+    void mouseDown (const MouseEvent& e) override { const int i = at (e.getPosition()); if (i >= 0) { view.dragged = sourceAt (i); view.dragFrom = cell (i).getCentre() + getPosition(); view.dragAt = page (e); getParentComponent()->repaint(); } }
+    void mouseDrag (const MouseEvent& e) override { if (view.dragged > 0) { view.dragAt = page (e); getParentComponent()->repaint(); } }
+    void mouseUp (const MouseEvent& e) override { if (view.dragged > 0) { view.dragAt = page (e); onDrop (view.dragAt); view.dragged = 0; getParentComponent()->repaint(); } }
+    MoveView& view; const Assets& assets; std::function<void (Point<int>)> onDrop;
+};
+
+struct MoveOverlay final : Component
+{
+    MoveOverlay (MoveView& v, const Assets& a, std::function<std::vector<std::pair<Rectangle<int>, String>>()> places) : view (v), assets (a), dropPlaces (std::move (places)) { setInterceptsMouseClicks (false, false); }
+    void label (Graphics& g, const String& t, Point<int> at) const
+    {
+        const auto f = handFont (assets, 18.0f); const int w = (int) std::ceil (GlyphArrangement::getStringWidth (f, t)) + 20, h = 26; const Rectangle<int> r (jlimit (6, getWidth() - w - 6, at.x - w / 2), jlimit (6, getHeight() - h - 6, at.y + 2), w, h);
+        g.setColour (kInk.withAlpha (0.9f)); g.fillRoundedRectangle (r.toFloat(), 7.0f); g.setColour (kAmber); g.drawRoundedRectangle (r.toFloat().reduced (0.7f), 7.0f, 1.2f); g.setColour (kPaper); g.setFont (f); g.drawText (t, r, Justification::centred, false);
+    }
+    void paint (Graphics& g) override
+    {
+        if (view.dragged > 0)
+        {
+            const auto places = dropPlaces(); String under;
+            for (auto& p : places) { const bool in = p.first.contains (view.dragAt); const auto r = p.first.toFloat().expanded (3.0f); if (in) { under = p.second; g.setColour (kAmber.withAlpha (0.3f)); g.fillRoundedRectangle (r, 9.0f); } g.setColour (kAmber.withAlpha (in ? 1.0f : 0.75f)); g.drawRoundedRectangle (r, 9.0f, in ? 2.4f : 1.3f); }
+            const auto a = view.dragFrom.toFloat(), b = view.dragAt.toFloat(); pencilLine (g, { a, a + (b - a) * 0.33f, a + (b - a) * 0.66f, b }, kAmber, 2.2f, 4.0f);
+            label (g, view.sourceName (view.dragged) + u8 (" \xe2\x86\x92 ") + (under.isEmpty() ? String ("auf einen umrandeten Regler ziehen") : under), view.dragAt + Point<int> (0, view.dragAt.y > 90 ? -44 : 20));
+        }
+        else if (view.saidFor > 0) label (g, view.said, view.saidAt);
+    }
+    MoveView& view; const Assets& assets; std::function<std::vector<std::pair<Rectangle<int>, String>>()> dropPlaces;
+};
+
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component
 {
-    explicit Content (WTSynthProcessor& p) : proc (p)
+    explicit Content (WTSynthProcessor& p) : proc (p), moves (p)
     {
+        setComponentID ("content");
         auto& s = p.apvts;
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *s.getParameter (id); };
         auto addKnob = [&] (const char* id, Rectangle<int> r, const char* label)
@@ -1243,7 +1478,7 @@ struct WTSynthEditor::Content final : Component
             addAndMakeVisible (*toSound); toSound->setBounds (190, 552, 140, 40);
             toDetail = std::make_unique<PencilButton> (assets, [] { return u8 ("Details \xe2\x86\x92"); }, [this] { setPage (3); }, kPaper);
             addAndMakeVisible (*toDetail); toDetail->setBounds (340, 552, 140, 40);
-            auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24);
+            auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 558, 90, 24); accentSlider = ac;
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
         {
@@ -1282,8 +1517,33 @@ struct WTSynthEditor::Content final : Component
         addChildComponent (*sound); sound->setBounds (0, 0, kLogicalW, kLogicalH);
         detail = std::make_unique<DetailPage> (p, assets, [this] (int pg) { setPage (pg); });
         addChildComponent (*detail); detail->setBounds (0, 0, kLogicalW, kLogicalH);
+        strip = std::make_unique<SourceStrip> (moves, assets, [this] (Point<int> at) { drop (at); }); addChildComponent (*strip); strip->setComponentID ("sources");
+        toMoves = std::make_unique<PencilButton> (assets, [this] { return String (stripOpen ? "Fertig" : "Modulation"); }, [this] { stripOpen = ! stripOpen; setPage (0); }, kPaper); toMoves->setComponentID ("toMoves");
+        addChildComponent (*toMoves);
+        overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
+        std::function<void (Component&)> collect = [&] (Component& c) { if (auto* w = dynamic_cast<ParamWidget*> (&c)) { w->watch (moves); auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&w->param); if (w->view != nullptr || (q != nullptr && q->paramID.startsWith ("m") && (q->paramID.endsWith ("_src") || q->paramID.endsWith ("_via")))) places.push_back (w); } for (auto* k : c.getChildren()) collect (*k); };
+        collect (*this); moves.update();
         setInterceptsMouseClicks (false, true);
         setPage (p.uiPage.load());
+    }
+
+    // --- sources dragged onto controls
+    bool shown (const Component* c) const { for (; c != nullptr && c != this; c = c->getParentComponent()) if (! c->isVisible()) return false; return true; }
+    std::vector<std::pair<Rectangle<int>, String>> dropPlaces()
+    {
+        std::vector<std::pair<Rectangle<int>, String>> v;
+        for (auto* w : places) if (shown (w)) v.push_back ({ getLocalArea (w, w->getLocalBounds()), w->view != nullptr ? u8 (w->target->name) : u8 ("Verbindung ") + dynamic_cast<AudioProcessorParameterWithID&> (w->param).paramID.substring (1).upToFirstOccurrenceOf ("_", false, false) + (dynamic_cast<AudioProcessorParameterWithID&> (w->param).paramID.endsWith ("_via") ? ", Via" : ", Quelle") });
+        return v;
+    }
+    void drop (Point<int> at)
+    {
+        for (auto* w : places)
+        {
+            if (! shown (w) || ! getLocalArea (w, w->getLocalBounds()).contains (at)) continue;
+            if (w->view == nullptr) { MoveView::put (&w->param, (float) moves.dragged); return; }          // onto the table: source or via of that row
+            const int k = moves.connect (moves.dragged, w->target->target);
+            moves.say (k < 0 ? u8 ("Alle 16 Verbindungen sind belegt (Details, Modulation)") : moves.describe (k) + (moves.still (moves.dragged) ? u8 ("   steht noch still: im Reiter Bewegung zeichnen") : u8 ("   rechte Maustaste am Regler: Tiefe")), at + Point<int> (0, 16)); moves.update(); return;
+        }
     }
 
     void setPage (int pg)
@@ -1293,6 +1553,10 @@ struct WTSynthEditor::Content final : Component
             if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
+        const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
+        if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); accentSlider->setVisible (false); }
+        toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 490, 552, open ? 124 : 140, 40);
+        strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 176, 550, 756, 46); overlay->setVisible (true);
         if (pg == 2) sound->syncCategory();
         if (pg != 0) about->setVisible (false);
         repaint();
@@ -1304,6 +1568,8 @@ struct WTSynthEditor::Content final : Component
 
     void tick()
     {
+        const bool said = moves.saidFor > 0; moves.update(); if (said) overlay->repaint();
+        for (auto* w : places) { const bool m = w->isMoved(); if ((m || w->wasMoved) && shown (w)) w->repaint(); w->wasMoved = m; }
         if (page != 0) return;
         for (auto* d : displays)
         {
@@ -1321,7 +1587,7 @@ struct WTSynthEditor::Content final : Component
 
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centred)
         {
-            g.setFont (handFont (assets, h)); g.setColour (c); g.drawText (t, r, j, false);
+            pageText (g, assets, t, r, h, c, j, false);
         };
         text (u8 ("Verzerrungsart"), { 30, 226, 120, 20 }, 15.0f, kPaper); text ("Echo", { 190, 226, 110, 20 }, 15.0f, kPaper); text ("Takt", { 316, 226, 70, 20 }, 15.0f, kPaper);
         text ("Zeit (frei)", { 400, 226, 110, 20 }, 15.0f, kPaper); text (u8 ("R\xc3\xbc" "ckkopplung"), { 530, 226, 110, 20 }, 15.0f, kPaper);
@@ -1332,7 +1598,7 @@ struct WTSynthEditor::Content final : Component
         text ("Unisono", { 530, 4, 56, 20 }, 15.0f, kPaper); text ("Verstimmung", { 580, 4, 80, 20 }, 15.0f, kPaper);
         text ("Breite", { 662, 4, 72, 20 }, 15.0f, kPaper); text ("Pitch-Drop", { 740, 4, 72, 20 }, 15.0f, kPaper); text ("Drop-Zeit", { 818, 4, 72, 20 }, 15.0f, kPaper);
         text ("Ton vor Verzerrung", { 150, 4, 150, 20 }, 15.0f, kPaper);
-        text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
+        if (! stripOpen) text ("Akzent", { 770, 556, 74, 30 }, 22.0f, kInk, Justification::centredRight);
         text ("Welle", { 40, 146, 280, 24 }, 20.0f, kPaper);
         text ("Filterkurve", { 340, 146, 280, 24 }, 20.0f, kPaper);
         text (u8 ("H\xc3\xbcllkurven  (wei\xc3\x9f: Lautst\xc3\xa4rke, gelb: Filter)"), { 640, 146, 280, 24 }, 17.0f, kPaper);
@@ -1356,12 +1622,12 @@ struct WTSynthEditor::Content final : Component
             if (isKnob)
             {
                 text (l.text, { l.bounds.getX() - 10, l.bounds.getBottom() + 0, l.bounds.getWidth() + 20, 24 }, 20.0f, kInk);
-                text (valueText (l.id), { l.bounds.getX() - 10, l.bounds.getBottom() + 20, l.bounds.getWidth() + 20, 20 }, 16.0f, kInk.withAlpha (0.92f));
+                text (valueText (l.id), { l.bounds.getX() - 10, l.bounds.getBottom() + 20, l.bounds.getWidth() + 20, 20 }, 16.0f, kInk);
             }
             else
             {
                 text (l.text, l.bounds, 18.0f, kInk);
-                text (valueText (l.id), { l.bounds.getX(), l.bounds.getBottom() - 2, l.bounds.getWidth() + 22, 16 }, 14.0f, kInk.withAlpha (0.92f));
+                text (valueText (l.id), { l.bounds.getX(), l.bounds.getBottom() - 2, l.bounds.getWidth() + 22, 16 }, 14.0f, kInk);
             }
         }
     }
@@ -1381,12 +1647,12 @@ struct WTSynthEditor::Content final : Component
     }
 
     struct Label { String id, text; Rectangle<int> bounds; };
-    WTSynthProcessor& proc;
+    WTSynthProcessor& proc; MoveView moves; std::vector<ParamWidget*> places; PebbleSlider* accentSlider = nullptr; bool stripOpen = false;
     Assets assets;
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor

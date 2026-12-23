@@ -55,6 +55,7 @@ public:
     std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-10 detail tabs (saved in the Extra tree)
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
+    std::atomic<float> uiMoves[wts::kNumModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
     std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
     wts::GenSettings currentGenSettings() const;   // from the parameters

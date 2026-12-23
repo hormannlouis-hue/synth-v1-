@@ -112,3 +112,13 @@ Alle 179 Programme sind bitgleich zum Stand davor (Prüfsummen `f421be5`, lokal 
 - **Hall-Zeit als Ziel:** 0,9 s nach dem Ton ist der Hall um 111 / 57 / 30 dB gefallen (halbe, eingestellte, doppelte Zeit).
 
 **Grenzen.** Die gezeichneten Werte (122 Punkte und Schritte) stehen nicht in der Automationsliste des Hosts. „Melodie folgen“ zieht nach einem Melodiewechsel bis 0,1 s später nach. Die Hall-Zeit ist ein Ziel für alle Stimmen zusammen und nimmt bei Quellen je Note das pegelgewichtete Mittel.
+
+## 4. Oberfläche
+
+- **Ringe:** Jeder Regler, den eine Verbindung bewegt, zeigt den Weg als Spur (am Knopf ein Bogen, am Schieber ein Band) und einen hellen Punkt dort, wo er gerade steht. Der Weg kommt aus allen Verbindungen auf dieses Ziel, bei Kurven und Schritten aus dem, was wirklich gezeichnet ist. Ist „Via“ belegt, reicht die Spur bis zum größten möglichen Ausschlag.
+- **Quelle ziehen:** Unten auf den Detailseiten stehen 17 Quellen. Eine davon auf einen umrandeten Regler ziehen legt die nächste freie Verbindung mit Tiefe 0,3. Dieselbe Paarung ein zweites Mal belegt keine zweite. Sind alle 16 belegt, wird nichts überschrieben. Auf der Synth-Seite erscheint die Leiste erst nach Klick auf „Modulation“.
+- **Tiefe:** rechte Maustaste auf dem bewegten Regler halten und ziehen (mit Umschalt feiner). Der Regler selbst bleibt stehen.
+- **Zeichnen:** Punkt ziehen, an der Linie ziehen (Biegung), Doppelklick setzt oder entfernt einen Punkt; Balken mit einem Strich über mehrere Schritte.
+- **Lesbarkeit:** Auf der Wiese lag der Kontrast dunkler Schrift stellenweise bei 2,4 zu 1. Schriftfarbe und Untergrund richten sich jetzt nach der gemessenen Helligkeit des Bildes an dieser Stelle (Ziel 5 zu 1).
+
+Geprüft mit künstlichen Mausereignissen im Host-Test und auf Bildern aller Seiten (Linux, ohne Fenster). In FL und von Hand mit der Maus ist nichts davon erprobt. **Ziele ohne Ring:** Tonhöhe, Panorama und „alle PM-Tiefen“ haben keinen eigenen Regler, sie gehen nur über die Tabelle.
