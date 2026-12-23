@@ -1,38 +1,35 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Motor 3
+# Hör-Checkliste für FL Studio (WT Synth), Stand Motor 2 (Aufnahmen und Werkklänge)
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert. Zwölf Punkte, wichtigste zuerst.
-Frühere Listen (Welle 1, Reiter „Kern“, Runde 4) liegen unverändert in `docs/Hoer-Checkliste-Archiv.md`.
+Die Liste zu Motor 3 (Breite, Welle 2, Bewegung) und die älteren liegen unverändert in `docs/Hoer-Checkliste-Archiv.md`.
 
-Vorbereitung: Plugin in einen leeren Kanal, 140 BPM, Lautstärke am Interface einmal einstellen und dann lassen.
+Vorbereitung: `docs/Anleitung-Installation.md` (Plugin **und** Bibliotheksdatei), 140 BPM, Lautstärke am Interface einmal einstellen und dann lassen.
 Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App Control. Bitte melden, **nichts abschalten**.
 
-- [ ] **1. Breite** (Details > Osz 2+3) auf 0 / 50 / 100 % bei **LED Nachtzug** und **LED Quinthorn**, C4 halten, Kopfhörer und Lautsprecher.
-  Ist das breit, ohne hohl oder schief zu werden? Danach denselben Ton mit dem Mono-Schalter in FL.
-- [ ] **2. Leads, weit:** LED Nordwind, Doppelhelix, Stahlseil, Leuchtspur, Zitterpappel (C3 bis C5, lange Töne). Hat jeder einen eigenen Charakter?
-- [ ] **3. Leads, eigenwillig:** LED Glutfaden (Tasten nachdrücken, falls Aftertouch da ist), Brandung (Akkorde), Flackerlicht. Scherenschnitt und Waldhorn sind mit Absicht mono: Fehlt da etwas?
-- [ ] **4. Tasten und Glocken:** KEY Mondklavier, Glasklavier, Holzorgel, BEL Turmuhr, Schneekugel, dieselbe Phrase leise und hart. Reagieren sie genug auf den Anschlag, oder zu viel?
-- [ ] **5. Flächen:** PAD Weitblick, Nebelbank, Samtpfote, Gezeiten (Akkord, 8 bis 16 s, FL laufen lassen). Stört das Atmen im Takt oder trägt es?
-- [ ] **6. Flächen, Teil 2:** PAD Kathedrale, Windharfe, Polarnacht, Herbstlaub. Bei Windharfe: Ist die gezupfte Linie schön oder lenkt sie ab?
-- [ ] **7. Spacey:** SPC Raumfahrer, Zeitlupe, Quallentanz, Echolot, Kometenschweif (ein Ton, 10 s, loslassen). Zu viel Hall, zu unruhig?
-- [ ] **8. Arp und Muster:** ARP Murmelbahn, Kolibri, Uhrwerk, Spiegelsaal (Dreiklang halten, FL läuft). Sitzt alles im Takt? Uhrwerk hackt ohne Arpeggiator.
-- [ ] **9. Kurve und Schritte zeichnen** (Details > Bewegung): einen Punkt ziehen, eine Linie biegen, Balken malen, „Muster vorschlagen“ und „Melodie folgen“ probieren. Versteht man es ohne Anleitung?
-- [ ] **10. Quelle ziehen und Ringe:** auf der Synth-Seite „Modulation“ klicken, eine Quelle auf „Cutoff“ ziehen, mit der rechten Maustaste die Tiefe ändern. Klappt das in FL? Ist die Schrift überall lesbar?
-- [ ] **11. Harte Akkorde:** PLK Daumenklavier und PLK Nylon, fünf Töne mit voller Stärke. Hörst du den Begrenzer im Anschlag? Wenn ja, nehme ich dort etwa 3 dB weg.
-- [ ] **12. Noch offen aus der letzten Liste:** Mit „Lebendig“ 0 / 50 / 100 % an PAD Streicher Nah: Welche Stellung ist richtig? Und welche Presets aus Welle 1 sollen weg?
+- [ ] **1. Eigene Aufnahme** (`docs/Anleitung-Aufnahme-laden.md`): eine gesungene Silbe laden, Start „Natürlich“, dieselbe Tonhöhe spielen wie gesungen. Erkennst du dich wieder? Dann eine Oktave höher und tiefer: Ab wann wird es künstlich?
+- [ ] **2. Datei hineinziehen:** Klappt das Ziehen aus dem Explorer ins FL-Fenster, und die Handyaufnahme als M4A? Läuft FL währenddessen ohne Knacken weiter?
+- [ ] **3. Speichern:** Projekt speichern, FL schließen, Aufnahme umbenennen, Projekt öffnen. Klingt alles gleich?
+- [ ] **4. Die sechs Starts** (Natürlich, Bass, Lead, Fläche, Glas, Hauch) mit derselben Aufnahme. Der Prototyp verlor beim Lead gegen das Sample: Ist der neue Lead jetzt natürlich genug?
+- [ ] **5. Werkklänge roh:** Details > Aufnahme > Klänge zeigen, acht bis zehn durchklicken (Sopranchor I, Erhu, Weinglas, Mbira, Klarinette, E-Kontrabass, Handglocken, Cellogruppe). Welche klingen echt, welche nach Computer? Bitte Namen notieren, das entscheidet Welle 2.
+- [ ] **6. Chor:** Sopranchor, Altchor, Tenorchor, Basschor, jeweils auch als Akkord. Ist das ein Chor oder ein Summen?
+- [ ] **7. Die zwei schwächsten:** Meerestrommel und Eisenkette (reines Geräusch, gut 6 dB Abstand). Behalten oder raus?
+- [ ] **8. Flächen:** PAD Klosterhof, Polarchor, Bogenlicht, Cellonebel, Strandstimme, Zinkhimmel, Beckenmeer, Atemzug (Akkord, 10 s halten). Hörst du, wie ein Klang in den anderen übergeht? Zu langsam, zu schnell?
+- [ ] **9. Leads:** LED Erhu Abend, Holzwind, Okarina, Blechschatten, Saxkehle, Orgeldraht (lange Töne und eine Melodie). Stört der Wechsel in den zweiten Klang mitten im Ton?
+- [ ] **10. Gezupfte und Bässe:** PLK Harfenbogen, Daumenglocke, Bordunlaute, Kammerton, Runenharfe; BAS Darmsaite, Knurrhahn, Weichsaite, Erdhorn, Tiefstrich. Sitzt der Anschlag, ist der Bass fest genug?
+- [ ] **11. Verbiegen:** „A wird B“, Tempo auf 0, Formant, Strecken und „Klangpaar würfeln“. Versteht man die Seite ohne Anleitung?
+- [ ] **12. ARP Kolibri** mit laufendem Arpeggiator (Dreiklang, 120 BPM): jetzt gleich laut wie die anderen und in der Mitte? Dazu ARP Crisp Pluck und Pulse Saw: Sie messen etwa 3 dB lauter als der Rest. Soll ich sie angleichen?
 
 **Kurzurteil je Preset** (behalten / ändern / weg):
 
-| Lead | | Fläche | | Spacey, Tasten | | Glocke, Arp | |
+| Fläche | | Lead | | Gezupft | | Bass | |
 |---|---|---|---|---|---|---|---|
-| LED Nordwind | | PAD Weitblick | | SPC Raumfahrer | | BEL Turmuhr | |
-| LED Glutfaden | | PAD Nebelbank | | SPC Zeitlupe | | BEL Schneekugel | |
-| LED Scherenschnitt | | PAD Samtpfote | | SPC Quallentanz | | ARP Murmelbahn | |
-| LED Zitterpappel | | PAD Gezeiten | | SPC Echolot | | ARP Kolibri | |
-| LED Doppelhelix | | PAD Kathedrale | | SPC Kometenschweif | | ARP Uhrwerk | |
-| LED Stahlseil | | PAD Windharfe | | KEY Mondklavier | | ARP Spiegelsaal | |
-| LED Waldhorn | | PAD Polarnacht | | KEY Glasklavier | | | |
-| LED Leuchtspur | | PAD Herbstlaub | | KEY Holzorgel | | | |
-| LED Brandung | | | | | | | |
-| LED Flackerlicht | | | | | | | |
+| PAD Klosterhof | | LED Erhu Abend | | PLK Harfenbogen | | BAS Darmsaite | |
+| PAD Polarchor | | LED Holzwind | | PLK Daumenglocke | | BAS Knurrhahn | |
+| PAD Bogenlicht | | LED Okarina | | PLK Bordunlaute | | BAS Weichsaite | |
+| PAD Cellonebel | | LED Blechschatten | | PLK Kammerton | | BAS Erdhorn | |
+| PAD Strandstimme | | LED Saxkehle | | PLK Runenharfe | | BAS Tiefstrich | |
+| PAD Zinkhimmel | | LED Orgeldraht | | | | | |
+| PAD Beckenmeer | | | | | | | |
+| PAD Atemzug | | | | | | | |
 
 Notizen:

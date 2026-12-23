@@ -5,7 +5,7 @@
 
 1. Plugin öffnen, **Details > Aufnahme**.
 2. Die Datei aus dem Explorer auf das große Feld ziehen, oder **Datei laden** klicken. Stille davor und danach schneidet das Plugin selbst weg.
-   Es nimmt höchstens 10 Sekunden. Sicher gehen WAV, AIFF und FLAC. M4A und MP3 öffnet es über Windows; klappt das nicht, sagt es das, dann bitte als WAV speichern.
+   Es nimmt höchstens 10 Sekunden. Es liest WAV, AIFF, FLAC und MP3 selbst. M4A (übliche Handyaufnahmen) öffnet es über Windows; klappt das nicht, sagt es das, dann bitte als WAV speichern.
 3. Kurz warten (meist unter einer Sekunde), FL läuft dabei weiter. Dann steht der Klang auf **Natürlich** und lässt sich über die Tastatur spielen.
 4. **Verbiegen:** unten einen Start wählen (Bass, Lead, Fläche, Glas, Hauch) und von dort aus an den Reglern drehen. **Zurück** holt den Stand davor.
    - **Tempo** auf 0: Der Klang steht still. Den Kiesel im Bild ziehen: Die Note beginnt an dieser Stelle.
