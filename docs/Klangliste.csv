@@ -1,415 +1,423 @@
-welle;name;kategorie;lizenz;quelle;datei;grundton_hz;dauer_s;abstand_harmonisch_db;abstand_frei_db;abstand_median_db
-1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_D4.wav;294.2;7.35;5.7;4.4;5.1
-1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_As4.wav;468.8;6.43;5.1;5.5;5.1
-1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_E5.wav;658.4;6.91;7.5;7.0;5.1
-1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_C4.wav;263.3;6.99;6.2;5.8;5.8
-1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_Gs4.wav;418.5;6.43;6.8;5.5;5.8
-1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_D5.wav;588.8;6.76;7.9;6.7;5.8
-1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_D3.wav;146.4;8.04;4.2;7.2;5.8
-1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_As3.wav;231.6;6.87;5.8;6.4;5.8
-1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_E4.wav;330.4;7.29;8.2;8.4;5.8
-1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_C3.wav;130.5;7.07;5.7;6.0;5.7
-1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_Gs3.wav;205.8;6.48;4.9;5.8;5.7
-1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_D4.wav;293.2;6.9;7.7;7.2;5.7
-1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_f5_sus_rr1.wav;350.4;2.87;4.6;3.4;4.7
-1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_c6_sus_rr1.wav;527.4;2.42;4.7;9.5;4.7
-1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_gb6_sus_rr1.wav;740.3;2.34;6.7;7.3;4.7
-1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/g3_mp_rr1.wav;123.7;0.33;nan;nan;4.55
-1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/e4_mp_rr1.wav;182.5;0.4;6.3;3.9;4.55
-1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/c5_mp_rr1.wav;269.6;0.43;6.1;5.2;4.55
-1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_C4_Main_LongBow_rr1.wav;523.2;6.84;3.8;6.4;4.5
-1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_G#4_Main_LongBow_rr1.wav;830.5;4.47;5.6;7.3;4.5
-1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_E5_Main_LongBow_rr2.wav;1319.7;3.39;4.5;6.0;4.5
-1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_C4_Main_Pluck_rr1.wav;522.8;3.92;4.7;7.0;4.9
-1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_G#4_Main_Pluck_rr3.wav;830.6;2.72;7.4;8.7;4.9
-1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_E5_Main_Pluck_rr1.wav;1318.1;2.76;5.0;4.9;4.9
-1;Didgeridoo;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Lip Aerophones/Didgeridoo/Didgeridoo1_Sus2_Main.wav;69.5;11.97;2.9;7.4;2.9
-1;Didgeridoo;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Lip Aerophones/Didgeridoo/Didgeridoo1_Sus3_Main.wav;34.8;9.39;3.4;4.2;2.9
-1;Didgeridoo;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Lip Aerophones/Didgeridoo/Didgeridoo1_Sus8_Main.wav;71.1;14.07;2.5;7.5;2.9
-1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str1_Main_G2_vl2_rr1.wav;392.3;3.62;8.7;7.5;3.4
-1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str3_Main_F#3_vl2_rr1.wav;370.1;1.89;3.0;1.9;3.4
-1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str3_Main_E4_vl2_rr1.wav;659.2;3.53;3.4;3.5;3.4
-1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - G3.wav;299.0;0.64;5.9;7.3;5.1
-1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - F4.wav;178.9;0.47;4.0;11.4;5.1
-1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - D#5.wav;321.2;0.79;5.1;6.5;5.1
-1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_G#2_6_50_100_rr1.wav;206.9;2.06;6.5;5.6;5.6
-1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_A3_5_50_100_rr1.wav;445.3;2.3;6.1;6.8;5.6
-1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_F#4_20_50_100_rr3.wav;743.3;1.39;5.7;5.5;5.6
-1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/SusVib/StdOcarina_SusVib_C4.wav;525.5;8.03;4.2;13.8;5.0
-1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_F#4.wav;740.9;6.03;5.0;5.6;5.0
-1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/SusVib/StdOcarina_SusVib_A#4.wav;937.5;6.61;8.4;9.5;5.0
-1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_E3_rr1_Main.wav;329.5;11.88;1.7;2.7;1.7
-1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_D4_rr1_Main.wav;587.2;11.14;1.6;4.2;1.7
-1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_A4_rr1_Main.wav;879.8;10.63;3.7;3.7;1.7
-1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-1.wav;69.9;15.42;5.5;3.5;4.0
-1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-2.wav;110.7;2.24;5.3;4.0;4.0
-1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-3.wav;92.9;11.2;6.9;4.5;4.0
-1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_f1_rr1.wav;87.3;5.42;1.8;2.4;1.8
-1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_bb1_rr1.wav;116.5;4.08;2.4;3.3;1.8
-1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_d2_rr1.wav;146.8;3.95;1.3;10.3;1.8
-1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl10_rr1.wav;36.3;1.52;4.5;5.0;4.5
-1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl14_rr1.wav;247.3;1.53;6.6;6.8;4.5
-1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl4_rr1.wav;32.0;1.99;4.6;4.0;4.5
-1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_D#2_v2_1.wav;155.6;4.39;2.3;12.5;1.7
-1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_C3_v3_1.wav;261.6;4.07;1.7;6.4;1.7
-1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_A#3_v1_1.wav;466.2;7.68;1.3;11.7;1.7
-1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_C3_v1_rr1.wav;261.7;6.31;3.9;10.2;3.9
-1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_A#3_v1_rr1.wav;466.4;7.56;5.2;7.3;3.9
-1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_F4_v3_rr1.wav;698.5;6.01;2.0;2.3;3.9
-1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/f2.wav;43.7;3.09;3.0;3.5;3.0
-1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/a3.wav;110.0;2.84;1.8;5.7;3.0
-1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/db5.wav;277.5;2.52;3.0;11.1;3.0
-1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_G1_v2_1.wav;97.9;7.55;3.7;3.9;4.7
-1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_B2_v2_1.wav;124.8;5.77;4.9;4.7;4.7
-1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_B3_v2_1.wav;493.3;7.02;6.1;5.1;4.7
-1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass1_D#4_Slow_1_Main.wav;631.7;25.28;5.6;8.9;5.6
-1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass3_A#4_Slow_1_Main.wav;962.7;17.53;4.3;6.3;5.6
-1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass4_D5_Slow_2_Main.wav;1179.6;11.74;7.9;10.4;5.6
-1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_F#3_r01_main.wav;372.6;11.38;5.6;22.1;3.6
-1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_F#4_r01_main.wav;742.2;2.59;3.1;3.0;3.6
-1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_F#5_r01_main.wav;1482.1;2.62;5.6;3.6;3.6
-1;Gong;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Gong 1/gong_2_f.wav;35.2;19.97;6.2;3.2;4.9
-1;Gong;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Gong 1/gong_f.wav;70.1;20.63;6.9;4.9;4.9
-1;Gong;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Gong 1/gong_mf.wav;70.5;29.46;5.1;7.0;4.9
-1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_1_Mid.wav;220.0;37.32;4.9;6.0;5.3
-1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_2_Mid.wav;220.0;21.19;5.5;6.0;5.3
-1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_3_Mid.wav;220.0;24.44;5.3;6.0;5.3
-1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles.wav;222.1;2.86;5.3;5.3;5.5
-1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles2.wav;159.0;3.46;5.7;5.6;5.5
-1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles4.wav;246.5;2.1;5.5;5.7;5.5
-1;Kette;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/chain_grind.wav;220.0;0.97;5.6;7.4;5.6
-1;Kette;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/chain_loop.wav;2083.2;2.26;7.0;7.2;5.6
-1;Kette;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/chaingrindLoop.wav;184.5;8.97;4.5;6.1;5.6
-1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_G1_v3_1.wav;98.0;11.9;3.0;4.4;3.8
-1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_A2_v3_1.wav;219.8;10.89;3.8;7.0;3.8
-1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_B3_v3_1.wav;494.1;10.24;8.5;8.5;3.8
-1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_f1_mf_down.wav;43.5;3.22;2.1;2.8;2.1
-1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_a2_mf_down.wav;109.9;3.52;2.2;2.5;2.1
-1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_c4_mf_down.wav;261.2;2.93;1.5;1.5;2.1
-1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/a0_sus_cnd.wav;55.0;6.29;1.5;3.1;1.8
-1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/gb1_sus_cnd.wav;92.5;5.65;1.8;1.8;1.8
-1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/eb2_sus_cnd.wav;155.6;5.31;2.2;9.8;1.8
-1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/gb2_f_rr1_cnd.wav;185.0;5.31;1.5;1.6;1.5
-1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/f3_f_rr1_cnd.wav;349.2;6.5;2.3;1.0;1.5
-1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/eb4_f_rr1_cnd.wav;622.2;5.31;2.7;11.9;1.5
-1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E3_v3_1.wav;329.6;10.49;2.7;6.8;2.2
-1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E4_v3_1.wav;659.3;9.03;3.8;1.9;2.2
-1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E5_v2_1.wav;1318.8;7.08;4.7;2.2;2.2
-1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_F2_v3_rr1_sum.wav;174.5;9.86;3.2;7.1;3.2
-1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_A#3_v2_rr1_sum.wav;466.3;9.67;4.7;3.2;3.2
-1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_D5_v1_rr1_sum.wav;1175.4;8.82;1.3;1.4;3.2
-1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/C1_1_f.wav;32.5;4.28;4.0;5.3;3.9
-1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/C2_1_f.wav;65.5;2.89;2.6;5.9;3.9
-1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/C3_1_f.wav;131.1;2.09;3.9;9.7;3.9
-1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/gb2_f_rr1.wav;46.3;5.87;2.4;1.8;1.8
-1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/a3_f_rr1.wav;109.8;5.8;3.1;9.8;1.8
-1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/a4_f_rr1.wav;220.0;5.93;1.3;1.6;1.8
-1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/bb2_vl3_rr1.wav;58.3;16.61;3.6;5.4;2.2
-1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/db4_vl3_rr1.wav;138.8;12.18;1.7;1.8;2.2
-1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/e5_vl3_rr1.wav;330.0;4.45;2.9;2.2;2.2
-1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_d4.wav;293.5;3.04;1.1;1.3;1.1
-1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_e5.wav;658.0;3.39;0.5;0.6;1.1
-1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_f6.wav;1396.1;4.85;5.2;4.6;1.1
-1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/37_C#2_P.flac;69.4;14.68;1.6;12.4;1.6
-1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/57_A3_P.flac;220.0;7.08;1.6;1.6;1.6
-1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/81_A5_FF.flac;880.4;2.41;0.4;0.5;1.6
-1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/f2f.flac;87.6;4.69;1.2;1.3;1.6
-1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/db4f.flac;277.4;2.2;2.8;2.9;1.6
-1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/g5f.flac;787.4;0.95;5.8;1.6;1.6
-1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#1_rr1.wav;93.1;11.08;4.4;6.3;4.3
-1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Loud Pedal/Rode_Pedal_C3.wav;130.5;11.16;3.8;3.2;4.3
-1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_A4.wav;879.9;11.07;7.2;4.3;4.3
-pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_D4.wav;293.4;7.85;6.4;6.9;9.7
-pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_As4.wav;467.0;6.41;9.9;9.7;9.7
-pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_E5.wav;659.4;6.75;10.9;10.9;9.7
-pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_D4.wav;295.6;7.02;7.3;7.3;8.0
-pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_As4.wav;468.3;6.58;9.1;8.8;8.0
-pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_E5.wav;659.5;6.73;8.0;8.2;8.0
-pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_D4.wav;296.6;7.27;5.8;7.6;7.0
-pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_As4.wav;466.7;6.42;7.0;8.0;7.0
-pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_E5.wav;662.0;6.72;8.0;8.4;7.0
-pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_D4.wav;294.7;7.6;7.4;7.8;6.8
-pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_As4.wav;465.2;6.73;8.3;6.8;6.8
-pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_E5.wav;662.5;6.75;6.5;6.6;6.8
-pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_C4.wav;262.0;7.17;6.3;6.1;9.1
-pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_Gs4.wav;416.5;6.47;9.1;9.7;9.1
-pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_D5.wav;588.7;6.92;9.8;9.1;9.1
-pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_C4.wav;262.2;7.08;7.9;9.2;7.9
-pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_Gs4.wav;417.8;6.45;8.0;7.9;7.9
-pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_D5.wav;587.5;6.77;11.3;10.2;7.9
-pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_D4.wav;296.3;7.25;7.0;7.2;8.8
-pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_Gs4.wav;417.2;6.41;9.0;8.9;8.8
-pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_D5.wav;586.7;6.9;9.2;8.8;8.8
-pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_C4.wav;262.1;7.07;7.2;7.0;8.0
-pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_Gs4.wav;417.0;6.46;9.0;8.0;8.0
-pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_D5.wav;590.8;6.73;9.4;8.3;8.0
-pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_D3.wav;147.0;7.86;4.4;8.1;6.7
-pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_As3.wav;233.2;6.98;7.1;7.6;6.7
-pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_E4.wav;330.4;7.15;6.7;7.9;6.7
-spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_D3.wav;147.4;7.51;4.3;8.7;5.8
-spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_As3.wav;232.3;6.78;5.8;8.3;5.8
-spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_E4.wav;331.2;6.81;6.6;6.7;5.8
-spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_D3.wav;147.3;7.71;4.7;7.3;5.3
-spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_As3.wav;234.3;6.93;5.3;5.5;5.3
-spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_E4.wav;330.0;6.89;6.8;6.4;5.3
-spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_D3.wav;147.3;7.55;4.5;8.0;5.9
-spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_As3.wav;231.8;6.91;5.9;7.3;5.9
-spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_E4.wav;329.1;7.04;7.8;6.9;5.9
-pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_C3.wav;130.7;7.04;6.4;6.9;7.2
-pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_Gs3.wav;208.4;6.44;7.2;7.4;7.2
-pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_D4.wav;295.8;6.88;7.3;7.2;7.2
-pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_C3.wav;131.1;6.94;6.6;7.8;6.9
-pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_Gs3.wav;208.4;6.4;8.1;9.2;6.9
-pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_D4.wav;294.1;6.74;6.9;8.3;6.9
-spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_C3.wav;130.7;7.05;7.1;6.7;5.8
-spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_Gs3.wav;207.9;6.45;6.2;5.8;5.8
-spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_D4.wav;294.3;6.63;5.7;5.4;5.8
-pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_C3.wav;131.2;7.54;6.1;7.4;6.1
-pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_Gs3.wav;207.4;6.41;5.7;6.2;6.1
-pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_D4.wav;293.6;6.78;7.9;8.1;6.1
-pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_gb5_st_rr1.wav;369.9;4.13;6.7;6.6;6.6
-pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_d6_st_rr1.wav;583.6;2.68;6.8;7.6;6.6
-pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_bb6_st_rr1.wav;937.8;2.02;5.4;4.7;6.6
-spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/g3_nail_rr1.wav;90.9;0.4;3.4;3.3;4.05
-spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/e4_nail_rr1.wav;86.6;0.3;nan;nan;4.05
-spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/c5_nail_rr1.wav;264.7;0.37;7.0;4.8;4.05
-spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/gb1_vl3_rr1.wav;93.0;0.42;3.6;3.1;3.5
-spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/f2_vl3_rr1.wav;176.1;0.4;3.5;7.2;3.5
-spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/eb3_vl3_rr1.wav;316.0;0.4;5.7;8.2;3.5
-spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_creak_1.wav;36.4;2.39;5.4;6.0;5.4
-spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_high_logn.wav;428.3;4.23;7.8;7.9;5.4
-spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_jumpy_high_1.wav;110.3;0.65;7.0;4.7;5.4
-spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/gb1_vl2_up.wav;46.2;5.34;2.0;3.4;2.0
-spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/a2_vl2_up.wav;110.0;5.69;1.9;2.3;2.0
-spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/c4_vl2_up.wav;262.1;3.84;4.9;9.9;2.0
-spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb2_pluck_rr1.wav;46.4;2.62;4.3;4.9;4.6
-spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb3_pluck_rr1.wav;92.2;2.19;5.3;4.6;4.6
-spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb4_pluck_rr1.wav;92.1;1.14;9.7;8.2;4.6
-spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/A1_mf_d.wav;110.0;4.24;2.3;2.4;3.8
-spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/C3_mf_g.wav;261.4;4.43;3.8;6.2;3.8
-spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/Eb4_mf_g.wav;623.3;4.01;5.7;7.1;3.8
-spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/C1_3_mf.wav;32.6;4.34;3.4;3.5;2.0
-spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/Eb2_1_mf.wav;78.0;2.58;1.5;5.7;2.0
-spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/Eb3_2_mf.wav;154.8;2.36;2.0;4.8;2.0
-spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/A1.wav;110.0;4.48;2.1;2.0;4.0
-spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/C3.wav;261.6;4.14;4.0;9.9;4.0
-spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/Eb4.wav;622.3;2.59;6.2;6.4;4.0
-spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/gb1_dist.wav;46.3;3.86;3.4;3.7;3.4
-spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/a2_dist.wav;110.0;3.64;2.1;2.5;3.4
-spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/c4_dist.wav;262.1;3.21;4.6;11.3;3.4
-pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/D2-49-96_Dehumanised.wav;73.7;14.46;4.6;4.5;8.1
-pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/Gb4-49-96_Dehumanised.wav;371.8;8.29;8.5;8.1;8.1
-pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/Ab6-49-96_Dehumanised.wav;838.7;1.75;9.2;11.1;8.1
-spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/D2-49-96_Dehumanised.wav;71.3;12.01;4.6;4.2;4.8
-spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/Gb4-49-96_Dehumanised.wav;186.0;8.05;7.0;4.8;4.8
-spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/Ab6-49-96_Dehumanised.wav;418.5;2.48;9.3;8.2;4.8
-spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_d4.wav;293.5;2.79;1.4;2.8;1.4
-spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_e5.wav;658.0;2.61;0.5;0.6;1.4
-spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_f6.wav;1396.0;2.62;4.9;3.2;1.4
-spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_d4.wav;146.8;3.59;0.7;6.9;0.5
-spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_e5.wav;659.0;3.54;7.3;0.5;0.5
-spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_f6.wav;697.9;3.23;0.1;0.2;0.5
-spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_d4.wav;293.5;3.8;5.5;4.2;4.2
-spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_e5.wav;658.0;4.62;4.6;11.5;4.2
-spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_f6.wav;1397.2;3.44;4.1;2.5;4.2
-spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_d4.wav;293.4;4.74;6.2;1.3;0.6
-spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_e5.wav;658.4;4.36;4.9;0.6;0.6
-spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_f6.wav;697.8;3.03;0.1;1.2;0.6
-spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_d4.wav;293.5;3.25;1.5;6.5;1.5
-spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_e5.wav;658.0;3.55;0.5;0.5;1.5
-spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_f6.wav;1396.0;3.08;4.6;4.5;1.5
-spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_d4.wav;146.8;4.45;5.6;6.5;1.0
-spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_e5.wav;658.1;3.47;3.6;1.0;1.0
-spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_f6.wav;697.8;3.52;0.1;0.1;1.0
-spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/a2_vl3_rr1_1.wav;218.9;4.42;6.2;11.8;3.3
-spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/c4_vl3_rr1_1.wav;261.4;4.91;2.4;4.2;3.3
-spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/eb5_vl3_rr1_1.wav;623.5;2.13;3.7;3.3;3.3
-spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_c4_mf_rr1.wav;131.4;4.65;2.5;10.4;3.3
-spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_eb5_mf_rr1.wav;312.3;4.82;3.3;7.6;3.3
-spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_gb6_mf_rr1.wav;736.7;3.08;6.0;6.2;3.3
-spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_gb2_f_rr1.wav;46.5;4.92;1.7;1.6;1.3
-spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_ab3_f_rr1.wav;103.8;4.88;1.3;5.5;1.3
-spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_a4_f_rr1.wav;218.6;4.8;1.1;1.2;1.3
-spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/gb2_f_rr1.wav;46.0;4.19;3.1;3.2;2.0
-spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/gb3_f_rr1.wav;92.3;5.47;1.1;1.2;2.0
-spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/c5_f_rr1.wav;261.9;2.94;2.1;2.0;2.0
-spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/d1_f_rr1.wav;36.9;6.31;4.1;5.1;1.8
-spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/ab2_f_rr1.wav;103.9;6.37;1.8;2.3;1.8
-spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/d4_f_rr1.wav;293.7;6.4;2.4;1.1;1.8
-spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/046-A#2-FF.flac;116.8;9.29;3.3;1.6;3.2
-spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/072-C5-FF.flac;523.7;5.87;6.6;3.2;3.2
-spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/095-B6-FF.flac;1992.9;1.18;9.7;5.0;3.2
-zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_01.flac;209.4;3.85;1.1;1.9;1.1
-zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_12.flac;394.4;4.86;0.7;5.6;1.1
-zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_23.flac;746.5;4.25;1.7;3.0;1.1
-zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_01.flac;140.4;3.86;1.4;1.6;1.8
-zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_12.flac;263.8;4.16;1.8;6.3;1.8
-zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_23.flac;498.7;4.64;3.0;4.8;1.8
-zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_01.flac;104.6;4.04;1.0;1.3;1.4
-zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_12.flac;197.7;3.84;1.4;2.4;1.4
-zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_23.flac;374.1;3.97;1.9;2.0;1.4
-zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_01.flac;65.7;4.06;2.0;3.3;2.2
-zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_12.flac;123.0;3.59;2.2;2.9;2.2
-zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_23.flac;233.7;1.99;3.7;4.1;2.2
-spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass1_D#4_Fast_1_main.wav;632.4;25.4;5.8;6.5;5.8
-spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass3_A#4_Fast_1_Main.wav;963.8;20.58;5.3;8.1;5.8
-spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass4_D5_Fast_1_Main.wav;1181.0;14.15;10.2;9.9;5.8
-pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone1.wav;774.2;3.53;8.6;7.1;7.1
-pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone_extralong.wav;1136.0;12.44;8.9;7.1;7.1
-pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone_long.wav;1061.0;7.41;8.0;6.7;7.1
-pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.wav;850.2;3.86;7.9;8.3;7.7
-pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-005.wav;31.6;2.09;6.6;6.9;7.7
-pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-008.wav;1035.4;9.19;7.7;10.7;7.7
-pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Double-001.wav;155.0;2.45;9.5;6.1;6.1
-pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Med-001.wav;152.2;1.49;7.4;5.9;6.1
-pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Sus-001.wav;48.2;2.66;8.1;6.1;6.1
-pruefen;Trillerpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ball Whistle/Main_BallWhistle_Long-001.wav;1322.1;2.04;11.0;8.2;7.3
-pruefen;Trillerpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ball Whistle/Main_BallWhistle_Short-001.wav;1344.7;1.08;9.7;6.4;7.3
-pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Vibrato/D#2_vib_mf_1.wav;163.2;4.7;6.8;11.6;6.4
-pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Normal/F#3_f_1.wav;368.3;1.86;5.3;13.2;6.4
-pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Normal/F#4_f_1.wav;737.7;1.44;6.6;6.4;6.4
-spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Staccato/BrettSaxello_Stcts_MainSpirit_D3_vl1_rr5.wav;294.5;0.33;nan;nan;4.85
-spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Vibrato/BrettSaxello_SusVB_MainSpirit_A#3_vl2_rr1.wav;466.3;5.93;5.3;4.3;4.85
-spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Non-Vibrato/BrettSaxello_SusNV_MainSpirit_A#4_vl3_rr1.wav;932.2;5.21;5.4;9.2;4.85
-spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Hard Mallet/EthnicXylo_hardM_F3_vl1_rr1_Mid.wav;181.4;0.39;6.4;6.0;5.75
-spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Hard Mallet/EthnicXylo_hardM_F4_vl1_rr1_Mid.wav;707.8;0.51;8.4;5.5;5.75
-spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Traditional Mallet/EthnicXylo_tradM_C5_vl3_rr1_Mid.wav;1045.2;0.32;nan;nan;5.75
-pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_F2_k4_vl2_rr1.wav;176.2;2.88;7.5;9.7;6.5
-pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_G3_k16_vl2_rr1.wav;393.9;1.86;6.5;8.1;6.5
-pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_D4_k20_vl2_rr1.wav;582.5;4.86;7.4;6.5;6.5
-pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_C3_k15_vl3_rr3.wav;264.1;2.94;8.1;8.6;6.4
-pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_A3_k1_vl3_rr2.wav;434.5;1.57;7.1;6.4;6.4
-pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_D4_k4_vl3_rr2.wav;65.6;1.01;8.4;6.1;6.4
-pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_D#3_k6_vl3_rr2.wav;312.4;3.91;6.0;9.9;6.8
-pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_G#3_k4_vl3_rr2.wav;425.9;1.72;6.8;7.5;6.8
-pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_F#4_k14_vl3_rr2.wav;755.4;1.03;8.7;8.2;6.8
-pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_D#2_k14_50_100_rr2.wav;158.9;2.09;7.0;13.9;7.0
-pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_C#4_k5_50_100_rr2.wav;186.8;1.2;8.2;7.6;7.0
-pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_C#5_k24_50_100_rr2.wav;343.0;0.62;7.4;5.9;7.0
-spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/SusVib/TenRecorder_SusVib_E3_rr1_Main.wav;330.1;5.28;4.2;3.1;5.3
-spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/Staccato/TenRecorder_Stac_C4_rr1_Main.wav;524.8;0.36;6.0;6.1;5.3
-spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/SusVib/TenRecorder_SusVib_G4_rr1_Main.wav;784.6;4.43;5.3;5.3;5.3
-spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/SusVib/BassRecorder_SusVib_A2_rr1_Main.wav;219.8;4.05;4.6;8.1;4.6
-spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/Staccato/BassRecorder_Stac_F3_rr1_Main.wav;348.8;0.44;6.8;6.3;4.6
-spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/Sustain/BassRecorder_Sus_C4_rr1_Main.wav;523.4;6.41;2.2;2.4;4.6
-spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#1_rr1.wav;103.8;6.32;2.8;8.6;4.4
-spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_D3_rr1.wav;293.7;7.92;4.4;12.1;4.4
-spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/4'/RenOrgan_4foot_Room_G#4_rr1.wav;1661.9;6.08;8.5;6.0;4.4
-spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Lute/ZuckermannKitHarpsi_Lute_Sus_G#1_rr1.wav;103.7;3.71;3.9;5.8;4.2
-spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Normal/ZuckermannKitHarpsi_Normal_Sus_D3_rr1.wav;293.5;3.54;4.2;8.6;4.2
-spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Lute/ZuckermannKitHarpsi_Lute_Sus_G#4_rr1.wav;826.9;1.25;7.8;7.3;4.2
-spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#1_rr1.wav;103.8;7.46;1.9;1.8;3.7
-spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E3_rr1.wav;329.5;3.38;3.7;9.2;3.7
-spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/High/HarpsiRH_High_Far_A#4_rr1.wav;933.7;1.82;7.0;6.2;3.7
-spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_A#1_v2_RR1.wav;116.6;6.42;5.9;7.3;5.9
-spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_E3_v3_RR1.wav;329.6;3.72;4.6;15.9;5.9
-spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_A#4_v3_RR1.wav;932.2;0.91;8.1;7.7;5.9
-spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F2_mf1.wav;86.9;17.48;3.0;3.1;4.7
-spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F4_mf1.wav;349.1;4.49;4.7;13.8;4.7
-spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F6_mf1.wav;1392.4;1.01;7.4;8.4;4.7
-spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_G2.wav;195.8;6.7;3.4;3.5;3.3
-spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_C4.wav;523.0;5.66;2.9;3.6;3.3
-spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_E5.wav;1319.3;6.73;4.1;3.3;3.3
-spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Vib/Hohner-Special20_Vib_E3.wav;329.6;5.31;5.7;7.7;3.8
-spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Normal/Hohner-Special20_Normal_G4.wav;784.1;4.22;4.2;3.8;3.8
-spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Normal/Hohner-Special20_Normal_G5.wav;1567.6;4.47;5.2;3.1;3.8
-pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_1.wav;1005.4;1.32;10.4;6.2;6.2
-pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_2.wav;1266.0;0.6;15.5;7.0;6.2
-pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_3.wav;1932.5;1.96;5.9;2.4;6.2
-pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D3_pp_rr3.wav;293.3;11.54;11.3;10.9;6.4
-pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_G#3_p_rr2.wav;412.2;12.53;10.7;6.4;6.4
-pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D4_ff_rr2.wav;579.8;9.81;13.8;6.2;6.4
-spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/A0_medium1.wav;1762.0;2.19;6.4;5.4;5.4
-spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/D1_medium1.wav;1185.1;3.92;8.4;5.2;5.4
-spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/G1_medium1.wav;1626.5;1.13;8.7;5.8;5.4
-spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/B0_quiet1.wav;1982.7;2.36;6.1;5.2;5.2
-spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/G1_medium1.wav;1626.5;1.13;8.7;5.8;5.2
-spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Glockenspiel/glock_loud_C6_01.wav;2114.7;2.19;10.3;4.1;5.2
-spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_A2_v3_rr1_Main.wav;219.7;2.48;5.2;2.2;2.2
-spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_B3_v3_rr1_Main.wav;494.0;7.58;0.9;0.9;2.2
-spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_C5_v2_rr1_Main.wav;1046.8;3.1;6.6;6.6;2.2
-spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C2_soft_01.wav;131.0;4.66;2.6;2.9;2.6
-spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav;524.6;1.36;2.4;1.6;2.6
-spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_F5_loud_01.wav;1396.1;0.8;7.6;6.7;2.6
-spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Medium Mallets/Xylo_Medium_C4_ff_01_far.wav;527.0;1.37;4.3;24.6;4.949999999999999
-spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Hard Mallets/Xylo_Hard_G5_ff_01_far.wav;1563.4;0.42;10.5;5.6;4.949999999999999
-spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Medium Mallets/Xylo_Medium_G6_pp_01_far.wav;1586.0;0.23;nan;nan;4.949999999999999
-pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit1_v1_rr1_Mid.wav;435.8;0.95;7.6;6.3;6.35
-pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit2_v1_rr1_Mid.wav;579.3;0.81;9.8;6.4;6.35
-pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit3_v1_rr1_Mid.wav;59.2;0.32;nan;nan;6.35
-spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum1_Bowed_rr2_Mid.wav;1048.0;5.69;5.5;10.3;5.5
-spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum1_Susp_v3_rr1_Mid.wav;295.2;0.52;7.1;6.3;5.5
-spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum2_Hammer1_v1_rr1_Mid.wav;1071.1;0.67;7.4;5.4;5.5
-spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell1_Hit_v2_rr1_Mid.wav;493.7;0.39;6.6;4.8;5.699999999999999
-spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell1_Muted_v3_rr1_Mid.wav;182.4;0.32;nan;nan;5.699999999999999
-spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell2_Double_v3_rr1_Mid.wav;232.6;0.36;8.0;6.6;5.699999999999999
-spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Agogo_High_v1_rr1_Mid.wav;1638.1;0.54;8.4;6.5;5.6
-spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Legacy/agogoBell2_mf_1.wav;622.3;0.62;10.0;4.9;5.6
-spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Legacy/agogoBell3_ff_1.wav;698.0;0.44;6.9;5.6;5.6
-pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumHi_MedM_v1_rr1_Sum.wav;156.9;0.76;6.6;15.8;6.4
-pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumHi_MedM_v3_rr1_Sum.wav;155.7;0.7;6.4;15.8;6.4
-pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumLo_MedM_v2_rr1_Sum.wav;107.5;0.49;4.1;2.8;6.4
-spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v2_rr1_Sum.wav;45.5;2.43;4.8;6.0;5.7
-spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v2_rr2_Sum.wav;70.6;2.43;5.7;7.5;5.7
-spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v3_rr1_Sum.wav;92.4;1.71;5.8;6.2;5.7
-spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_E2_v1_1.wav;164.8;9.28;3.3;5.3;5.5
-spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_F3_v2_1.wav;349.4;12.81;5.5;7.5;5.5
-spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_G4_v2_1.wav;784.7;11.22;10.2;10.5;5.5
-spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_A2_v2.wav;220.2;11.83;3.8;7.1;5.8
-spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_A3_v2.wav;440.2;9.02;5.8;8.1;5.8
-spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_B4_v1.wav;987.9;11.0;6.1;6.7;5.8
-spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_A2_v2.wav;219.7;8.15;4.9;4.0;4.7
-spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_A3_v2.wav;440.1;7.88;4.7;5.2;4.7
-spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_B4_v1.wav;987.9;9.05;6.9;6.1;4.7
-spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C4_p.wav;265.0;16.71;3.1;3.9;5.8
-spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E5_p.wav;661.8;14.15;5.8;6.2;5.8
-spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G6_f.wav;1577.6;11.92;12.5;10.4;5.8
-spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_D#1_v2_1.wav;77.8;5.16;1.4;1.8;1.9
-spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_D2_v2_1.wav;146.6;14.19;1.9;8.2;1.9
-spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_C3_v1_1.wav;262.0;13.73;1.9;17.8;1.9
-spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_A2_v2_rr1.wav;220.0;4.33;4.5;5.9;4.5
-spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_G3_v2_rr1.wav;392.2;4.25;4.5;7.3;4.5
-spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_A4_v1_rr1.wav;880.6;6.97;6.2;5.8;4.5
-spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_D#1_v1_rr1_Mid.wav;77.8;7.87;3.3;6.2;3.3
-spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_A#1_v2_rr1_Mid.wav;116.5;7.52;3.5;11.3;3.3
-spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_F2_v3_rr1_Mid.wav;174.5;2.6;3.2;12.4;3.3
-spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D#1_v2_1.wav;77.8;5.73;1.4;6.3;2.0
-spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D2_v3_1.wav;146.8;6.54;2.0;6.1;2.0
-spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D#3_v1_1.wav;311.1;23.55;3.2;13.5;2.0
-spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_A1_v2_1.wav;110.0;7.42;1.4;1.4;1.7
-spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_C3_v2_1.wav;523.1;4.37;7.7;1.7;1.7
-spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_A3_v1_1.wav;440.1;10.1;3.1;3.7;1.7
-spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D3_v3_Main.wav;293.7;6.78;5.4;8.8;5.7
-spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D4_v3_Main.wav;587.7;7.01;6.3;5.7;5.7
-spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D5_v1_Main.wav;1173.2;6.63;7.6;5.9;5.7
-spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_E3_v1_2.wav;329.7;9.93;2.8;5.1;4.3
-spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_C5_v1_1.wav;1046.9;11.54;5.4;4.3;4.3
-spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_A5_v1_1.wav;1760.7;9.35;8.0;9.2;4.3
-spaeter;Gong geschabt;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/gongscrape_mf.wav;37.9;9.55;6.9;5.5;5.45
-spaeter;Gong geschabt;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/gongscrape_pp.wav;28.5;5.31;6.2;5.4;5.45
-spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub1_v1.wav;70.0;3.06;5.6;7.9;5.6
-spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub2_v1.wav;129.3;3.64;5.9;7.7;5.6
-spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub3_v1.wav;71.8;8.72;5.2;6.9;5.6
-pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien1.wav;616.1;3.45;10.2;10.4;9.4
-pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien2_pp.wav;415.7;4.46;8.4;13.9;9.4
-pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien4.wav;569.8;3.12;9.4;9.8;9.4
-spaeter;Ziegel geschabt;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/brick_scrape.wav;309.7;1.14;5.4;5.2;5.1
-spaeter;Ziegel geschabt;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/brick_scrape2.wav;551.6;1.18;5.0;5.2;5.1
-pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break.wav;978.0;0.5;8.2;8.4;7.6499999999999995
-pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break3.wav;926.6;0.32;nan;nan;7.6499999999999995
-pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break5.wav;774.4;0.52;7.1;7.8;7.6499999999999995
-spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit1.wav;29.2;1.07;5.8;5.4;4.8
-spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit14.wav;83.9;0.57;4.1;4.8;4.8
-spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit5.wav;32.7;0.73;4.8;5.0;4.8
-pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymb_gong.wav;336.3;6.67;6.8;11.9;6.8
-pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymb_gong2.wav;96.0;8.56;6.2;4.3;6.8
-pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymbgong_pp.wav;84.2;2.91;11.5;7.5;6.8
-spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring1.wav;341.2;1.39;5.3;12.9;5.3
-spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring2.wav;341.3;1.31;5.3;10.9;5.3
-spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring3.wav;341.2;1.47;5.5;12.6;5.3
-pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap1.wav;886.3;2.43;10.6;9.5;9.5
-pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap13.wav;949.7;2.44;13.0;10.3;9.5
-pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap4.wav;871.2;1.45;7.1;5.2;9.5
-pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren1.wav;1558.5;3.61;10.6;13.9;9.3
-pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren2.wav;1400.5;5.33;9.1;13.9;9.3
-pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren3.wav;1408.8;8.23;9.3;15.9;9.3
+welle;name;kategorie;lizenz;quelle;datei;grundton_hz;dauer_s;abstand_harmonisch_db;abstand_frei_db;abstand_median_db;anzeigename;taste_hz;laenge_s
+1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_D4.wav;294.2;7.35;5.7;4.4;5.1;Sopranchor I;;
+1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_As4.wav;468.8;6.43;5.1;5.5;5.1;Sopranchor I;;
+1;Chor Sopran ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ee_mf_E5.wav;658.4;6.91;7.5;7.0;5.1;Sopranchor I;;
+1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_C4.wav;263.3;6.99;6.2;5.8;5.8;Altchor I;;
+1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_Gs4.wav;418.5;6.43;6.8;5.5;5.8;Altchor I;;
+1;Chor Alt ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ee_mf_D5.wav;588.8;6.76;7.9;6.7;5.8;Altchor I;;
+1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_D3.wav;146.4;8.04;4.2;7.2;5.8;Tenorchor A;;
+1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_As3.wav;231.6;6.87;5.8;6.4;5.8;Tenorchor A;;
+1;Chor Tenor ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ah_mf_E4.wav;330.4;7.29;8.2;8.4;5.8;Tenorchor A;;
+1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_C3.wav;130.5;7.07;5.7;6.0;5.7;Basschor A;;
+1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_Gs3.wav;205.8;6.48;4.9;5.8;5.7;Basschor A;;
+1;Chor Bass ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ah_mf_D4.wav;293.2;6.9;7.7;7.2;5.7;Basschor A;;
+1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_d5_sus_rr1.wav;292;;;;4.7;Erhu, gestrichen;;
+1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_bb5_sus_rr1.wav;467;;;;4.7;Erhu, gestrichen;;
+1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_e6_sus_rr1.wav;657;;;;4.7;Erhu, gestrichen;;
+1;Erhu gestrichen;Selten;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/sus/erhu_ab6_sus_rr1.wav;828;;;;4.7;Erhu, gestrichen;;
+1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/c4_mp_rr1.wav;126;;;;4.55;Tagelharpa, gezupft;;
+1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/e4_mp_rr1.wav;169;0.4;6.3;3.9;4.55;Tagelharpa, gezupft;;
+1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/c5_mp_rr1.wav;265;0.43;6.1;5.2;4.55;Tagelharpa, gezupft;;
+1;Tagelharpa gezupft;Selten;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/mp/f5_mp_rr1.wav;354;;;;4.55;Tagelharpa, gezupft;;
+1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_C4_Main_LongBow_rr1.wav;523;6.84;3.8;6.4;4.5;Psalter, gestrichen;;
+1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_F#4_Main_LongBow_rr1.wav;740;;;;4.5;Psalter, gestrichen;;
+1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_C5_Main_LongBow_rr1.wav;1047;;;;4.5;Psalter, gestrichen;;
+1;Psalter gestrichen;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/LongBow/BowedPsaltery_E5_Main_LongBow_rr2.wav;1319;3.39;4.5;6.0;4.5;Psalter, gestrichen;;
+1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_A#3_Main_Pluck_rr1.wav;466;;;;4.9;Psalter, gezupft;;
+1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_F#4_Main_Pluck_rr1.wav;740;;;;4.9;Psalter, gezupft;;
+1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_A#4_Main_Pluck_rr1.wav;932;;;;4.9;Psalter, gezupft;;
+1;Psalter gezupft;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Psaltery, Bowed and Plucked/Pluck/BowedPsaltery_E5_Main_Pluck_rr1.wav;1318;2.76;5.0;4.9;4.9;Psalter, gezupft;;
+1;Didgeridoo;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Lip Aerophones/Didgeridoo/Didgeridoo1_Sus8_Main.wav;71.1;14.07;2.5;7.5;2.9;Didgeridoo;;8
+1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str1_Main_D2_vl2_rr1.wav;147.5;;;;3.4;Bordunlaute;;
+1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str2_Main_A2_vl2_rr1.wav;220;;;;3.4;Bordunlaute;;
+1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str3_Main_A3_vl2_rr1.wav;440;;;;3.4;Bordunlaute;;
+1;Strumstick;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Strumstick/Finger/Strumstick_Finger_Str3_Main_A4_vl2_rr1.wav;878;;;;3.4;Bordunlaute;;
+1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - D#3.wav;79.3;;;;5.1;Banjogitarre;;
+1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - A3.wav;112.8;;;;5.1;Banjogitarre;;
+1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - E4.wav;169;;;;5.1;Banjogitarre;;
+1;Banjo-Gitarre;Selten;CC0 1.0;https://github.com/sfzinstruments/ganjo;Common/Banjo_Common - C#5.wav;283.5;;;;5.1;Banjogitarre;;
+1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_G#2_6_50_100_rr1.wav;207;2.06;6.5;5.6;5.6;Mbira;;
+1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_D#3_15_50_100_rr1.wav;312.6;;;;5.6;Mbira;;
+1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_A3_5_50_100_rr1.wav;445;2.3;6.1;6.8;5.6;Mbira;;
+1;Mbira Nyamaropa;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira dzaVadzimu Nyamaropa, Zimbabwe, Low B/MBira4_pluck_Main_F#4_20_50_100_rr3.wav;742;1.39;5.7;5.5;5.6;Mbira;;
+1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/SusVib/StdOcarina_SusVib_A3.wav;439;;;;5.0;Okarina;;
+1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/SusVib/StdOcarina_SusVib_C4.wav;525;8.03;4.2;13.8;5.0;Okarina;;
+1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_F#4.wav;741;6.03;5.0;5.6;5.0;Okarina;;
+1;Okarina;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus/StdOcarina_Sus_C5.wav;1055;;;;5.0;Okarina;;
+1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_E3_rr1_Main.wav;329.5;11.88;1.7;2.7;1.7;Vibrafon, gestrichen;;8
+1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_D4_rr1_Main.wav;587;11.14;1.6;4.2;1.7;Vibrafon, gestrichen;;8
+1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_A4_rr1_Main.wav;880;10.63;3.7;3.7;1.7;Vibrafon, gestrichen;;8
+1;Vibrafon gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Bowed/Vibes_bowed_E5_rr1_Main.wav;1318.5;;;;1.7;Vibrafon, gestrichen;;8
+1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-1.wav;69.9;15.42;5.5;3.5;4.0;Becken, gestrichen;130.8128;8
+1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-2.wav;110.7;2.24;5.3;4.0;4.0;Becken, gestrichen;261.6256;8
+1;Becken gestrichen;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/susCymb1-bow-3.wav;92.9;11.2;6.9;4.5;4.0;Becken, gestrichen;523.2511;8
+1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_f1_rr1.wav;87.3;5.42;1.8;2.4;1.8;Baritonsax, gehaucht;;
+1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_bb1_rr1.wav;116.5;4.08;2.4;3.3;1.8;Baritonsax, gehaucht;;
+1;Baritonsax Subtone;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/subtone_d2_rr1.wav;146.8;3.95;1.3;10.3;1.8;Baritonsax, gehaucht;;
+1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl1_rr1.wav;101;;;;4.5;Baritonsax, knurrend;;
+1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl7_rr1.wav;150.8;;;;4.5;Baritonsax, knurrend;;
+1;Baritonsax Growl;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/growl14_rr1.wav;247.5;1.53;6.6;6.8;4.5;Baritonsax, knurrend;;
+1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_D#2_v2_1.wav;155.6;4.39;2.3;12.5;1.7;Horn, gestopft;;
+1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_C3_v3_1.wav;261.6;4.07;1.7;6.4;1.7;Horn, gestopft;;
+1;Horn gestopft;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/mute/MOHorn_mute_A#3_v1_1.wav;466.2;7.68;1.3;11.7;1.7;Horn, gestopft;;
+1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_A#2_v1_rr1.wav;233;;;;3.9;Trompete, gedämpft;;
+1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_G#3_v1_rr1.wav;415.5;;;;3.9;Trompete, gedämpft;;
+1;Trompete Harmon-Daempfer;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/harmonM-sus/Sum_SHTrumpet_harmonM-sus_F4_v3_rr1.wav;698.5;6.01;2.0;2.3;3.9;Trompete, gedämpft;;
+1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/f2.wav;43.7;3.09;3.0;3.5;3.0;Zinksaite;;
+1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/a3.wav;110.0;2.84;1.8;5.7;3.0;Zinksaite;;
+1;Cyborg Zink;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/zinc/full/db5.wav;277.5;2.52;3.0;11.1;3.0;Zinksaite;;
+1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_C1_v2_1.wav;65.4;;;;4.7;Cellogruppe, Tremolo;;
+1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_G1_v2_1.wav;98;7.55;3.7;3.9;4.7;Cellogruppe, Tremolo;;
+1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_B2_v2_1.wav;246.9;5.77;4.9;4.7;4.7;Cellogruppe, Tremolo;;
+1;Cellogruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/trem/trem_B3_v2_1.wav;493.9;7.02;6.1;5.1;4.7;Cellogruppe, Tremolo;;
+1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass1_D#4_Slow_1_Main.wav;632;25.28;5.6;8.9;5.6;Weinglas, gerieben;;8
+1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass2_F#4_Slow_1_Main.wav;735;;;;5.6;Weinglas, gerieben;;8
+1;Weinglas gerieben;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/glass3_A#4_Slow_1_Main.wav;963;17.53;4.3;6.3;5.6;Weinglas, gerieben;;8
+1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_C3_r01_main.wav;264;;;;3.6;Handglocken;;
+1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_D4_r01_main.wav;587;;;;3.6;Handglocken;;
+1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_C5_r01_main.wav;1047;;;;3.6;Handglocken;;
+1;Hand Chimes;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Chimes/sus_A#5_r01_main.wav;1869;;;;3.6;Handglocken;;
+1;Gong;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Gong 1/gong_2_f.wav;35.2;19.97;6.2;3.2;4.9;Gong;;8
+1;Gong;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Gong 1/gong_mf.wav;70.5;29.46;5.1;7.0;4.9;Gong;;8
+1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_1_Mid.wav;220.0;37.32;4.9;6.0;5.3;Meerestrommel;130.8128;8
+1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_2_Mid.wav;220.0;21.19;5.5;6.0;5.3;Meerestrommel;261.6256;8
+1;Meerestrommel;Geraeusch;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus_3_Mid.wav;220.0;24.44;5.3;6.0;5.3;Meerestrommel;523.2511;8
+1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles.wav;222.1;2.86;5.3;5.3;5.5;Wasserblasen;130.8128;
+1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles2.wav;159.0;3.46;5.7;5.6;5.5;Wasserblasen;261.6256;
+1;Blasen;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/bubbles4.wav;246.5;2.1;5.5;5.7;5.5;Wasserblasen;523.2511;
+1;Kette;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/chaingrindLoop.wav;184.5;8.97;4.5;6.1;5.6;Eisenkette;261.6256;
+1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_C1_v3_1.wav;65.4;;;;3.8;Cellogruppe, Vibrato;;
+1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_G1_v3_1.wav;98;11.9;3.0;4.4;3.8;Cellogruppe, Vibrato;;
+1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_A2_v3_1.wav;220;10.89;3.8;7.0;3.8;Cellogruppe, Vibrato;;
+1;Cellogruppe Vibrato;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Cello Section/susvib/susvib_E3_v3_1.wav;329.6;;;;3.8;Cellogruppe, Vibrato;;
+1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_f1_mf_down.wav;43.5;3.22;2.1;2.8;2.1;Kontrabass, gestrichen;;
+1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_a2_mf_down.wav;109.9;3.52;2.2;2.5;2.1;Kontrabass, gestrichen;;
+1;Kontrabass gestrichen 1958;Streicher;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/arco_c4_mf_down.wav;261.2;2.93;1.5;1.5;2.1;Kontrabass, gestrichen;;
+1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/a0_sus_cnd.wav;55.0;6.29;1.5;3.1;1.8;Kriegstuba;;
+1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/gb1_sus_cnd.wav;92.5;5.65;1.8;1.8;1.8;Kriegstuba;;
+1;Kriegstuba lang;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.war-tuba;Samples/eb2_sus_cnd.wav;155.6;5.31;2.2;9.8;1.8;Kriegstuba;;
+1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/gb2_f_rr1_cnd.wav;185.0;5.31;1.5;1.6;1.5;Altsaxofon;;
+1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/f3_f_rr1_cnd.wav;349.2;6.5;2.3;1.0;1.5;Altsaxofon;;
+1;Altsax Weresax;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.weresax;Samples/alto/eb4_f_rr1_cnd.wav;622.2;5.31;2.7;11.9;1.5;Altsaxofon;;
+1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E3_v3_1.wav;329.6;10.49;2.7;6.8;2.2;Querflöte;;
+1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E4_v3_1.wav;659.3;9.03;3.8;1.9;2.2;Querflöte;;
+1;Floete ohne Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/susNV/LDFlute_susNV_E5_v2_1.wav;1318.8;7.08;4.7;2.2;2.2;Querflöte;;
+1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_F2_v3_rr1_sum.wav;174.5;9.86;3.2;7.1;3.2;Klarinette;;
+1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_A#3_v2_rr1_sum.wav;466.3;9.67;4.7;3.2;3.2;Klarinette;;
+1;Klarinette;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Clarinet/susLong/DCClar_susLong_D5_v1_rr1_sum.wav;1175.4;8.82;1.3;1.4;3.2;Klarinette;;
+1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/Eb1_1_f.wav;38.9;;;;3.9;E-Kontrabass, gezupft;;
+1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/A1_1_f.wav;55;;;;3.9;E-Kontrabass, gezupft;;
+1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/Eb2_1_f.wav;77.8;;;;3.9;E-Kontrabass, gezupft;;
+1;Ergo gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/pizz/A2_1_f.wav;110;;;;3.9;E-Kontrabass, gezupft;;
+1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/gb2_f_rr1.wav;46.3;5.87;2.4;1.8;1.8;Knurriger E-Bass;;
+1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/a3_f_rr1.wav;109.8;5.8;3.1;9.8;1.8;Knurriger E-Bass;;
+1;Growlybass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.growlybass;sustain/a4_f_rr1.wav;220.0;5.93;1.3;1.6;1.8;Knurriger E-Bass;;
+1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/bb2_vl3_rr1.wav;58.3;16.61;3.6;5.4;2.2;Weicher E-Bass;;
+1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/db4_vl3_rr1.wav;138.8;12.18;1.7;1.8;2.2;Weicher E-Bass;;
+1;Pastabass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.pastabass;samples/spaghetti/e5_vl3_rr1.wav;330.0;4.45;2.9;2.2;2.2;Weicher E-Bass;;
+1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_a3.wav;220;;;;1.1;Transistororgel;;
+1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_a4.wav;440;;;;1.1;Transistororgel;;
+1;Transistororgel trompette;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trompette_a5.wav;880;;;;1.1;Transistororgel;;
+1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/37_C#2_P.flac;69.4;14.68;1.6;12.4;1.6;E-Piano, weich;;
+1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/57_A3_P.flac;220.0;7.08;1.6;1.6;1.6;E-Piano, weich;;
+1;Pianet T;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Pianet T/Samples/81_A5_FF.flac;880.4;2.41;0.4;0.5;1.6;E-Piano, weich;;
+1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/f2f.flac;87.6;4.69;1.2;1.3;1.6;E-Piano, rau;;
+1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/db4f.flac;277.4;2.2;2.8;2.9;1.6;E-Piano, rau;;
+1;Wurlitzer;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;Wurlitzer EP200/Samples/g5f.flac;787.4;0.95;5.8;1.6;1.6;E-Piano, rau;;
+1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#1_rr1.wav;93;11.08;4.4;6.3;4.3;Pfeifenorgel;;
+1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_A2_rr1.wav;220.6;;;;4.3;Pfeifenorgel;;
+1;Pfeifenorgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_A3_rr1.wav;439;;;;4.3;Pfeifenorgel;;
+pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_D4.wav;293.4;7.85;6.4;6.9;9.7;;;
+pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_As4.wav;467.0;6.41;9.9;9.7;9.7;;;
+pruefen;Chor Sopran ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_ah_mf_E5.wav;659.4;6.75;10.9;10.9;9.7;;;
+pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_D4.wav;295.6;7.02;7.3;7.3;8.0;;;
+pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_As4.wav;468.3;6.58;9.1;8.8;8.0;;;
+pruefen;Chor Sopran oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oh_mf_E5.wav;659.5;6.73;8.0;8.2;8.0;;;
+pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_D4.wav;296.6;7.27;5.8;7.6;7.0;;;
+pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_As4.wav;466.7;6.42;7.0;8.0;7.0;;;
+pruefen;Chor Sopran oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_oo_mf_E5.wav;662.0;6.72;8.0;8.4;7.0;;;
+pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_D4.wav;294.7;7.6;7.4;7.8;6.8;;;
+pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_As4.wav;465.2;6.73;8.3;6.8;6.8;;;
+pruefen;Chor Sopran eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/S/S_eh_mf_E5.wav;662.5;6.75;6.5;6.6;6.8;;;
+pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_C4.wav;262.0;7.17;6.3;6.1;9.1;;;
+pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_Gs4.wav;416.5;6.47;9.1;9.7;9.1;;;
+pruefen;Chor Alt ah;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_ah_mf_D5.wav;588.7;6.92;9.8;9.1;9.1;;;
+pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_C4.wav;262.2;7.08;7.9;9.2;7.9;;;
+pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_Gs4.wav;417.8;6.45;8.0;7.9;7.9;;;
+pruefen;Chor Alt oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oh_mf_D5.wav;587.5;6.77;11.3;10.2;7.9;;;
+pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_D4.wav;296.3;7.25;7.0;7.2;8.8;;;
+pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_Gs4.wav;417.2;6.41;9.0;8.9;8.8;;;
+pruefen;Chor Alt oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_oo_mf_D5.wav;586.7;6.9;9.2;8.8;8.8;;;
+pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_C4.wav;262.1;7.07;7.2;7.0;8.0;;;
+pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_Gs4.wav;417.0;6.46;9.0;8.0;8.0;;;
+pruefen;Chor Alt eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/A/A_eh_mf_D5.wav;590.8;6.73;9.4;8.3;8.0;;;
+pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_D3.wav;147.0;7.86;4.4;8.1;6.7;;;
+pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_As3.wav;233.2;6.98;7.1;7.6;6.7;;;
+pruefen;Chor Tenor oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oh_mf_E4.wav;330.4;7.15;6.7;7.9;6.7;;;
+spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_D3.wav;147.4;7.51;4.3;8.7;5.8;;;
+spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_As3.wav;232.3;6.78;5.8;8.3;5.8;;;
+spaeter;Chor Tenor oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_oo_mf_E4.wav;331.2;6.81;6.6;6.7;5.8;;;
+spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_D3.wav;147.3;7.71;4.7;7.3;5.3;;;
+spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_As3.wav;234.3;6.93;5.3;5.5;5.3;;;
+spaeter;Chor Tenor ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_ee_mf_E4.wav;330.0;6.89;6.8;6.4;5.3;;;
+spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_D3.wav;147.3;7.55;4.5;8.0;5.9;;;
+spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_As3.wav;231.8;6.91;5.9;7.3;5.9;;;
+spaeter;Chor Tenor eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/T/T_eh_mf_E4.wav;329.1;7.04;7.8;6.9;5.9;;;
+pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_C3.wav;130.7;7.04;6.4;6.9;7.2;;;
+pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_Gs3.wav;208.4;6.44;7.2;7.4;7.2;;;
+pruefen;Chor Bass oh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oh_mf_D4.wav;295.8;6.88;7.3;7.2;7.2;;;
+pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_C3.wav;131.1;6.94;6.6;7.8;6.9;;;
+pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_Gs3.wav;208.4;6.4;8.1;9.2;6.9;;;
+pruefen;Chor Bass oo;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_oo_mf_D4.wav;294.1;6.74;6.9;8.3;6.9;;;
+spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_C3.wav;130.7;7.05;7.1;6.7;5.8;;;
+spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_Gs3.wav;207.9;6.45;6.2;5.8;5.8;;;
+spaeter;Chor Bass ee;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_ee_mf_D4.wav;294.3;6.63;5.7;5.4;5.8;;;
+pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_C3.wav;131.2;7.54;6.1;7.4;6.1;;;
+pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_Gs3.wav;207.4;6.41;5.7;6.2;6.1;;;
+pruefen;Chor Bass eh;Stimme;CC BY 4.0;https://github.com/thepok/epic-choir (Release v1.0);samples/B/B_eh_mf_D4.wav;293.6;6.78;7.9;8.1;6.1;;;
+pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_gb5_st_rr1.wav;369.9;4.13;6.7;6.6;6.6;;;
+pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_d6_st_rr1.wav;583.6;2.68;6.8;7.6;6.6;;;
+pruefen;Erhu sul tasto;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/aliexpress-erhu;Samples/st/erhu_bb6_st_rr1.wav;937.8;2.02;5.4;4.7;6.6;;;
+spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/g3_nail_rr1.wav;90.9;0.4;3.4;3.3;4.05;;;
+spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/e4_nail_rr1.wav;86.6;0.3;nan;nan;4.05;;;
+spaeter;Tagelharpa Nagel;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/karoryfer.horsepulse;Samples/nail/c5_nail_rr1.wav;264.7;0.37;7.0;4.8;4.05;;;
+spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/gb1_vl3_rr1.wav;93.0;0.42;3.6;3.1;3.5;;;
+spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/f2_vl3_rr1.wav;176.1;0.4;3.5;7.2;3.5;;;
+spaeter;Baritonsax 1926;Blaeser;CC0 1.0;https://github.com/sfzinstruments/karoryfer.bear-sax;Samples/eb3_vl3_rr1.wav;316.0;0.4;5.7;8.2;3.5;;;
+spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_creak_1.wav;36.4;2.39;5.4;6.0;5.4;;;
+spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_high_logn.wav;428.3;4.23;7.8;7.9;5.4;;;
+spaeter;Kontrabass-Geraeusche;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sfzinstruments/dsmolken.double-bass;arco/noises/arco_noise_jumpy_high_1.wav;110.3;0.65;7.0;4.7;5.4;;;
+spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/gb1_vl2_up.wav;46.2;5.34;2.0;3.4;2.0;;;
+spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/a2_vl2_up.wav;110.0;5.69;1.9;2.3;2.0;;;
+spaeter;Meatbass gestrichen;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer.meatbass;Samples/arco/c4_vl2_up.wav;262.1;3.84;4.9;9.9;2.0;;;
+spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb2_pluck_rr1.wav;46.4;2.62;4.3;4.9;4.6;;;
+spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb3_pluck_rr1.wav;92.2;2.19;5.3;4.6;4.6;;;
+spaeter;Sneakybass gezupft;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.sneakybass;Samples/pluck/sneakybass_gb4_pluck_rr1.wav;92.1;1.14;9.7;8.2;4.6;;;
+spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/A1_mf_d.wav;110.0;4.24;2.3;2.4;3.8;;;
+spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/C3_mf_g.wav;261.4;4.43;3.8;6.2;3.8;;;
+spaeter;Cello solo;Streicher;CC0 1.0;https://github.com/sfzinstruments/karoryfer-bigcat.cello;Samples/sus/Eb4_mf_g.wav;623.3;4.01;5.7;7.1;3.8;;;
+spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/C1_3_mf.wav;32.6;4.34;3.4;3.5;2.0;;;
+spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/Eb2_1_mf.wav;78.0;2.58;1.5;5.7;2.0;;;
+spaeter;Ergo gestrichen;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.ergo;ergo/arco/Eb3_2_mf.wav;154.8;2.36;2.0;4.8;2.0;;;
+spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/A1.wav;110.0;4.48;2.1;2.0;4.0;;;
+spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/C3.wav;261.6;4.14;4.0;9.9;4.0;;;
+spaeter;Cyborg Blackheart;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/blackheart/Eb4.wav;622.3;2.59;6.2;6.4;4.0;;;
+spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/gb1_dist.wav;46.3;3.86;3.4;3.7;3.4;;;
+spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/a2_dist.wav;110.0;3.64;2.1;2.5;3.4;;;
+spaeter;Cyborg Ironface;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.string-cyborgs;Samples/ironface/c4_dist.wav;262.1;3.21;4.6;11.3;3.4;;;
+pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/D2-49-96_Dehumanised.wav;73.7;14.46;4.6;4.5;8.1;;;
+pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/Gb4-49-96_Dehumanised.wav;371.8;8.29;8.5;8.1;8.1;;;
+pruefen;Monsterklavier;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/piano med/Ab6-49-96_Dehumanised.wav;838.7;1.75;9.2;11.1;8.1;;;
+spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/D2-49-96_Dehumanised.wav;71.3;12.01;4.6;4.2;4.8;;;
+spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/Gb4-49-96_Dehumanised.wav;186.0;8.05;7.0;4.8;4.8;;;
+spaeter;Monsterklavier tief;Hybrid;CC0 1.0;https://github.com/sfzinstruments/karoryfer.scarypiano;Samples/horror/alt med/Ab6-49-96_Dehumanised.wav;418.5;2.48;9.3;8.2;4.8;;;
+spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_d4.wav;293.5;2.79;1.4;2.8;1.4;;;
+spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_e5.wav;658.0;2.61;0.5;0.6;1.4;;;
+spaeter;Transistororgel violin;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/violin_f6.wav;1396.0;2.62;4.9;3.2;1.4;;;
+spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_d4.wav;146.8;3.59;0.7;6.9;0.5;;;
+spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_e5.wav;659.0;3.54;7.3;0.5;0.5;;;
+spaeter;Transistororgel trombone;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/trombone_f6.wav;697.9;3.23;0.1;0.2;0.5;;;
+spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_d4.wav;293.5;3.8;5.5;4.2;4.2;;;
+spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_e5.wav;658.0;4.62;4.6;11.5;4.2;;;
+spaeter;Transistororgel tremolo;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/tremolo_f6.wav;1397.2;3.44;4.1;2.5;4.2;;;
+spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_d4.wav;293.4;4.74;6.2;1.3;0.6;;;
+spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_e5.wav;658.4;4.36;4.9;0.6;0.6;;;
+spaeter;Transistororgel flutes;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/flutes_f6.wav;697.8;3.03;0.1;1.2;0.6;;;
+spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_d4.wav;293.5;3.25;1.5;6.5;1.5;;;
+spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_e5.wav;658.0;3.55;0.5;0.5;1.5;;;
+spaeter;Transistororgel clarinet;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/clarinet_f6.wav;1396.0;3.08;4.6;4.5;1.5;;;
+spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_d4.wav;146.8;4.45;5.6;6.5;1.0;;;
+spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_e5.wav;658.1;3.47;3.6;1.0;1.0;;;
+spaeter;Transistororgel all_all_all;Elektrisch;CC0 1.0;https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut;Samples/all_all_all_f6.wav;697.8;3.52;0.1;0.1;1.0;;;
+spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/a2_vl3_rr1_1.wav;218.9;4.42;6.2;11.8;3.3;;;
+spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/c4_vl3_rr1_1.wav;261.4;4.91;2.4;4.2;3.3;;;
+spaeter;Archtop-Gitarre;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.shinyguitar;Samples/acoustic/eb5_vl3_rr1_1.wav;623.5;2.13;3.7;3.3;3.3;;;
+spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_c4_mf_rr1.wav;131.4;4.65;2.5;10.4;3.3;;;
+spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_eb5_mf_rr1.wav;312.3;4.82;3.3;7.6;3.3;;;
+spaeter;E-Gitarre gruen;Gezupft;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-green-guitars;Samples/green/ord/twang_gb6_mf_rr1.wav;736.7;3.08;6.0;6.2;3.3;;;
+spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_gb2_f_rr1.wav;46.5;4.92;1.7;1.6;1.3;;;
+spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_ab3_f_rr1.wav;103.8;4.88;1.3;5.5;1.3;;;
+spaeter;Bass Darkblack;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.black-and-blue-basses;Samples/darkblack/reg/darkblack_a4_f_rr1.wav;218.6;4.8;1.1;1.2;1.3;;;
+spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/gb2_f_rr1.wav;46.0;4.19;3.1;3.2;2.0;;;
+spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/gb3_f_rr1.wav;92.3;5.47;1.1;1.2;2.0;;;
+spaeter;Swagbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.swagbass;notes/c5_f_rr1.wav;261.9;2.94;2.1;2.0;2.0;;;
+spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/d1_f_rr1.wav;36.9;6.31;4.1;5.1;1.8;;;
+spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/ab2_f_rr1.wav;103.9;6.37;1.8;2.3;1.8;;;
+spaeter;Fashionbass;Bass;CC0 1.0;https://github.com/sfzinstruments/karoryfer.fashionbass;notes/d4_f_rr1.wav;293.7;6.4;2.4;1.1;1.8;;;
+spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/046-A#2-FF.flac;116.8;9.29;3.3;1.6;3.2;;;
+spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/072-C5-FF.flac;523.7;5.87;6.6;3.2;3.2;;;
+spaeter;CP80;Elektrisch;CC BY 3.0;https://github.com/sfzinstruments/GregSullivan.E-Pianos;CP80/Samples/095-B6-FF.flac;1992.9;1.18;9.7;5.0;3.2;;;
+zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_01.flac;209.4;3.85;1.1;1.9;1.1;;;
+zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_12.flac;394.4;4.86;0.7;5.6;1.1;;;
+zurueckgestellt;Sopransax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/sop_f_23.flac;746.5;4.25;1.7;3.0;1.1;;;
+zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_01.flac;140.4;3.86;1.4;1.6;1.8;;;
+zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_12.flac;263.8;4.16;1.8;6.3;1.8;;;
+zurueckgestellt;Altsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/alt_f_23.flac;498.7;4.64;3.0;4.8;1.8;;;
+zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_01.flac;104.6;4.04;1.0;1.3;1.4;;;
+zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_12.flac;197.7;3.84;1.4;2.4;1.4;;;
+zurueckgestellt;Tenorsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/ten_f_23.flac;374.1;3.97;1.9;2.0;1.4;;;
+zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_01.flac;65.7;4.06;2.0;3.3;2.2;;;
+zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_12.flac;123.0;3.59;2.2;2.9;2.2;;;
+zurueckgestellt;Baritonsax MTG;Blaeser;CC BY 4.0;https://github.com/sfzinstruments/MTG.SoloSax;MTG Solo Saxophones/Samples/bar_f_23.flac;233.7;1.99;3.7;4.1;2.2;;;
+spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass1_D#4_Fast_1_main.wav;632.4;25.4;5.8;6.5;5.8;;;
+spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass3_A#4_Fast_1_Main.wav;963.8;20.58;5.3;8.1;5.8;;;
+spaeter;Weinglas schnell;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Friction Idiophones/Wine Glasses/Sustains/Fast/glass4_D5_Fast_1_Main.wav;1181.0;14.15;10.2;9.9;5.8;;;
+pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone1.wav;774.2;3.53;8.6;7.1;7.1;;;
+pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone_extralong.wav;1136.0;12.44;8.9;7.1;7.1;;;
+pruefen;Flexaton;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Flexatone/flexatone_long.wav;1061.0;7.41;8.0;6.7;7.1;;;
+pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.wav;850.2;3.86;7.9;8.3;7.7;;;
+pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-005.wav;31.6;2.09;6.6;6.9;7.7;;;
+pruefen;Sirene;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Siren/Main_SirenWhistle-008.wav;1035.4;9.19;7.7;10.7;7.7;;;
+pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Double-001.wav;155.0;2.45;9.5;6.1;6.1;;;
+pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Med-001.wav;152.2;1.49;7.4;5.9;6.1;;;
+pruefen;Zugpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Train Whistle, Toy/Main_TrainLow_Sus-001.wav;48.2;2.66;8.1;6.1;6.1;;;
+pruefen;Trillerpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ball Whistle/Main_BallWhistle_Long-001.wav;1322.1;2.04;11.0;8.2;7.3;;;
+pruefen;Trillerpfeife;Maschine;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Ball Whistle/Main_BallWhistle_Short-001.wav;1344.7;1.08;9.7;6.4;7.3;;;
+pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Vibrato/D#2_vib_mf_1.wav;163.2;4.7;6.8;11.6;6.4;;;
+pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Normal/F#3_f_1.wav;368.3;1.86;5.3;13.2;6.4;;;
+pruefen;Dan Tranh;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Dan Tranh/Normal/F#4_f_1.wav;737.7;1.44;6.6;6.4;6.4;;;
+spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Staccato/BrettSaxello_Stcts_MainSpirit_D3_vl1_rr5.wav;294.5;0.33;nan;nan;4.85;;;
+spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Vibrato/BrettSaxello_SusVB_MainSpirit_A#3_vl2_rr1.wav;466.3;5.93;5.3;4.3;4.85;;;
+spaeter;Saxello;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Reed Aerophones/Saxello/Non-Vibrato/BrettSaxello_SusNV_MainSpirit_A#4_vl3_rr1.wav;932.2;5.21;5.4;9.2;4.85;;;
+spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Hard Mallet/EthnicXylo_hardM_F3_vl1_rr1_Mid.wav;181.4;0.39;6.4;6.0;5.75;;;
+spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Hard Mallet/EthnicXylo_hardM_F4_vl1_rr1_Mid.wav;707.8;0.51;8.4;5.5;5.75;;;
+spaeter;Balafon;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Balafon/Traditional Mallet/EthnicXylo_tradM_C5_vl3_rr1_Mid.wav;1045.2;0.32;nan;nan;5.75;;;
+pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_F2_k4_vl2_rr1.wav;176.2;2.88;7.5;9.7;6.5;;;
+pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_G3_k16_vl2_rr1.wav;393.9;1.86;6.5;8.1;6.5;;;
+pruefen;Mbira Mavembe;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Mbira Mavembe (Gandanga), Zimbabwe, Low G/Mbira5_Normal_MainSpirit_D4_k20_vl2_rr1.wav;582.5;4.86;7.4;6.5;6.5;;;
+pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_C3_k15_vl3_rr3.wav;264.1;2.94;8.1;8.6;6.4;;;
+pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_A3_k1_vl3_rr2.wav;434.5;1.57;7.1;6.4;6.4;;;
+pruefen;Nyunga Nyunga;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Nyunga Nyunga, Mozambique, Low F/Mbira2_Normal_MainSpirit_D4_k4_vl3_rr2.wav;65.6;1.01;8.4;6.1;6.4;;;
+pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_D#3_k6_vl3_rr2.wav;312.4;3.91;6.0;9.9;6.8;;;
+pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_G#3_k4_vl3_rr2.wav;425.9;1.72;6.8;7.5;6.8;;;
+pruefen;Kalimba Kenia;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_F#4_k14_vl3_rr2.wav;755.4;1.03;8.7;8.2;6.8;;;
+pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_D#2_k14_50_100_rr2.wav;158.9;2.09;7.0;13.9;7.0;;;
+pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_C#4_k5_50_100_rr2.wav;186.8;1.2;8.2;7.6;7.0;;;
+pruefen;Kalimba Tansania;Selten;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_C#5_k24_50_100_rr2.wav;343.0;0.62;7.4;5.9;7.0;;;
+spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/SusVib/TenRecorder_SusVib_E3_rr1_Main.wav;330.1;5.28;4.2;3.1;5.3;;;
+spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/Staccato/TenRecorder_Stac_C4_rr1_Main.wav;524.8;0.36;6.0;6.1;5.3;;;
+spaeter;Tenorblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Tenor Recorder/SusVib/TenRecorder_SusVib_G4_rr1_Main.wav;784.6;4.43;5.3;5.3;5.3;;;
+spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/SusVib/BassRecorder_SusVib_A2_rr1_Main.wav;219.8;4.05;4.6;8.1;4.6;;;
+spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/Staccato/BassRecorder_Stac_F3_rr1_Main.wav;348.8;0.44;6.8;6.3;4.6;;;
+spaeter;Bassblockfloete;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Baroque Bass Recorder/Sustain/BassRecorder_Sus_C4_rr1_Main.wav;523.4;6.41;2.2;2.4;4.6;;;
+spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_G#1_rr1.wav;103.8;6.32;2.8;8.6;4.4;;;
+spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/RenOrgan_8foot_Room_D3_rr1.wav;293.7;7.92;4.4;12.1;4.4;;;
+spaeter;Renaissance-Orgel;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Edge-blown Aerophones/Renaissance Organ/4'/RenOrgan_4foot_Room_G#4_rr1.wav;1661.9;6.08;8.5;6.0;4.4;;;
+spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Lute/ZuckermannKitHarpsi_Lute_Sus_G#1_rr1.wav;103.7;3.71;3.9;5.8;4.2;;;
+spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Normal/ZuckermannKitHarpsi_Normal_Sus_D3_rr1.wav;293.5;3.54;4.2;8.6;4.2;;;
+spaeter;Cembalo englisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, English/Sustains/Lute/ZuckermannKitHarpsi_Lute_Sus_G#4_rr1.wav;826.9;1.25;7.8;7.3;4.2;;;
+spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#1_rr1.wav;103.8;7.46;1.9;1.8;3.7;;;
+spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E3_rr1.wav;329.5;3.38;3.7;9.2;3.7;;;
+spaeter;Cembalo flaemisch;Tasten;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Zithers/Harpsichord, Flemish/Sustains/High/HarpsiRH_High_Far_A#4_rr1.wav;933.7;1.82;7.0;6.2;3.7;;;
+spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_A#1_v2_RR1.wav;116.6;6.42;5.9;7.3;5.9;;;
+spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_E3_v3_RR1.wav;329.6;3.72;4.6;15.9;5.9;;;
+spaeter;Volksharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Folk Harp/EWHarp_Normal_A#4_v3_RR1.wav;932.2;0.91;8.1;7.7;5.9;;;
+spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F2_mf1.wav;86.9;17.48;3.0;3.1;4.7;;;
+spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F4_mf1.wav;349.1;4.49;4.7;13.8;4.7;;;
+spaeter;Konzertharfe;Gezupft;CC0 1.0;https://github.com/sgossner/VCSL;Chordophones/Composite Chordophones/Concert Harp/KSHarp_F6_mf1.wav;1392.4;1.01;7.4;8.4;4.7;;;
+spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_G2.wav;195.8;6.7;3.4;3.5;3.3;;;
+spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_C4.wav;523.0;5.66;2.9;3.6;3.3;;;
+spaeter;Mundharmonika Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Vib/Hohner-Super64_Vib_E5.wav;1319.3;6.73;4.1;3.3;3.3;;;
+spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Vib/Hohner-Special20_Vib_E3.wav;329.6;5.31;5.7;7.7;3.8;;;
+spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Normal/Hohner-Special20_Normal_G4.wav;784.1;4.22;4.2;3.8;3.8;;;
+spaeter;Mundharmonika;Blaeser;CC0 1.0;https://github.com/sgossner/VCSL;Aerophones/Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Normal/Hohner-Special20_Normal_G5.wav;1567.6;4.47;5.2;3.1;3.8;;;
+pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_1.wav;1005.4;1.32;10.4;6.2;6.2;;;
+pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_2.wav;1266.0;0.6;15.5;7.0;6.2;;;
+pruefen;Handglocken Nepal;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Hand Bells, Nepalese/HB_3.wav;1932.5;1.96;5.9;2.4;6.2;;;
+pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D3_pp_rr3.wav;293.3;11.54;11.3;10.9;6.4;;;
+pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_G#3_p_rr2.wav;412.2;12.53;10.7;6.4;6.4;;;
+pruefen;Roehrenglocke;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D4_ff_rr2.wav;579.8;9.81;13.8;6.2;6.4;;;
+spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/A0_medium1.wav;1762.0;2.19;6.4;5.4;5.4;;;
+spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/D1_medium1.wav;1185.1;3.92;8.4;5.2;5.4;;;
+spaeter;Roehrenglockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/G1_medium1.wav;1626.5;1.13;8.7;5.8;5.4;;;
+spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/B0_quiet1.wav;1982.7;2.36;6.1;5.2;5.2;;;
+spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Tubular Glockenspiel/G1_medium1.wav;1626.5;1.13;8.7;5.8;5.2;;;
+spaeter;Glockenspiel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Glockenspiel/glock_loud_C6_01.wav;2114.7;2.19;10.3;4.1;5.2;;;
+spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_A2_v3_rr1_Main.wav;219.7;2.48;5.2;2.2;2.2;;;
+spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_B3_v3_rr1_Main.wav;494.0;7.58;0.9;0.9;2.2;;;
+spaeter;Vibrafon;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Vibraphone/Hard Mallets/Vibes_hard_C5_v2_rr1_Main.wav;1046.8;3.1;6.6;6.6;2.2;;;
+spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C2_soft_01.wav;131.0;4.66;2.6;2.9;2.6;;;
+spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_C4_loud_01.wav;524.6;1.36;2.4;1.6;2.6;;;
+spaeter;Marimba;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Marimba/Marimba_hit_Outrigger_F5_loud_01.wav;1396.1;0.8;7.6;6.7;2.6;;;
+spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Medium Mallets/Xylo_Medium_C4_ff_01_far.wav;527.0;1.37;4.3;24.6;4.949999999999999;;;
+spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Hard Mallets/Xylo_Hard_G5_ff_01_far.wav;1563.4;0.42;10.5;5.6;4.949999999999999;;;
+spaeter;Xylofon;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Xylophone/Medium Mallets/Xylo_Medium_G6_pp_01_far.wav;1586.0;0.23;nan;nan;4.949999999999999;;;
+pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit1_v1_rr1_Mid.wav;435.8;0.95;7.6;6.3;6.35;;;
+pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit2_v1_rr1_Mid.wav;579.3;0.81;9.8;6.4;6.35;;;
+pruefen;Amboss;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Anvil/Anvil_Hit3_v1_rr1_Mid.wav;59.2;0.32;nan;nan;6.35;;;
+spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum1_Bowed_rr2_Mid.wav;1048.0;5.69;5.5;10.3;5.5;;;
+spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum1_Susp_v3_rr1_Mid.wav;295.2;0.52;7.1;6.3;5.5;;;
+spaeter;Bremstrommel;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Brake Drum/BrakeDrum2_Hammer1_v1_rr1_Mid.wav;1071.1;0.67;7.4;5.4;5.5;;;
+spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell1_Hit_v2_rr1_Mid.wav;493.7;0.39;6.6;4.8;5.699999999999999;;;
+spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell1_Muted_v3_rr1_Mid.wav;182.4;0.32;nan;nan;5.699999999999999;;;
+spaeter;Kuhglocken;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Cowbells/Cowbell2_Double_v3_rr1_Mid.wav;232.6;0.36;8.0;6.6;5.699999999999999;;;
+spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Agogo_High_v1_rr1_Mid.wav;1638.1;0.54;8.4;6.5;5.6;;;
+spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Legacy/agogoBell2_mf_1.wav;622.3;0.62;10.0;4.9;5.6;;;
+spaeter;Agogo;Glas und Metall;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Agogo Bells/Legacy/agogoBell3_ff_1.wav;698.0;0.44;6.9;5.6;5.6;;;
+pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumHi_MedM_v1_rr1_Sum.wav;156.9;0.76;6.6;15.8;6.4;;;
+pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumHi_MedM_v3_rr1_Sum.wav;155.7;0.7;6.4;15.8;6.4;;;
+pruefen;Schlitztrommel;Holz;CC0 1.0;https://github.com/sgossner/VCSL;Idiophones/Struck Idiophones/Slit Drum/LogDrumLo_MedM_v2_rr1_Sum.wav;107.5;0.49;4.1;2.8;6.4;;;
+spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani1_Hit_v2_rr1_Sum.wav;45.5;2.43;4.8;6.0;5.7;;;
+spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani3_Hit_v2_rr2_Sum.wav;70.6;2.43;5.7;7.5;5.7;;;
+spaeter;Pauke;Fell;CC0 1.0;https://github.com/sgossner/VCSL;Membranophones/Struck Membranophones/Timpani 1/Hit/Timpani5_Hit_v3_rr1_Sum.wav;92.4;1.71;5.8;6.2;5.7;;;
+spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_E2_v1_1.wav;164.8;9.28;3.3;5.3;5.5;;;
+spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_F3_v2_1.wav;349.4;12.81;5.5;7.5;5.5;;;
+spaeter;Bratschengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Viola Section/susvib/ViolaEns_susvib_G4_v2_1.wav;784.7;11.22;10.2;10.5;5.5;;;
+spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_A2_v2.wav;220.2;11.83;3.8;7.1;5.8;;;
+spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_A3_v2.wav;440.2;9.02;5.8;8.1;5.8;;;
+spaeter;Violinengruppe;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/susVib/VlnEns_susVib_B4_v1.wav;987.9;11.0;6.1;6.7;5.8;;;
+spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_A2_v2.wav;219.7;8.15;4.9;4.0;4.7;;;
+spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_A3_v2.wav;440.1;7.88;4.7;5.2;4.7;;;
+spaeter;Violinengruppe Tremolo;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Violin Section/Trem/VlnEns_Trem_B4_v1.wav;987.9;9.05;6.9;6.1;4.7;;;
+spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C4_p.wav;265.0;16.71;3.1;3.9;5.8;;;
+spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E5_p.wav;661.8;14.15;5.8;6.2;5.8;;;
+spaeter;Solovioline;Streicher;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G6_f.wav;1577.6;11.92;12.5;10.4;5.8;;;
+spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_D#1_v2_1.wav;77.8;5.16;1.4;1.8;1.9;;;
+spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_D2_v2_1.wav;146.6;14.19;1.9;8.2;1.9;;;
+spaeter;Horn;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/F Horn/sus/MOHorn_sus_C3_v1_1.wav;262.0;13.73;1.9;17.8;1.9;;;
+spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_A2_v2_rr1.wav;220.0;4.33;4.5;5.9;4.5;;;
+spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_G3_v2_rr1.wav;392.2;4.25;4.5;7.3;4.5;;;
+spaeter;Trompete;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Trumpet/susvib/Sum_SHTrumpet_susvib_A4_v1_rr1.wav;880.6;6.97;6.2;5.8;4.5;;;
+spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_D#1_v1_rr1_Mid.wav;77.8;7.87;3.3;6.2;3.3;;;
+spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_A#1_v2_rr1_Mid.wav;116.5;7.52;3.5;11.3;3.3;;;
+spaeter;Tuba;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tuba/sus/Tuba3_sus_F2_v3_rr1_Mid.wav;174.5;2.6;3.2;12.4;3.3;;;
+spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D#1_v2_1.wav;77.8;5.73;1.4;6.3;2.0;;;
+spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D2_v3_1.wav;146.8;6.54;2.0;6.1;2.0;;;
+spaeter;Posaune;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Brass/Tenor Trombone/sus/tenortbn_sus_D#3_v1_1.wav;311.1;23.55;3.2;13.5;2.0;;;
+spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_A1_v2_1.wav;110.0;7.42;1.4;1.4;1.7;;;
+spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_C3_v2_1.wav;523.1;4.37;7.7;1.7;1.7;;;
+spaeter;Fagott;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Bassoon/vib/PSBassoon_A3_v1_1.wav;440.1;10.1;3.1;3.7;1.7;;;
+spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D3_v3_Main.wav;293.7;6.78;5.4;8.8;5.7;;;
+spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D4_v3_Main.wav;587.7;7.01;6.3;5.7;5.7;;;
+spaeter;Oboe;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Oboe/Vib/Oboe_Vib_D5_v1_Main.wav;1173.2;6.63;7.6;5.9;5.7;;;
+spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_E3_v1_2.wav;329.7;9.93;2.8;5.1;4.3;;;
+spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_C5_v1_1.wav;1046.9;11.54;5.4;4.3;4.3;;;
+spaeter;Floete Vibrato;Blaeser;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Woodwinds/Flute/expvib/LDFlute_expvib_A5_v1_1.wav;1760.7;9.35;8.0;9.2;4.3;;;
+spaeter;Gong geschabt;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/gongscrape_mf.wav;37.9;9.55;6.9;5.5;5.45;;;
+spaeter;Gong geschabt;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/gongscrape_pp.wav;28.5;5.31;6.2;5.4;5.45;;;
+spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub1_v1.wav;70.0;3.06;5.6;7.9;5.6;;;
+spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub2_v1.wav;129.3;3.64;5.9;7.7;5.6;;;
+spaeter;Trommelfell gerieben;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Percussion/bassdrum_rub3_v1.wav;71.8;8.72;5.2;6.9;5.6;;;
+pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien1.wav;616.1;3.45;10.2;10.4;9.4;;;
+pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien2_pp.wav;415.7;4.46;8.4;13.9;9.4;;;
+pruefen;Alien;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/alien4.wav;569.8;3.12;9.4;9.8;9.4;;;
+spaeter;Ziegel geschabt;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/brick_scrape.wav;309.7;1.14;5.4;5.2;5.1;;;
+spaeter;Ziegel geschabt;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/brick_scrape2.wav;551.6;1.18;5.0;5.2;5.1;;;
+pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break.wav;978.0;0.5;8.2;8.4;7.6499999999999995;;;
+pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break3.wav;926.6;0.32;nan;nan;7.6499999999999995;;;
+pruefen;Glasbruch;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/glass_break5.wav;774.4;0.52;7.1;7.8;7.6499999999999995;;;
+spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit1.wav;29.2;1.07;5.8;5.4;4.8;;;
+spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit14.wav;83.9;0.57;4.1;4.8;4.8;;;
+spaeter;Metallschlag;Material;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/metal_hit5.wav;32.7;0.73;4.8;5.0;4.8;;;
+pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymb_gong.wav;336.3;6.67;6.8;11.9;6.8;;;
+pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymb_gong2.wav;96.0;8.56;6.2;4.3;6.8;;;
+pruefen;Becken auf Gong;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/cymbgong_pp.wav;84.2;2.91;11.5;7.5;6.8;;;
+spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring1.wav;341.2;1.39;5.3;12.9;5.3;;;
+spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring2.wav;341.3;1.31;5.3;10.9;5.3;;;
+spaeter;Vibraring;Ungewoehnlich gespielt;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/vibraring3.wav;341.2;1.47;5.5;12.6;5.3;;;
+pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap1.wav;886.3;2.43;10.6;9.5;9.5;;;
+pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap13.wav;949.7;2.44;13.0;10.3;9.5;;;
+pruefen;Zap;Geraeusch;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/zap4.wav;871.2;1.45;7.1;5.2;9.5;;;
+pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren1.wav;1558.5;3.61;10.6;13.9;9.3;;;
+pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren2.wav;1400.5;5.33;9.1;13.9;9.3;;;
+pruefen;Handsirene;Maschine;CC0 1.0;https://github.com/sgossner/VSCO-2-CE;Miscellania Raw/Misc 1/siren3.wav;1408.8;8.23;9.3;15.9;9.3;;;
