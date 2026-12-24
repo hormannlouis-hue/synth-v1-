@@ -74,15 +74,22 @@ private:
 // The reverb follows the loudness of what goes in (rises at once, falls at the speed of its own decay), so it is as loud as the dry sound on every pitch. After proc.cpp.
 struct ModeLevel
 {
-    float mean = 0, ei = 0, ew = 0, g = 0, a = 0.001f, rel = 0.999f, down = 0.004f, up = 0.0004f, cap = 8.0f;
-    void prepare (double sr) noexcept { down = fxCoef (0.0052, sr); up = fxCoef (0.052, sr); }
-    void reset() noexcept { mean = ei = ew = g = 0; }
+    float mean = 0, ei = 0, ew = 0, g = 0, a = 0.001f, rel = 0.999f, down = 0.004f, up = 0.0004f, cap = 8.0f, slowIn = 0, slowWet = 0, held = 0, slow = 0.0001f, mid = 0.0004f, shelf = 0.2f, lp[4] {};
+    static constexpr float kMost = 1.35f;                                // the reverb over the note as the ear takes it: 1.3 dB
+    void prepare (double sr) noexcept { down = fxCoef (0.0052, sr); up = fxCoef (0.052, sr); slow = fxCoef (0.4, sr); mid = fxCoef (0.05, sr); shelf = (float) (1.0 - std::exp (-2.0 * 3.14159265 * 1500.0 / sr)); }
+    void reset() noexcept { mean = ei = ew = g = slowIn = slowWet = held = 0; for (auto& x : lp) x = 0; }
     void decay (double sec, double sr) noexcept { rel = (float) std::exp (-13.8155106 / (sec * sr)); a = fxCoef (std::min (0.03, std::max (0.005, sec / 40.0)), sr); }      // the ear of the level has to be quicker than the tail
     void noise (float power, float modes = 1.0f) noexcept { cap = 4.0f + modes * (std::min (64.0f, std::max (2.0f, 2.2f / std::sqrt (power + 1.0e-9f))) - 4.0f); }      // power: what the modes make of noise of power 1. Noise is what they answer least, so no more gain is ever needed
-    float next (float in2, float wet2) noexcept
+    float ear (int k, float x) noexcept { lp[k] += shelf * (x - lp[k]); const float y = 1.585f * x - 0.585f * lp[k]; return y * y; }      // power as the ear weighs it: 4 dB more for the highs
+    float next (float l, float r, float wl, float wr) noexcept
     {
+        const float in2 = 0.5f * (l * l + r * r), wet2 = 0.5f * (wl * wl + wr * wr);
         mean += a * (in2 - mean); ei = std::max (ei * rel, mean); ew += a * (wet2 - ew);
-        const float t = std::min (cap, std::sqrt ((ei + 1.0e-12f) / (ew + 1.0e-9f))); const bool tail = mean < 0.5f * ei; g += (t - g) * (t < (tail ? 0.7f * g : g) ? down : tail || t < g ? 0.0f : up); return g;      // in the tail the gain stands still, or the decay would not be the one of the modes; it only gives way if the modes get 3 dB too loud
+        float t = std::min (cap, std::sqrt ((ei + 1.0e-12f) / (ew + 1.0e-9f))); const bool tail = mean < 0.5f * ei; if (tail && t >= 0.7f * g) t = g;      // in the tail the gain stands still, or the decay would not be the one of the modes; it only gives way if the modes get 3 dB too loud
+        // A plucked note is over long before its reverb. As loud as the peak of the note, the reverb would be up to 8 LU louder for the ear, which listens over about 0.4 s.
+        // So it may only be as loud as the note has been over that time. Under a held note it builds up like a real room (half in 0.19 s), then this limit is out of the way
+        slowIn += slow * (0.5f * (ear (0, l) + ear (1, r)) - slowIn); held = std::max (held * rel, slowIn); slowWet += mid * (0.5f * (ear (2, wl) + ear (3, wr)) - slowWet); t = std::min (t, std::sqrt ((kMost * held + 1.0e-12f) / (slowWet + 1.0e-9f)));
+        g += (t - g) * (t < g ? down : up); return g;
     }
 };
 
@@ -161,7 +168,7 @@ public:
                 re.store (yr + k); im.store (yi + k); sr4 = sr4 + re; si4 = si4 + im;
             }
             float wl = wMode.v * 1.41421356f * sr4.sum(), wr = wMode.v * 1.41421356f * si4.sum(), dl, dr; room.next (hL, hR, dl, dr); wl += wDiff.v * dl; wr += wDiff.v * dr; wDiff.next(); wMode.next();
-            const float g = level.next (0.5f * (hL * hL + hR * hR), 0.5f * (wl * wl + wr * wr)); mixV += (mixTo - mixV) * mixCo;
+            const float g = level.next (hL, hR, wl, wr); mixV += (mixTo - mixV) * mixCo;
             const float q = p.wetOnly ? kFull : mixV * kFull; if (p.wetOnly) l[i] = r[i] = 0.0f;
             l[i] += q * g * wl; r[i] += q * g * wr;
         }
@@ -243,7 +250,7 @@ public:
             }
             float dl, dr; room.next (hL * any, hR * any, dl, dr); any += ((chord.n > 0 ? 1.0f : 0.0f) - any) * ampCo;
             wl = wStr.v * 1.41421356f * wl + wRoom.v * dl; wr = wStr.v * 1.41421356f * wr + wRoom.v * dr; wStr.next(); wRoom.next(); turn.next (wl, wr);
-            const float on = any, g = level.next (on * on * 0.5f * (hL * hL + hR * hR), 0.5f * (wl * wl + wr * wr)); mixV += (std::min (1.0f, std::max (0.0f, p.mix + (p.mixMod != nullptr ? p.mixMod[i] : 0.0f))) - mixV) * mixCo;
+            const float on = any, g = level.next (on * hL, on * hR, wl, wr); mixV += (std::min (1.0f, std::max (0.0f, p.mix + (p.mixMod != nullptr ? p.mixMod[i] : 0.0f))) - mixV) * mixCo;
             const float q = kFull * (p.wetOnly ? 1.0f : mixV); if (p.wetOnly) l[i] = r[i] = 0.0f;
             l[i] += q * g * wl; r[i] += q * g * wr;
         }

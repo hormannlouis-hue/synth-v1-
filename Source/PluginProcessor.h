@@ -174,7 +174,7 @@ private:
     std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
     std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
     std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;
-    double hostBpm = 120.0;
+    std::atomic<double> hostBpm { 120.0 };                  // written by the audio thread, also read for the length of the tail
     float echoTimeSeconds() const noexcept;
     std::atomic<float>* pDriveMode = nullptr; std::atomic<float>* pEchoMix = nullptr; std::atomic<float>* pEchoSync = nullptr;
     std::atomic<float>* pEchoTime = nullptr; std::atomic<float>* pEchoFb = nullptr; std::atomic<float>* pEchoLp = nullptr; std::atomic<float>* pEchoHp = nullptr;

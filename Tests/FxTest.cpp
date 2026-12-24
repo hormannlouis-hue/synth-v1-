@@ -421,7 +421,56 @@ static void newPresets()
 }
 
 using Part = void (*)();
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive };
+// ------------------------------------------------ found by the independent check of the finished section
+// A knob that moves while keys are held may not click: number of bits (also as the age of the digital echo), ducking of the echo down to nothing
+static void rides()
+{
+    std::puts ("knobs that move under held keys: bits, age of the digital echo, ducking");
+    auto alone = [] (int module) { auto p = heldChord(); for (int k = 0; k < 6; ++k) p->plugEffect (k, k == 0 ? module : (int) wts::fxOff); for (const char* id : { "limiter", "lfo_depth", "echo_fb" }) setParam (*p, id, 0.0f); return p; };
+    auto peakOf = [] (const Stereo& o) { double m = 0; for (auto* c : { &o.l, &o.r }) for (float x : *c) m = std::max (m, (double) std::abs (x)); return db (m); };
+    for (int which = 0; which < 2; ++which)
+    {
+        auto p = alone (which == 0 ? wts::fxCrush : wts::fxEcho); const char* id = which == 0 ? "crush_bits" : "echo2_age"; const float lo = which == 0 ? 2.0f : 0.0f, hi = which == 0 ? 16.0f : 1.0f;
+        if (which == 0) { setParam (*p, "crush_mix", 1.0f); setParam (*p, "crush_rate", 48000.0f); setParam (*p, "crush_dither", 0.0f); } else { setParam (*p, "echo_engine", 3.0f); setParam (*p, "echo_mix", 1.0f); setParam (*p, "echo_fb", 0.3f); }
+        double still = -200; for (int k = 0; k <= 8; ++k) { setParam (*p, id, lo + (hi - lo) * (float) k / 8.0f); p->reset(); run (*p, nullptr, 24000, notes ({ 50, 57, 62 })); Stereo o; run (*p, &o, 48000); still = std::max (still, peakOf (o)); }
+        p->reset(); run (*p, nullptr, 24000, notes ({ 50, 57, 62 })); Stereo o; for (int k = 0; k < 12 * 750; ++k) { const float t = std::abs ((float) (k % 1500) / 750.0f - 1.0f); setParam (*p, id, lo + (hi - lo) * t); run (*p, &o, 64, {}, 64); }
+        const double most = peakOf (o); report (most < still + 3.0, "%s up and down for 12 s: peak %.1f dBFS, standing still at most %.1f (at most +3 dB)", id, most, still);
+    }
+    double worst = -200, most = -200; int at = 0; for (int kind = 0; kind <= 6; ++kind)
+    {
+        auto p = alone (wts::fxEcho); setParam (*p, "echo_engine", (float) kind); setParam (*p, "echo_mix", 1.0f); setParam (*p, "echo_fb", 0.4f); double calm = 0, moved = 0;
+        for (float d : { 0.0f, 12.0f }) { setParam (*p, "echo_duck", d); p->reset(); run (*p, nullptr, 72000, notes ({ 50, 57, 62 })); Stereo o; run (*p, &o, 96000); calm = std::max (calm, sharpest (o, 0, 96000)); }
+        Stereo o; for (float d : { 0.0f, 12.0f, 0.0f, 6.0f, 0.0f }) { setParam (*p, "echo_duck", d); run (*p, &o, 28800); } moved = sharpest (o, 0, (int) o.l.size());
+        const double k = moved > 1.0e-3 ? db (moved / calm) : -100.0; most = std::max (most, db (moved)); if (k > worst) { worst = k; at = kind; }      // below -60 dBFS a bend is no click (see templatesLive): the ducking itself sets in with a small one
+    }
+    report (worst < 6.0, "ducking to nothing and back in all 7 echoes: sharpest bend %.1f dBFS (a click = more than 6 dB over the held chord and over -60 dBFS; largest %+.1f dB, echo %d)", most, worst, at);
+}
+// The two reverbs made of partials follow the loudness of the note. A plucked note is over before its reverb: that may not make the reverb louder than the note
+static void plucked()
+{
+    std::puts ("body and chord reverb under plucked sounds: wet at most 3 LU over dry");
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName));
+    for (int module : { (int) wts::fxBody, (int) wts::fxChord })
+    {
+        double worst = -200, least = 200; std::string at; const bool body = module == wts::fxBody;
+        for (const char* name : { "PLK Harfenbogen", "PLK Daumenglocke", "PLK Bordunlaute", "PLK Kammerton", "PLK Runenharfe", "BAS Darmsaite" })
+        {
+            int prog = -1; for (int k = 0; k < wts::kNumFactoryPresets; ++k) if (std::string (wts::kFactoryPresets[k].name) == name) prog = WTSynthProcessor::kLegacyPrograms + k;
+            for (float decay : { body ? 1.2f : 2.2f, 6.0f }) for (int key : { 48, 63, 72, 84 })
+            {
+                Stereo o[2]; for (int wet = 0; wet < 2; ++wet)
+                {
+                    auto p = make(); p->setCurrentProgram (prog); p->syncWavetable(); for (int k = 0; k < 6; ++k) p->plugEffect (k, k == 0 ? module : (int) wts::fxOff); setParam (*p, "fx_send_slot", 0.0f); setParam (*p, "limiter", 0.0f); setParam (*p, "phase_mode", 1.0f); setParam (*p, "uni_rand_phase", 0.0f);
+                    setParam (*p, body ? "body_decay" : "chord_decay", decay); setParam (*p, body ? "body_mix" : "chord_mix", (float) wet); run (*p, nullptr, 4096); run (*p, &o[wet], 144000, notes ({ key }));
+                }
+                const int n = (int) o[0].l.size(); const double dry = wts::loud::momentaryMaxLu (o[0].l.data(), o[0].r.data(), n); for (size_t i = 0; i < o[0].l.size(); ++i) { o[1].l[i] -= o[0].l[i]; o[1].r[i] -= o[0].r[i]; }
+                const double d = wts::loud::momentaryMaxLu (o[1].l.data(), o[1].r.data(), n) - dry; least = std::min (least, d); if (d > worst) { worst = d; at = std::string (name) + ", key " + std::to_string (key) + ", " + std::to_string ((int) std::lround (decay * 10)) + "/10 s"; }
+            }
+        }
+        report (worst <= 3.0 && least > -9.0, "%s, 48 notes: wet against dry %+.1f to %+.1f LU (%s; at most +3)", body ? "body" : "chord reverb", least, worst, at.c_str());
+    }
+}
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else runMelody (part - own - moduleCount(), c); }
 }

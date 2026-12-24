@@ -906,7 +906,7 @@ float WTSynthProcessor::echoTimeSeconds() const noexcept
 {
     const int sync = (int) pEchoSync->load();
     const float beats = (sync > 0 && sync < wts::kNumEchoSyncs) ? wts::kEchoBeats[sync] : 0.0f;
-    const float s = beats > 0.0f ? beats * 60.0f / (float) hostBpm : pEchoTime->load() * 0.001f;
+    const float s = beats > 0.0f ? beats * 60.0f / (float) hostBpm.load() : pEchoTime->load() * 0.001f;
     return std::min (s, (float) (wts::Echo::kMaxSeconds - 0.1));
 }
 

@@ -793,7 +793,7 @@ syn3("LED Geisterfunk", "Vocal A-E-I-O-U", 0.35, "Pulse", VIBSET, chain("shift",
      **slots(VIB, (C1, POS, 0.6), (VEL, CUT, 0.25), WHEEL, MOT(SHF, 0.30), MOT(POS, 0.5)))
 
 # ---- pads (chord C3): slow in themselves
-lib3("PAD Wolkenorgel", "pfeifenorgel", "chor-sopran-ee", chain("space", "hall", "eq"), chor(1, 0.35, 0.38, 0.5, 7500), hall2(SHIMMER, 0.48, 6.0, 1.25, 25, 200, er=0.2, mod=0.5, shim=0.53, lo=1.0), eq(b4_hz=9000, b4_db=-2.5), env(0.6, 2, 0.95, 1.8), spc_morph=0.25, spc_width=0.6, spc_tempo=0.7, spc_tilt=-0.8, lfo2_rate=0.08,
+lib3("PAD Wolkenorgel", "pfeifenorgel", "chor-sopran-ee", chain("space", "hall", "eq"), chor(1, 0.35, 0.38, 0.5, 7500), hall2(SHIMMER, 0.44, 6.0, 1.25, 25, 200, er=0.2, mod=0.5, shim=0.53, lo=1.0), eq(b4_hz=9000, b4_db=-2.5), env(0.6, 2, 0.95, 1.8), spc_morph=0.25, spc_width=0.6, spc_tempo=0.7, spc_tilt=-0.8, lfo2_rate=0.08,
      **slots((L2_, AB, 0.35), (VEL, CUT, 0.25), SW, MOT(AB, 0.5), MOT(HSHIM, 0.3)))                                                                             # the organ loft is above the clouds
 lib3("PAD Glockengrund", "cellogruppe-vibrato", "hand-chimes", chain("body", "hall"), body(0.60, 3.2, 0.0, 1.0, 0.5), hall2(HALL, 0.16, 4.1), env(0.35, 2, 0.9, 0.9), spc_width=0.6, spc_tempo=0.7, spc_tilt=-0.6, lfo2_rate=0.10,                        # let go: the cello ends as a bell
      **slots((L2_, SPO, 0.08), (L2_, SPI, 0.10), (VEL, CUT, 0.25), SW, MOT(BDYAB, 0.6), MOT(SPH, -0.35)))
@@ -802,7 +802,7 @@ syn3("PAD Akkorddom", "Analog Warmth", 0.40, "Bowed String", chain("chord", "ech
      **slots((C1, POS, 0.4), (L2, POS2, 0.35), (VEL, CUT, 0.2), WHEEL, MOT(CHMIX, 0.35), MOT(POS2, 0.4)))
 lib3("PAD Zitterlicht", "cellogruppe-tremolo", "chor-alt-ee", chain("space", "chord", "hall"), chor(2, 0.35, 0.5, 0.5, 6500), chord(0.42, 3.8, 0.6), hall2(HALL, 0.24, 3.6), env(0.5, 2, 0.9, 1.2), spc_morph=0.25, spc_width=0.65, spc_tilt=-0.6, lfo2_rate=0.11,       # bows trembling, voices behind them
      **slots((L2_, AB, 0.4), (VEL, CUT, 0.25), (VEL, SPT, 0.15), SW, MOT(CHMIX, 0.3), MOT(AB, 0.5)))
-lib3("PAD Gegenstrom", "vibrafon-gestrichen", "chor-bass-ah", chain("echo", "hall"), echo2(REVERSE, 0.45, 6, 0.45, 6000, 250), hall2(CLOUD, 0.28, 7.0, 1.5, 20, 200, 0.05, 0.9, 1.0, 5000), env(0.4, 2, 0.85, 1.4), spc_morph=0.2, spc_width=0.35, spc_tempo=0.7, spc_tilt=-0.6, lfo2_rate=0.09,        # the echo swims against the current
+lib3("PAD Gegenstrom", "vibrafon-gestrichen", "chor-bass-ah", chain("echo", "hall"), echo2(REVERSE, 0.45, 6, 0.45, 6000, 250), hall2(CLOUD, 0.28, 7.0, 1.5, 20, 200, 0.05, 0.9, 1.0, 5000), env(0.4, 2, 0.85, 1.4), spc_morph=0.2, spc_width=0.12, spc_tempo=0.7, spc_tilt=-0.6, lfo2_rate=0.09,        # the echo swims against the current
      **slots((L2_, AB, 0.35), (VEL, CUT, 0.25), SW, MOT(AB, 0.5), MOT(HSIZE, -0.5)))
 syn3("PAD Nebelhorizont", "Spectral Glass", 0.35, "Analog Warmth", chain("shift", "space", "hall"), shifter(0.35, 0, 0.9), chor(1, 0.40, 0.33, 0.6, 7000), hall2(CLOUD, 0.50, 8.0, 1.5, 20, 200, 0.05, 0.6, 1.0, 5000), wide(3, 8, 0.4), width(0.6), osc3(0.12, 0, 0.35), env(0.9, 2, 0.9, 1.6), flt(1.2, 2, 0.6, 1.2),
      osc2_level=0.65, osc2_pos=0.30, osc2_semi=-12, osc2_fine=4, f2_type=4, f2_cutoff=2400, f2_res=0.12, f2_drive=0.15, f2_env=0.8, side_mono_hz=190, timbre_drift=0.45, lfo2_rate=0.07,                    # no edge, no ground, slow beating
@@ -813,13 +813,13 @@ lib3("PAD Gongtempel", "gong", "becken-gestrichen", chain("body", "trem", "hall"
      **slots((L2_, AB, 0.35), (L2_, POS, 0.3), (VEL, CUT, 0.3), SW, WHEEL, MOT(TRMD, 0.3), MOT(BDYAB, 0.5)))
 
 # ---- plucked and arps (C4)
-lib3("PLK Banjonebel", "banjo-gitarre", "psalter-gezupft", chain("trans", "chord", "comp", "hall"), trans(25), chord(0.45, 2.8, 0.75, 0.35), comp(0.5, -18, 3, 18, 120), hall2(ROOM, 0.12, 1.1, er=0.65, low=260), env(0.001, 3.0, 0.0, 0.5), menv_a=300, menv_d=4000, spc_width=0.35,           # open strings of the whole chord ring along
+lib3("PLK Banjonebel", "banjo-gitarre", "psalter-gezupft", chain("trans", "chord", "comp", "hall"), trans(25), chord(0.42, 2.8, 0.75, 0.35), comp(0.5, -18, 3, 18, 120), hall2(ROOM, 0.12, 1.1, er=0.65, low=260), env(0.001, 3.0, 0.0, 0.5), menv_a=300, menv_d=4000, spc_width=0.15,           # open strings of the whole chord ring along
      **slots((MENV, AB, 0.7), (VEL, CUT, 0.4), (RND, SPO, 0.01), SW, MOT(CHMIX, 0.35), MOT(SPE, 0.4)))
 lib3("PLK Tropfstein", "blasen", "mbira-nyamaropa", chain("trans", "echo", "hall"), trans(35, -15), echo2(HEADS, 0.32, 4, 0.40, 6000, 300, 4.5, heads=1), hall2(ROOM, 0.24, 1.6, er=0.68, low=260), env(0.001, 2.2, 0.0, 0.6), spc_morph=0.75, spc_width=0.45, menv_a=1, menv_d=140,          # drops in a cave, four heads repeat them
      **slots((MENV, AB, -0.35), (VEL, CUT, 0.4), (RND, SPF, 0.05), SW, MOT(AB, -0.3), MOT(HSIZE, 0.7)))
 lib3("PLK Kettenglied", "kette", "vibrafon-gestrichen", chain("body", "hall"), body(0.50, 1.4, 0.55, 0.45, 0.3), hall2(PLATE, 0.18, 1.8, low=260), env(0.001, 1.6, 0.0, 0.4), flt(0.001, 0.4, 0.0, 0.3), osc1_level=0.8, wt_table=t1("Metallic Bell"), wt_pos=0.25, spc_level=0.35, spc_width=0.4, f2_cutoff=5200, f2_env=1.0,       # iron strikes, the bars of a vibraphone answer
      menv_a=1, menv_d=300, **slots((MENV, POS, 0.4), (VEL, CUT, 0.4), (RND, SPO, 0.05), WHEEL, MOT(BDYAB, 0.4), MOT(POS, 0.5)))
-lib3("PLK Kaffeehaus", "wurlitzer", "pianet-t", chain("drive", "trem", "hall"), dirt(TAPED, 0.32), tremolo(0.45, 0, 1, 0.1, 4.6), hall2(SPRING, 0.22, 1.7, mod=0.15), env(0.001, 4.0, 0.0, 0.3), spc_morph=0.3, spc_width=0.3, menv_a=1, menv_d=260,                   # wanders from ear to ear, a spring behind the amplifier
+lib3("PLK Kaffeehaus", "wurlitzer", "pianet-t", chain("drive", "trem", "hall"), dirt(TAPED, 0.32), tremolo(0.36, 0, 1, 0.1, 4.6), hall2(SPRING, 0.18, 1.7, mod=0.15), env(0.001, 4.0, 0.0, 0.3), spc_morph=0.3, spc_width=0.15, menv_a=1, menv_d=260,                   # wanders from ear to ear, a spring behind the amplifier
      **slots((VEL, AB, -0.3), (VEL, SPI, 0.3), (VEL, CUT, 0.35), (MENV, SPI, 0.2), SW, MOT(TRMD, 0.3), MOT(SPE, 0.3)))
 syn3("ARP Laufmasche", "Pulse Narrowing", 0.35, "Morph B", arp(0, 2, 0.45, 54, 2), chain("trans", "melody", "hall"), trans(30, -12), melody(0.42, SEQU, 3, 0.48, 0.8, 1), hall2(PLATE, 0.24, 1.8, pre=18), width(0.4), env(0.001, 0.28, 0.1, 0.15), flt(0.001, 0.18, 0.05, 0.12), menv_a=1, menv_d=160,
      osc2_level=0.6, osc2_pos=0.35, osc2_fine=6, f2_type=4, f2_cutoff=1900, f2_res=0.3, f2_drive=0.3, f2_env=2.2, timbre_drift=0.25, lfo2_rate=0.15,                                               # the pattern of the melody page runs after every note
@@ -830,7 +830,7 @@ syn3("ARP Akkordregen", "Reed Nasal", 0.30, "Square to Hollow", arp(2, 2, 0.5, 5
 syn3("ARP Pixelpfad", "Pulse Narrowing", 0.55, "Pulse", arp(0, 2, 0.4, 50, 3), chain("crush", "comp", "echo", "hall"), comp(0.7, -20, 4, 3, 90), crush(0.6, 5.5, 11000), echo2(DIGITAL, 0.28, 2, 0.42, 7000, 300, 0, 0.5), hall2(ROOM, 0.18, 0.9, low=260), env(0.001, 0.22, 0.15, 0.08), flt(0.001, 0.15, 0.2, 0.08), steps("1/8", [0.8, -0.3, 0.3, -0.8, 0.6, 0.0, -0.5, 0.2, 1.0, -0.6, 0.1], 0.0),
      osc2_level=0.55, osc2_pw=0.25, osc2_semi=12, osc2_fine=3, f2_type=4, f2_cutoff=3400, f2_res=0.2, f2_drive=0.3, f2_env=1.4, timbre_drift=0.15,                                             # eleven colours over a straight grid
      **slots((ST, CBITS, 0.25), (ST, 25, 0.4), (VEL, CUT, 0.35), WHEEL, MOT(CRATE, -0.3), MOT(POS, 0.5)))
-lib3("ARP Trommelreigen", "strumstick", "cyborg-zink", arp(2, 2, 0.45, 56, 2), chain("echo", "trem", "press", "hall"), echo2(HEADS, 0.30, 4, 0.40, 6000, 280, 4, sat=0.3, heads=2), tremolo(0.40, 2, 1), press(0.45, 0.5, 0.5), hall2(ROOM, 0.12, 1.0, low=260), env(0.001, 1.2, 0.0, 0.16), spc_morph=0.2, spc_width=0.35, lfo2_rate=0.14,        # the heads of a drum echo dance a round
+lib3("ARP Trommelreigen", "strumstick", "cyborg-zink", arp(2, 2, 0.45, 56, 2), chain("echo", "trem", "press", "hall"), echo2(HEADS, 0.30, 4, 0.40, 6000, 280, 4, sat=0.3, heads=2), tremolo(0.28, 2, 1), press(0.45, 0.5, 0.5), hall2(ROOM, 0.12, 1.0, low=260), env(0.001, 1.2, 0.0, 0.16), spc_morph=0.2, spc_width=0.15, lfo2_rate=0.14,        # the heads of a drum echo dance a round
      **slots((L2_, AB, 0.3), (VEL, CUT, 0.4), (VEL, SPI, 0.2), (RND, SPO, 0.01), SW, MOT(AB, 0.4), MOT(TRMD, 0.25)))
 assert sum(1 for p in presets if p[1] == W3) == 32 and max(_tables.values()) <= 4, _tables
 _uses = lambda key: sum(1 for p in presets if p[1] == W3 and p[2].get(key, 0) > 0)

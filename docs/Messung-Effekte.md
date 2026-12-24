@@ -91,8 +91,8 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 
 | Messziel | Ergebnis | erreicht |
 |---|---|---|
-| Klangkörper: nass gegen trocken höchstens +3 LU, Töne genau auf den Moden | 93 Töne genau auf den stärksten Moden aller 32 Werkklänge: −3,6 bis +2,1 LU; Akkorde, Melodie und Rauschen: höchstens +2,8 LU | ja |
-| Akkordhall: nass gegen trocken höchstens +3 LU | 36 gespielte Töne und Akkorde: −1,3 bis +2,1 LU; in der Kette höchstens +2,4 LU | ja |
+| Klangkörper: nass gegen trocken höchstens +3 LU, Töne genau auf den Moden | 93 Töne genau auf den stärksten Moden aller 32 Werkklänge: höchstens +0,1 LU; Akkorde, Melodie und Rauschen: höchstens +1,6 LU; 48 gezupfte Töne: höchstens +1,5 LU (nach der Korrektur aus der unabhängigen Prüfung) | ja |
+| Akkordhall: nass gegen trocken höchstens +3 LU | 36 gespielte Töne und Akkorde: höchstens −0,5 LU; in der Kette höchstens −0,9 LU; 48 gezupfte Töne: höchstens +2,7 LU (nach der Korrektur) | ja |
 | Klangkörper wandert von A zu B | erste Mode 300 Hz (A), eine Sekunde im Ausklang 322 Hz, am Ende 375 Hz (B: 417 Hz) | ja |
 | Klangkörper: Ausklang trifft den Regler | auf 2,1 % | ja |
 | Melodie-Echo: Tonhöhe ±1 Cent | 0,006 Cent, Einsatz auf 0,4 ms genau (44,1 / 48 / 96 kHz) | ja |
@@ -106,7 +106,7 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 | unabhängig von der Blockgröße | Unterschied 0 | ja |
 
 **Last** (Mittel / schwerster 64er-Block): Klangkörper 0,72 / 0,79 %, Akkordhall 0,47 / 0,49 %.
-**Abweichungen.** Klangkörper und Akkordhall kommen zum trockenen Klang dazu. Bei Mix 1 und einem Ton genau auf einer Mode wird die Summe darum bis zu 6,7 LU (Klangkörper) und 4,8 LU (Akkordhall) lauter als der trockene Klang allein. Der Klangkörper ist bei vollem Mix so laut wie der trockene Klang, nicht 1 LU lauter wie im Hörtest. Beim Fahren der Stimmung (`body_tune`) rutschen die Moden durch den Klang; der Test erlaubt dort mehr Schärfe (+30 dB bei Sinus, +10,5 dB bei Klang), weil das Rutschen selbst gewollt ist.
+**Abweichungen.** Klangkörper und Akkordhall kommen zum trockenen Klang dazu. Bei Mix 1 und einem Ton genau auf einer Mode wird die Summe darum bis zu 5,7 LU (Klangkörper) und 4,0 LU (Akkordhall) lauter als der trockene Klang allein. Der Klangkörper ist bei vollem Mix so laut wie der trockene Klang, nicht 1 LU lauter wie im Hörtest. Beim Fahren der Stimmung (`body_tune`) rutschen die Moden durch den Klang; der Test erlaubt dort mehr Schärfe (+30 dB bei Sinus, +10,5 dB bei Klang), weil das Rutschen selbst gewollt ist.
 
 ## Stufe 5: Druck, Klang, Schmutz
 `Source/Dynamics.h` (Kompressor, 3-Band-Druck, Transienten, EQ), `Source/FxDirt.h` (Verzerrung 2, Multiband-Zerre), `Source/FxCrush.h` (Bitcrusher). Tests: `WTSynthHostTests`, Teile `pressure` und `dirt` in `Tests/FxModuleTest.cpp`.
@@ -127,7 +127,7 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 | kein Knackser bei einer Reglerfahrt; Blockgröße egal | keiner; Unterschied 0 | ja |
 
 **Last** (Mittel, Prozent eines Kerns): Kompressor 0,18, 3-Band-Druck 0,55, Transienten 0,18, EQ 0,16, Verzerrung 2 1,43, Multiband-Zerre 1,60, Bitcrusher 0,32.
-**Abweichungen.** Kompressor und Transienten schauen auf die Spitze der letzten Millisekunde, sonst verzerren tiefe Töne. Die Multiband-Zerre rechnet mit doppelter Rate und kurzen Filtern, damit die Laufzeit 38 Samples bleibt. Ihr Pegel gegen trocken hängt von der Lautstärke ab: +5,7 / +3,0 / −0,9 LU bei Rauschen mit −30 / −18 / −9 dBFS. Der weiche Begrenzer im 3-Band-Druck beginnt bei +3 dBFS und lässt nie mehr als +6 durch.
+**Abweichungen.** Kompressor und Transienten schauen auf die Spitze der letzten Millisekunde, sonst verzerren tiefe Töne. Die Multiband-Zerre rechnet mit doppelter Rate und kurzen Filtern. Gemeldet werden weiter 38 Samples, ihre Filter verzögern aber auch den trockenen Anteil: Die Spitze eines Klicks kommt 6 Samples später (44 statt 38), bei 3 kHz sind es knapp 11. Ihr Pegel gegen trocken hängt von der Lautstärke ab: +5,7 / +3,0 / −0,9 LU bei Rauschen mit −30 / −18 / −9 dBFS. Der weiche Begrenzer im 3-Band-Druck beginnt bei +3 dBFS und lässt nie mehr als +6 durch.
 
 ## Stufe 6: Bewegung
 `Source/FxMotion.h`. Tests: Teile `motion` und `motionMoves` in `Tests/FxModuleTest.cpp`, Takt-Sync durch das fertige Plugin in `songSync` (`Tests/FxTest.cpp`).

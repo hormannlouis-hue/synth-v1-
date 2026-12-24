@@ -18,7 +18,7 @@ struct FxLfo
     void tick (float rate, int sync, const FxBlock& b, int i, double sr) noexcept
     {
         const double len = beats (sync), bpm = std::max (10.0, b.bpm); inc = (double) std::exp2 (hz.step ((float) std::log2 (len > 0.0 ? bpm / (60.0 * len) : (double) std::max (0.01f, rate)), fxCoef (0.03, sr, 16))) / sr;
-        if (len > 0.0 && b.rolling) { const double at = std::floor ((b.ppq + (double) (b.pos + i) * bpm / (60.0 * sr)) / len * 1.0e8 + 0.5) * 1.0e-8, d = at - ph, e = d - std::floor (d + 0.5); if (std::abs (e) > 1.0e-4) inc += std::max (-0.004 / 16, std::min (0.004 / 16, 0.05 * e / 16)); }
+        if (len > 0.0 && b.rolling) { const double at = std::floor ((b.ppq + (double) (b.pos + i) * bpm / (60.0 * sr)) / len * 1.0e8 + 0.381966) * 1.0e-8, d = at - ph, e = d - std::floor (d + 0.5); if (std::abs (e) > 1.0e-4) inc += std::max (-0.004 / 16, std::min (0.004 / 16, 0.05 * e / 16)); }
     }
     void next() noexcept { ph += inc; if (ph >= 1.0) ph -= 1.0; else if (ph < 0.0) ph += 1.0; }
 };
