@@ -245,8 +245,34 @@ static void hall2Switch()
     report (b->apvts.getRawParameterValue ("rev_engine")->load() < 0.5f && std::abs (b->apvts.getRawParameterValue ("reverb_mix")->load() - a->apvts.getRawParameterValue ("reverb_mix")->load()) < 1.0e-4f, "a saved project keeps its reverb");
 }
 
+// Phaser and tremolo in step with the song: the processor hands on the place of the host, for every block size and after a jump
+static void songSync()
+{
+    std::puts ("slow oscillators in step with the song");
+    struct Head : juce::AudioPlayHead { double ppq = 0; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (125.0); i.setPpqPosition (ppq); i.setIsPlaying (true); return i; } };
+    const double perSample = 125.0 / (60.0 * 48000.0); std::vector<Stereo> all;
+    for (int blk : { 512, 1, 64, 0 })
+    {
+        auto p = make (48000.0, 1024); p->setCurrentProgram (0); for (const char* id : { "drive", "echo_mix", "chorus_mode", "reverb_mix", "lfo_depth", "drift_cents", "var_amt", "limiter" }) setParam (*p, id, 0.0f); setParam (*p, "amp_s", 1.0f); setParam (*p, "voice_mode", 0.0f);
+        p->plugEffect (0, wts::fxTremolo); setParam (*p, "trem_depth", 1.0f); setParam (*p, "trem_sync", 4.0f); setParam (*p, "fx_bass_hz", 60.0f); Head head; head.ppq = 5.37; p->setPlayHead (&head);
+        run (*p, nullptr, 480); p->reset(); Stereo o; juce::MidiBuffer m = notes ({ 72, 79 }); juce::Random rnd (3); int pos = 0;
+        for (int part = 0; part < 2; ++part) { const int to = (part + 1) * 192000; while (pos < to) { const int n = std::min (to - pos, blk > 0 ? blk : 1 + rnd.nextInt (700)); run (*p, &o, n, m, n); m.clear(); head.ppq += n * perSample; pos += n; } head.ppq = 40.81; }
+        p->setPlayHead (nullptr); all.push_back (std::move (o));
+    }
+    double worst = 0; for (size_t k = 1; k < all.size(); ++k) for (size_t i = 0; i < all[0].l.size(); ++i) worst = std::max ({ worst, (double) std::abs (all[k].l[i] - all[0].l[i]), (double) std::abs (all[k].r[i] - all[0].r[i]) });
+    report (worst == 0.0, "blocks of 1, 64, 512 and random with a running host and a jump: largest difference %g", worst);
+    // where in the beat is it loudest? (first harmonic of the power, the last two seconds before the jump and at the end)
+    double at[2]; for (int part = 0; part < 2; ++part)
+    {
+        const double from = part == 0 ? 5.37 : 40.81; double c = 0, s = 0; const auto& x = all[0].l; const int beats = 4, len = (int) std::lround (beats / perSample), end = (part + 1) * 192000;
+        for (int i = end - len; i < end; ++i) { const double beat = from + (i - part * 192000 - 38) * perSample, w = 2 * 3.14159265358979 * beat, e = (double) x[(size_t) i] * x[(size_t) i]; c += e * std::cos (w); s += e * std::sin (w); }
+        at[part] = std::atan2 (s, c) / (2 * 3.14159265358979);
+    }
+    double apart = std::abs (at[0] - at[1]); apart = std::min (apart, 1.0 - apart); report (apart < 0.02, "loudest at %.3f of the beat before and %.3f after a jump in the song (difference %.3f, at most 0.02)", at[0], at[1], apart);
+}
+
 using Part = void (*)();
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch };
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch, songSync };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else runMelody (part - own - moduleCount(), c); }
 }

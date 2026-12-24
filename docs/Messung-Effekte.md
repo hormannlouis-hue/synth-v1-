@@ -128,3 +128,27 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 
 **Last** (Mittel, Prozent eines Kerns): Kompressor 0,18, 3-Band-Druck 0,55, Transienten 0,18, EQ 0,16, Verzerrung 2 1,43, Multiband-Zerre 1,60, Bitcrusher 0,32.
 **Abweichungen.** Kompressor und Transienten schauen auf die Spitze der letzten Millisekunde, sonst verzerren tiefe Töne. Die Multiband-Zerre rechnet mit doppelter Rate und kurzen Filtern, damit die Laufzeit 38 Samples bleibt. Ihr Pegel gegen trocken hängt von der Lautstärke ab: +5,7 / +3,0 / −0,9 LU bei Rauschen mit −30 / −18 / −9 dBFS. Der weiche Begrenzer im 3-Band-Druck beginnt bei +3 dBFS und lässt nie mehr als +6 durch.
+
+## Stufe 6: Bewegung
+`Source/FxMotion.h`. Tests: Teile `motion` und `motionMoves` in `Tests/FxModuleTest.cpp`, Takt-Sync durch das fertige Plugin in `songSync` (`Tests/FxTest.cpp`).
+
+| Messziel | Ergebnis | erreicht |
+|---|---|---|
+| Phaser: Kerben mindestens 40 dB tief | mindestens 66 dB | ja |
+| Phaser: stabil bei Rückkopplung 0,9 | 20 s Rauschen, höchstens +4,0 dB | ja |
+| Flanger „Durch Null“: Auslöschung mindestens 35 dB | 46,1 dB | ja |
+| Flanger: Pegel ±1 dB | −0,72 bis +0,96 dB | ja |
+| Chorus 2: Verlust in Mono höchstens 2,5 dB | 0,2 (Quadratur), 1,3 dB (Ensemble 2) | ja |
+| Chorus 2: Pegel ±0,8 dB | höchstens 0,20 und 0,29 dB | ja |
+| Rotor: Tonhöhe ±35,6 Cent (±1) | −36,1 bis +35,4 Cent | ja |
+| Rotor: Bass bleibt mono (Gleichlauf ab 0,98) | 0,9996 | ja |
+| Rotor: Pegel ±1 dB | −0,37 bis −0,55 dB | ja |
+| Frequenzschieber: Spiegelton mindestens 42 dB darunter, 44,1 / 48 / 96 kHz | 47,9 / 46,8 / 44,8 dB (geprüft von 100 Hz bis 19 kHz) | ja |
+| Tremolo: gleich laut auf 0,5 dB | bei Tiefe 0,5: 0,15 dB; bei Tiefe 1: 0,87 dB | bei Tiefe 0,5 ja |
+| Tremolo hart: kein Knacken | −153 dB über 6 kHz | ja |
+| Takt-Sync, auch nach einem Sprung im Lied | höchstens 0,001 Schläge Abweichung (0,248 vor und 0,248 nach dem Sprung) | ja |
+| kein Knackser bei einer Reglerfahrt; Blockgröße egal | keiner; Unterschied 0 | ja |
+| Bass unter `fx_bass_hz` mono und trocken | 45 Hz unverändert in allen sechs | ja |
+
+**Last** (Mittel, Prozent eines Kerns): Phaser 0,56, Flanger 0,52, Chorus 2 0,44 / 0,41, Rotor 1,00 bis 1,44, Frequenzschieber 0,48, Tremolo 0,44; schwerster 64er-Block höchstens 1,87.
+**Abweichungen.** Der Bass bleibt bei Rotor und Tremolo trocken (Regel des Auftrags), Neon lässt ihn mitschwanken. Das Tremolo gleicht die Lautstärke genau aus statt mit Neons Näherung 0,5·d². Der Phaser verliert mit Rückkopplung Pegel: −3,5 / −4,1 / −9,8 dB für einen Akkord bei 0 / 0,5 / −0,9. Den Spiegelton des Frequenzschiebers misst der Test ab 100 Hz statt 50 Hz, weil darunter die Bass-Weiche trocken lässt.

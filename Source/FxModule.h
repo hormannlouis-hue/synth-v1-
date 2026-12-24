@@ -16,7 +16,7 @@ struct FxBlock
 {
     float *l = nullptr, *r = nullptr; int n = 0;                          // in place; r is never null for the new modules
     const float* v = nullptr;                                            // plain values of kFxParams
-    double bpm = 120.0;
+    double bpm = 120.0, ppq = 0.0; bool rolling = false;                  // rolling: the host plays, ppq = its place (in quarters) at the start of the whole block
     const float* mod[kNumFxMod] {};                                      // sum of the matrix per sample, null = target not used
     const float* gate = nullptr;                                         // per sample: 1 while a key is held, null = unknown
     const float *drive = nullptr, *echoMix = nullptr, *echoFb = nullptr, *echoTime = nullptr, *space = nullptr, *revTime = nullptr;      // matrix targets of the older effects

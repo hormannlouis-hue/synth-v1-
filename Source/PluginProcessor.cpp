@@ -831,7 +831,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
         float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
-        wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm;
+        wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm; b.ppq = ppq; b.rolling = playing && havePpq;
         if (haveSub)
         {
             b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();

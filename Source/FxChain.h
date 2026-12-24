@@ -14,6 +14,7 @@
 #include "ModalFx.h"
 #include "Dynamics.h"
 #include "FxDirt.h"
+#include "FxMotion.h"
 
 namespace wts
 {
@@ -37,6 +38,7 @@ public:
     {
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
+        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -119,6 +121,7 @@ private:
         {
             case fxEcho: return v[pEchoEngine] > 0.5f && v[pEchoEngine] < (float) Echo2::numKinds - 0.5f ? (int) uEcho2 : (int) fxEcho;      // the reserved entries mean Classic
             case fxHall: return send || v[pRevEngine] > 0.5f ? (int) uHall2 : (int) fxHall;
+            case fxSpace: return v[pChorusExt] > 0.5f && v[pChorusExt] < 2.5f ? (int) uChorus2 : (int) fxSpace;
             default: return module;
         }
     }
@@ -138,6 +141,12 @@ private:
             case fxPress: return b.v[pPrDepth] > 0.0f;
             case fxTransient: return b.v[pTsOn] > 0.5f;
             case fxEq: return b.v[pEqOn] > 0.5f;
+            case fxPhaser: return b.v[pPhMix] > 0.0f;
+            case fxFlanger: return b.v[pFlMix] > 0.0f;
+            case uChorus2: return c.chorusMix > 0.0f || c.disp > 1.0e-3f || b.space != nullptr;
+            case fxRotor: return b.v[pRotMix] > 0.0f;
+            case fxShifter: return b.v[pShMix] > 0.0f;
+            case fxTremolo: return b.v[pTrDepth] > 0.0f || (b.modUsed & (1u << fmTrem)) != 0;
             default: return unit <= fxHall;
         }
     }
@@ -181,6 +190,12 @@ private:
             case fxPress: press.reset(); break;
             case fxTransient: trans.reset(); break;
             case fxEq:    eq.reset(); break;
+            case fxPhaser: phaser.reset(); break;
+            case fxFlanger: flanger.reset(); break;
+            case uChorus2: chorus2.reset(); space.reset(); break;
+            case fxRotor: rotor.reset(); break;
+            case fxShifter: shifter.reset(); break;
+            case fxTremolo: trem.reset(); break;
             default: break;
         }
     }
@@ -277,6 +292,16 @@ private:
             case fxPress: { const float* v = b.v; PressParams p; p.depth = v[pPrDepth]; p.time = v[pPrTime]; p.up = v[pPrUp]; p.dn = v[pPrDn]; p.gain[0] = v[pPrLo]; p.gain[1] = v[pPrMid]; p.gain[2] = v[pPrHi]; press.process (b.l, b.r, b.n, p); break; }
             case fxTransient: { const float* v = b.v; trans.process (b.l, b.r, b.n, { v[pTsAtt], v[pTsSus], v[pTsSpeed] }); break; }
             case fxEq:    { const float* v = b.v; EqParams p; p.hz[0] = v[pEq1Hz]; p.db[0] = v[pEq1Db]; p.hz[1] = v[pEq2Hz]; p.db[1] = v[pEq2Db]; p.q[1] = v[pEq2Q]; p.hz[2] = v[pEq3Hz]; p.db[2] = v[pEq3Db]; p.q[2] = v[pEq3Q]; p.hz[3] = v[pEq4Hz]; p.db[3] = v[pEq4Db]; eq.process (b.l, b.r, b.n, p); break; }
+            case fxPhaser: { const float* v = b.v; PhaserParams p; p.mix = v[pPhMix]; p.rate = v[pPhRate]; p.depth = v[pPhDepth]; p.fb = v[pPhFb]; p.hz = v[pPhFreq]; p.twelve = v[pPhStages] > 0.5f; p.sync = (int) v[pPhSync]; p.bassHz = v[pBassHz]; p.hzMod = b.mod[fmPhaserFreq]; phaser.process (b, p); break; }
+            case fxFlanger: { const float* v = b.v; FlangerParams p; p.mix = v[pFlMix]; p.rate = v[pFlRate]; p.depth = v[pFlDepth]; p.fb = v[pFlFb]; p.zero = v[pFlTzf] > 0.5f; p.ms = v[pFlManual]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmFlangDepth]; flanger.process (b, p); break; }
+            case uChorus2:                                                // the disperser of the older stage stays in front of it
+            {
+                space.process (b.l, b.r, b.n, 0, 0.0f, c.disp, c.xoverHz, nullptr);
+                const float* v = b.v; Chorus2Params p; p.kind = (int) v[pChorusExt]; p.mix = c.chorusMix; p.rate = v[pCh2Rate]; p.depth = v[pCh2Depth]; p.tone = v[pCh2Tone]; p.bassHz = v[pBassHz]; p.mixMod = b.space; chorus2.process (b, p); break;
+            }
+            case fxRotor: { const float* v = b.v; RotorParams p; p.mix = v[pRotMix]; p.speed = (int) v[pRotSpeed]; p.drive = v[pRotDrive]; p.bal = v[pRotBal]; p.spread = v[pRotSpread]; p.bassHz = v[pBassHz]; p.speedMod = b.mod[fmRotor]; rotor.process (b, p); break; }
+            case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = v[pBassHz]; p.mod = b.mod[fmShift]; shifter.process (b, p); break; }
+            case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
             default: break;
         }
     }
@@ -400,7 +425,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

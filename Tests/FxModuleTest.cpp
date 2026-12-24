@@ -38,7 +38,7 @@ static int idOf (const char* id) { for (int k = 0; k < kNumFxParams; ++k) if (st
 
 struct Rig      // the chain with the default values, one module alone on place 1
 {
-    float v[kNumFxParams]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0; std::vector<std::pair<int, std::vector<int>>> keys; Vec melody;
+    float v[kNumFxParams]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0; double ppq = 0; bool rolling = false; std::vector<std::pair<int, std::vector<int>>> keys; Vec melody;
     explicit Rig (double rate, int module) : sr (rate) { for (int k = 0; k < kNumFxParams; ++k) v[k] = kFxParams[k].def; for (int k = 0; k < 6; ++k) v[k] = (float) fxOff; v[pSlot0] = (float) module; c.echo.mix = 0.0f; chain.prepare (sr, 150.0f); }
     void set (const char* id, float x) { v[idOf (id)] = x; }
     void run (Vec& l, Vec& r, int from, int to, int blk = 512, const float* const* mod = nullptr)
@@ -46,7 +46,7 @@ struct Rig      // the chain with the default values, one module alone on place 
         Vec gate ((size_t) blk, gateOn ? 1.0f : 0.0f);
         for (int at = from; at < to; at += blk)
         {
-            FxBlock b; b.l = l.data() + at; b.r = r.data() + at; b.n = std::min (blk, to - at); b.v = v; b.bpm = bpm; b.gate = gate.data();
+            FxBlock b; b.l = l.data() + at; b.r = r.data() + at; b.n = std::min (blk, to - at); b.v = v; b.bpm = bpm; b.gate = gate.data(); b.rolling = rolling; b.ppq = ppq + at * bpm / (60.0 * sr);
             // keys: a list of (sample, notes), handed over like the engine does it
             std::vector<ChordEvent> ev; for (auto& [when, notes] : keys) if (when >= at && when < at + b.n) { ChordEvent e; e.at = when - at; for (int k : notes) if (e.n < kChordNotes) e.note[e.n++] = (int8_t) k; ev.push_back (e); }
             b.chord = ev.data(); b.chordEvents = (int) ev.size(); if (! melody.empty()) b.melodyL = b.melodyR = melody.data() + at;
@@ -447,8 +447,82 @@ static void dirt()
     double mean, top = blockLoad (fxDrive, { { "drive_ext", 1 } }, [] (Rig& g) { g.c.drive = 0.5f; }, mean); std::printf ("  [info] load distortion tube : mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top); top = blockLoad (fxMultiDrive, multi, {}, mean); std::printf ("  [info] load 3-band distortion: mean %.2f %%, heaviest %.2f %%\n", mean, top); top = blockLoad (fxCrush, crush, {}, mean); std::printf ("  [info] load bit crusher: mean %.2f %%, heaviest %.2f %%\n", mean, top);
 }
 
+// ------------------------------------------------ stage 6: movement
+static const Set kPhaser { { "phaser_mix", 1 } }, kFlanger { { "flang_mix", 1 } }, kRotor { { "rotor_mix", 1 } }, kShift { { "fshift_mix", 1 }, { "fshift_hz", 60 } }, kTrem { { "trem_depth", 0.8f } };
+static void chordSound (Vec& l, Vec& r, double sr, double amp = 0.1) { for (size_t i = 0; i < l.size(); ++i) { const double s = (double) i / sr; double a = 0, b = 0; for (double f : { 220.0, 277.18, 329.63 }) for (int h = 1; h < 12; ++h) { a += std::sin (2 * kPi * f * h * s + h * h) / h; b += std::sin (2 * kPi * f * h * s + h * h + 0.4 * h) / h; } l[i] = (float) (amp * a); r[i] = (float) (amp * b); } }
+static double levelChange (int module, const Set& set, std::function<void (Rig&)> more = {}, double* mono = nullptr)      // a rich held chord, 6 s, loudness over the last 5 s against dry; mono: loss of the sum of both channels
+{
+    Rig g (48000.0, module); for (auto& [id, x] : set) g.set (id, x); if (more) more (g); Vec l (48000 * 9), r = l; chordSound (l, r, 48000); const Vec dl = l, dr = r; g.run (l, r); const double a = 48000 * 1, b = 48000 * 9; const double all = 10 * std::log10 ((std::pow (rms (l, a, b), 2) + std::pow (rms (r, a, b), 2)) / (std::pow (rms (dl, a, b), 2) + std::pow (rms (dr, a, b), 2)));
+    if (mono != nullptr) { Vec m = l, d = dl; for (size_t i = 0; i < m.size(); ++i) { m[i] = 0.5f * (l[i] + r[i]); d[i] = 0.5f * (dl[i] + dr[i]); } *mono = db (rms (m, a, b) / rms (d, a, b)) - all; } return all;
+}
+// pitch of the partial near hz over time, in cent: turn of the phase between neighbouring windows of 2 ms
+static void pitchRange (const Vec& x, double hz, double sr, double from, double to, double& lo, double& hi)
+{
+    lo = 1e9; hi = -1e9; const int win = (int) (0.002 * sr), hop = (int) (std::min (0.002, 3.0 / hz) * sr); auto phase = [&] (int at) { std::complex<double> c; for (int i = 0; i < win; ++i) c += (0.5 - 0.5 * std::cos (2 * kPi * i / win)) * (double) x[(size_t) (at + i)] * std::polar (1.0, -2 * kPi * hz * (at + i) / sr); return std::arg (c); };
+    double last = phase ((int) (from * sr)); for (int at = (int) (from * sr) + hop; at + win < (int) (to * sr); at += hop) { const double p = phase (at); double d = p - last; last = p; d -= 2 * kPi * std::round (d / (2 * kPi)); const double cent = 1200 * std::log2 (1 + d / (2 * kPi * hop / sr) / hz); lo = std::min (lo, cent); hi = std::max (hi, cent); }
+}
+static void motion()
+{
+    std::puts ("phaser, flanger, chorus 2, rotor, frequency shifter, tremolo");
+    {   // phaser: depth of the notches while it stands still
+        double least = 999; for (double sr : { 44100.0, 48000.0, 96000.0 }) for (float st : { 0.0f, 1.0f }) for (float fb : { 0.0f, 0.7f }) { Rig g (sr, fxPhaser); for (auto& [id, x] : kPhaser) g.set (id, x); g.set ("phaser_depth", 0); g.set ("phaser_fb", fb); g.set ("phaser_stages", st); g.set ("fx_bass_hz", 60); Vec l (1 << 17), r (1 << 17); l[0] = r[0] = 0.01f; g.run (l, r); auto m = spectrum (l, 0, 1 << 17, false); double lo = 1e9, hi = 0; for (size_t k = (size_t) (400 * (1 << 17) / sr); k < (size_t) (3000 * (1 << 17) / sr); ++k) { lo = std::min (lo, m[k]); hi = std::max (hi, m[k]); } least = std::min (least, 10 * std::log10 (hi / lo)); }
+        report (least >= 40, "phaser: notches %.0f dB deep at least (6 and 12 stages, feedback 0 and 0.7, three rates; goal 40)", least);
+        std::string t; double w = 0; for (float fb : { 0.0f, 0.5f, -0.9f }) { const double a = levelChange (fxPhaser, { { "phaser_mix", 1 }, { "phaser_fb", fb } }); w = std::max (w, std::abs (a)); char b[20]; std::snprintf (b, sizeof b, " %+.1f", a); t += b; } std::printf ("  [info] phaser, level of a chord with feedback 0 / 0.5 / -0.9:%s dB\n", t.c_str());
+        Rig g (48000.0, fxPhaser); for (auto& [id, x] : Set { { "phaser_mix", 1 }, { "phaser_fb", 0.9f }, { "phaser_depth", 1 }, { "phaser_rate", 8 }, { "phaser_stages", 1 } }) g.set (id, x); std::mt19937 rnd (3); std::normal_distribution<float> n; Vec l (48000 * 20), r = l; for (size_t i = 0; i < l.size(); ++i) { l[i] = 0.3f * n (rnd); r[i] = 0.3f * n (rnd); } const double in = rms (l, 0, (double) l.size()); g.run (l, r); const double out = rms (l, 0, (double) l.size()); report (db (out / in) < 6, "phaser: 20 s of noise at feedback 0.9, 8 Hz: stays at %+.1f dB", db (out / in));
+    }
+    {   // flanger
+        double worst = -300; for (double sr : { 44100.0, 48000.0, 96000.0 }) { Rig g (sr, fxFlanger); for (auto& [id, x] : Set { { "flang_mix", 1 }, { "flang_tzf", 1 }, { "flang_rate", 0.25f }, { "flang_fb", 0 }, { "flang_depth", 1 } }) g.set (id, x); std::mt19937 rnd (3); std::normal_distribution<float> n; Vec l ((size_t) (sr * 5)), r = l; Lr4 cut, cut2; cut.setFreq (800, sr); cut2.setFreq (800, sr); for (size_t i = 0; i < l.size(); ++i) { float a, h; cut.process (0.2f * n (rnd), a, h); cut2.process (h, a, h); l[i] = r[i] = h; } /* noise without the bass that goes round the effect */ const double in = rms (l, 0, (double) l.size()); g.run (l, r); double least = 1e9; for (size_t i = (size_t) sr; i + 16 < l.size(); i += 4) least = std::min (least, rms (l, (double) i, (double) i + 16)); worst = std::max (worst, db (least / in)); }
+        std::mt19937 rnd (3); std::normal_distribution<float> n; Vec l (48000 * 9), r = l; for (size_t i = 0; i < l.size(); ++i) { l[i] = 0.2f * n (rnd); r[i] = 0.2f * n (rnd); } const double in = rms (l, 48000, 48000 * 9); std::string t; double most = 0; for (Set s : { Set { { "flang_tzf", 1 } }, Set { { "flang_tzf", 1 }, { "flang_fb", 0.9f } }, Set {}, Set { { "flang_fb", 0 } }, Set { { "flang_fb", 0.9f } }, Set { { "flang_fb", -0.9f } } }) { Rig g (48000.0, fxFlanger); g.set ("flang_mix", 1); for (auto& [id, x] : s) g.set (id, x); Vec a = l, b = r; g.run (a, b); const double d = db (rms (a, 48000, 48000 * 9) / in); most = std::max (most, std::abs (d)); char q[20]; std::snprintf (q, sizeof q, " %+.2f", d); t += q; }
+        report (worst <= -35, "flanger through zero: the null is %.1f dB deep (16 samples of noise, goal -35)", worst); report (most <= 1.0, "flanger: level over the whole sweep, through zero and normal, feedback up to 0.9:%s dB (goal 1.0)", t.c_str());
+    }
+    for (int k : { 1, 2 })
+    {
+        double worst = 0, loss = 0; std::string t; for (float mix : { 0.3f, 0.6f, 1.0f }) for (float dep : { 0.2f, 0.5f, 1.0f }) { double m; const double a = levelChange (fxSpace, { { "chorus_ext", (float) k }, { "chorus2_depth", dep }, { "chorus2_tone", 16000 } }, [mix] (Rig& g) { g.c.chorusMix = mix; }, &m); worst = std::max (worst, std::abs (a)); loss = std::min (loss, m); char b[20]; std::snprintf (b, sizeof b, " %+.2f", a); t += b; }
+        report (loss > -2.5, "chorus 2, kind %d: mono costs %.1f dB more than dry at most (goal 2.5)", k, -loss); report (worst <= 0.8, "chorus 2, kind %d: switched on, the level changes by%s dB (goal 0.8)", k, t.c_str());
+    }
+    {   // rotor
+        Rig g (48000.0, fxRotor); for (auto& [id, x] : Set { { "rotor_mix", 1 }, { "rotor_speed", 1 }, { "rotor_drive", 0 }, { "rotor_bal", 1 } }) g.set (id, x); Vec l = sine (10000, 0.2, 3, 48000), r = l; g.run (l, r); double lo, hi; pitchRange (l, 10000, 48000, 1, 2.9, lo, hi);      /* high up, where the turning horn's own filter hardly bends the phase */
+        report (std::abs (hi - 35.6) < 1 && std::abs (lo + 35.6) < 1, "rotor, quick: the horn bends the pitch by %+.1f and %+.1f cent (goal 35.6, 1 off)", lo, hi);
+        Rig q (48000.0, fxRotor); for (auto& [id, x] : Set { { "rotor_mix", 1 }, { "rotor_speed", 1 } }) q.set (id, x); std::mt19937 rnd (3); std::normal_distribution<float> n; Vec a (48000 * 6), b = a; double s1 = 0, s2 = 0; for (size_t i = 0; i < a.size(); ++i) { s1 += (n (rnd) - s1) * 0.012; s2 += (s1 - s2) * 0.012; a[i] = b[i] = (float) (3 * s2); } q.run (a, b); Lr4 x, y; x.setFreq (120, 48000); y.setFreq (120, 48000); double aa = 0, bb = 0, ab = 0; for (size_t i = 0; i < a.size(); ++i) { float u, v, h; x.process (a[i], u, h); y.process (b[i], v, h); if (i > 9600) { aa += u * u; bb += v * v; ab += u * v; } } const double c = ab / std::sqrt (aa * bb); report (c >= 0.98, "rotor: bass left and right agree by %.4f (goal 0.98)", c);
+        std::string t; double worst = 0; for (float sp : { 0.0f, 1.0f, 2.0f }) for (float d : { 0.0f, 0.2f }) { const double e = levelChange (fxRotor, { { "rotor_mix", 1 }, { "rotor_speed", sp }, { "rotor_drive", d } }); if (sp < 2) worst = std::max (worst, std::abs (e)); char w[20]; std::snprintf (w, sizeof w, " %+.2f", e); t += w; } report (worst <= 1.0, "rotor: switched on, the level changes by%s dB (slow, quick, brake with drive 0 and 0.2; goal 1.0 while it turns)", t.c_str());
+    }
+    {   // frequency shifter: the other side band, and the bass
+        std::string t; for (double sr : { 44100.0, 48000.0, 96000.0 })
+        {
+            double least = 999; for (double hz : { 50.0, 100.0, 200.0, 1000.0, 5000.0, 12000.0, 19000.0 }) { Rig g (sr, fxShifter); for (auto& [id, x] : Set { { "fshift_mix", 1 }, { "fshift_hz", 20 } }) g.set (id, x); g.set ("fx_bass_hz", 60); Vec l = sine (hz, 0.3, 3, sr), r = l; if (hz < 60) continue; g.run (l, r); const size_t f = (size_t) sr, n = (size_t) (1.9 * sr); least = std::min (least, db (amplitude (l, f, n, hz + 20, sr) / amplitude (l, f, n, hz - 20, sr))); }
+            char b[20]; std::snprintf (b, sizeof b, " %.1f", least); t += b; report (least >= 42, "frequency shifter, %.1f kHz: mirror tone %.1f dB down at least (100 Hz to 19 kHz, goal 42)", sr / 1000, least);
+        }
+        std::string u; for (float fb : { 0.0f, 0.5f, 0.85f }) { const double e = levelChange (fxShifter, { { "fshift_mix", 1 }, { "fshift_hz", 3 }, { "fshift_fb", fb } }); char b[20]; std::snprintf (b, sizeof b, " %+.1f", e); u += b; } std::printf ("  [info] frequency shifter, level of a chord with feedback 0 / 0.5 / 0.85:%s dB\n", u.c_str());
+    }
+    {   // tremolo
+        double half = 0, all = 0; for (float mode : { 0.0f, 1.0f, 2.0f }) for (float shape : { 0.0f, 0.4f, 1.0f }) for (float d : { 0.5f, 1.0f }) { const double e = levelChange (fxTremolo, { { "trem_depth", d }, { "trem_shape", shape }, { "trem_mode", mode } }); (d < 0.9f ? half : all) = std::max (d < 0.9f ? half : all, std::abs (e)); } report (half <= 0.5, "tremolo: three modes, three shapes: level at depth 0.5 changes by %.2f dB at most (goal 0.5; at depth 1: %.2f)", half, all);
+        // hard shape: no crackle far away from the tone
+        Rig g (48000.0, fxTremolo); for (auto& [id, x] : Set { { "trem_depth", 1 }, { "trem_shape", 1 }, { "trem_rate", 8 } }) g.set (id, x); Vec l = sine (1000, 0.7, 6, 48000), r = l; g.run (l, r); auto m = spectrum (l, 96000, 1 << 17, true); double top = 0, far = 0; for (size_t k = 1; k < m.size(); ++k) { const double f = (double) k * 48000 / (1 << 17); top = std::max (top, m[k]); if (f > 6000) far = std::max (far, m[k]); } report (10 * std::log10 (far / top) < -60, "tremolo: hardest shape at 8 Hz: above 6 kHz nothing over %.0f dB (goal -60)", 10 * std::log10 (far / top));
+        // in step with the beat: after a jump of the song it finds its place again
+        Rig b (48000.0, fxTremolo); for (auto& [id, x] : Set { { "trem_depth", 1 }, { "trem_shape", 0 }, { "trem_sync", 4 } }) b.set (id, x); b.rolling = true; b.ppq = 7.3; Vec p (48000 * 4, 0.0f), q = p; for (size_t i = 0; i < p.size(); ++i) p[i] = q[i] = (float) (0.3 * std::sin (2 * kPi * 1000 * (double) i / 48000)); b.run (p, q); double at = 0, loud = 0; for (int i = 48000 * 3; i < 48000 * 3 + 24000; i += 48) { const double v = rms (p, i, i + 480); if (v > loud) { loud = v; at = (i + 240 - 38) / 48000.0; } } const double beat = 7.3 + at * 2, off = beat - 0.25 - std::floor (beat - 0.25 + 0.5); report (std::abs (off) < 0.03, "tremolo in quarters: loudest a quarter of a beat after the beat, as the song position says (%.3f beats off)", off);
+    }
+}
+static void motionMoves()
+{
+    std::puts ("movement: knobs, blocks, bass, load"); struct M { const char* name; int id; Set set; std::vector<Turn> turns; const char* mod; };
+    auto chorus = [] (Rig& g) { g.c.chorusMix = 0.8f; }; const Set c1 { { "chorus_ext", 1 } }, c2 { { "chorus_ext", 2 } };
+    const M all[] {
+        { "phaser", fxPhaser, kPhaser, { { "phaser_mix", 0, 1 }, { "phaser_rate", 0.05f, 8 }, { "phaser_depth", 0, 1 }, { "phaser_fb", -0.9f, 0.9f }, { "phaser_stages", 0, 1 }, { "phaser_freq", 150, 4000 }, { "phaser_sync", 0, 4 } }, "phaser_fb" },
+        { "flanger", fxFlanger, kFlanger, { { "flang_mix", 0, 1 }, { "flang_rate", 0.05f, 6 }, { "flang_depth", 0, 1 }, { "flang_fb", -0.9f, 0.9f }, { "flang_tzf", 0, 1 }, { "flang_manual", 0.2f, 6 } }, "flang_fb" },
+        { "chorus quadrature", fxSpace, c1, { { "chorus_mix", 0, 1 }, { "chorus_ext", 1, 2 }, { "chorus_ext", 1, 0 }, { "chorus2_rate", 0.1f, 5 }, { "chorus2_depth", 0, 1 }, { "chorus2_tone", 1500, 16000 } }, "chorus2_depth" },
+        { "chorus ensemble", fxSpace, c2, { { "chorus_mix", 0, 1 }, { "chorus2_rate", 0.1f, 5 }, { "chorus2_depth", 0, 1 }, { "chorus2_tone", 1500, 16000 } }, "chorus2_depth" },
+        { "rotor", fxRotor, kRotor, { { "rotor_mix", 0, 1 }, { "rotor_speed", 0, 1 }, { "rotor_speed", 1, 2 }, { "rotor_drive", 0, 1 }, { "rotor_bal", 0, 1 }, { "rotor_spread", 0, 1 } }, "rotor_bal" },
+        { "frequency shifter", fxShifter, kShift, { { "fshift_mix", 0, 1 }, { "fshift_hz", -500, 500 }, { "fshift_fine", -10, 10 }, { "fshift_fb", -0.85f, 0.85f }, { "fshift_stereo", 0, 1 } }, "fshift_fb" },
+        { "tremolo", fxTremolo, kTrem, { { "trem_depth", 0, 1 }, { "trem_rate", 0.1f, 20 }, { "trem_sync", 0, 3 }, { "trem_mode", 0, 1 }, { "trem_mode", 1, 2 }, { "trem_shape", 0, 1 } }, "trem_shape" } };
+    for (auto& m : all)
+    {
+        const std::function<void (Rig&)> more = m.id == fxSpace ? std::function<void (Rig&)> (chorus) : std::function<void (Rig&)>(); auto t = m.turns; t.push_back ({ "fx_bass_hz", 60, 250 }); rides (m.name, m.id, m.set, t, more);
+        blocks (m.name, m.id, m.set, [&] (Rig& g, int s) { if (more) more (g); g.set (m.mod, 0.15f + 0.2f * (float) s); }); bassStays (m.name, m.id, m.set, more); double mean; const double top = blockLoad (m.id, m.set, more, mean); std::printf ("  [info] load %-17s: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", m.name, mean, top);
+    }
+}
+
 using Part = void (*)();
-static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves, pressure, dirt };
+static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves, pressure, dirt, motion, motionMoves };
 int moduleCount() { return (int) std::size (parts2); }
 void runModule (int part, Check c) { check2 = c; parts2[part](); }
 }
