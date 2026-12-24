@@ -192,8 +192,8 @@ static void pitchChords()
     std::puts ("Echo Tonhoehe: chords");
     for (auto& [name, hz, goal] : { std::tuple<const char*, std::vector<double>, double> { "C major on C4", { 261.63, 329.63, 392.0 }, 30 }, { "C minor on C3", { 130.81, 155.56, 196.0 }, 20 } }) for (double sr : kRates)
     {
-        double worst = 999, off = 0; int at = 0; for (float p : { -12.0f, 3.0f, 5.0f, 7.0f, 12.0f }) { if (p < 0 && hz[0] < 200) continue; double c, q; shiftedTone (sr, 0.24f, p, hz, c, q); off = std::max (off, c); if (q < worst) { worst = q; at = (int) p; } }
-        report (worst >= goal, "%.1f kHz, 0.24 s, %s: at least %.1f dB clean (goal %.0f; at %+d), %.2f cents", sr / 1000, name, worst, goal, at, off);
+        double worst = 999, off = 0; int at = 0; for (float p : { -12.0f, 3.0f, 5.0f, 7.0f, 12.0f }) { if (p < 0 && hz[0] < 200) continue; double c, q; shiftedTone (sr, 0.23f, p, hz, c, q); off = std::max (off, c); if (q < worst) { worst = q; at = (int) p; } }
+        report (worst >= goal, "%.1f kHz, 0.23 s, %s: at least %.1f dB clean (goal %.0f; at %+d), %.2f cents", sr / 1000, name, worst, goal, at, off);
     }
 }
 static void pitchTime()

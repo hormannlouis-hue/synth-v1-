@@ -752,7 +752,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
-    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } roomBuilder.forget(); serveEffects (true);
+    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
     setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
@@ -779,7 +779,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     hostBpm = bpm > 1.0 ? bpm : 120.0; hostBar.store (barLen, std::memory_order_relaxed);
     engine.setParams (readParams());
     if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
-    const bool jump = playing && havePpq && jumped (ppq, bpm, n), cut = (wasPlaying && ! playing) || (wasPlaying && jump);
+    const bool jump = playing && havePpq && jumped (ppq, bpm, n), cut = (wasPlaying && ! playing) || (wasPlaying && jump) || cutKept;
     if (playing != wasPlaying || jump) engine.clearEchoes (false);      // stop or jump: answers of the melody echo that are still to come would be out of place
     nextPpq = havePpq && playing ? ppq + (double) n * bpm / (60.0 * getSampleRate()) : -1.0e9;
     wasPlaying = playing;
@@ -830,7 +830,8 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
     wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0, noteOffs, (int) std::size (noteOffs), 0 };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
-    if (n <= 0) return;
+    if (n <= 0) { cutKept = cut || fxm.offEvents > 0; return; }              // a block without samples: the effects hear of the stop with the next one
+    cutKept = false;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
@@ -915,13 +916,17 @@ float WTSynthProcessor::echoTimeSeconds() const noexcept
     return std::min (s, (float) (wts::Echo::kMaxSeconds - 0.1));
 }
 
-void WTSynthProcessor::serveEffects (bool roomNow)
+void WTSynthProcessor::serveEffects (wts::RoomBuilder::When when)
 {
     float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load();
     { const std::lock_guard<std::mutex> lock (fxMemory); if (! fxReady) return; fx.provide (v); }
     roomBuilder.clean();
     bool plugged = v[wts::pSendSrc] > 0.5f && wts::fxSendModule ((int) v[wts::pSendSlot]) == wts::fxRoom; for (int k = 0; k < wts::kFxSlots; ++k) plugged = plugged || (int) v[wts::pSlot0 + k] == wts::fxRoom;
-    if (plugged) roomBuilder.ask (roomRequest (v), roomNow);
+    if (plugged) roomBuilder.ask (roomRequest (v), when);
+}
+void WTSynthProcessor::setNonRealtime (bool offline) noexcept      // a mixdown must not begin without its room
+{
+    AudioProcessor::setNonRealtime (offline); if (offline) try { serveEffects (wts::RoomBuilder::When::now); } catch (...) {}
 }
 
 // ------------------------------------------------ "Eigener Raum"
@@ -960,7 +965,7 @@ void WTSynthProcessor::chooseRoomSound (const juce::String& key)
 {
     pushUndo(); const auto r = roomFor (key); setRoom (r); roomTrouble = r.missing();
     roomMessage = roomTrouble ? juce::String (juce::CharPointer_UTF8 ("Dieser Klang ist nicht da: Die Klangbibliothek fehlt oder ist besch\xc3\xa4" "digt.")) : juce::String();
-    serveEffects (false);
+    serveEffects (wts::RoomBuilder::When::later);
 }
 void WTSynthProcessor::setRoomTake (int side, const juce::String& name, wts::RoomTakePtr take)
 {
@@ -973,7 +978,7 @@ void WTSynthProcessor::setRoomTake (int side, const juce::String& name, wts::Roo
         const double s = r.take[0] != nullptr && r.take[1] != nullptr ? std::sqrt (r.take[0]->seconds * r.take[1]->seconds) : (r.take[0] != nullptr ? r.take[0] : r.take[1])->seconds;
         setPlain ("conv_len", (float) juce::jlimit (0.2, 6.0, s));
     }
-    serveEffects (false);
+    serveEffects (wts::RoomBuilder::When::later);
 }
 void WTSynthProcessor::loadRoomFile (const juce::File& f, int side) { roomMessage = {}; roomTrouble = false; roomLoader.start (f, juce::jlimit (0, 1, side)); }
 void WTSynthProcessor::roomPoll()
@@ -985,8 +990,8 @@ void WTSynthProcessor::roomPoll()
 void WTSynthProcessor::waitForRoom()
 {
     wts::RoomLoader::Result r;
-    if (roomLoader.wait (r)) { if (r.take == nullptr) { roomTrouble = true; roomMessage = r.error; } else { setRoomTake (r.side, r.name, r.take); roomTrouble = false; } }
-    serveEffects (true);
+    while (roomLoader.wait (r)) { if (r.take == nullptr) { roomTrouble = true; roomMessage = r.error; } else { setRoomTake (r.side, r.name, r.take); roomTrouble = false; } }
+    serveEffects (wts::RoomBuilder::When::now);
 }
 
 double WTSynthProcessor::getTailLengthSeconds() const
@@ -1439,6 +1444,7 @@ void WTSynthProcessor::diceSmart()
         for (int j = 0; j < wts::kNumFxParams; ++j)
             if (const auto& d = wts::kFxParams[j]; ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
     const FxLoad whole (*this, newer);
+    if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0 && fp.room != nullptr) setRoom (roomFor (fp.room));      // the room belongs to the effects of the archetype
     writeDiceValues (out, nullptr);
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)   // reverb and echo mode are not in the dice vector: they come from the archetype, so a bass roll is dry even after a pad
         for (const char* id : { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset" })
@@ -1544,7 +1550,7 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
     auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
     force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
     { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); }
-    pr.setRoom (room()); pr.serveEffects (true);             // and the same room, and the memory some effects need
+    pr.setRoom (room()); pr.serveEffects (wts::RoomBuilder::When::now);             // and the same room, and the memory some effects need
     pr.regenerateIfNeeded();                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
     const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;

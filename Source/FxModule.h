@@ -87,19 +87,27 @@ struct FxSplit
     void process (float x, float y, float& loL, float& loR, float& hiL, float& hiR) noexcept { l.process (x, loL, hiL); r.process (y, loR, hiR); }
 };
 // Lines of the beat grid, exact to the sample and the same for every block size. Without a running song it counts by itself.
+// The lines are numbered from the start of the song, not from the last bar the host has named: that one moves on with every bar, and the count would start again at the same number.
 struct FxGrid
 {
     double len = 0, at = 0; long long k = 0, next = 0, s = 0; bool have = false, song = false;
     void reset() noexcept { have = song = false; at = 0; }
     void startNow() noexcept { at = len; }                                // the free count begins here, the next line lies one length away
-    // at the start of every piece of a block (i: from this sample on): beats = distance of the lines, offset = where one of them lies
-    void begin (const FxBlock& b, int i, double beats, double offset, double sr) noexcept
+    // at the start of every piece of a block (i: from this sample on): beats = distance of the lines, offset = where one of them lies.
+    // slack: seconds. After a jump (also the end of a loop) or at the start of the song a line that was missed by no more than this still counts, at once
+    void begin (const FxBlock& b, int i, double beats, double offset, double sr, double slack = 0.0) noexcept
     {
-        const double spq = sr * 60.0 / std::max (10.0, b.bpm); len = std::max (32.0, beats * spq); song = b.songOn; due = false;
-        if (! song) { have = false; return; }
-        s = (long long) std::llround ((b.song - offset) * spq) + b.pos + i; const long long now = (long long) std::floor (((double) s + 0.5) / len);
-        if (! have) { due = s - line (now) <= 1; k = now; have = true; }
-        else if (now != k && ! (now == k - 1 && line (k) - s <= 2)) { due = s - line (now) <= 2; k = now; }                     // after a jump into the middle of a step nothing starts
+        const double spq = sr * 60.0 / std::max (10.0, b.bpm), l = std::max (32.0, beats * spq); song = b.songOn; due = false;
+        if (! song) { have = false; len = l; return; }
+        double ph = offset - beats * std::floor (offset / beats); if (ph > beats - 1.0e-6) ph -= beats;      // where in the beats the lines lie
+        const double place = b.song + (b.pos + i) / spq, gone = have ? expect + (double) (s - from) / unit : place; const long long is = (long long) std::llround ((b.song - ph) * spq) + b.pos + i;
+        const bool jump = ! have || std::abs (place - gone) * spq > 0.010 * sr || std::abs (ph - phase) > 1.0e-6 || beats != span;
+        if (jump || l != len || std::abs (is - s) > 2) s = is;             // the host's numbers wobble by a sample from block to block: the count of samples goes on
+        len = l; expect = place; from = s; unit = spq; phase = ph; span = beats;
+        long long now = (long long) std::floor ((double) s / len); if (line (now + 1) <= s) ++now; else if (line (now) > s) --now;      // the same rounding as in tick()
+        if (jump) { due = s - line (now) <= std::max (2LL, (long long) (slack * sr)); k = now; have = true; }      // in the middle of a step nothing starts
+        else if (now > k) { due = true; k = now; }                          // a new tempo has moved the line past us
+        else if (now < k - 1) k = now;                                     // (k - 1: the line has had its turn already)
         next = line (k + 1);
     }
     bool tick() noexcept                                                  // once per sample: does a line lie here?
@@ -109,7 +117,7 @@ struct FxGrid
     }
 private:
     long long line (long long j) const noexcept { return (long long) std::llround ((double) j * len); }
-    bool due = false;
+    double expect = 0, unit = 1, phase = 0, span = 0; long long from = 0; bool due = false;      // expect: the place in the song where s was `from`
 };
 inline float fxFlush (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
 inline float fxSmoothstep (float x) noexcept { x = std::min (1.0f, std::max (0.0f, x)); return x * x * (3.0f - 2.0f * x); }

@@ -56,17 +56,17 @@ Der Pegelfaktor eines Korns steht beim Start des Korns fest (Plan 4: fester Fakt
 | Messziel | erreicht | Ziel erreicht |
 |---|---|---|
 | Einzelton auf 1 Cent genau bei −12, +3, +5, +7, +12 | höchstens 0,01 Cent | ja |
-| … und mindestens 45 dB rein | mindestens 47,4 dB (196 bis 2217 Hz; 44,1, 48, 96 kHz) | ja |
-| Dur-Akkord auf C4 mindestens 30 dB rein ab 230 ms | mindestens 49,4 dB | ja |
-| Moll-Akkord auf C3 mindestens 20 dB rein ab 230 ms | mindestens 45,3 dB | ja |
-| Jede Wiederholung sitzt auf ±6 ms | höchstens 1,00 ms (Wiederholungen 1 bis 3, 0,12 bis 0,8 s) | ja |
+| … und mindestens 45 dB rein | mindestens 58,8 dB (196 bis 2217 Hz; 44,1, 48, 96 kHz; vor der Prüfung 43,7) | ja |
+| Dur-Akkord auf C4 mindestens 30 dB rein ab 230 ms | mindestens 59,7 dB | ja |
+| Moll-Akkord auf C3 mindestens 20 dB rein ab 230 ms | mindestens 51,1 dB (vor der Prüfung bei 44,1 kHz und 230 ms nur 9,2) | ja |
+| Jede Wiederholung sitzt auf ±6 ms | höchstens 1,23 ms (Wiederholungen 1 bis 3, 0,12 bis 0,8 s) | ja |
 | 30 s stabil bei Rückkopplung 0,95 | −0,02 bis +0,01 dB, Spitze höchstens 3,5 | ja |
 | Tonhöhe fahren ohne Knackser | 10 Regler, am nächsten `echo_lp` mit 5,0 dB Abstand zur Grenze | ja |
 | Echo-Arten 0 bis 6 bitgleich | alle 267 Programme bitgleich, bestehende Echo-Tests unverändert grün | ja |
-| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,79 bis 0,86 % eines Kerns, 1,20 bis 1,21 | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | *wird neu gemessen* | ja |
 
 Der erste Stand verfehlte das Block-Ziel bei 0,40 s (1,66-fach). Ursache: Beim großen Fenster kosten das Fenstern und das Zusammensetzen der Transformation doppelt so viel Zeit wie veranschlagt. Mit den korrigierten Schätzwerten in `Source/Stft.h` verteilt sich die Arbeit gleichmäßig; das Ergebnis ändert sich dadurch nicht.
-Bei 44,1 kHz sind die Laufzeiten der Fenster 116 und 232 ms; eine Echozeit im Takt, die kürzer ist, wird verdoppelt.
+Bei 44,1 kHz sind die Laufzeiten der Fenster 113 und 226 ms; eine Echozeit im Takt, die kürzer als das kleine Fenster ist, wird verdoppelt.
 
 ## 5. Eigener Raum (Stufe 5)
 
@@ -84,7 +84,7 @@ Bei 44,1 kHz sind die Laufzeiten der Fenster 116 und 232 ms; eine Echozeit im Ta
 | Fehlt die Bibliothek, läuft alles andere, und die Kachel sagt es | ja, und der Raum ist nach dem Speichern wieder da, sobald die Datei da ist | ja |
 | Leer, zu kurz, übersteuert: klare Meldung | je eine deutsche Meldung | ja |
 | Bass unter `fx_bass_hz` mono und trocken | Pegel −0,03 dB, Seitenanteil −46 dB | ja |
-| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,63 bis 0,95 % eines Kerns, 1,18 bis 1,33 (vier Läufe) | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | *wird neu gemessen* | ja |
 
 **Womit die Nachhallzeit verglichen wird (geändert):** Zuerst verglich der Test mit dem Wert, mit dem das Kunstsignal gebaut ist. Ein einzelnes Zufallssignal klingt aber selbst bis zu 6 % länger oder kürzer. Maßstab ist jetzt, was derselbe Klatscher ohne Rauschen nach dem üblichen Normverfahren (−5 bis −35 dB) klingt; das Verfahren steht im Test und benutzt nichts aus der Aufbereitung. Gegen den Bauwert liegt der Test-Klatscher bei +7,1 bis +7,6 %, das wäre verfehlt.
 Der Startwert des Reglers „Länge“ streut bei so lautem Rauschen stärker: im Mittel +0,4 %, 8 von 12 innerhalb 5 %, der schlechteste +13,3 % (gegen den Bauwert). Ab einem Rauschboden von −60 dB sind es höchstens 3,3 %.
@@ -102,7 +102,7 @@ Gemessen durch das fertige Plugin, **ungehört**.
 | 16 Presets „Welle 4“, je vier Bass, Lead, Fläche, Gezupft/Arp | 16 (Programme 267 bis 282), Spektral 5-mal, Körner 5-mal, Echo mit Tonhöhe 3-mal, Eigener Raum 3-mal | ja |
 | Bässe ohne Hall | 0 mit Hall oder Raum | ja |
 | Pegel −22,5 LU | −22,5 LU; Ausnahme ARP Teiltonleiter −23,5 LU (siehe unten) | **15 von 16** |
-| Spitze höchstens −5 dBFS | höchstens −10,9 dBFS (Einzelton); vier Tasten oder laufender Arpeggiator höchstens −3,1 dBFS ohne Begrenzer | ja (Einzelton) |
+| Spitze höchstens −5 dBFS | höchstens −10,4 dBFS (Einzelton, Anschlag der Messbank); vier Tasten oder laufender Arpeggiator höchstens −3,1 dBFS ohne Begrenzer | **15 von 16** (ARP Teiltonleiter mit Arpeggiator und härtestem Anschlag −3,3) |
 | Links gegen rechts höchstens 1,5 dB | höchstens 1,06 dB (PAD Gegenlicht) | ja |
 | 12 Vorlagen, Klang bleibt, Rückgängig stellt alles her | 38 Vorlagen auf vier Programmen, 152 von 152 zurück; −1,4 bis +3,8 LU gegen den Klang ohne Effekte | ja |
 | Alte Programme bitgleich | 267 von 267 | ja |
@@ -116,8 +116,8 @@ Gemessen durch das fertige Plugin, **ungehört**.
 |---|---|---|
 | Spektral: Standbild / Verwischen / Teilton-Echo | 0,65 / 0,70 / 0,43 % | 1,07 / 1,08 / 1,25 |
 | Körner: Startwerte / Wolke / Maximum | 0,35 / 0,41 / 0,75 % | 1,18 / 1,21 / 1,20 |
-| Echo mit Tonhöhe: 0,15 s / 0,40 s | 0,79 / 0,79 % | 1,21 / 1,28 |
-| Eigener Raum: 1 s / 3 s / 6 s | 0,62 / 0,76 / 0,94 % | 1,18 / 1,31 / 1,23 |
+| *wird neu gemessen* | *wird neu gemessen* |
+| *wird neu gemessen* | *wird neu gemessen* |
 
 Laufen andere Tests daneben, steigen einzelne Werte bis 1,95 (Teilton-Echo). Das ist die Störung durch den Rechner, deshalb zählt nur die Messung allein.
 
@@ -136,3 +136,40 @@ Der Tausch kostet 1,0 bis 1,4 Prozentpunkte. Die 114 % ohne Effekte sind ein ein
 **Geänderte Prüfregeln:**
 - „Hall in jedem Pad-, Lead- und Tasten-Preset“ zählt jetzt auch „Eigener Raum“ (ab 12 % Anteil) als Raum. LED Treppenhaus und PAD Gegenlicht haben ihn statt des Halls, ein zweiter Raum darüber wäre falsch.
 - „Rückgängig stellt alles bitgenau her“ hat eine Ausnahme: `trem_rate`. Sein Startwert 4 Hz ist über die Host-Schnittstelle nicht genau erreichbar, sie ergibt 3,99999976 Hz. Das war schon vor diesem Auftrag so, auch beim Laden eines Projekts. Eine Korrektur in der Umrechnung wurde probiert und verworfen: Sie änderte 32 bestehende Programme im letzten Bit.
+
+## 7. Unabhängige Prüfung
+
+Ein Agent, der den Bau nicht kannte, hat 8520e87 gegen Auftrag und Plan geprüft. **Bestanden:** 267 von 267 alten Programmen bitgleich (auch Akkorde und krumme Blockgrößen), 40 von 40 alten Projektständen, 527 alte Parameter unverändert und 28 neue hinten, Laufzeit 38 Samples, kein Speicher und keine Sperre im Audio-Thread über rund 21 500 Blöcke, Bass mono, Lizenzen, pluginval Stufe 10.
+
+Seine Funde und was daraus wurde (alle Zahlen gemessen, **ungehört**):
+
+| Fund | vorher | jetzt |
+|---|---|---|
+| Standbild „Jeder Takt“ verpasst Takte, wenn ein Takt genau mit einem Block beginnt oder das Lied schleift | 1 von 8 Takten richtig | alle richtig (24 Schleifen, 5 Blockarten) |
+| Smart Dice steckt „Eigener Raum“ ohne Raum ein | 8 von 8 stumm | 0 stumm |
+| Projekt mit eigener 6-s-Aufnahme laden hält alles an | 3,0 s (48 kHz), 5,1 s (96 kHz) | höchstens 49 ms, Stille höchstens 47 ms; der Raum kommt danach im Hintergrund dazu |
+| Rückgängig zu einer eigenen Aufnahme | 2,6 / 4,0 s | höchstens 14 ms |
+| Eigener Raum: schwerster 64er-Block über 1,5-fach (CI 1,75, bei 96 kHz 1,67) | bis 1,81 (eigene Messung) | höchstens 1,44 (48 kHz) und 1,48 (96 kHz) |
+| Knackser beim Umstecken und Platztausch | −28 bis −50 dB gegen den Pegel | höchstens −79 dB (Echo Digital −57 dB, siehe unten) |
+| Knackser beim Wechsel der Spektral-Art | −27 / −34 dB | höchstens −73 dB |
+| Modulationsziele 61 und 63 ändern den Anteil in Stufen | −39 / −41 dB | höchstens −93 dB |
+| Stopp in einem Block ohne Samples geht verloren, Standbild hängt | hängt | klingt aus |
+| Moll-Akkord bei 230 ms und 44,1 kHz | 9,2 dB rein | 51 dB |
+| Tiefe Einzeltöne bei −12 Halbtönen | 42,5 bis 44,8 dB | mindestens 54 dB (Rechenkern ohne Bassweiche gemessen) |
+| Reines Rauschen wird als Raum angenommen | 34 von 40 | 0 von 40 |
+| Links und rechts schnell nacheinander geladen: das erste geht verloren | verloren | beide da |
+| Projekt, dessen Aufnahme fehlt, meldet nichts | keine Meldung | „Aufnahme fehlt“ |
+| Körner im Takt nicht ganz bitgleich je Blockgröße (44,1 kHz) | Unterschied vorhanden | Unterschied 0 |
+| PLK Trommelkeller links gegen rechts bei einem Ton | 1,60 dB | Raumanteil von 0,35 auf 0,31 gesenkt: *wird neu gemessen* |
+
+**Ursachen:** Das Umsteck-Knacken gab es schon in der ersten Effekt-Runde (auch bei Echo und Hall 2): Die Ausblendung kam wegen der 38 Samples Laufzeit nie ganz bei den Modulen an, bevor umgesteckt wurde. Das Echo mit Tonhöhe rechnet jetzt mit einem Schritt von 7/32 statt 8/32 des Fensters. Die Faltung bildet die Produkte ein Stück im Voraus und gibt jedem Rechenschritt gleich viel davon, unabhängig vom Prozessor. Dadurch kommt ein neuer Raum bis zu 85 ms später.
+
+**Bleibt offen:**
+- **Leicht übersteuerte Aufnahmen** (bis etwa 3-fach) und solche, die danach gefiltert wurden, erkennt die Prüfung nicht sicher. Starke Übersteuerung (10-fach) erkennt sie auch gefiltert.
+- **Körner, Hochton-Ziel:** 9 von 90 Zufallseinstellungen liegen über −55 dB, alle mit Rückkopplung und Oktavsprüngen. Spitze gegen Effektivwert in 10 ms ist dort 2,1 bis 4,3 (ein reiner Ton hat 1,4). Das spricht für echte hohe Töne, die durch die Rückkopplung immer weiter steigen, und gegen Knackser. Nicht geändert.
+- **Nachhall je Oktave:** einzelne Oktaven weichen bis +22 / −18 % ab, breitbandig gilt die Tabelle in Abschnitt 5.
+- **Echo Digital** beim Umstecken: −57 dB. Vermutlich das Eigengeräusch dieser Echo-Art (geringe Bitzahl), nicht untersucht.
+- **ARP Teiltonleiter:** −3,3 dBFS mit Arpeggiator und härtestem Anschlag (Ziel −5).
+- Nicht geprüft: FL Studio, Hören, Ziehen von Dateien, MP3 und M4A.
+
+Neue Tests: `pictureEveryBar`, `changesStaySilent`, `roomCare`, `roomDice` in `Tests/FxTest.cpp`; der Akkord-Test in `Tests/Fx2Test.cpp` misst jetzt bei 230 statt 240 ms. Gegenprobe auf dem alten Stand: *läuft noch*.

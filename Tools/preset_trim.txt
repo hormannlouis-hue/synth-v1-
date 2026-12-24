@@ -264,7 +264,7 @@ ARP Akkordregen 11.97
 ARP Pixelpfad 11.91
 ARP Trommelreigen 6.05
 BAS Kiesgrube 2.17
-BAS Schlagschatten 6.11
+BAS Schlagschatten 6.04
 BAS Frostkante 5.95
 BAS Sandsturm 1.27
 LED Quintenecho 2.3
@@ -275,7 +275,7 @@ PAD Standbild -1.29
 PAD Nebelmeer -0.59
 PAD Gegenlicht -0.75
 PAD Staubwolke 0.97
-PLK Frostperle 4.69
-PLK Trommelkeller 9.76
+PLK Frostperle 4.67
+PLK Trommelkeller 9.82
 ARP Korntakt 7.63
-ARP Teiltonleiter 8.65
+ARP Teiltonleiter 8.66

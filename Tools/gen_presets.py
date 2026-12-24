@@ -901,7 +901,7 @@ syn4("PAD Staubwolke", "Comb Glide", 0.25, "Basic Shapes", chain("grains", "hall
 syn4("PLK Frostperle", "Metallic Bell", 0.30, "Basic Shapes", chain("echo", "hall"), pecho(0.34, 3, 0.60, 12, 6500, 300), hall2(ROOM, 0.14, 1.1, low=260), env(0.001, 0.9, 0.0, 0.25), flt(0.001, 0.4, 0.15, 0.25),
      osc2_level=0.55, osc2_pos=0.0, osc2_fine=4, f2_type=4, f2_cutoff=3800, f2_res=0.18, f2_drive=0.2, f2_env=1.4, timbre_drift=0.20,                                                                             # a ladder of octaves climbs out of every pluck
      **slots(WHEEL, (VEL, CUT, 0.3), MOT(EPITCH, -0.3), MOT(POS, 0.5)))
-syn4("PLK Trommelkeller", "Square to Hollow", 0.40, "Pulse", chain("room", "comp"), conv(0.35, 1.8, tone=-0.2), comp(0.5, -16, 3, 15, 120), env(0.001, 0.8, 0.0, 0.2), flt(0.001, 0.3, 0.1, 0.2), room="meerestrommel",
+syn4("PLK Trommelkeller", "Square to Hollow", 0.40, "Pulse", chain("room", "comp"), conv(0.31, 1.8, tone=-0.2), comp(0.5, -16, 3, 15, 120), env(0.001, 0.8, 0.0, 0.2), flt(0.001, 0.3, 0.1, 0.2), room="meerestrommel",
      osc2_level=0.5, osc2_pw=0.2, osc2_semi=12, osc2_fine=3, f2_type=3, ladder_comp=0.6, f2_cutoff=1500, f2_res=0.28, f2_drive=0.35, f2_env=2.2, timbre_drift=0.25,
      **slots(WHEEL, (VEL, CUT, 0.35), MOT(RMMIX, 0.35), MOT(POS, 0.5)))
 syn4("ARP Korntakt", "Pulse Narrowing", 0.45, "Saw to Square", arp(2, 2, 0.45, 54, 2), chain("grains", "echo"), grain(0.48, 90, 14, sync=3, spray=0.12, rev=0.25, fb=0.25, oct=0.35), echo2(3, 0.16, 3, 0.30, 6500, 300, 4), env(0.001, 0.3, 0.2, 0.1), flt(0.001, 0.18, 0.1, 0.1),

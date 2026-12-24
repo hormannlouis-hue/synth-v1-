@@ -40,6 +40,7 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override;
     void reset() override;
+    void setNonRealtime (bool) noexcept override;
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentProgram; }
@@ -95,7 +96,7 @@ public:
     void loadEffects (const wts::FxSet&); wts::FxSet currentEffects() const;           // effect templates (Source/FxTemplates.h), message thread
 
     // "Eigener Raum" (docs/Effekte-2-Plan.md section 6): a sound of the library, or one or two recorded claps. Message thread (a project: the host's thread), never the audio thread.
-    struct Room { juce::String key; wts::SoundPtr sound; bool noise = false; wts::RoomTakePtr take[2]; juce::String takeName[2]; bool missing() const { return key.isNotEmpty() && key != "own" && sound == nullptr; } };      // key: empty = none, "own" = the recordings
+    struct Room { juce::String key; wts::SoundPtr sound; bool noise = false; wts::RoomTakePtr take[2]; juce::String takeName[2]; bool missing() const { return key == "own" ? take[0] == nullptr && take[1] == nullptr : key.isNotEmpty() && sound == nullptr; } };      // key: empty = none, "own" = the recordings
     static constexpr const char* kRoomStartSound = "meerestrommel";
     Room room() const { const std::lock_guard<std::mutex> only (roomLock); return rm; }
     void chooseRoomSound (const juce::String& key);                                     // one step of undo
@@ -104,6 +105,7 @@ public:
     bool loadingRoom() const noexcept { return roomLoader.busy(); }
     void roomPoll();                                                                    // message thread (timer): takes a finished file
     void waitForRoom();                                                                 // tests: the file is read and the response of the current settings lies ready
+    bool roomBusy() const { return roomBuilder.busy(); }                                // the response is still being worked out
     double roomSeconds() const { return roomBuilder.seconds(); }                        // how long the response really rings
     juce::String roomMessage; bool roomTrouble = false;                                 // message thread: what the last load has to tell
 
@@ -171,19 +173,19 @@ private:
     int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
     std::array<std::vector<float>, kUndoDepth> undoStack;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (false); }
+    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later); }
     void regenerateIfNeeded(); void setPlain (const char* id, float plain);
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
     std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written
-    struct FxLoad { WTSynthProcessor& p; bool on; FxLoad (WTSynthProcessor& a, bool b) : p (a), on (b) { if (on) p.fxLoads.fetch_add (1); } ~FxLoad() { p.serveEffects (true); if (on) p.fxLoads.fetch_add (1); } JUCE_DECLARE_NON_COPYABLE (FxLoad) };
+    struct FxLoad { WTSynthProcessor& p; bool on; FxLoad (WTSynthProcessor& a, bool b) : p (a), on (b) { if (on) p.fxLoads.fetch_add (1); } ~FxLoad() { p.serveEffects (p.isNonRealtime() ? wts::RoomBuilder::When::now : wts::RoomBuilder::When::quick); if (on) p.fxLoads.fetch_add (1); } JUCE_DECLARE_NON_COPYABLE (FxLoad) };
     wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
     std::atomic<float>* pFx[wts::kNumFxParams] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
     static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets"; }     // not part of a sound: presets, dice and undo leave it alone
     std::vector<float> subBuf;                  // sized in prepareToPlay
-    bool wasPlaying = false;
-    std::mutex fxMemory; bool fxReady = false; void serveEffects (bool roomNow);                  // memory that only some effects need, and the response of the room; message thread
+    bool wasPlaying = false, cutKept = false;
+    std::mutex fxMemory; bool fxReady = false; void serveEffects (wts::RoomBuilder::When);                  // memory that only some effects need, and the response of the room; message thread
     Room roomFor (const juce::String& key) const; void setRoom (const Room&); wts::RoomRequest roomRequest (const float* v); float roomHz (bool noise);
     Room rm; mutable std::mutex roomLock; wts::RoomLoader roomLoader; wts::RoomBuilder roomBuilder { fx.roomBox() }; std::array<Room, kUndoDepth> undoRooms;      // roomBuilder behind fx: it hands over to it
     std::atomic<double> hostBar { 4.0 }; int roomBeatSamples = 0; wts::GenSettings roomRootFor; int roomRoot = -1;

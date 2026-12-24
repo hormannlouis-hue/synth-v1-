@@ -4,6 +4,7 @@
 // frequency of each comes from how far its phase has turned since the last step, its surroundings move by whole bins and what is missing is made up by a phase that keeps turning.
 // Left and right share the peaks and the turning, so the stereo image stays as it is.
 // The window follows the echo time: 8192 (at 48 kHz) from 230 ms on, 4096 below. Its delay is taken off the echo time.
+// One step is 7/32 of the window: with a quarter a single tone is 44 to 47 dB clean, so 55 dB and more, and at 44.1 kHz the long window still fits into 230 ms.
 #include "FxModule.h"
 #include "Stft.h"
 
@@ -76,7 +77,7 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate; int n = 1; while (n < (int) (kMaxSeconds * sr) + 4096) n <<= 1; for (auto& b : line) b.assign ((size_t) n, 0.0f); mask = n - 1;
-        for (int k = 0; k < 2; ++k) { st[k].prepare (Stft::windowFor (k == 0 ? 4096 : 8192, sr), 4); op[k].prepare (st[k]); } fadeLen = (int) (0.025 * sr) & ~15; split.prepare (sr); out.prepare (sr); restart();
+        for (int k = 0; k < 2; ++k) { st[k].prepare (Stft::windowFor (k == 0 ? 4096 : 8192, sr), 4); st[k].setStep (st[k].window() / 32 * 7); op[k].prepare (st[k]); } fadeLen = (int) (0.025 * sr) & ~15; split.prepare (sr); out.prepare (sr); restart();
     }
     template <typename F> void eachLine (F&& f) { for (auto& b : line) f (b); for (auto& s : st) f (s.memory()); }
     void restart() noexcept

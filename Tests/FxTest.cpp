@@ -564,11 +564,11 @@ static void stillFollowsArp()
     report (right == all, "%d of %d pictures show the note just played, at least %.1f dB over the other two notes of the chord (at least 10)", right, all, least);
 }
 // ------------------------------------------------ Eigener Raum through the whole plug-in: recordings, messages, projects, a missing library, backwards in time with the beat
-static juce::File clapFile (const char* name, int kind)      // 0 a good clap, 1 silence, 2 too short, 3 clipped
+static juce::File clapFile (const char* name, int kind)      // 0 a good clap, 1 silence, 2 too short, 3 clipped, 4 nothing but noise, 5 clipped, then smoothed, 6 a room of 4 s, 7 s long
 {
     const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::String ("wtsynth_test_") + name + ".wav"); f.deleteFile();
-    const int n = kind == 2 ? 6000 : 72000; juce::AudioBuffer<float> b (1, n); b.clear(); juce::Random rnd (7);
-    if (kind != 1) for (int i = 480; i < n; ++i) { const double t = (i - 480) / 48000.0; float x = (float) ((rnd.nextDouble() * 2 - 1) * 0.6 * std::pow (10.0, -3.0 * t / 0.6)); if (kind == 3) x = juce::jlimit (-0.3f, 0.3f, x * 4.0f); b.setSample (0, i, x); }
+    const int n = kind == 2 ? 6000 : kind == 6 ? 336000 : 72000; float low = 0; juce::AudioBuffer<float> b (1, n); b.clear(); juce::Random rnd (7);
+    if (kind != 1) for (int i = 480; i < n; ++i) { const double t = (i - 480) / 48000.0; float x = (float) ((rnd.nextDouble() * 2 - 1) * 0.6 * (kind == 4 ? 0.3 : std::pow (10.0, -3.0 * t / (kind == 6 ? 4.0 : 0.6)))); if (kind == 3) x = juce::jlimit (-0.3f, 0.3f, x * 4.0f); if (kind == 5) x = low += 0.8f * (juce::jlimit (-0.7f, 0.7f, x * 10.0f) - low); b.setSample (0, i, x); }
     juce::WavAudioFormat fmt; if (auto os = f.createOutputStream()) if (std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (os.get(), 48000.0, 1, 24, {}, 0)); w) { os.release(); w->writeFromAudioSampleBuffer (b, 0, n); }
     return f;
 }
@@ -618,7 +618,90 @@ static void roomPlugin()
         report (std::abs (got - want) <= 0.003, "%.1f kHz, backwards, length one beat at 125 bpm: the room ends %.1f ms after the note's own end (%.1f ms is one beat; at most 3 ms off)", sr / 1000, got * 1000, want * 1000);
     }
 }
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin, wave4Presets };
+// ------------------------------------------------ what the independent check of "Effekte 2" found: each of these failed before
+static constexpr const char* kPure[] = { "osc1_level", "amp_a", "resonance", "flt_env_amt", "xover_dry" };
+static std::unique_ptr<WTSynthProcessor> pureTone (const Way& w, bool wet = true)      // a sine and one effect
+{
+    auto p = withEffect (w, wet); for (const char* id : kPure) setParam (*p, id, 0.0f); setParam (*p, "sub_level", 1.0f); setParam (*p, "sub_wave", 0.0f); setParam (*p, "sub_oct", 2.0f); setParam (*p, "amp_a", 0.003f); setParam (*p, "amp_s", 1.0f); setParam (*p, "amp_r", 0.03f); setParam (*p, "cutoff", 20000.0f); return p;
+}
+// loudest sample above 6 kHz (8th order) against the level of x: dB. A click shows here, the sines and their picture do not
+static double overSix (const Stereo& o, int from, int to, int levelFrom, int levelTo)
+{
+    double worst = 0, level = 0; for (auto* x : { &o.l, &o.r })
+    {
+        std::vector<double> y (x->begin(), x->end()); for (double q : { 0.5098, 0.6013, 0.9, 2.5629 }) { const double w = 6.283185307179586 * 6000.0 / 48000.0, al = std::sin (w) / (2 * q), c = std::cos (w), a0 = 1 + al, b0 = (1 + c) / 2 / a0; double z1 = 0, z2 = 0; for (auto& v : y) { const double u = b0 * v + z1; z1 = -2 * b0 * v + 2 * c / a0 * u + z2; z2 = b0 * v - (1 - al) / a0 * u; v = u; } }
+        for (int i = from; i < std::min (to, (int) y.size()); ++i) worst = std::max (worst, std::abs (y[(size_t) i])); double e = 0; for (int i = levelFrom; i < levelTo; ++i) e += (double) (*x)[(size_t) i] * (*x)[(size_t) i]; level = std::max (level, std::sqrt (e / (levelTo - levelFrom)));
+    }
+    return db (worst / level);
+}
+static void pictureEveryBar()
+{
+    std::puts ("Spektral \"jeder Takt\": the picture is the bar that sounds, also where a bar begins exactly with a block and where the song loops"); const Way w { "Standbild", wts::fxSpectral, { { "specfx_mix", 1.0f }, { "specfx_when", 2.0f }, { "specfx_time", 0.5f }, { "specfx_amt", 0.0f } } }; const double step = 125.0 / (60.0 * 48000.0); const int bar = 92160;
+    for (int loop : { 0, 1, 2 }) for (int blk : { 480, 512, 700 })
+    {
+        Stereo o[2]; for (int wet : { 0, 1 })
+        {
+            auto p = pureTone (w, wet != 0); SongHead head; p->setPlayHead (&head); run (*p, nullptr, 480); p->reset(); double at = 0; int pos = 0;
+            for (int k = 0; k < 6; ++k) for (int half = 0; half < 2; ++half) { auto m = half == 0 ? notes ({ 60 + k }) : juce::MidiBuffer(); if (half == 1) m.addEvent (juce::MidiMessage::noteOff (1, 60 + k), 0); const int end = k * bar + (half + 1) * bar / 2; while (pos < end) { const int n = std::min (blk, end - pos); head.ppq = loop > 0 ? std::fmod (at, 4.0 * loop) : at; run (*p, &o[wet], n, m, n); m.clear(); at += n * step; if (std::abs (at - std::round (at)) < 1.0e-9) at = std::round (at); pos += n; } }
+            p->setPlayHead (nullptr);
+        }
+        int right = 0; for (int k = 0; k < 6; ++k) { double most = 0; int got = 0; for (int key = 58; key < 68; ++key) { const double a = 6.283185307179586 * 440.0 * std::exp2 ((key - 69) / 12.0) / 48000.0; double c = 0, s = 0; const int from = k * bar + bar * 6 / 10, len = bar * 35 / 100; for (int i = 0; i < len; ++i) { const double x = (o[1].l[(size_t) (from + i)] - o[0].l[(size_t) (from + i)]) * (0.5 - 0.5 * std::cos (6.283185307179586 * i / len)); c += x * std::cos (a * i); s += x * std::sin (a * i); } if (c * c + s * s > most) { most = c * c + s * s; got = key; } } right += got == 60 + k; }
+        report (right == 6, "blocks of %d, %s: %d of 6 bars show their own note", blk, loop == 0 ? "no loop" : loop == 1 ? "loop of one bar" : "loop of two bars", right);
+    }
+}
+static void changesStaySilent()
+{
+    std::puts ("putting in, changing places, changing the kind, modulating the wet part: nothing above 6 kHz where only sines sound");
+    struct Case { const char* n; Way w; int what; };      // what: 0 taken out, later put in; 1 place 1 to 3; 2 the kind changes
+    const Case cases[] = { { "Echo Classic, change of place", { "", wts::fxEcho, { { "echo_mix", 1.0f }, { "echo_fb", 0.5f } } }, 1 }, { "Verwischen, change of place", { "", wts::fxSpectral, { { "specfx_mix", 1.0f }, { "specfx_mode", 1.0f }, { "specfx_time", 3.0f } } }, 1 },
+        { "Echo Tonhoehe, put in", { "", wts::fxEcho, { { "echo_mix", 1.0f }, { "echo_engine", 7.0f }, { "echo_fb", 0.5f }, { "echo2_pitch", -12.0f } } }, 0 }, { "Eigener Raum, put in", { "", wts::fxRoom, { { "conv_mix", 1.0f } } }, 0 }, { "Teilton-Echo, change of place", { "", wts::fxSpectral, { { "specfx_mix", 1.0f }, { "specfx_mode", 2.0f } } }, 1 },
+        { "Spektral, other kind", { "", wts::fxSpectral, { { "specfx_mix", 1.0f }, { "specfx_mode", 1.0f }, { "specfx_time", 2.0f } } }, 2 } };
+    for (auto& c : cases)
+    {
+        double worst = -200; for (int k = 0; k < 6; ++k)
+        {
+            auto p = pureTone (c.w); setParam (*p, "amp_a", 0.1f); SongHead head; p->setPlayHead (&head); const double step = 125.0 / (60.0 * 48000.0); Stereo o; auto m = notes ({ 50, 57, 62 }); auto go = [&] (int n) { for (int i = 0; i < n; i += 64) { run (*p, &o, 64, m, 64); m.clear(); head.ppq += 64 * step; } };
+            go (96000); if (c.what == 0) p->plugEffect (0, wts::fxOff); go (28800 + k * 832); const int at = (int) o.l.size();
+            if (c.what == 0) p->plugEffect (0, c.w.module); else if (c.what == 1) p->swapEffects (0, 2); else setParam (*p, "specfx_mode", k % 2 == 0 ? 2.0f : 0.0f);
+            go (72000); p->setPlayHead (nullptr); worst = std::max (worst, overSix (o, at + (c.what == 2 ? 0 : 1440), at + 67200, 48000, 91200));
+        }
+        report (worst < -60.0, "%s at 6 moments: at most %.1f dB against the level (limit -60)", c.n, worst);
+    }
+    for (int target : { 61, 63 })
+    {
+        const Way w = target == 61 ? Way { "", wts::fxSpectral, { { "specfx_mix", 0.5f }, { "specfx_when", 1.0f } } } : Way { "", wts::fxRoom, { { "conv_mix", 0.5f } } };
+        auto p = pureTone (w); setParam (*p, "amp_a", 0.1f); setParam (*p, w.set[0].first, 0.5f); setParam (*p, "m1_src", 3.0f); setParam (*p, "m1_dst", (float) target); setParam (*p, "m1_amt", 1.0f); setParam (*p, "lfo_rate", 9.0f); Stereo o; run (*p, &o, 240000, notes ({ 50, 57, 62 }), 64);
+        const double k = overSix (o, 48000, 240000, 48000, 240000); report (k < -60.0, "target %d driven hard by an LFO of 9 Hz: at most %.1f dB against the level (limit -60)", target, k);
+    }
+}
+static void roomCare()
+{
+    std::puts ("Eigener Raum and Standbild: recordings, waiting times, the end of the song"); juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName));
+    { auto p = roomProcessor(); for (int k : { 4, 5 }) { p->loadRoomFile (clapFile ("bad", k), 0); p->waitForRoom(); report (p->roomTrouble && p->roomMessage.contains (k == 4 ? "Rauschen" : "bersteuert") && p->room().take[0] == nullptr, "%s is refused: \"%s\"", k == 4 ? "nothing but noise" : "a clipped, then smoothed clap", p->roomMessage.toRawUTF8()); } }
+    { auto p = roomProcessor(); p->loadRoomFile (clapFile ("good", 0), 0); p->loadRoomFile (clapFile ("right", 0), 1); p->waitForRoom(); const auto r = p->room(); report (r.take[0] != nullptr && r.take[1] != nullptr, "left and right loaded one right after the other: both arrive"); }
+    {   // the recording is gone from the project
+        auto p = roomProcessor(); p->loadRoomFile (clapFile ("good", 0), 0); p->waitForRoom(); juce::MemoryBlock state, cut; p->getStateInformation (state); auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+        bool found = false; if (auto* extra = xml != nullptr ? xml->getChildByName ("Extra") : nullptr; extra != nullptr) if (auto* room = extra->getChildByName ("Room"); room != nullptr) { room->deleteAllChildElementsWithTagName ("Take"); found = true; } if (found) juce::AudioProcessor::copyXmlToBinary (*xml, cut);
+        auto q = make(); if (found) q->setStateInformation (cut.getData(), (int) cut.getSize()); report (found && q->room().key == "own" && q->room().missing(), "a project whose recording is gone: the room says that it is missing");
+    }
+    {   // a long recording of one's own: opening the project holds nothing up, a mixdown waits for the room
+        auto p = roomProcessor(); p->loadRoomFile (clapFile ("long", 6), 0); p->waitForRoom(); setParam (*p, "conv_len", 6.0f); const auto a = roomNote (*p, 48000); juce::MemoryBlock state; p->getStateInformation (state);
+        auto q = make(); const double t0 = juce::Time::getMillisecondCounterHiRes(); q->setStateInformation (state.getData(), (int) state.getSize()); const double ms = juce::Time::getMillisecondCounterHiRes() - t0; q->setNonRealtime (true); run (*q, nullptr, 8192); q->reset(); Stereo b; run (*q, &b, 48000, notes ({ 60 }));
+        report (ms < 600.0 && same (a, b), "a project with a recording of 6 s opens in %.0f ms (limit 600), a mixdown right after it has the same room", ms);
+    }
+    {   // the host says "stop" in a block without samples
+        const Way w { "Standbild", wts::fxSpectral, { { "specfx_mix", 1.0f }, { "specfx_when", 0.0f }, { "specfx_time", 1.0f } } }; auto p = pureTone (w); SongHead head; p->setPlayHead (&head); auto m = notes ({ 57 }); for (int k = 0; k < 200; ++k) { run (*p, nullptr, 480, m, 480); m.clear(); head.ppq += 0.02; if (k == 100) setParam (*p, "specfx_freeze", 1.0f); if (k == 150) m.addEvent (juce::MidiMessage::noteOff (1, 57), 0); }
+        Stereo held; run (*p, &held, 4800); head.on = false; juce::AudioBuffer<float> none (2, 0); p->processBlock (none, m); run (*p, nullptr, 48000 * 12); Stereo after; run (*p, &after, 4800); p->setPlayHead (nullptr); double before = 0, rest = 0; for (float x : held.l) before = std::max (before, (double) std::abs (x)); for (float x : after.l) rest = std::max (rest, (double) std::abs (x));
+        report (db (before) > -40.0 && db (rest) < -80.0, "stop in an empty block: the picture fades (%.1f dBFS before, %.1f dBFS 12 s later, at most -80)", db (before), db (rest));
+    }
+}
+static void roomDice()
+{
+    std::puts ("Smart Dice: a preset with a room as the model brings its room along"); juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName));
+    auto p = make(); int rooms = 0, empty = 0; for (int k = 0; k < 48; ++k) { p->setDiceTarget (1 + (k % 3 == 2 ? wts::dice::kClsArp : k % 3 == 1 ? wts::dice::kClsPad : wts::dice::kClsLead)); p->diceSmart(); bool in = false; for (int j = 0; j < 6; ++j) in |= (int) p->apvts.getRawParameterValue (wts::kFxParams[wts::pSlot0 + j].id)->load() == wts::fxRoom; if (in) { ++rooms; empty += p->room().key.isEmpty() || p->room().missing(); } }
+    report (empty == 0, "%d rolls: %d with Eigener Raum, %d of them without a sound for it", 48, rooms, empty);
+}
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin, wave4Presets, pictureEveryBar, changesStaySilent, roomCare, roomDice };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }

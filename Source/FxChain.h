@@ -94,7 +94,7 @@ public:
         int want[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
         FxRouting target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]);
         if (fresh) { now = target; fresh = false; }
-        else if (hold2) { if (phase == Phase::idle || phase == Phase::up) phase = Phase::down; else if (phase == Phase::still) hold = std::max (hold, 1); }
+        else if (hold2) { if (phase == Phase::idle || phase == Phase::up) phase = Phase::down; else if (phase == Phase::drain) phase = Phase::down; else if (phase == Phase::still) hold = std::max (hold, 1); }
         else if (target != now && (phase == Phase::idle || phase == Phase::up)) phase = Phase::down;
         else if (target == now && phase == Phase::down) phase = Phase::up;
         for (int at = 0; at < b.n;)
@@ -111,12 +111,13 @@ public:
                     for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
                     target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]); startOver (target, c); phase = Phase::still; m = std::min (m, hold);
                 }
-                else if (phase == Phase::down && pos == 0 && ! hold2) { switchTo (target); phase = Phase::still; }
+                else if (phase == Phase::down && pos == 0 && ! hold2) { phase = Phase::drain; hold = lat + 2; }
+                else if (phase == Phase::drain && hold <= 0) { switchTo (target); phase = Phase::still; }
                 else if (phase == Phase::down && pos == 0) { for (int i = 0; i < m; ++i) gap[(size_t) i] = 0.0f; segment (b.at (at, m), c, c.cleanSub != nullptr ? c.cleanSub + at : nullptr, gap.data()); at += m; continue; }      // still being written
-                m = std::min (m, phase == Phase::still ? hold : phase == Phase::down ? pos : std::max (1, fadeLen - pos));
+                m = std::min (m, phase == Phase::still || phase == Phase::drain ? hold : phase == Phase::down ? pos : std::max (1, fadeLen - pos));
                 for (int i = 0; i < m; ++i) { if (phase == Phase::down) --pos; else if (phase == Phase::up && pos < fadeLen) ++pos; gap[(size_t) i] = pos >= fadeLen ? 1.0f : fxSmoothstep ((float) pos / (float) fadeLen); }
                 g = gap.data();
-                if (phase == Phase::still && (hold -= m) <= 0) phase = Phase::up;
+                if (phase == Phase::drain) hold -= m; else if (phase == Phase::still && (hold -= m) <= 0) phase = Phase::up;
             }
             segment (b.at (at, m), c, c.cleanSub != nullptr ? c.cleanSub + at : nullptr, g);
             if (phase == Phase::up && pos >= fadeLen) phase = Phase::idle;
@@ -148,7 +149,7 @@ public:
     }
 
 private:
-    enum class Phase { idle, down, still, up };
+    enum class Phase { idle, down, drain, still, up };                  // drain: silent already, but the last of the fade is still in the 38 samples and has to reach the modules before anything moves
     struct State { int pos = -1, unit = 0, warm = 0; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard
     static constexpr int kCleanRate = 256;                                // floats per sample
     static void times (float* x, const float* g, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] *= g[i]; }

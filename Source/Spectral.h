@@ -43,7 +43,7 @@ public:
     void prepare (Stft& stft, double sampleRate) { S = &stft; sr = sampleRate; bins = stft.bins(); pad = (bins + 7) & ~3; mem.assign ((size_t) (kImages * 2 * 4 * pad), 0.0f); sum.assign ((size_t) (4 * pad), 0.0f); }
     void restart() noexcept { for (auto& x : im) x = {}; now = -1; wait = wait2 = -1; since = 1 << 28; bars.reset(); bar = false; heard = 0; lastWhen = -1; wasFrozen = false; keys = true; }
     bool live() const noexcept { return now >= 0 && ! im[now].gone; }
-    void grid (const FxBlock& b, int i) noexcept { bars.begin (b, i, b.bar, b.barStart, sr); }
+    void grid (const FxBlock& b, int i) noexcept { bars.begin (b, i, b.bar, b.barStart, sr, 0.05); }
     // once per sample: decides when a picture is taken and when it dies away
     void tick (const FxBlock& b, int i, int& event, const SpectralFxParams& p, float l, float r) noexcept
     {
@@ -175,6 +175,7 @@ public:
     {
         ring = memory; fb = p.fb; static constexpr double beats[] { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 }; const double r = beats[std::min (5, std::max (0, p.sync))] * 60.0 / std::max (10.0, bpm) * sr;
         if (r != raster || p.steps != steps || p.pattern != pattern) { raster = r; steps = p.steps; pattern = p.pattern; again = true; }
+        if (tuned < 0) { tune(); tuned = raster; again = true; }             // at the start, before the first sample: later the way in would jump by the new rest
     }
     void put (float& l, float& r) noexcept                                // on the way in: the rest of the running time that is no whole frame
     {
@@ -258,7 +259,7 @@ public:
     }
     void provide() { if (memory.load() == nullptr) { own.assign (ec.need(), 0.0f); memory.store (own.data(), std::memory_order_release); } }      // never on the audio thread; does nothing the second time
     template <typename F> void eachLine (F&& f) { f (big.memory()); f (small.memory()); }
-    void restart() noexcept { split.reset(); mix.reset(); dip.reset(); count = 0; big.restart(); small.restart(); feed = 0; fresh (still); fresh (smear); fresh (echo); }
+    void restart() noexcept { split.reset(); mix.reset(); dip.reset(); count = 0; big.restart(); small.restart(); feed = modV = 0; fresh (still); fresh (smear); fresh (echo); }
     void process (const FxBlock& b, const SpectralFxParams& p) noexcept
     {
         int event = 0; bool gridded = false;
@@ -268,20 +269,21 @@ public:
             {
                 const int want = p.mode >= 0 && p.mode < numKinds ? p.mode : (int) still; const bool first = dip.cur < 0;
                 if (dip.tick (want, sr) && ! first) { (want == echo ? small : big).reset(); fresh (want); feed = 0; }
-                split.tick (p.bassHz); mix.to (p.wetOnly ? 1.0f : p.mix, fxCoef (0.008, sr, 16)); st.set (p); sm.set (p); ec.set (p, memory.load (std::memory_order_acquire), b.bpm);
+                split.tick (p.bassHz); mix.to (p.wetOnly ? 1.0f : p.mix, fxCoef (0.008, sr, 16)); modC = fxCoef (0.01, sr); st.set (p); sm.set (p); ec.set (p, memory.load (std::memory_order_acquire), b.bpm);
             }
             count = (count + 1) & 15; float loL, loR, hL, hR, wl = 0, wr = 0; split.process (b.l[i], b.r[i], loL, loR, hL, hR);
             if (feed < 1.0f) { feed = std::min (1.0f, feed + (float) (1.0 / (0.02 * sr))); const float k = fxSmoothstep (feed); hL *= k; hR *= k; }      // a sound cut off hard would be kept as a crack
             if (dip.cur == still) { if (! gridded) { st.grid (b, i); gridded = true; } st.tick (b, i, event, p, hL, hR); big.process (hL, hR, wl, wr, st); }
             else if (dip.cur == smear) big.process (hL, hR, wl, wr, sm);
             else { ec.put (hL, hR); small.process (hL, hR, wl, wr, ec); }
-            const float g = dip.next() * (p.wetOnly ? 1.0f : std::min (1.5f, std::max (0.0f, mix.v + (p.mixMod != nullptr ? p.mixMod[i] : 0.0f)))); mix.next();
+            modV += ((p.mixMod != nullptr ? std::min (1.5f, std::max (0.0f, mix.v + p.mixMod[i])) - mix.v : 0.0f) - modV) * modC;      // the matrix comes in steps of 16 samples, and it may drive the part against an end
+            const float g = dip.next() * (p.wetOnly ? 1.0f : std::min (1.5f, std::max (0.0f, mix.v + modV))); mix.next();
             if (p.wetOnly) b.l[i] = b.r[i] = 0.0f;
             b.l[i] += g * wl; b.r[i] += g * wr;
         }
     }
 private:
     void fresh (int kind) noexcept { if (kind == still) { st.restart(); st.sway.reset(); } else if (kind == smear) { sm.restart(); sm.sway.reset(); } else ec.restart(); }
-    double sr = 48000; FxSplit split; FxSlide mix; FxDip dip; Stft big, small; SpectralStill st; SpectralSmear sm; SpectralEcho ec; int count = 0; float feed = 0; std::vector<float> own; std::atomic<float*> memory { nullptr };
+    double sr = 48000; FxSplit split; FxSlide mix; FxDip dip; Stft big, small; SpectralStill st; SpectralSmear sm; SpectralEcho ec; int count = 0; float feed = 0, modV = 0, modC = 0.002f; std::vector<float> own; std::atomic<float*> memory { nullptr };
 };
 }

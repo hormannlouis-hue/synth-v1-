@@ -61,12 +61,12 @@ class RoomLoader
 public:
     struct Result { RoomTakePtr take; juce::String name, error; int side = 0; };
     ~RoomLoader() { if (worker.joinable()) worker.join(); }
-    void start (const juce::File&, int side);        // waits for a running one first
+    void start (const juce::File&, int side);        // while another file is still being read it waits in a queue
     bool busy() const noexcept { return running; }
     bool poll (Result&);                             // message thread: true once per finished file
     bool wait (Result&);                             // tests
 private:
-    std::thread worker; std::atomic<bool> done { false }; bool running = false; Result result;
+    std::thread worker; std::atomic<bool> done { false }; bool running = false; Result result; std::vector<std::pair<juce::File, int>> waiting;
 };
 
 // ------------------------------------------------ analysis of own recordings in a thread of its own

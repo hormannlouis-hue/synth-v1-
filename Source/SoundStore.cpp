@@ -47,6 +47,7 @@ String packRoomTake (const RoomTake& t)
         for (size_t i = 0; i < n; ++i) raw.push_back ((uint8_t) d[i]);
         for (size_t i = 0; i < n; ++i) raw.push_back ((uint8_t) (d[i] >> 8));
     }
+    const auto us = (uint32_t) std::lround (1.0e6 * t.seconds); for (int k = 0; k < 4; ++k) raw.push_back ((uint8_t) (us >> (8 * k)));      // the time that was found: looking for it again would hold up every project for half a second
     MemoryBlock z; deflate (raw.data(), raw.size(), z); return Base64::toBase64 (z.getData(), z.getSize());
 }
 RoomTakePtr unpackRoomTake (const String& text)
@@ -54,19 +55,21 @@ RoomTakePtr unpackRoomTake (const String& text)
     MemoryOutputStream mem; if (text.isEmpty() || text.length() > (4 << 20) || ! Base64::convertFromBase64 (mem, text)) return {};
     std::vector<uint8_t> raw; if (! inflate (mem.getData(), mem.getDataSize(), raw, 2u << 20) || raw.size() < 5) return {};
     size_t n = 0; for (int k = 0; k < 4; ++k) n |= (size_t) raw[(size_t) k] << (8 * k);
-    const int sides = raw[4]; if (n < 1000 || n > (size_t) (RoomTake::kMostSeconds * spec::kRate) || sides < 1 || sides > 2 || raw.size() != 5 + 2 * n * (size_t) sides) return {};
+    const int sides = raw[4]; if (n < 1000 || n > (size_t) (RoomTake::kMostSeconds * spec::kRate) || sides < 1 || sides > 2 || (raw.size() != 5 + 2 * n * (size_t) sides && raw.size() != 9 + 2 * n * (size_t) sides)) return {};
     auto t = std::make_shared<RoomTake>();
     for (int c = 0; c < sides; ++c)
     {
         auto& x = c == 0 ? t->l : t->r; x.resize (n); uint16_t a = 0, b = 0; const uint8_t* lo = raw.data() + 5 + (size_t) c * 2 * n; const uint8_t* hi = lo + n;
         for (size_t i = 0; i < n; ++i) { b = (uint16_t) (b + (uint16_t) (lo[i] | (hi[i] << 8))); a = (uint16_t) (a + b); x[i] = (int16_t) a; }
     }
+    if (raw.size() == 9 + 2 * n * (size_t) sides) { uint32_t us = 0; for (int k = 0; k < 4; ++k) us |= (uint32_t) raw[raw.size() - 4 + (size_t) k] << (8 * k); if (us >= 10000 && us <= 60000000) { t->seconds = 1.0e-6 * us; return t; } }
     std::vector<float> l (n); for (size_t i = 0; i < n; ++i) l[i] = (float) t->l[i] / 32768.0f;
     RoomDecay d[kRoomBands]; roomDecays (l, spec::kRate, d); t->seconds = roomSeconds (d); return t;
 }
 
 void RoomLoader::start (const File& f, int side)
 {
+    if (running) { waiting.erase (std::remove_if (waiting.begin(), waiting.end(), [side] (const std::pair<File, int>& w) { return w.second == side; }), waiting.end()); waiting.emplace_back (f, side); return; }      // one after the other; for the same side the newer file counts
     if (worker.joinable()) worker.join();
     result = {}; result.side = side; result.name = f.getFileNameWithoutExtension().substring (0, 60); done = false; running = true;
     worker = std::thread ([this, f]
@@ -81,8 +84,13 @@ void RoomLoader::start (const File& f, int side)
         done = true;
     });
 }
-bool RoomLoader::poll (Result& out) { if (! running || ! done) return false; worker.join(); running = false; out = result; return true; }
-bool RoomLoader::wait (Result& out) { if (! running) return false; worker.join(); running = false; out = result; return true; }
+bool RoomLoader::poll (Result& out) { if (! running || ! done) return false; return wait (out); }
+bool RoomLoader::wait (Result& out) 
+{
+    if (! running) return false; worker.join(); running = false; out = result;
+    if (! waiting.empty()) { const auto next = waiting.front(); waiting.erase (waiting.begin()); start (next.first, next.second); }
+    return true;
+}
 
 bool readAudioFile (const File& f, AudioClip& clip, String& error, double maxSeconds)
 {

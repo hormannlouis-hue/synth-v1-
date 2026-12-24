@@ -434,8 +434,15 @@ Der Plan schlägt Neon. Stand je Stufe, damit ein neuer Chat weitermachen kann:
   - Aufnahmen stehen im Projekt (`Extra/Room`, 48 kHz, 16 Bit), der Werkklang nur mit seiner Kennung.
   - Falle: Digitale Stille hinter dem Nachhall täuscht die Schätzung in `decayOf` (+18 %). `roomDecays` mischt deshalb nur zum Messen ein Rauschen von −74 dB bei.
   - Falle beim Testen: Die allererste Note nach `prepareToPlay` klingt anders als alle späteren, auch ohne Effekte. Vergleiche „identisch“ erst nach einem kurzen stummen Lauf und `reset()` (`roomNote` in `Tests/FxTest.cpp`). Ob das jemand hört, ist nicht untersucht.
-  - Falle bei der Last: Die Preise der großen Stücke (`mulPrice`, `loadPrice`, `joinPrice`) gelten für einen vollen 6-s-Raum, dessen Daten nicht in den schnellen Zwischenspeicher passen.
+  - Last: Die Produkte mit allen außer den zwei neuesten Stücken entstehen ein Stück im Voraus, gleichmäßig neben den Transformationen (`RoomStage::plan`, `products`). Deshalb braucht eine neue Raumantwort zwei große Stücke Vorlauf, bis sie hörbar wird.
 - **Stufe 6 (fertig), Bedienung, Vorlagen, Presets:** 12 Vorlagen (jetzt 38) in `Source/FxTemplates.h`, 16 Presets „Welle 4“ (Kategorie 16, Programme 267 bis 282, **283 Programme** = 3 + 280) am Ende von `Tools/gen_presets.py` (`syn4`, `lib4`), Modulationsziele 50, 58, 61, 62, 63 in `kMoveTargets`. Zahlen und geänderte Prüfregeln in `docs/Messung-Effekte-2.md` 6. Alle 99 Testteile grün, die 267 alten Programme bitgleich.
   - Falle: `fxFromNorm` nie „genauer“ machen. Schon ein Rundungsbit an den Startwerten ändert 32 Programme der ersten Runde.
   - Falle: Presetnamen im Quelltext ohne Umlaute; „ARP Körnertakt“ kam im Programmnamen verstümmelt an und heißt deshalb „ARP Korntakt“.
   - `LESS` in `Tools/calc_trims.py` senkt ARP Teiltonleiter um 1 dB, weil sich die Obertöne mit laufendem Arpeggiator stapeln.
+- **Unabhängige Prüfung (fertig):** Funde, Zahlen und was offen bleibt in `docs/Messung-Effekte-2.md` 7. Behoben, jeweils mit Test in `Tests/FxTest.cpp` (`pictureEveryBar`, `changesStaySilent`, `roomCare`, `roomDice`). Was man wissen muss, wenn man dort weiterarbeitet:
+  - `FxGrid` zählt Taktlinien ab dem Liedanfang, nicht ab dem gemeldeten Taktanfang, und holt eine Linie nach, die ein Sprung um höchstens 2 Samples (Standbild 50 ms) verpasst.
+  - `FxChain` hat eine Phase `drain`: Nach dem Ausblenden laufen noch 40 Samples Stille durch, damit die 38 Samples Laufzeit leer sind, bevor umgesteckt wird. Das half auch den Effekten der ersten Runde.
+  - `RoomBuilder::When`: `now` wartet (Start, Mixdown, Würfel-Probe), `quick` wartet nur, wenn es fast nichts kostet (Werkklang oder einer der letzten vier eigenen Räume), sonst Hintergrund. Tests, die gleich nach dem Laden rechnen, rufen `waitForRoom()`; `setNonRealtime(true)` holt den Raum sofort.
+  - `packRoomTake` speichert die gefundene Nachhallzeit mit; Aufnahmen ohne diese vier Bytes werden weiter gelesen und neu ausgewertet.
+  - Ein Stopp in einem Block ohne Samples wird gemerkt (`cutKept`).
+  - **Halt nach diesem Auftrag**, bis Louis die Hör-Checkliste durch hat.

@@ -151,11 +151,14 @@ double roomSeconds (const RoomDecay (&d)[kRoomBands]) { return std::pow (d[2].se
 RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<float>& right, double rate, std::string& error)
 {
     error.clear(); const bool two = right.size() == left.size() && ! right.empty(); auto l = left, r = two ? right : std::vector<float>(); const int raw = (int) l.size();
+    for (auto* x : { &l, &r }) for (auto& v : *x) if (! std::isfinite (v)) v = 0.0f;
     double pk = 0; for (int i = 0; i < raw; ++i) pk = std::max ({ pk, std::abs ((double) l[(size_t) i]), two ? std::abs ((double) r[(size_t) i]) : 0.0 });
     if (raw == 0 || rate < 8000.0 || ! (pk >= 0.002)) { error = "Die Aufnahme ist leer oder viel zu leise. Bitte n\xc3\xa4her am Ger\xc3\xa4t klatschen."; return {}; }
     int flat = 0; for (auto* x : { &l, &r })                               // the same highest value several samples in a row: cut off
-        for (int i = 1, run = 1; i <= (int) x->size(); ++i) { const bool same = i < (int) x->size() && std::abs (std::abs ((double) (*x)[(size_t) i]) - pk) < 1.5e-4 * pk && std::abs ((double) (*x)[(size_t) i] - (*x)[(size_t) i - 1]) < 1.0e-4 * pk; if (same) ++run; else { if (run >= 4) flat += run; run = 1; } }
-    if (flat >= 6) { error = "Die Aufnahme ist \xc3\xbc" "bersteuert: Der Klatscher ist oben abgeschnitten. Bitte leiser klatschen oder das Ger\xc3\xa4t weiter weg legen."; return {}; }
+        for (int i = 1, run = 1; i <= (int) x->size(); ++i) { const bool same = i < (int) x->size() && std::abs (std::abs ((double) (*x)[(size_t) i]) - pk) < 1.5e-4 * pk && std::abs ((double) (*x)[(size_t) i] - (*x)[(size_t) i - 1]) < 1.0e-4 * pk; if (same) ++run; else { if (run >= 3) flat += run; run = 1; } }
+    // cut off and then smoothed (a phone does that): no value repeats any more, but the loudest 5 ms are hardly quieter than the peak. Made-up claps: 2.3 and more when clean, 1.7 and less when far too loud
+    double crest = 100; { const int w = std::max (8, (int) (0.005 * rate)); for (auto* x : { &l, &r }) { double s = 0, most = 0; for (int i = 0; i < (int) x->size(); ++i) { const double a = (*x)[(size_t) i], b = i >= w ? (double) (*x)[(size_t) (i - w)] : 0.0; s += a * a - b * b; most = std::max (most, s); } if (most > 0) crest = std::min (crest, pk / std::sqrt (most / w)); } }
+    const char* clipped = "Die Aufnahme ist \xc3\xbc" "bersteuert: Der Klatscher ist oben abgeschnitten. Bitte leiser klatschen oder das Ger\xc3\xa4t weiter weg legen."; if (flat >= 6) { error = clipped; return {}; }
     { const int s = onset (l, r, 0.1, 0.03, rate), e = std::min (raw, s + (int) ((RoomTake::kMostSeconds + 0.1) * rate)); l = resampled ({ l.begin() + s, l.begin() + e }, rate, spec::kRate); if (two) r = resampled ({ r.begin() + s, r.begin() + e }, rate, spec::kRate); }
     int n = std::min ((int) l.size(), (int) (RoomTake::kMostSeconds * spec::kRate));
     {   // a second clap is not part of the room: stop in front of it
@@ -166,8 +169,10 @@ RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<floa
     double same = 0, all = 0; if (two) for (int i = 0; i < n; ++i) { same += std::pow ((double) l[(size_t) i] - r[(size_t) i], 2); all += std::pow ((double) l[(size_t) i], 2); }
     auto keep = [&] (const std::vector<float>& x, std::vector<int16_t>& y) { y.resize ((size_t) n); for (int i = 0; i < n; ++i) y[(size_t) i] = (int16_t) std::lround (x[(size_t) i] * 0.95 / pk * 32767.0); };
     keep (l, take->l); if (two && same > 1.0e-5 * all) keep (r, take->r);      // two equal sides are one
+    double begin = 0, end = 0; { const int a = std::min (n, 1440), q = n / 4; for (int i = 0; i < a; ++i) begin += (double) l[(size_t) i] * l[(size_t) i] / a; for (int i = n - q; i < n; ++i) end += (double) l[(size_t) i] * l[(size_t) i] / q; }      // steady noise does not get quieter, whatever its octaves look like
     RoomDecay d[kRoomBands]; roomDecays (floats (take->l), spec::kRate, d); double clear = 0; for (int b = 1; b < 6; ++b) clear = std::max (clear, d[b].power / d[b].noise);
-    if (clear < 6.0) { error = "In der Aufnahme ist kein Nachhall zu finden, nur Rauschen. Bitte lauter klatschen, in einem halligen Raum."; return {}; }
+    if (clear < 6.0 || begin < 4.0 * end) { error = "In der Aufnahme ist kein Nachhall zu finden, nur Rauschen. Bitte lauter klatschen, in einem halligen Raum."; return {}; }
+    if (crest < 1.75) { error = clipped; return {}; }
     take->seconds = roomSeconds (d); return take;
 }
 

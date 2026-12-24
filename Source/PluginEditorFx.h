@@ -72,7 +72,7 @@ struct FxTile final : Component, MultiParam
         g.setColour (kPaper.withAlpha (on ? 0.75f : 0.5f)); g.setFont (handFont (assets, 15.0f)); g.drawText (String (place + 1), getLocalBounds().reduced (10, 5), Justification::topLeft, false);
         g.setColour (real ? kPaper.withAlpha (on ? 1.0f : 0.5f) : kPaper.withAlpha (0.55f)); g.setFont (handFont (assets, 20.0f));
         g.drawFittedText (real ? u8 (wts::kFxModuleNames[m]) : String ("+"), getLocalBounds().reduced (8, 4).withTrimmedTop (12), Justification::centred, 2, 0.8f);
-        if (m == wts::fxRoom && counts() && proc.room().missing()) { g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText ("Klang fehlt", getLocalBounds().reduced (8, 5), Justification::centredBottom, false); }
+        if (m == wts::fxRoom && counts() && proc.room().missing()) { g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText (proc.room().key == "own" ? "Aufnahme fehlt" : "Klang fehlt", getLocalBounds().reduced (8, 5), Justification::centredBottom, false); }
         if (real && ! counts()) { g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText ("schon gesteckt", getLocalBounds().reduced (8, 5), Justification::centredBottom, false); }
     }
     void mouseDown (const MouseEvent&) override { dragging = false; }
@@ -212,8 +212,10 @@ struct FxTab final : Component
         if (proc.roomTrouble) return proc.roomMessage;
         if (proc.loadingRoom()) return u8 ("Wird gelesen \xe2\x80\xa6");
         const auto r = proc.room();
+        if (r.missing() && r.key == "own") return u8 ("Die Aufnahme fehlt in diesem Projekt oder ist besch\xc3\xa4" "digt. Der Raum bleibt stumm, bis ein Klatscher geladen oder ein Klang gew\xc3\xa4hlt ist.");
         if (r.missing()) return u8 ("Die Klangbibliothek fehlt: Dieser Klang ist nicht da, der Raum bleibt stumm. Alles andere l\xc3\xa4uft.");
         if (r.key.isEmpty()) return u8 ("Noch kein Raum: einen Klang w\xc3\xa4hlen oder einen Klatscher laden.");
+        if (proc.roomBusy()) return u8 ("Der Raum wird berechnet \xe2\x80\xa6");
         String from; wts::LibraryEntry e;
         if (r.key == "own") from = r.take[0] != nullptr && r.take[1] != nullptr ? u8 ("links ") + r.takeName[0] + ", rechts " + r.takeName[1] : u8 ("der Aufnahme ") + r.takeName[r.take[0] != nullptr ? 0 : 1];
         else from = u8 ("dem Klang ") + (proc.library().find (r.key, e) ? e.name : r.key);
