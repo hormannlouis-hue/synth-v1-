@@ -1,0 +1,99 @@
+#pragma once
+// Effect templates (page "Effekte", menu "Vorlagen"): they load the effects only, the sound itself stays as it is. 26 of our own, starting points nobody has heard yet
+// (docs/Neon_WT-Synth_Effekt-Architektur.pdf 7, without the four that need spectral or granular effects), and those the user stores, one small XML file each.
+#include "FxParams.h"
+#include "FactoryPresets.h"
+#include <juce_core/juce_core.h>
+#include <vector>
+#include <utility>
+
+namespace wts
+{
+// The parameters of the older effects. The crossover frequency is missing on purpose: the sub oscillator uses it too, so it belongs to the sound.
+inline constexpr const char* kClassicFxIds[] = { "drive", "drive_mode", "tone", "dist_aa", "dist_bias", "dist_fb", "dist_comp", "xover_dry", "echo_mix", "echo_time", "echo_sync", "echo_fb", "echo_lp", "echo_hp", "echo_mode",
+    "echo_offset", "echo_duck", "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "chorus_mode", "chorus_mix", "disp_amt" };
+inline bool isEffectParam (const juce::String& id)
+{
+    for (auto* c : kClassicFxIds) if (id == c) return true;
+    for (int k = 0; k < kNumFxParams; ++k) if (k != pHall2Presets && id == kFxParams[k].id) return true;
+    return false;
+}
+
+inline constexpr int kNumFxGroups = 5;
+inline constexpr const char* kFxGroupNames[kNumFxGroups] = { "Bass", "Lead", "Fl\xc3\xa4" "che", "Gezupft", "Arp" };
+struct FxTemplate { const char* name; int group; int slot[kFxSlots]; FactoryParam p[24]; const char* soundA = nullptr; const char* soundB = nullptr; };      // p ends at the first empty id; sounds: for the body, only if no sound is loaded
+inline constexpr FxTemplate kFxTemplates[] = {
+    { "Sauberer Druck", 0, { fxMultiDrive, fxEq, fxComp }, { { "mbd_on", 1 }, { "mbd_mix", 0.45f }, { "mbd_lo_drv", 0 }, { "mbd_mid_drv", 0.48f }, { "mbd_hi_drv", 0.30f }, { "mbd_f2", 2200 }, { "eq_on", 1 }, { "eq_b1_hz", 65 }, { "eq_b1_db", 2.5f }, { "eq_b2_hz", 260 }, { "eq_b2_db", -2 }, { "eq_b2_q", 1.2f },
+        { "comp_mix", 0.65f }, { "comp_thresh", -18 }, { "comp_ratio", 4.5f }, { "comp_att", 14 }, { "comp_rel", 90 }, { "comp_sc_hp", 130 }, { "comp_makeup", 2 } } },
+    { "R\xc3\xb6hrenw\xc3\xa4rme", 0, { fxDrive, fxTransient, fxEq }, { { "drive_ext", 1 }, { "drive", 0.38f }, { "xover_dry", 1 }, { "dist_comp", 1 }, { "trans_on", 1 }, { "trans_att", 28 }, { "trans_sus", -10 }, { "eq_on", 1 }, { "eq_b1_hz", 80 }, { "eq_b1_db", 2 }, { "eq_b4_hz", 6000 }, { "eq_b4_db", -3.5f } } },
+    { "Phaserwand", 0, { fxMultiDrive, fxPhaser, fxPress }, { { "mbd_on", 1 }, { "mbd_mix", 0.55f }, { "mbd_lo_drv", 0.05f }, { "mbd_mid_drv", 0.62f }, { "mbd_hi_drv", 0.45f }, { "phaser_mix", 0.42f }, { "phaser_stages", 1 }, { "phaser_rate", 0.22f }, { "phaser_depth", 0.75f }, { "phaser_fb", 0.55f }, { "phaser_freq", 750 },
+        { "mbc_depth", 0.38f }, { "mbc_up", 0.45f }, { "mbc_dn", 0.65f }, { "mbc_lo_gain", 1.5f } } },
+    { "S\xc3\xa4urediode", 0, { fxDrive, fxEcho, fxHall }, { { "drive_ext", 3 }, { "drive", 0.52f }, { "dist_comp", 1 }, { "xover_dry", 1 }, { "echo_engine", 2 }, { "echo_mix", 0.20f }, { "echo_sync", 3 }, { "echo_fb", 0.32f }, { "echo_hp", 240 }, { "echo_lp", 2800 }, { "echo2_age", 0.35f },
+        { "rev_engine", 1 }, { "rev2_char", 0 }, { "reverb_mix", 0.14f }, { "reverb_time", 0.55f }, { "rev2_er", 0.70f }, { "reverb_low", 220 } } },
+    { "Bitknirschen", 0, { fxCrush, fxComp, fxEq }, { { "crush_mix", 0.48f }, { "crush_bits", 6.5f }, { "crush_rate", 9500 }, { "crush_dither", 0.25f }, { "crush_bass_clean", 1 }, { "comp_mix", 0.80f }, { "comp_thresh", -16 }, { "comp_ratio", 5 }, { "comp_att", 8 }, { "comp_rel", 80 }, { "comp_sc_hp", 150 },
+        { "eq_on", 1 }, { "eq_b3_hz", 1800 }, { "eq_b3_db", 2.5f }, { "eq_b4_hz", 8000 }, { "eq_b4_db", -4 } } },
+    { "Cellok\xc3\xb6rper", 0, { fxDrive, fxBody, fxComp }, { { "drive_ext", 2 }, { "drive", 0.28f }, { "dist_comp", 1 }, { "xover_dry", 1 }, { "body_mix", 0.26f }, { "body_decay", 0.45f }, { "body_morph", 0 }, { "body_auto_morph", 0.25f }, { "body_diffuse", 0.20f }, { "comp_mix", 0.70f }, { "comp_thresh", -15 }, { "comp_ratio", 3.5f }, { "comp_sc_hp", 140 } }, "cellogruppe-vibrato", "kontrabass-gestrichen-1958" },
+
+    { "Stadionplatte", 1, { fxDrive, fxEq, fxPress, fxEcho }, { { "drive_ext", 1 }, { "drive", 0.18f }, { "dist_comp", 1 }, { "eq_on", 1 }, { "eq_b1_hz", 140 }, { "eq_b1_db", -3 }, { "eq_b3_hz", 3200 }, { "eq_b3_db", 2.5f }, { "mbc_depth", 0.32f }, { "mbc_up", 0.50f }, { "mbc_dn", 0.55f }, { "echo_engine", 1 }, { "echo_mix", 0.26f }, { "echo_sync", 3 }, { "echo_fb", 0.42f },
+        { "echo2_age", 0.30f }, { "echo_duck", 5 }, { "fx_send_src", 2 }, { "fx_send_slot", 1 }, { "fx_send_lvl", 0.30f }, { "rev2_char", 1 }, { "reverb_time", 2.2f }, { "rev2_mod", 0.40f } } },
+    { "Durch-Null-Jet", 1, { fxDrive, fxFlanger, fxComp, fxHall }, { { "drive_ext", 3 }, { "drive", 0.44f }, { "dist_comp", 1 }, { "flang_mix", 0.85f }, { "flang_tzf", 1 }, { "flang_rate", 0.18f }, { "flang_depth", 0.75f }, { "flang_fb", 0.35f }, { "comp_mix", 0.60f }, { "comp_thresh", -14 }, { "comp_ratio", 4 }, { "rev_engine", 1 }, { "rev2_char", 1 }, { "reverb_mix", 0.22f }, { "reverb_time", 1.6f } } },
+    { "Skalenkanon", 1, { fxEq, fxMelody, fxHall }, { { "eq_on", 1 }, { "eq_b3_hz", 2600 }, { "eq_b3_db", 2 }, { "mecho_mix", 0.36f }, { "mecho_mode", 0 }, { "mecho_sync", 2 }, { "mecho_fb", 0.42f }, { "mecho_spread", 0.75f }, { "mecho_oct", 0 }, { "rev_engine", 1 }, { "rev2_char", 2 }, { "reverb_mix", 0.24f }, { "reverb_time", 2.4f }, { "reverb_pre", 25 } } },
+    { "Rotororgel", 1, { fxRotor, fxDrive, fxHall }, { { "rotor_mix", 0.85f }, { "rotor_speed", 1 }, { "rotor_drive", 0.25f }, { "rotor_bal", 0.60f }, { "rotor_spread", 0.85f }, { "drive_ext", 1 }, { "drive", 0.12f }, { "dist_comp", 1 }, { "rev_engine", 1 }, { "rev2_char", 4 }, { "reverb_mix", 0.25f }, { "reverb_time", 1.8f }, { "rev2_mod", 0.15f } } },
+    { "Schmutznebel", 1, { fxHall, fxDrive, fxEq, fxComp }, { { "rev_engine", 1 }, { "rev2_char", 2 }, { "reverb_mix", 0.48f }, { "reverb_time", 3.2f }, { "reverb_low", 220 }, { "drive_ext", 1 }, { "drive", 0.55f }, { "dist_comp", 1 }, { "dist_bias", 0.35f }, { "eq_on", 1 }, { "eq_b4_hz", 6500 }, { "eq_b4_db", -4.5f }, { "comp_mix", 0.75f }, { "comp_thresh", -18 }, { "comp_ratio", 4 } } },
+    { "Eimer-Dub", 1, { fxEcho, fxPhaser, fxHall }, { { "echo_engine", 2 }, { "echo_mix", 0.34f }, { "echo_sync", 3 }, { "echo_fb", 0.58f }, { "echo2_age", 0.55f }, { "echo_lp", 3200 }, { "echo_hp", 180 }, { "echo_duck", 4 }, { "phaser_mix", 0.30f }, { "phaser_stages", 0 }, { "phaser_rate", 0.32f }, { "phaser_fb", 0.45f }, { "rev_engine", 1 }, { "rev2_char", 4 }, { "reverb_mix", 0.22f }, { "reverb_time", 1.9f } } },
+    { "Kristallschweben", 1, { fxShifter, fxSpace, fxEcho, fxHall }, { { "fshift_mix", 0.28f }, { "fshift_hz", 0 }, { "fshift_fine", 1.6f }, { "fshift_stereo", 1 }, { "fshift_fb", 0.15f }, { "chorus_ext", 1 }, { "chorus_mix", 0.35f }, { "echo_engine", 4 }, { "echo_mix", 0.24f }, { "echo2_diff", 0.5f }, { "echo_sync", 4 }, { "echo_fb", 0.35f }, { "rev_engine", 1 }, { "rev2_char", 1 }, { "reverb_mix", 0.28f }, { "reverb_time", 2.5f } } },
+    { "Glasglocken", 1, { fxTransient, fxBody, fxEcho }, { { "trans_on", 1 }, { "trans_att", 20 }, { "body_mix", 0.38f }, { "body_decay", 1.6f }, { "body_morph", 0.10f }, { "body_auto_morph", 0.75f }, { "body_diffuse", 0.50f }, { "echo_engine", 1 }, { "echo_mix", 0.22f }, { "echo_sync", 3 }, { "echo_fb", 0.35f }, { "echo2_age", 0.25f } }, "cellogruppe-vibrato", "hand-chimes" },
+
+    { "Shimmer-Kathedrale", 2, { fxSpace, fxHall, fxEq }, { { "chorus_ext", 1 }, { "chorus_mix", 0.48f }, { "chorus2_rate", 0.38f }, { "chorus2_tone", 7500 }, { "rev_engine", 1 }, { "rev2_char", 5 }, { "reverb_mix", 0.38f }, { "reverb_time", 7.5f }, { "rev2_size", 1.35f }, { "rev2_mod", 0.55f }, { "rev2_shim", 0.42f }, { "reverb_low", 180 }, { "eq_on", 1 }, { "eq_b4_hz", 9000 }, { "eq_b4_db", -2.5f } } },
+    { "K\xc3\xb6rper-Kathedrale", 2, { fxSpace, fxBody, fxComp }, { { "chorus_ext", 2 }, { "chorus_mix", 0.35f }, { "chorus2_tone", 6500 }, { "body_mix", 0.62f }, { "body_decay", 3.8f }, { "body_morph", 0.05f }, { "body_auto_morph", 0.85f }, { "body_diffuse", 0.70f }, { "comp_mix", 0.45f }, { "comp_thresh", -20 }, { "comp_ratio", 2.5f }, { "comp_att", 30 }, { "comp_rel", 280 } }, "cellogruppe-vibrato", "weinglas-gerieben" },
+    { "Akkord-Dom", 2, { fxChord, fxEcho, fxEq }, { { "chord_mix", 0.55f }, { "chord_decay", 4.8f }, { "chord_symp", 0.68f }, { "chord_stiff", 0.25f }, { "chord_hold", 0 }, { "echo_engine", 4 }, { "echo_mix", 0.30f }, { "echo_sync", 4 }, { "echo_fb", 0.52f }, { "echo2_diff", 0.75f }, { "eq_on", 1 }, { "eq_b1_hz", 160 }, { "eq_b1_db", -2.5f } } },
+    { "Bandnostalgie", 2, { fxEcho, fxPhaser, fxHall }, { { "echo_engine", 1 }, { "echo_mix", 0.38f }, { "echo_sync", 5 }, { "echo_fb", 0.55f }, { "echo2_age", 0.72f }, { "echo2_sat", 0.45f }, { "echo_lp", 3800 }, { "phaser_mix", 0.32f }, { "phaser_stages", 1 }, { "phaser_rate", 0.14f }, { "phaser_depth", 0.65f }, { "phaser_fb", 0.35f }, { "rev_engine", 1 }, { "rev2_char", 2 }, { "reverb_mix", 0.42f }, { "reverb_time", 4 }, { "rev2_hi_hz", 2800 } } },
+    { "Glasdrohne", 2, { fxHall, fxShifter, fxRotor }, { { "rev_engine", 1 }, { "rev2_char", 6 }, { "reverb_mix", 0.70f }, { "rev2_freeze", 1 }, { "rev2_mod", 0.45f }, { "fshift_mix", 0.35f }, { "fshift_fine", 0.8f }, { "fshift_stereo", 1 }, { "rotor_mix", 0.35f }, { "rotor_speed", 0 }, { "rotor_drive", 0.12f }, { "rotor_spread", 0.90f } } },
+
+    { "Kristallzupfer", 3, { fxTransient, fxEq, fxEcho, fxHall }, { { "trans_on", 1 }, { "trans_att", 42 }, { "trans_sus", -18 }, { "trans_speed", 1.2f }, { "eq_on", 1 }, { "eq_b3_hz", 4200 }, { "eq_b3_db", 2.5f }, { "echo_engine", 6 }, { "echo_mix", 0.26f }, { "echo_sync", 4 }, { "echo2_heads", 1 }, { "echo_fb", 0.38f }, { "echo_duck", 4.5f }, { "rev_engine", 1 }, { "rev2_char", 0 }, { "reverb_mix", 0.22f }, { "reverb_time", 1.1f }, { "rev2_er", 0.68f } } },
+    { "Mitschwinger", 3, { fxTransient, fxChord, fxComp }, { { "trans_on", 1 }, { "trans_att", 25 }, { "chord_mix", 0.42f }, { "chord_decay", 2.8f }, { "chord_symp", 0.78f }, { "chord_stiff", 0.35f }, { "comp_mix", 0.55f }, { "comp_thresh", -16 }, { "comp_ratio", 3.5f }, { "comp_att", 18 }, { "comp_rel", 110 } } },
+    { "Holzmarimba", 3, { fxDrive, fxBody, fxPress }, { { "drive_ext", 2 }, { "drive", 0.12f }, { "dist_comp", 1 }, { "body_mix", 0.38f }, { "body_decay", 0.85f }, { "body_morph", 0 }, { "body_auto_morph", 0.35f }, { "body_diffuse", 0.30f }, { "mbc_depth", 0.28f }, { "mbc_up", 0.45f }, { "mbc_dn", 0.45f }, { "mbc_time", 0.75f } } },
+
+    { "Sequenzkanon", 4, { fxTransient, fxMelody, fxHall }, { { "trans_on", 1 }, { "trans_att", 30 }, { "trans_sus", -12 }, { "mecho_mix", 0.42f }, { "mecho_mode", 2 }, { "mecho_sync", 3 }, { "mecho_fb", 0.48f }, { "mecho_spread", 0.80f }, { "mecho_oct", 1 }, { "rev_engine", 1 }, { "rev2_char", 1 }, { "reverb_mix", 0.24f }, { "reverb_time", 1.8f }, { "reverb_pre", 18 } } },
+    { "Trommelk\xc3\xb6pfe", 4, { fxEcho, fxTremolo, fxPress }, { { "echo_engine", 6 }, { "echo_mix", 0.34f }, { "echo_sync", 4 }, { "echo2_heads", 2 }, { "echo_fb", 0.46f }, { "echo2_sat", 0.30f }, { "echo_duck", 4 }, { "trem_depth", 0.35f }, { "trem_sync", 2 }, { "trem_mode", 1 }, { "mbc_depth", 0.35f }, { "mbc_up", 0.50f }, { "mbc_dn", 0.50f } } },
+    { "Pixelregen", 4, { fxCrush, fxEcho, fxHall }, { { "crush_mix", 0.52f }, { "crush_bits", 5.5f }, { "crush_rate", 11000 }, { "crush_dither", 0.20f }, { "crush_bass_clean", 1 }, { "echo_engine", 3 }, { "echo_mix", 0.28f }, { "echo_sync", 2 }, { "echo_fb", 0.40f }, { "echo2_age", 0.50f }, { "rev_engine", 1 }, { "rev2_char", 0 }, { "reverb_mix", 0.18f }, { "reverb_time", 0.9f } } },
+    { "Akkordf\xc3\xa4" "cher", 4, { fxMelody, fxChord, fxComp }, { { "mecho_mix", 0.32f }, { "mecho_mode", 1 }, { "mecho_sync", 3 }, { "mecho_fb", 0.40f }, { "mecho_spread", 0.70f }, { "chord_mix", 0.36f }, { "chord_decay", 3.2f }, { "chord_symp", 0.55f }, { "comp_mix", 0.50f }, { "comp_thresh", -16 }, { "comp_ratio", 3.5f }, { "comp_att", 12 }, { "comp_rel", 90 } } } };
+inline constexpr int kNumFxTemplates = (int) std::size (kFxTemplates);
+
+// What a template sets: values of effect parameters (whatever is missing goes back to its default) and, for the body, the sounds of the two slots
+struct FxSet { std::vector<std::pair<juce::String, float>> values; juce::String soundA, soundB; };
+inline FxSet fxSetOf (const FxTemplate& t)
+{
+    FxSet s; for (int k = 0; k < kFxSlots; ++k) s.values.push_back ({ kFxParams[pSlot0 + k].id, (float) t.slot[k] });
+    for (auto& q : t.p) if (q.id != nullptr) s.values.push_back ({ q.id, q.v });
+    s.soundA = t.soundA; s.soundB = t.soundB; return s;
+}
+
+// The user's own templates: <user data>/WT Synth/Effekt-Vorlagen/<name>.xml. Message thread only.
+struct FxStore
+{
+    struct Entry { juce::String name; juce::File file; };
+    static juce::File& folder() { static juce::File f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("WT Synth").getChildFile ("Effekt-Vorlagen"); return f; }
+    static juce::String cleanName (const juce::String& n) { return n.trim().removeCharacters ("\r\n\t").substring (0, 40).trim(); }
+    static std::vector<Entry> list()
+    {
+        std::vector<Entry> v; auto files = folder().findChildFiles (juce::File::findFiles, false, "*.xml"); files.sort();
+        for (auto& f : files) if (v.size() < 200 && f.getSize() < 100000) if (auto x = juce::parseXML (f)) if (x->hasTagName ("WTS_EFFEKTE")) v.push_back ({ cleanName (x->getStringAttribute ("name", f.getFileNameWithoutExtension())), f });
+        return v;
+    }
+    static bool save (const juce::String& wanted, const FxSet& s)            // the same name again: replaced
+    {
+        const auto name = cleanName (wanted), file = juce::File::createLegalFileName (name).trimCharactersAtEnd (". "); if (name.isEmpty() || file.isEmpty() || ! folder().createDirectory()) return false;
+        juce::XmlElement x ("WTS_EFFEKTE"); x.setAttribute ("version", 1); x.setAttribute ("name", name); if (s.soundA.isNotEmpty()) x.setAttribute ("a", s.soundA); if (s.soundB.isNotEmpty()) x.setAttribute ("b", s.soundB);
+        for (auto& [id, v] : s.values) { auto* p = x.createNewChildElement ("P"); p->setAttribute ("id", id); p->setAttribute ("v", (double) v); }
+        return x.writeTo (folder().getChildFile (file + ".xml"));
+    }
+    static bool load (const juce::File& f, FxSet& s)
+    {
+        auto x = juce::parseXML (f); if (x == nullptr || ! x->hasTagName ("WTS_EFFEKTE")) return false;
+        s = {}; s.soundA = x->getStringAttribute ("a").substring (0, 80); s.soundB = x->getStringAttribute ("b").substring (0, 80);
+        for (auto* p : x->getChildWithTagNameIterator ("P")) { const auto id = p->getStringAttribute ("id"); const double v = p->getDoubleAttribute ("v"); if (isEffectParam (id) && std::isfinite (v)) s.values.push_back ({ id, (float) v }); }
+        return true;
+    }
+};
+}

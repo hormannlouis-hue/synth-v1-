@@ -206,7 +206,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             for (int t = dstNames.size(); t < wts::kModTargetList; ++t)          // targets in the effects, then spare entries: this list has its final length now
             {
                 String name = "(frei " + String (t) + ")";
-                for (int k = 0; k < wts::kNumFxMod; ++k) if (wts::kFxModTarget[k] == t) name = wts::kFxModNames[k];
+                for (int k = 0; k < wts::kNumFxMod; ++k) if (wts::kFxModTarget[k] == t) name = String::fromUTF8 (wts::kFxModNames[k]);
                 dstNames.add (name);
             }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
@@ -830,6 +830,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
+        const int loads = fxLoads.load();
         float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
         wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm; b.ppq = ppq; b.rolling = playing && havePpq;
         if (haveSub)
@@ -846,7 +847,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         c.pingPong = pEchoMode->load() > 0.5f; c.echoOffset = pEchoOff->load(); c.duckDb = pEchoDuck->load();
         c.chorusMode = (int) pChorusMode->load(); c.chorusMix = pChorusMix->load(); c.disp = pDisp->load();
         c.revMix = pRevMix->load(); c.revTime = pRevTime->load(); c.revDamp = pRevDamp->load(); c.revPre = pRevPre->load(); c.revLow = pRevLow->load();
-        fx.process (b, c);
+        std::atomic_thread_fence (std::memory_order_acquire); fx.process (b, c, fxLoads.load() == loads ? loads : loads | 1);      // changed while reading: not all values belong together
         if (b.r != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), b.l, n);
     }
 
@@ -943,6 +944,8 @@ void WTSynthProcessor::setCurrentProgram (int i)
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
     if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
     setSlots ({});
+    bool newer = false; for (int k = 0; k < wts::kNumFxParams; ++k) if (auto* q = apvts.getParameter (wts::kFxParams[k].id)) newer = newer || (! staysOnPresetChange (q->paramID) && std::abs (q->getValue() - q->getDefaultValue()) > 1.0e-6f);
+    const FxLoad whole (fxLoads, newer);
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
     {
@@ -1056,15 +1059,20 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     invalidateRelevel();
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
+    auto wanted = [&tree] (juce::RangedAudioParameter& q)
+    {
+        const auto c = tree.getChildWithProperty ("id", q.paramID);
+        return c.isValid() ? q.convertTo0to1 ((float) (double) c.getProperty ("value", (double) q.convertFrom0to1 (q.getDefaultValue()))) : q.getDefaultValue();
+    };
+    bool newer = false; for (const auto& d : wts::kFxParams) if (auto* q = apvts.getParameter (d.id)) newer = newer || std::abs (q->getValue() - wanted (*q)) > 1.0e-6f;
+    const FxLoad whole (fxLoads, newer);                                 // a state that is loaded while music plays
     apvts.replaceState (tree);
     // replaceState only notifies parameters whose *tree* value changed; a host-side value that rounds to the same stored value (e.g. a bool
     // set to 0.47 stores 0) is not touched. Set every parameter explicitly from the saved tree (or its default if absent).
     for (auto* prm : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
         {
-            const auto c = tree.getChildWithProperty ("id", rp->paramID);
-            const float target = c.isValid() ? rp->convertTo0to1 ((float) (double) c.getProperty ("value", (double) rp->convertFrom0to1 (rp->getDefaultValue())))
-                                             : rp->getDefaultValue();
+            const float target = wanted (*rp);
             if (rp->getValue() != target) rp->setValueNotifyingHost (target);
         }
     {   // second engine: whatever is not in the state is not loaded; a damaged recording leaves its slot empty and says so
@@ -1124,6 +1132,8 @@ void WTSynthProcessor::applyFactory (int index)
                 if (prms[j]->paramID == "reverb_mix") norm[(size_t) j] = prms[j]->convertTo0to1 (mix);
                 if (prms[j]->paramID == "rev_engine") norm[(size_t) j] = 1.0f;
             }
+    bool newer = false; for (int j = 0; j < prms.size(); ++j) if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f) for (const auto& q : wts::kFxParams) newer = newer || prms[j]->paramID == q.id;
+    const FxLoad whole (fxLoads, newer);                                 // between presets with the older effects only, everything stays as it was
     for (int j = 0; j < prms.size(); ++j)
         if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f)
         {
@@ -1138,6 +1148,35 @@ void WTSynthProcessor::plugEffect (int place, int module)
     for (int k = 0; k < wts::kFxSlots; ++k) if (k != place && module != wts::fxOff && (int) pFx[wts::pSlot0 + k]->load() == module) { swapEffects (k, place); return; }
     setPlain (wts::kFxParams[wts::pSlot0 + place].id, (float) module); if (module != wts::fxOff) setPlain (wts::kFxParams[wts::pOn0 + place].id, 1.0f);
 }
+// Picked by hand in the editor: an effect whose amount still stands at zero gets a starting value, so that it is heard at once. Nothing else changes, and one that is set stays as it is.
+void WTSynthProcessor::pickEffect (int place, int module)
+{
+    pushUndo(); const FxLoad whole (fxLoads, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::pSlot0 + k]->load() == module; plugEffect (place, module); if (there) return;
+    auto v = [&] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    auto start = [&] (const char* id, float x) { if (std::abs (v (id)) < 1.0e-4f) setPlain (id, x); };
+    switch (module)
+    {
+        case wts::fxDrive: start ("drive", 0.3f); break;
+        case wts::fxEcho: start ("echo_mix", 0.25f); break;
+        case wts::fxSpace: if (v ("chorus_ext") < 0.5f && v ("disp_amt") < 1.0e-4f) start ("chorus_mode", 1.0f); break;
+        case wts::fxHall: start ("reverb_mix", 0.3f); break;
+        case wts::fxMultiDrive: start ("mbd_on", 1.0f); start ("mbd_mix", 0.5f); break;
+        case wts::fxCrush: start ("crush_mix", 0.5f); if (v ("crush_bits") > 15.9f && v ("crush_rate") > 47000.0f) { setPlain ("crush_bits", 7.0f); setPlain ("crush_rate", 12000.0f); } break;
+        case wts::fxPhaser: start ("phaser_mix", 0.5f); break;
+        case wts::fxFlanger: start ("flang_mix", 0.6f); break;
+        case wts::fxRotor: start ("rotor_mix", 0.8f); break;
+        case wts::fxShifter: start ("fshift_mix", 0.35f); if (std::abs (v ("fshift_hz")) < 0.01f) start ("fshift_fine", 1.5f); break;
+        case wts::fxTremolo: start ("trem_depth", 0.5f); break;
+        case wts::fxComp: if (v ("comp_mix") < 1.0e-4f && std::abs (v ("comp_thresh") + 16.0f) < 0.01f) setPlain ("comp_thresh", -30.0f); start ("comp_mix", 0.7f); break;
+        case wts::fxPress: start ("mbc_depth", 0.4f); break;
+        case wts::fxTransient: start ("trans_on", 1.0f); if (std::abs (v ("trans_sus")) < 0.01f) start ("trans_att", 60.0f); break;
+        case wts::fxEq: start ("eq_on", 1.0f); break;
+        case wts::fxBody: start ("body_mix", 0.5f); break;
+        case wts::fxChord: start ("chord_mix", 0.5f); break;
+        case wts::fxMelody: start ("mecho_mix", 0.4f); break;
+        default: break;
+    }
+}
 void WTSynthProcessor::swapEffects (int a, int b)
 {
     if (a == b || a < 0 || b < 0 || a >= wts::kFxSlots || b >= wts::kFxSlots) return;
@@ -1147,6 +1186,24 @@ void WTSynthProcessor::setPlain (const char* id, float plain)
 {
     auto* q = apvts.getParameter (id); const float n = q->convertTo0to1 (plain); if (std::abs (q->getValue() - n) < 1.0e-7f) return;
     q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture();
+}
+
+// Effect templates: everything on the effect page goes back to its default, then the values of the template. The sound stays, its output
+// level too. One step of undo. The sounds of a template (for the body) are taken only where no sound is loaded at all.
+void WTSynthProcessor::loadEffects (const wts::FxSet& s)
+{
+    pushUndo(); std::vector<std::pair<juce::RangedAudioParameter*, float>> set;
+    for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (wts::isEffectParam (q->paramID)) set.push_back ({ q, q->getDefaultValue() });
+    for (auto& [id, v] : s.values) for (auto& [q, n] : set) if (q->paramID == id) n = juce::jlimit (0.0f, 1.0f, q->convertTo0to1 (juce::jlimit (q->getNormalisableRange().start, q->getNormalisableRange().end, v)));
+    if (s.soundA.isNotEmpty() && slots[0].empty() && slots[1].empty()) setSlots ({ slotFor (s.soundA), slotFor (s.soundB) });
+    const FxLoad whole (fxLoads, true); for (auto& [q, n] : set) if (std::abs (q->getValue() - n) > 1.0e-6f) { q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture(); }
+}
+wts::FxSet WTSynthProcessor::currentEffects() const
+{
+    wts::FxSet s; bool body = false; for (int k = 0; k < wts::kFxSlots; ++k) body |= (int) pFx[wts::pSlot0 + k]->load() == wts::fxBody; body |= wts::fxSendModule ((int) pFx[wts::pSendSlot]->load()) == wts::fxBody;
+    for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (wts::isEffectParam (q->paramID)) s.values.push_back ({ q->paramID, q->convertFrom0to1 (q->getValue()) });
+    if (body && ! slots[0].key.startsWith ("own:") && ! slots[1].key.startsWith ("own:")) { s.soundA = slots[0].key; s.soundB = slots[1].key; }
+    return s;
 }
 
 void WTSynthProcessor::pushUndo()
@@ -1167,6 +1224,8 @@ bool WTSynthProcessor::diceUndo()
     undoHead = (undoHead + kUndoDepth - 1) % kUndoDepth; --undoCount;
     const auto& snap = undoStack[(size_t) undoHead];
     setSlots (undoSlots[(size_t) undoHead]);
+    bool newer = false; { size_t j = 0; for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (! staysOnPresetChange (q->paramID) && j < snap.size()) if (const float v = snap[j++]; ! juce::exactlyEqual (q->getValue(), v)) for (const auto& f : wts::kFxParams) newer = newer || q->paramID == f.id; }
+    const FxLoad whole (fxLoads, newer);
     size_t k = 0;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
@@ -1254,6 +1313,11 @@ void WTSynthProcessor::diceSmart()
     {
         if (auto* prm = apvts.getParameter (id)) { const float n = prm->convertTo0to1 (plain); if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); } }
     };
+    bool newer = false;
+    if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)
+        for (int j = 0; j < wts::kNumFxParams; ++j)
+            if (const auto& d = wts::kFxParams[j]; ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
+    const FxLoad whole (fxLoads, newer);
     writeDiceValues (out, nullptr);
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)   // reverb and echo mode are not in the dice vector: they come from the archetype, so a bass roll is dry even after a pad
         for (const char* id : { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset" })

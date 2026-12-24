@@ -123,7 +123,9 @@ const MoveTarget kMoveTargets[] = {
     { "osc3_level", 27, 0, "Osz 3 Pegel" }, { "osc3_semi", 28, 0, "Osz 3 Tonh\xc3\xb6he" }, { "osc3_pos", 29, 0, "Osz 3 Position" }, { "timbre_drift", 31, 0, "Lebendig" }, { "reverb_time", 32, 0, "Hall-Zeit" },
     { "osc1_level", 33, 0, "Osz 1 Pegel" }, { "spc_level", 34, 0, "Aufnahme: Pegel" }, { "spc_semi", 35, 0, "Aufnahme: Tonh\xc3\xb6he" }, { "spc_pos", 36, 0, "Aufnahme: Position" }, { "spc_tempo", 37, 0, "Aufnahme: Tempo" }, { "spc_tone", 38, 0, "Ton/Hauch" },
     { "spc_formant", 39, 0, "Formant" }, { "spc_track", 40, 0, "Formant folgt Taste" }, { "spc_nature", 41, 0, "Nat\xc3\xbcrlichkeit" }, { "spc_width", 42, 0, "Aufnahme: Breite" }, { "spc_stretch", 43, 0, "Strecken" }, { "spc_evenodd", 44, 0, "Gerade/Ungerade" },
-    { "spc_tilt", 45, 0, "Neigung" }, { "spc_morph", 46, 0, "A wird B" } };
+    { "spc_tilt", 45, 0, "Neigung" }, { "spc_morph", 46, 0, "A wird B" },
+    { "rev2_size", 47, 0, "Hall 2 Gr\xc3\xb6\xc3\x9f" "e" }, { "rev2_shim", 48, 0, "Hall 2 Shimmer" }, { "echo2_age", 49, 0, "Echo 2 Alter" }, { "crush_rate", 51, 0, "Crusher Rate" }, { "crush_bits", 52, 0, "Crusher Bits" }, { "phaser_freq", 53, 0, "Phaser Mitte" },
+    { "flang_depth", 54, 0, "Flanger Tiefe" }, { "rotor_speed", 55, 0, "Rotor Tempo" }, { "fshift_hz", 56, 0, "Frequenzversatz" }, { "trem_depth", 57, 0, "Tremolo Tiefe" }, { "body_morph", 59, 0, "K\xc3\xb6rper: A wird B" }, { "chord_mix", 60, 0, "Akkordhall" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -178,6 +180,10 @@ struct MoveView
             case 43: return plain + 0.2f * x;
             case 45: return plain + 6.0f * x;
             case 25: return plain + 0.45f * x;
+            case 47: return plain * std::exp2 (x);
+            case 51: return plain * std::exp2 (5.0f * x);
+            case 52: case 53: return plain * std::exp2 (3.0f * x);
+            case 56: { const float k = jlimit (-1.0f, 1.0f, std::cbrt (plain / 500.0f) + x); return 500.0f * k * k * k; }       // on the scale of the knob
             default: return plain + x;
         }
     }
@@ -351,10 +357,10 @@ struct BudToggle final : ParamWidget
 struct ProfileButton final : ParamWidget
 {
     using ParamWidget::ParamWidget;
-    Colour ink = kInk;
+    Colour ink = kInk; bool onDark = false;
     void paint (Graphics& g) override
     {
-        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = readingAt (assets, getBounds()); const auto ink = q.text;
+        const auto r = getLocalBounds().toFloat().reduced (3.0f); const auto q = onDark ? Reading { kPaper, kInk.withAlpha (0.0f) } : readingAt (assets, getBounds()); const auto ink = q.text;
         washBehind (g, q, r);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 2.0f);
@@ -870,7 +876,7 @@ struct SoundPage final : Component
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 38 + i * 59, 62, 57, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 38 + i * 55, 62, 54, 34 }; }
     // 4 columns (5 for more than 28 programs); rows 40 px apart, closer when a category has more than 5 rows (the white names have to end above the pale hill)
     Rectangle<int> cellRect (int k) const
     {
@@ -1485,11 +1491,12 @@ struct DetailPage final : Component
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
         static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte" };
+        static const int wide[kTabs] = { 62, 60, 98, 52, 80, 54, 76, 88, 82, 76 };
         static const int place[kTabs] = { 0, 3, 5, 7, 8, 9, 1, 6, 2, 4 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
         for (int t = 0; t < kTabs; ++t)
         {
             tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); tabs[t]->setBounds (238 + place[t] * 70, 10, 69, 38);
+            addAndMakeVisible (*tabs[t]); { int x = 206; for (int k = 0; k < kTabs; ++k) if (place[k] < place[t]) x += wide[k]; tabs[t]->setBounds (x, 10, wide[t] - 1, 38); }
         }
         sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
         fx = std::make_unique<FxTab> (p, as); addChildComponent (*fx); fx->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); fx->toBack(); fx->setComponentID ("fxTab");

@@ -152,3 +152,34 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 
 **Last** (Mittel, Prozent eines Kerns): Phaser 0,56, Flanger 0,52, Chorus 2 0,44 / 0,41, Rotor 1,00 bis 1,44, Frequenzschieber 0,48, Tremolo 0,44; schwerster 64er-Block höchstens 1,87.
 **Abweichungen.** Der Bass bleibt bei Rotor und Tremolo trocken (Regel des Auftrags), Neon lässt ihn mitschwanken. Das Tremolo gleicht die Lautstärke genau aus statt mit Neons Näherung 0,5·d². Der Phaser verliert mit Rückkopplung Pegel: −3,5 / −4,1 / −9,8 dB für einen Akkord bei 0 / 0,5 / −0,9. Den Spiegelton des Frequenzschiebers misst der Test ab 100 Hz statt 50 Hz, weil darunter die Bass-Weiche trocken lässt.
+
+## Stufe 7: Bedienung, Modulation, Presets
+`Source/FxTemplates.h`, `Source/PluginEditorFx.h`, `Tools/gen_presets.py`. Tests: `WTSynthHostTests`, Teile `fx 9` bis `fx 12`; Messbank `presets`, `leftright`, `fxload`.
+
+| Messziel | Ergebnis | erreicht |
+|---|---|---|
+| alle 235 älteren Programme bitgleich | 235 von 235 | ja |
+| 26 Vorlagen laden nur die Effekte | 104-mal geladen: 0 fremde Regler verändert, 104-mal ganz zurückgenommen | ja |
+| Vorlage laden, Effekt wählen oder umstecken, Rückgängig, Zustand laden bei liegendem Akkord: kein Knackser | 72 Wechsel, höchstens +1,0 dB über dem Klang davor und danach (Grenze +6) | ja |
+| 32 Presets, 8 je Gruppe, mindestens 4 je eigenem Effekt | Klangkörper 6, Akkordhall 4, Melodie-Echo 4 | ja |
+| Pegel −22,5 LU | alle 32 auf 0,01 LU | ja |
+| Spitze höchstens −5 dBFS (eine Note) | höchstens −6,7 dBFS (ARP Pixelpfad) | ja |
+| links gegen rechts höchstens 1,5 dB | höchstens 1,42 dB | ja, siehe unten |
+| Effekte hört man sofort | mindestens −9,3 dB gegen den Klang selbst (PLK Tropfstein) | ja |
+
+**Grenzen der Messung.** Links gegen rechts ist mit einer Note (C4, Bass C2) und festen Startphasen gemessen; andere Noten und Anfänge kommen bis etwa 2 dB. Ohne Sicherheits-Limiter erreichen vier Tasten oder das laufende Arpeggio bis −0,2 dBFS (ARP Pixelpfad); der Limiter ist ab Werk an.
+**Lautstärke der Vorlagen** gegen den nackten Klang, Mittel aus drei Klängen: −1,2 bis +3,8 LU, einzelne Klänge bis +5,5 LU (Schmutznebel). Eine Vorlage pegelt den Klang nicht nach. „Durch-Null-Jet“ und „Eimer-Dub“ stehen bei einem einzelnen Klang im Mittel bis 5,5 und 3,5 dB schief.
+**Fund: Vorlagen knackten.** Ein neuer Test zeigte beim Laden im laufenden Ton bis +65 dB: Zwanzig Regler sprangen nacheinander unter dem Ton. Jetzt rechnet die Kette mit den alten Werten weiter, blendet in 5 ms aus, fängt in der Stille neu an und blendet wieder ein. Zwischen Programmen, die nur die alten Effekte nutzen, bleibt alles wie bisher. Biegungen unter −60 dBFS zählen im Test nicht als Knackser: So leise Töne biegt schon die Blende selbst mehr als der Ton.
+**Bässe bleiben ohne Hall** (alte Regel): BAS Echolot und BAS Zwiesprache hatten erst einen, er ist wieder draußen. Zwei alte Tests kennen jetzt den Hall auf dem Send-Weg und die Planwerte von Wolke und Shimmer (bis 8 s, Anteil bis 0,5).
+**Akkordhall.** Ein langer Ton stand bis 5,6 dB schief, weil seine Teiltöne fest links oder rechts lagen. Das Bild dreht sich jetzt einmal in 4 s, danach 0,6 dB.
+
+**Last einer vollen Kette**, 16 Stimmen, 64er-Blöcke, 48 kHz, Anteil an der Zeit eines Blocks, drei Läufe. Der Container teilt sich den Rechner mit anderen. Einzelne Blöcke dauern hier auch ohne Effekte zu lang (längster 257 %), deshalb ist nur der Mittelwert brauchbar. **Ob es in FL ohne Aussetzer läuft, ist ungeprüft.**
+
+| Klang | Kette | Mittel | 99,9 % der Blöcke unter |
+|---|---|---|---|
+| Programm 136 | ohne Effekte | 25 bis 33 % | 53 bis 61 % |
+| Programm 136 | Hall 2 mit Shimmer, Klangkörper, Akkordhall, Melodie-Echo, Rotor, Multiband-Zerre | 52 bis 65 % | 94 bis 122 % |
+| Programm 136 | Röhre, Band-Echo, Phaser, Frequenzschieber, 3-Band-Druck, Hall 2 | 31 bis 45 % | 65 bis 71 % |
+| Programm 219 | ohne Effekte | 38 bis 55 % | 66 bis 103 % |
+| Programm 219 | Hall 2 mit Shimmer, Klangkörper, Akkordhall, Melodie-Echo, Rotor, Multiband-Zerre | 63 bis 74 % | 100 bis 147 % |
+| Programm 219 | Röhre, Band-Echo, Phaser, Frequenzschieber, 3-Band-Druck, Hall 2 | 35 bis 38 % | 56 bis 123 % |

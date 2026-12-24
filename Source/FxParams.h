@@ -13,11 +13,11 @@ enum FxModuleId { fxOff, fxDrive, fxEcho, fxSpace, fxHall, fxMultiDrive, fxCrush
                   fxSpectral /* reserved */, fxGranular /* reserved */, fxBody, fxChord, fxMelody, kNumFxModules };
 inline constexpr int kFxSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeList = 16, kModTargetList = 128;
 inline constexpr const char* kFxModuleNames[kNumFxModules] = { "Aus", "Verzerrung", "Echo", "Space", "Hall", "Multiband-Zerre", "Bitcrusher", "Phaser", "Flanger", "Rotor", "Frequenzschieber",
-    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "Granular", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo" };
+    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "(frei 16)", "(frei 17)", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo" };
 inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules && id != fxSpectral && id != fxGranular; }
 // Send way: which module a list entry means (0 off, 5 / 6 reserved)
 inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord };
-inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "Spektral", "Granular" };
+inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "(frei 5)", "(frei 6)" };
 inline int fxSendModule (int entry) noexcept { return entry > 0 && entry < (int) std::size (kFxSendModule) ? kFxSendModule[entry] : fxOff; }
 
 enum class FxKind { linear, logarithmic, quadratic, cubic, toggle, choice };
@@ -122,7 +122,7 @@ inline float fxToNorm (const FxParamDef& d, float v) noexcept
 // Matrix targets inside the effects, in the order of the buffers the engine fills. 50 (echo pitch) and 58 (granular) stay free, 61..127 are spare entries of the list.
 enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, kNumFxMod };
 inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60 };
-inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Size", "Hall 2 Shimmer", "Echo 2 Age", "Crusher Rate", "Crusher Bits", "Phaser Frequency", "Flanger Depth", "Rotor Speed", "Freq Shift", "Tremolo Depth", "Body A>B", "Chord Reverb Mix" };
+inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall" };
 
 // Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row
 struct FxRouting

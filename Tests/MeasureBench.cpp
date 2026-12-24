@@ -431,6 +431,45 @@ static void cpuReport()
     }
 }
 
+// leftright <program> <note> [id=value,...]: level left against right for one held note (4 s, 2 s after it), three starts one second apart with the free phases of the preset and one with fixed ones
+static void sideReport (int program, int note, const char* extra)
+{
+    std::printf ("side: program %d note %d %s:", program, note, extra);
+    for (int run = 0; run < 4; ++run)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (program); setParam (*p, "limiter", 0); if (run == 3) for (auto kv : { std::pair<const char*, float> { "phase_mode", 1 }, { "uni_rand_phase", 0 }, { "timbre_drift", 0 } }) setParam (*p, kv.first, kv.second);
+        for (auto& kv : juce::StringArray::fromTokens (juce::String (extra), ",", "")) setParam (*p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double l = 1e-12, r = 1e-12; for (int i = 0; i < (run == 3 ? 4 : run * 94); ++i) { b.clear(); p->processBlock (b, m); }
+        m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 110), 0);
+        for (int i = 0; i < 562; ++i) { if (i == 375) m.addEvent (juce::MidiMessage::noteOff (1, note), 0); b.clear(); p->processBlock (b, m); m.clear(); l += std::pow (b.getRMSLevel (0, 0, 512), 2); r += std::pow (b.getRMSLevel (1, 0, 512), 2); }
+        std::printf (" %+.2f", db10 (l / r));
+    }
+    std::printf (" dB\n");
+}
+
+// Effects order: 16 held notes with and without six of the newer effects at once, 64-sample blocks at 48 kHz: mean, the block at 99.9 % and the longest one (wall clock, only a guide).
+static void fxLoadReport()
+{
+    struct Chain { const char* name; int id[6]; };
+    static const Chain chains[] = { { "hall 2 with shimmer, body, chord reverb, melody echo, rotor, multiband distortion", { wts::fxMelody, wts::fxBody, wts::fxChord, wts::fxMultiDrive, wts::fxRotor, wts::fxHall } },
+                                    { "tube, tape echo, phaser, shifter, 3-band press, hall 2", { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxShifter, wts::fxPress, wts::fxHall } } };
+    for (int program : { 136, 219 }) for (int c = -1; c < 2; ++c)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 64); p->prepareToPlay (kSr, 64); p->setCurrentProgram (program); setParam (*p, "voice_mode", 0); setParam (*p, "amp_s", 1);
+        for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) (c < 0 ? 0 : chains[c].id[k]));
+        for (auto kv : { std::pair<const char*, float> { "rev_engine", 1 }, { "rev2_char", 5 }, { "rev2_shim", 0.5f }, { "reverb_mix", 0.4f }, { "body_mix", 0.4f }, { "chord_mix", 0.4f }, { "mecho_mix", 0.5f }, { "mecho_fb", 0.6f }, { "rotor_mix", 0.8f }, { "mbd_on", 1 }, { "mbd_mix", 0.5f },
+                         { "drive_ext", 1 }, { "drive", 0.3f }, { "echo_engine", 1 }, { "echo_mix", 0.3f }, { "phaser_mix", 0.5f }, { "fshift_mix", 0.4f }, { "fshift_fine", 2 }, { "mbc_depth", 0.5f } }) setParam (*p, kv.first, kv.second);
+        FakeHead head; p->setPlayHead (&head); juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer m; std::vector<double> t; double sum = 0;
+        for (int i = 0; i < 6000; ++i)
+        {
+            if (i % 750 == 0) for (int k = 0; k < 16; ++k) { if (i > 0) m.addEvent (juce::MidiMessage::noteOff (1, 40 + 3 * k), 0); m.addEvent (juce::MidiMessage::noteOn (1, 40 + 3 * k, (juce::uint8) 100), 1 + k); }
+            b.clear(); const auto t0 = std::chrono::steady_clock::now(); p->processBlock (b, m); const double d = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(); m.clear(); if (i >= 750) { t.push_back (d); sum += d; }
+        }
+        p->setPlayHead (nullptr); std::sort (t.begin(), t.end()); const double full = 100.0 * kSr / 64.0;
+        std::printf ("fxload: program %d, 16 notes, %s: mean %.1f %%, 99.9 %% of the blocks below %.1f %%, longest %.1f %% of the time of a 64 block\n", program, c < 0 ? "no effects" : chains[c].name, full * sum / (double) t.size(), full * t[(size_t) (0.999 * (double) t.size())], full * t.back());
+    }
+}
+
 // Neon-Review Teil A.2: Pegel am Eingang des Verzerrers. Verzerrung aus (drive 0, bias 0, comp 0), Master 0 dB, kein Limiter:
 // der Ausgang ist dann der Verzerrer-Eingang (bis auf den 10-Hz-DC-Blocker). Ausgabe: Spitze je 50-ms-Fenster und Fenster A (0,30..0,98 s).
 static void probeShaperInput (int program, const char* name, const std::vector<int>& notes)
@@ -809,7 +848,7 @@ static PresetMeas measureStereo (const Stereo& o, double attackSec, double holdS
     { double sq = 0, tot = 0; const int e = std::min (c1, (int) bl.size()); for (int i = c0; i < e; ++i) { sq += 0.5 * (bl[(size_t) i] * bl[(size_t) i] + br[(size_t) i] * br[(size_t) i]); tot += 0.5 * ((double) o.l[(size_t) i] * o.l[(size_t) i] + (double) o.r[(size_t) i] * o.r[(size_t) i]); } r.lowDb = db10 (sq / (tot + 1e-30)); }   // Anteil der Energie unter 150 Hz
     return r;
 }
-static const char* const kCatNames[14] = { "Init", "808/Sub", "Saw", "Reese", "Acid", "Echo", "Sequenced", "Pluck", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv" };
+static const char* const* const kCatNames = wts::kPresetCategories;
 static bool isBass (const std::string& nm) { return wts::dice::classOfName (nm.c_str()) == wts::dice::kClsBass; }
 static bool isChordPreset (const std::string& nm) { for (const char* pf : { "PAD", "SPC", "KEY", "BEL" }) if (nm.rfind (pf, 0) == 0) return true; return false; }
 static int originOf (int prog) { return prog < 3 ? -1 : wts::kFactoryPresets[prog - 3].origin; }      // category of the level calibration (archive: the old one)
@@ -1519,6 +1558,8 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "fat") { reportFat(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "lib") { libraryReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "cpu") { cpuReport(); return 0; }
+    if (argc > 4 && std::string (argv[2]) == "leftright") { sideReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : ""); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "fxload") { fxLoadReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "tables") { tablesReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "probe") { probeShaperInput (2, "Sub 808", { 28, 33, 24, 36 }); return 0; }
     if (argc < 2) { std::puts ("usage: WTSynthMeasure <wavdir> [markdown] [fast]"); return 2; }

@@ -5,6 +5,7 @@
 #include "SynthEngine.h"
 #include "Space.h"
 #include "FxChain.h"
+#include "FxTemplates.h"
 #include "Arpeggiator.h"
 #include "Sequencer.h"
 #include "Effects.h"
@@ -53,7 +54,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
-    void plugEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
+    void plugEffect (int place, int module); void pickEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
     std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-12 detail tabs (saved in the Extra tree)
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
@@ -89,6 +90,8 @@ public:
     static constexpr int kNumStarts = 6; static const char* startName (int);
     void applyStart (int);                                                              // Natuerlich, Bass, Lead, Flaeche, Glas, Hauch: the whole sound around the loaded recording (one step of undo)
     std::atomic<float> uiSoundSec { -1.0f };                                            // where the newest note is in the recording (seconds), -1 = none
+
+    void loadEffects (const wts::FxSet&); wts::FxSet currentEffects() const;           // effect templates (Source/FxTemplates.h), message thread
 
     // Paket 4: factory programs (after the three legacy ones), sound dice with locks and a 5-step undo (message thread only)
     // drawn data of the two curves and the step modulator: one parameter per point value
@@ -159,6 +162,8 @@ private:
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
+    std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written
+    struct FxLoad { std::atomic<int>& n; bool on; FxLoad (std::atomic<int>& a, bool b) : n (a), on (b) { if (on) n.fetch_add (1); } ~FxLoad() { if (on) n.fetch_add (1); } JUCE_DECLARE_NON_COPYABLE (FxLoad) };
     wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
     std::atomic<float>* pFx[wts::kNumFxParams] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
     static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets"; }     // not part of a sound: presets, dice and undo leave it alone

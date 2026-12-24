@@ -27,7 +27,7 @@ static const FxPanel kFxPanels[] = {
 struct FxLabel { const char* id; const char* text; };
 static const FxLabel kFxLabels[] = {
     { "drive_ext", "Bauart" }, { "drive_mode", "Kennlinie" }, { "dist_aa", "Gl\xc3\xa4ttung" }, { "drive", "Verzerrung" }, { "tone", "Ton davor (Hz)" }, { "dist_bias", "Asymmetrie" }, { "dist_fb", "R\xc3\xbc" "ckkopplung" }, { "dist_comp", "Pegel halten" },
-    { "xover_dry", "Bass trocken" }, { "xover_hz", "Weiche (Hz)" }, { "echo_engine", "Bauart" }, { "echo_sync", "Takt" }, { "echo_mode", "Echo-Art" }, { "echo2_heads", "K\xc3\xb6pfe" }, { "echo_mix", "Anteil" }, { "echo_time", "Zeit (s)" }, { "echo_fb", "R\xc3\xbc" "ckkopplung" },
+    { "xover_dry", "Bass trocken" }, { "xover_hz", "Weiche (Hz)" }, { "echo_engine", "Bauart" }, { "echo_sync", "Takt" }, { "echo_mode", "Echo-Art" }, { "echo2_heads", "K\xc3\xb6pfe" }, { "echo_mix", "Anteil" }, { "echo_time", "Zeit (ms)" }, { "echo_fb", "R\xc3\xbc" "ckkopplung" },
     { "echo_lp", "H\xc3\xb6hen bis (Hz)" }, { "echo_hp", "Tiefen ab (Hz)" }, { "echo_duck", "Ducking (dB)" }, { "echo_offset", "Versatz L/R" }, { "echo2_age", "Alter" }, { "echo2_diff", "Verwischen" }, { "echo2_sat", "S\xc3\xa4ttigung" },
     { "chorus_ext", "Bauart" }, { "chorus_mode", "Chorus" }, { "chorus_mix", "Chorus-Anteil" }, { "disp_amt", "Disperser" }, { "chorus2_rate", "Tempo (Hz)" }, { "chorus2_depth", "Tiefe" }, { "chorus2_tone", "Ton (Hz)" },
     { "rev_engine", "Bauart" }, { "rev2_char", "Charakter" }, { "rev2_freeze", "Freeze" }, { "reverb_mix", "Anteil" }, { "reverb_time", "Nachhall (s)" }, { "reverb_damp", "D\xc3\xa4mpfung" }, { "reverb_pre", "Vorlauf (ms)" }, { "reverb_low", "Tiefschnitt (Hz)" },
@@ -69,6 +69,63 @@ struct FxTile final : Component, MultiParam
     WTSynthProcessor& proc; const Assets& assets; int place; bool chosen = false, target = false, dragging = false; std::function<void (int)> onChoose; std::function<void (int, Point<int>, bool)> onMove;
 };
 
+// Menu "Vorlagen": our own templates in five columns, the user's in the sixth. A click loads the effects, the sound stays. Right mouse button on an own one: delete, asks first.
+struct FxTemplateMenu final : Component
+{
+    FxTemplateMenu (WTSynthProcessor& p, const Assets& a, std::function<void()> changed) : proc (p), assets (a), onLoad (std::move (changed))
+    {
+        addAndMakeVisible (name); name.setBounds (376, 244, 200, 30); name.setFont (handFont (a, 19.0f)); name.setInputRestrictions (40); name.setSelectAllWhenFocused (true); name.setComponentID ("fxName");
+        name.setTextToShowWhenEmpty (u8 ("Name f\xc3\xbcr eigene Vorlage"), kPaper.withAlpha (0.6f)); name.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); name.setColour (TextEditor::textColourId, kPaper);
+        name.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); name.setColour (TextEditor::focusedOutlineColourId, kAmber); name.setColour (CaretComponent::caretColourId, kAmber);
+        name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
+        save = std::make_unique<PencilButton> (a, [] { return String ("Speichern"); }, [this] { store(); }); save->row = true; addAndMakeVisible (*save); save->setBounds (582, 242, 110, 34); save->setComponentID ("fxSave");
+        undo = std::make_unique<PencilButton> (a, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { if (proc.diceUndo()) { said = u8 ("Der letzte Schritt ist zur\xc3\xbc" "ckgenommen."); last = {}; } onLoad(); repaint(); }); undo->row = true; addAndMakeVisible (*undo); undo->setBounds (6, 242, 110, 34); undo->setComponentID ("fxUndo");
+    }
+    void refresh() { own = wts::FxStore::list(); page = jlimit (0, pages() - 1, page); ask = -1; said = {}; repaint(); }
+    static constexpr int kRows = 8;
+    static Rectangle<int> cell (int col, int row) { return { 2 + col * 148, 28 + row * 26, 143, 24 }; }
+    int ownRows() const { return (int) own.size() > kRows ? kRows - 1 : kRows; }
+    int pages() const { return jmax (1, ((int) own.size() + ownRows() - 1) / ownRows()); }
+    static int templateAt (int group, int row) { for (int k = 0; k < wts::kNumFxTemplates; ++k) if (wts::kFxTemplates[k].group == group && row-- == 0) return k; return -1; }
+    void store()
+    {
+        if (wts::FxStore::cleanName (name.getText()).isEmpty()) { said = u8 ("Erst einen Namen eintragen."); repaint(); return; }
+        const bool ok = wts::FxStore::save (name.getText(), proc.currentEffects()); const auto n = wts::FxStore::cleanName (name.getText()); refresh(); said = ok ? "Gespeichert: " + n : u8 ("Speichern ging nicht: ") + wts::FxStore::folder().getFullPathName();
+        if (ok) { last = n; name.clear(); } giveAwayKeyboardFocus(); repaint();
+    }
+    void load (const wts::FxSet& s, const String& n) { proc.loadEffects (s); last = n; said = {}; onLoad(); repaint(); }
+    void paint (Graphics& g) override
+    {
+        g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
+        auto row = [&] (Rectangle<int> r, const String& t, bool on, bool warn) { g.setColour (warn ? kAmber.withAlpha (0.35f) : on ? kPaper.withAlpha (0.24f) : kPaper.withAlpha (0.07f)); g.fillRoundedRectangle (r.toFloat(), 5.0f); g.setColour (kPaper); g.setFont (handFont (assets, 18.0f)); g.drawFittedText (t, r.reduced (7, 0), Justification::centredLeft, 1, 0.75f); };
+        for (int c = 0; c <= wts::kNumFxGroups; ++c)
+        {
+            g.setColour (kAmber); g.setFont (handFont (assets, 19.0f)); g.drawText (c < wts::kNumFxGroups ? u8 (wts::kFxGroupNames[c]) : String ("Eigene"), cell (c, 0).translated (6, -26), Justification::centredLeft, false);
+            for (int r = 0; r < kRows && c < wts::kNumFxGroups; ++r) if (const int k = templateAt (c, r); k >= 0) row (cell (c, r), u8 (wts::kFxTemplates[k].name), last == u8 (wts::kFxTemplates[k].name), false);
+        }
+        for (int r = 0; r < ownRows(); ++r) if (const int k = page * ownRows() + r; k < (int) own.size()) row (cell (5, r), k == ask ? u8 ("L\xc3\xb6schen? Klick = ja") : own[(size_t) k].name, last == own[(size_t) k].name, k == ask);
+        g.setFont (handFont (assets, 16.0f)); g.setColour (kPaper);
+        if (own.empty()) g.drawFittedText (u8 ("Noch keine. Unten einen Namen eintragen und speichern."), cell (5, 0).withHeight (76).reduced (6, 2), Justification::topLeft, 4);
+        if (pages() > 1) g.drawText (String (page + 1) + " / " + String (pages()) + u8 ("  weiter"), cell (5, kRows - 1).reduced (6, 0), Justification::centredLeft, false);
+        g.drawFittedText (said.isNotEmpty() ? said : u8 ("L\xc3\xa4" "dt nur die Effekte, der Klang bleibt."), { 124, 242, 246, 34 }, Justification::centredLeft, 2, 0.8f);
+        g.drawFittedText (u8 ("Eigene l\xc3\xb6schen: rechte Maustaste"), { 700, 242, 184, 34 }, Justification::centredLeft, 2, 0.8f);
+    }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const int asked = ask; ask = -1; repaint(); if (name.hasKeyboardFocus (true)) giveAwayKeyboardFocus();
+        for (int c = 0; c < wts::kNumFxGroups; ++c) for (int r = 0; r < kRows; ++r) if (const int k = templateAt (c, r); k >= 0 && cell (c, r).contains (e.getPosition()) && ! e.mods.isRightButtonDown()) { load (wts::fxSetOf (wts::kFxTemplates[k]), u8 (wts::kFxTemplates[k].name)); return; }
+        for (int r = 0; r < ownRows(); ++r)
+        {
+            const int k = page * ownRows() + r; if (k >= (int) own.size() || ! cell (5, r).contains (e.getPosition())) continue;
+            if (e.mods.isRightButtonDown()) { ask = k; return; }
+            if (k == asked) { const auto n = own[(size_t) k].name; const bool gone = own[(size_t) k].file.moveToTrash() || own[(size_t) k].file.deleteFile(); refresh(); said = gone ? u8 ("Gel\xc3\xb6scht: ") + n : u8 ("L\xc3\xb6schen ging nicht."); return; }
+            wts::FxSet s; if (wts::FxStore::load (own[(size_t) k].file, s)) load (s, own[(size_t) k].name); else said = u8 ("Diese Vorlage l\xc3\xa4sst sich nicht lesen."); return;
+        }
+        if (pages() > 1 && cell (5, kRows - 1).contains (e.getPosition())) page = (page + 1) % pages();
+    }
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1;
+};
+
 struct FxTab final : Component
 {
     struct Ctl { String id, label; Component* c; bool more, head; int kind; };          // kind 0 knob / slider, 1 choice, 2 on/off
@@ -91,7 +148,7 @@ struct FxTab final : Component
             auto add = [&] (const char* id, bool more, bool head, Rectangle<int> r)
             {
                 auto& a = prm (id); Component* c = nullptr; int kind = 0;
-                if (dynamic_cast<AudioParameterChoice*> (&a) != nullptr) { c = new ProfileButton (a, as); kind = 1; if (! head) r = r.withTrimmedTop (18).withHeight (30); }
+                if (dynamic_cast<AudioParameterChoice*> (&a) != nullptr) { auto* pb = new ProfileButton (a, as); pb->onDark = more; c = pb; kind = 1; if (! head) r = r.withTrimmedTop (18).withHeight (30); }
                 else if (dynamic_cast<AudioParameterBool*> (&a) != nullptr) { c = new BudToggle (a, as); kind = 2; r = head ? r.withWidth (30) : r.withTrimmedTop (18).withSize (34, 34); }
                 else if (more) { c = new PebbleSlider (a, as, false); r = r.withTrimmedTop (20).withHeight (26); }
                 else c = new Knob (a, as);
@@ -104,22 +161,24 @@ struct FxTab final : Component
         }
         moreBtn = std::make_unique<PencilButton> (as, [this] { return String (more ? "Weniger" : "Mehr"); }, [this] { more = ! more; show(); }, kPaper); addChildComponent (*moreBtn); moreBtn->setBounds (802, 408, 122, 36); moreBtn->setComponentID ("fxMore");
         swapBtn = std::make_unique<PencilButton> (as, [] { return String ("Effekt tauschen"); }, [this] { openList(); }, kPaper); addAndMakeVisible (*swapBtn); swapBtn->setBounds (36, 408, 170, 36); swapBtn->setComponentID ("fxSwap");
+        menuBtn = std::make_unique<PencilButton> (as, [this] { return u8 (menuOpen ? "Vorlagen schlie\xc3\x9f" "en" : "Vorlagen"); }, [this] { menuOpen = ! menuOpen; listOpen = false; if (menuOpen) menu->refresh(); show(); }, kPaper); addAndMakeVisible (*menuBtn); menuBtn->setComponentID ("fxTemplates");
+        menu = std::make_unique<FxTemplateMenu> (p, as, [this] { show(); }); addChildComponent (*menu); menu->setBounds (36, 212, 888, 282); menu->setComponentID ("fxMenu");
         put (new BudToggle (prm ("fx_hall2_presets"), as), { 36, 506, 32, 32 });
         for (int m = 0; m < wts::kNumFxModules; ++m)
             if (m == wts::fxOff || wts::fxModuleExists (m))
             {
-                auto* b = list.add (new PencilButton (as, [m] { return m == wts::fxOff ? String ("Leer") : u8 (wts::kFxModuleNames[m]); }, [this, m] { proc.plugEffect (chosen, m); listOpen = false; show(); }, kPaper));
+                auto* b = list.add (new PencilButton (as, [m] { return m == wts::fxOff ? String ("Leer") : u8 (wts::kFxModuleNames[m]); }, [this, m] { proc.pickEffect (chosen, m); listOpen = false; show(); }, kPaper));
                 b->row = true; const int i = list.size() - 1; addChildComponent (b); b->setBounds (60 + (i % 5) * 170, 222 + (i / 5) * 46, 164, 40); b->setComponentID ("fxPick" + String (m));
             }
         setInterceptsMouseClicks (false, true); show();
     }
-    void clickTile (int i) { const bool same = i == chosen; chosen = i; listOpen = ! wts::fxModuleExists (tiles[i]->module()) || (same && ! listOpen); show(); }
-    void openList() { listOpen = ! listOpen; show(); }
+    void clickTile (int i) { const bool same = i == chosen && ! menuOpen; chosen = i; menuOpen = false; listOpen = ! wts::fxModuleExists (tiles[i]->module()) || (same && ! listOpen); show(); }
+    void openList() { listOpen = ! listOpen; menuOpen = false; show(); }
     void dragTile (int from, Point<int> at, bool done)
     {
         int to = -1; for (int k = 0; k < wts::kFxSlots; ++k) { const bool in = k != from && tiles[k]->getBounds().contains (at); if (in) to = k; if (tiles[k]->target != (in && ! done)) { tiles[k]->target = in && ! done; tiles[k]->repaint(); } }
         if (! done) { flying = from; flyAt = at; repaint(); return; }
-        flying = -1; if (to >= 0) { proc.swapEffects (from, to); chosen = to; } listOpen = false; show();
+        flying = -1; if (to >= 0) { proc.swapEffects (from, to); chosen = to; } listOpen = menuOpen = false; show();
     }
     const Panel* panel() const
     {
@@ -129,13 +188,14 @@ struct FxTab final : Component
     }
     void show()
     {
-        const Panel* now = listOpen ? nullptr : panel(); shownPanel = now; if (now != nullptr && ! now->anyMore) more = false;
+        const Panel* now = listOpen || menuOpen ? nullptr : panel(); shownPanel = now; if (now != nullptr && ! now->anyMore) more = false;
         for (auto& p : panels) for (auto& c : p.ctl) c.c->setVisible (&p == now && (c.head || c.more == more));
         moreBtn->setVisible (now != nullptr && now->anyMore); for (auto* b : list) b->setVisible (listOpen);
+        menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen); menuBtn->setBounds (menuOpen ? Rectangle<int> (740, 172, 184, 36) : Rectangle<int> (214, 408, 150, 36));
         for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); }
         repaint();
     }
-    void tick() { if (! listOpen && panel() != shownPanel) show(); else repaint(); }      // a preset, undo or the host may have changed the chain
+    void tick() { if (! listOpen && ! menuOpen && panel() != shownPanel) show(); else repaint(); }      // a preset, undo or the host may have changed the chain
     void paint (Graphics& g) override
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j = Justification::centredLeft) { pageText (g, assets, t, r, h, kPaper, j, true); };
@@ -143,16 +203,17 @@ struct FxTab final : Component
         text ("Send", { 40, 128, 54, 28 }, 20.0f); text ("Pegel", { 346, 128, 54, 28 }, 16.0f); text (value ("fx_send_lvl"), { 502, 128, 40, 28 }, 14.0f); text ("ab Hz", { 544, 128, 44, 28 }, 16.0f); text (value ("fx_send_hp"), { 690, 128, 34, 28 }, 14.0f);
         text (u8 ("Bass mono"), { 726, 128, 66, 28 }, 16.0f); text (value ("fx_bass_hz"), { 894, 128, 40, 28 }, 14.0f);
         const int m = tiles[chosen]->module();
-        text (listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
+        text (menuOpen ? String ("Effekt-Vorlagen") : listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
         if (shownPanel != nullptr && ! listOpen)
         {
+            if (more) { int low = 0; for (auto& c : shownPanel->ctl) if (c.c->isVisible() && ! c.head) low = jmax (low, c.c->getBottom()); g.setColour (kInk.withAlpha (0.5f)); g.fillRoundedRectangle (Rectangle<int> (36, 230, 888, low + 14 - 230).toFloat(), 10.0f); }      // the horizon runs right through the small values: light on dark everywhere
             for (auto& c : shownPanel->ctl)
             {
                 if (! c.c->isVisible()) continue; const auto b = c.c->getBounds();
                 if (c.head) { text (c.label, { b.getX() + (c.kind == 2 ? 34 : 4), c.kind == 2 ? b.getY() : b.getY() - 19, 134, c.kind == 2 ? 30 : 20 }, c.kind == 2 ? 18.0f : 15.0f); continue; }
                 const bool knob = ! c.more && c.kind == 0;
                 if (knob) { text (c.label, { b.getX() - 40, b.getBottom(), b.getWidth() + 80, 24 }, 20.0f, Justification::centred); text (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getX() - 20, b.getBottom() + 22, b.getWidth() + 40, 20 }, 16.0f, Justification::centred); }
-                else { text (c.label, { b.getX(), c.kind == 0 ? b.getY() - 20 : b.getY() - 18, 200, 20 }, 16.0f); if (c.kind == 0) text (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getRight() + 4, b.getY(), 50, 26 }, 14.0f); }
+                else { g.setColour (kPaper); g.setFont (handFont (assets, 16.0f)); g.drawText (c.label, Rectangle<int> (b.getX(), c.kind == 0 ? b.getY() - 20 : b.getY() - 18, 200, 20), Justification::centredLeft); if (c.kind == 0) { g.setFont (handFont (assets, 15.0f)); g.drawText (shortValue (static_cast<ParamWidget*> (c.c)->param), Rectangle<int> (b.getRight() + 4, b.getY(), 50, 26), Justification::centredLeft); } }
             }
             const String note = u8 (shownPanel->def->note); if (note.isNotEmpty()) pageNote (g, assets, note, { 36, 452, 888, 44 }, 17.0f, 2);
         }
@@ -160,5 +221,5 @@ struct FxTab final : Component
         if (flying >= 0) { const auto r = Rectangle<int> (145, 62).withCentre (flyAt).toFloat(); g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (r, 9.0f); }
     }
     WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
-    std::unique_ptr<PencilButton> moreBtn, swapBtn; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false;
+    std::unique_ptr<PencilButton> moreBtn, swapBtn, menuBtn; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false;
 };

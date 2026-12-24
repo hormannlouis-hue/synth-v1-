@@ -86,6 +86,17 @@ struct ModeLevel
     }
 };
 
+// Turns the picture of the reverb once around in 4 s, at the same loudness. A held tone next to its mode, or in a room that stands still, would otherwise stay to one side of the dry sound for as long as it sounds (up to 5.6 dB).
+// Not for the body: far from its modes both sides are opposite in phase, and turning that would throw the sound from one side to the other.
+struct StereoTurn
+{
+    float c = 1, s = 0, dc = 1, ds = 0;
+    void prepare (double sr) noexcept { dc = (float) std::cos (1.5707963 / sr); ds = (float) std::sin (1.5707963 / sr); reset(); }
+    void reset() noexcept { c = 1; s = 0; }
+    void tick() noexcept { const float n = 1.0f / std::sqrt (c * c + s * s); c *= n; s *= n; }                                    // every 16 samples
+    void next (float& l, float& r) noexcept { const float a = l, b = c; l = a * c - r * s; r = a * s + r * c; c = b * dc - s * ds; s = b * ds + s * dc; }
+};
+
 // Small diffuse room beside the modes: two all-passes per side into a loop of eight lines
 class SmallRoom
 {
@@ -199,9 +210,9 @@ class ChordReverb
 {
 public:
     static constexpr float kFull = 0.92f; static constexpr int kGroups = 20, kFree = 6;                         // 6 notes held, up to 8 ringing on, 6 always free for the next chord
-    void prepare (double sampleRate) { sr = sampleRate; split.prepare (sr); level.prepare (sr); room.prepare (sr); mixCo = fxCoef (0.01, sr); restart(); }
+    void prepare (double sampleRate) { sr = sampleRate; split.prepare (sr); level.prepare (sr); room.prepare (sr); turn.prepare (sr); mixCo = fxCoef (0.01, sr); restart(); }
     template <typename F> void eachLine (F&& f) { room.eachLine (f); }
-    void restart() noexcept { for (auto& g : group) g = {}; split.reset(); level.reset(); room.restart(); count = 0; fresh = true; for (auto* g : { &decay, &stiff, &str }) g->reset(); wRoom.on = wStr.on = false; nLive = 0; applied = -1; }
+    void restart() noexcept { for (auto& g : group) g = {}; split.reset(); level.reset(); room.restart(); count = 0; fresh = true; turn.reset(); for (auto* g : { &decay, &stiff, &str }) g->reset(); wRoom.on = wStr.on = false; nLive = 0; applied = -1; }
     // keys down right now (called at the sample of the change, also while the effect does not run)
     void keys (const ChordEvent& e) noexcept
     {
@@ -231,7 +242,7 @@ public:
                 wl += g.fade * a4.sum(); wr += g.fade * b4.sum();
             }
             float dl, dr; room.next (hL * any, hR * any, dl, dr); any += ((chord.n > 0 ? 1.0f : 0.0f) - any) * ampCo;
-            wl = wStr.v * 1.41421356f * wl + wRoom.v * dl; wr = wStr.v * 1.41421356f * wr + wRoom.v * dr; wStr.next(); wRoom.next();
+            wl = wStr.v * 1.41421356f * wl + wRoom.v * dl; wr = wStr.v * 1.41421356f * wr + wRoom.v * dr; wStr.next(); wRoom.next(); turn.next (wl, wr);
             const float on = any, g = level.next (on * on * 0.5f * (hL * hL + hR * hR), 0.5f * (wl * wl + wr * wr)); mixV += (std::min (1.0f, std::max (0.0f, p.mix + (p.mixMod != nullptr ? p.mixMod[i] : 0.0f))) - mixV) * mixCo;
             const float q = kFull * (p.wetOnly ? 1.0f : mixV); if (p.wetOnly) l[i] = r[i] = 0.0f;
             l[i] += q * g * wl; r[i] += q * g * wr;
@@ -279,7 +290,7 @@ private:
         for (int k = 0; k < kChordModes; ++k)
         {
             const float r = std::sqrt (g.pr[k] * g.pr[k] + g.pi[k] * g.pi[k]), loss = std::max (1.0e-7f, 1.0f - r), e = std::sqrt (loss * (1.0f + r)), s = 2.0f * loss, q = a[k] / std::sqrt (sum + 1.0e-9f) * std::sqrt (std::sqrt (e)) * std::pow (s, 0.75f);      // norm 0.75
-            const float ph = 6.2831853f * ((float) k / 6.0f + (float) (g.note * 5 % 12) / 12.0f); g.gr[k] = q * std::cos (ph); g.gi[k] = q * std::sin (ph);
+            g.gr[k] = g.gi[k] = (k & 1) != 0 ? -0.70710678f * q : 0.70710678f * q;       // 45 degrees to each side of the dry tone: a held note on the mode adds as much to the left as to the right
         }
     }
     void tick (const ChordParams& p) noexcept
@@ -287,7 +298,7 @@ private:
         const float c = fxCoef (0.015, sr, 16); split.tick (p.bassHz); ampCo = fxCoef (0.005, sr); dieCo = (float) std::exp (-1.0 / (0.004 * sr));
         const float T = std::exp2 (decay.step (std::log2 (p.decay), c)), st = stiff.step (p.stiff, c), sy = str.step (p.strings, c); wStr.to (std::sin (1.5707963f * sy)); wRoom.to (1.3f * std::cos (1.5707963f * sy));
         const bool newT = T != decayV; if (newT) { decayV = T; level.decay (T, sr); } level.noise (std::pow (13.815511f / (T * (float) sr), 0.75f), std::sin (1.5707963f * sy));      // s / e of norm 0.75, e = sqrt s
-        room.tick (T);
+        room.tick (T); turn.tick();
         if (newT || st != stiffV || split.set != lowHz) { stiffV = st; lowHz = split.set; for (int q = 0; q < nLive; ++q) tune (group[live[q]]); }
         if (fresh) { mixV = p.mix; any = chord.n > 0 ? 1.0f : 0.0f; fresh = false; }
         for (int q = 0; q < nLive; ++q)
@@ -297,7 +308,7 @@ private:
         }
         list();
     }
-    double sr = 48000.0; FxSplit split; ModeLevel level; SmallRoom room; Group group[kGroups]; int live[kGroups] {}, nLive = 0, count = 0; ChordEvent down, chord; int version = 0, applied = -1; bool holdOn = false, fresh = true;
+    double sr = 48000.0; FxSplit split; ModeLevel level; SmallRoom room; Group group[kGroups]; int live[kGroups] {}, nLive = 0, count = 0; StereoTurn turn; ChordEvent down, chord; int version = 0, applied = -1; bool holdOn = false, fresh = true;
     float mixV = 0, mixCo = 0.01f, ampCo = 0.01f, dieCo = 0.99f, any = 0, decayV = -1, stiffV = 0.2f, lowHz = 150; FxGlide decay, stiff, str; FxRamp wRoom, wStr;
 };
 }

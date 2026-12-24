@@ -3,6 +3,8 @@
 // - Reported latency is always the 38 samples of the distortion's oversampler: where the distortion is not plugged in, a plain delay of 38 samples stands at the head.
 // - A change of the order is a gap of about 11 ms: 5 ms down, switch in silence, 1 ms for what is still in the 38 samples, 5 ms up. The gain of the gap sits in front of every
 //   module and behind the last one, so nothing that already rings (echo, reverb) sees a step, and tails of modules that stay go on ringing.
+// - A whole set of effects (template, preset, undo) comes with the same gap: until it is silent the chain keeps working with the old values, then everything starts afresh
+//   with the new ones. Otherwise twenty knobs would jump at once under a sounding tone.
 // - Switching one module on or off, or its engine (Classic / Hall 2 ...), is a 10 ms crossfade of that module alone; the dry signal goes on.
 // - What is not in use costs nothing: a new module whose amount is 0 does not run. Its lines are cleared in small pieces (FxCleaner), never at once.
 #include "FxModule.h"
@@ -66,11 +68,17 @@ public:
     bool switching() const noexcept { return phase != Phase::idle; }
 
     // b: whole block, in place. b.r may be null (mono output): the older effects then run on one channel as before.
-    void process (const FxBlock& b, const FxClassic& c) noexcept
+    // load: number of whole sets of effects so far, times two; odd = one is being written right now
+    void process (const FxBlock& block, const FxClassic& classic, int load = 0) noexcept
     {
+        FxBlock b = block; FxClassic c = classic;
+        if (fresh) loadSeen = load;
+        bool hold2 = load != loadSeen;                                    // the old values until the gap is silent
+        if (hold2) { b.v = keptV; c = keptC; c.cleanSub = classic.cleanSub; } else { std::copy_n (block.v, (int) kNumFxParams, keptV); keptC = classic; }
         int want[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
-        const FxRouting target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]);
+        FxRouting target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]);
         if (fresh) { now = target; fresh = false; }
+        else if (hold2) { if (phase == Phase::idle || phase == Phase::up) phase = Phase::down; else if (phase == Phase::still) hold = std::max (hold, 1); }
         else if (target != now && (phase == Phase::idle || phase == Phase::up)) phase = Phase::down;
         else if (target == now && phase == Phase::down) phase = Phase::up;
         for (int at = 0; at < b.n;)
@@ -81,7 +89,14 @@ public:
             for (int u = 1; u < kNumUnits; ++u) if (wait[u] > 0) m = std::min (m, wait[u]);
             if (phase != Phase::idle)
             {
-                if (phase == Phase::down && pos == 0) { switchTo (target); phase = Phase::still; }
+                if (phase == Phase::down && pos == 0 && hold2 && (load & 1) == 0)
+                {
+                    hold2 = false; loadSeen = load; b = block; c = classic; std::copy_n (block.v, (int) kNumFxParams, keptV); keptC = classic;
+                    for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
+                    target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]); startOver (target, c); phase = Phase::still; m = std::min (m, hold);
+                }
+                else if (phase == Phase::down && pos == 0 && ! hold2) { switchTo (target); phase = Phase::still; }
+                else if (phase == Phase::down && pos == 0) { for (int i = 0; i < m; ++i) gap[(size_t) i] = 0.0f; segment (b.at (at, m), c, c.cleanSub != nullptr ? c.cleanSub + at : nullptr, gap.data()); at += m; continue; }      // still being written
                 m = std::min (m, phase == Phase::still ? hold : phase == Phase::down ? pos : std::max (1, fadeLen - pos));
                 for (int i = 0; i < m; ++i) { if (phase == Phase::down) --pos; else if (phase == Phase::up && pos < fadeLen) ++pos; gap[(size_t) i] = pos >= fadeLen ? 1.0f : fxSmoothstep ((float) pos / (float) fadeLen); }
                 g = gap.data();
@@ -163,6 +178,14 @@ private:
         if (t.placeOf (fxDrive) != now.placeOf (fxDrive)) { restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR }) d->reset(); }
         tapL.reset(); tapR.reset(); if (t.send != now.send) sendLvl = 0.0f;
         now = t;
+    }
+    void startOver (const FxRouting& t, const FxClassic& c) noexcept      // in silence: every unit begins afresh, nothing of the old set rings on
+    {
+        hold = holdLen; xoverCur = c.xoverHz;
+        for (int u = 1; u < kNumUnits; ++u) if (running[u]) retire (u);
+        for (auto& x : state) x = {};
+        restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->reset();
+        sendLvl = -1.0f; sendHz.reset(); now = t;
     }
     // A unit has fallen silent: its lines are cleared bit by bit, until then it cannot start again (at most a few dozen milliseconds)
     void retire (int u) noexcept
@@ -420,6 +443,7 @@ private:
         add (b.l, s.l, n); add (b.r, s.r, n);
     }
 
+    float keptV[kNumFxParams] {}; FxClassic keptC; int loadSeen = 0;      // the values of the last block, for the moment before a new set starts
     double sr = 48000.0; int lat = 38, fadeLen = 240, warmLen = 324, holdLen = 48, onLen = 480;
     FxRouting now; bool fresh = true; Phase phase = Phase::idle; int pos = 240, hold = 0;
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
