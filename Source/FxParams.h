@@ -1,5 +1,5 @@
 #pragma once
-// The parameters of the effect section (order "Effekte", docs/Effekte-Plan.md), all appended in one go behind the older ones. One table for everything that needs to know them:
+// The parameters of the effect section (orders "Effekte" and "Effekte 2", docs/Effekte-Plan.md, docs/Effekte-2-Plan.md), all appended in one go behind the older ones. One table for everything that needs to know them:
 // layout, cached pointers, reset by the programs 0-2, Smart Dice, effect templates, editor. NEVER reorder, rename, or change a range, a default or the length of a list: hosts store
 // automation as a fraction of the range. Lists of selections carry spare entries for that reason; a spare entry sounds like "off" / "Classic" and the editor does not offer it.
 #include <cmath>
@@ -10,17 +10,18 @@
 namespace wts
 {
 enum FxModuleId { fxOff, fxDrive, fxEcho, fxSpace, fxHall, fxMultiDrive, fxCrush, fxPhaser, fxFlanger, fxRotor, fxShifter, fxTremolo, fxComp, fxPress, fxTransient, fxEq,
-                  fxSpectral /* reserved */, fxGranular /* reserved */, fxBody, fxChord, fxMelody, kNumFxModules };
+                  fxSpectral, fxGranular, fxBody, fxChord, fxMelody, fxRoom, kNumFxModules };
 inline constexpr int kFxSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeList = 16, kModTargetList = 128;
 inline constexpr const char* kFxModuleNames[kNumFxModules] = { "Aus", "Verzerrung", "Echo", "Space", "Hall", "Multiband-Zerre", "Bitcrusher", "Phaser", "Flanger", "Rotor", "Frequenzschieber",
-    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "(frei 16)", "(frei 17)", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo" };
-inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules && id != fxSpectral && id != fxGranular; }
-// Send way: which module a list entry means (0 off, 5 / 6 reserved)
-inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord };
-inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "(frei 5)", "(frei 6)" };
+    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "K\xc3\xb6rner", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo", "Eigener Raum" };
+inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules; }
+inline bool fxModuleReady (int id) noexcept { return fxModuleExists (id) && id != fxSpectral && id != fxGranular && id != fxRoom; }      // these three are only reserved so far: they pass the signal on, the editor does not offer them yet
+// Send way: which module a list entry means (0 off)
+inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord, fxSpectral, fxGranular, fxRoom };
+inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "Spektral", "K\xc3\xb6rner", "Eigener Raum" };
 inline int fxSendModule (int entry) noexcept { return entry > 0 && entry < (int) std::size (kFxSendModule) ? kFxSendModule[entry] : fxOff; }
 
-enum class FxKind { linear, logarithmic, quadratic, cubic, toggle, choice };
+enum class FxKind { linear, logarithmic, quadratic, cubic, toggle, choice, whole };       // whole: a linear knob that stops at whole numbers
 struct FxParamDef { const char* id; const char* name; FxKind kind; float lo, hi, def; const char* const* names; int numNames, listLength; };      // choice: numNames real entries, listLength with the spare ones
 
 namespace fxn     // texts of the choices
@@ -28,7 +29,7 @@ namespace fxn     // texts of the choices
 inline constexpr const char* src[] { "Aus", "Vor der Kette", "Hinter Platz 3" };
 inline constexpr const char* engine[] { "Classic", "Hall 2" };
 inline constexpr const char* chars[] { "Raum", "Platte", "Halle", "Wolke", "Feder", "Shimmer", "Freeze" };
-inline constexpr const char* echo[] { "Classic", "Band", "Eimerkette", "Digital", "Diffus", "R\xc3\xbc" "ckw\xc3\xa4rts", "Mehrkopf" };
+inline constexpr const char* echo[] { "Classic", "Band", "Eimerkette", "Digital", "Diffus", "R\xc3\xbc" "ckw\xc3\xa4rts", "Mehrkopf", "Tonh\xc3\xb6he" };
 inline constexpr const char* heads[] { "3 K\xc3\xb6pfe", "4 K\xc3\xb6pfe", "Punkt + Triole", "Goldener Schnitt" };
 inline constexpr const char* drive[] { "Classic", "R\xc3\xb6hre", "Band", "Diode" };
 inline constexpr const char* stages[] { "6 Stufen", "12 Stufen" };
@@ -39,6 +40,12 @@ inline constexpr const char* trem[] { "Mono", "Auto-Pan", "Harmonisch" };
 inline constexpr const char* mode[] { "Skala", "Akkord", "Sequenz" };
 inline constexpr const char* echoSync[] { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 Takt" };
 inline constexpr const char* oct[] { "0", "+1", "\xc2\xb1" "1" };
+inline constexpr const char* spectral[] { "Standbild", "Verwischen", "Teilton-Echo" };
+inline constexpr const char* when[] { "Hand", "Jeder Anschlag", "Jeder Takt" };
+inline constexpr const char* grid[] { "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
+inline constexpr const char* pattern[] { "Auf", "Ab", "Auf und ab", "Gew\xc3\xbcrfelt" };
+inline constexpr const char* grainGrid[] { "Frei", "1/32", "1/16T", "1/16", "1/8T", "1/8", "1/4" };
+inline constexpr const char* roomBeat[] { "Frei", "1/4", "1/2", "1 Takt", "2 Takte" };
 }
 
 enum FxP { pSlot0, pSlot1, pSlot2, pSlot3, pSlot4, pSlot5, pOn0, pOn1, pOn2, pOn3, pOn4, pOn5, pSendSrc, pSendSlot, pSendLvl, pSendHp, pBassHz,
@@ -51,7 +58,11 @@ enum FxP { pSlot0, pSlot1, pSlot2, pSlot3, pSlot4, pSlot5, pOn0, pOn1, pOn2, pOn
     pPrDepth, pPrTime, pPrUp, pPrDn, pPrLo, pPrMid, pPrHi, pTsOn, pTsAtt, pTsSus, pTsSpeed,
     pEqOn, pEq1Hz, pEq1Db, pEq2Hz, pEq2Db, pEq2Q, pEq3Hz, pEq3Db, pEq3Q, pEq4Hz, pEq4Db,
     pBoMix, pBoDecay, pBoMorph, pBoAuto, pBoTune, pBoDiff, pChMix, pChDecay, pChSymp, pChStiff, pChHold,
-    pMeMix, pMeMode, pMeSync, pMeFb, pMeSpread, pMeOct, pHall2Presets, kNumFxParams };
+    pMeMix, pMeMode, pMeSync, pMeFb, pMeSpread, pMeOct, pHall2Presets,
+    // second round (docs/Effekte-2-Plan.md section 7)
+    pSpMix, pSpMode, pSpAmt, pSpTilt, pSpFb, pSpFreeze, pSpWhen, pSpTime, pSpSync, pSpSteps, pSpPattern,
+    pGrMix, pGrSize, pGrDens, pGrPitch, pGrSpray, pGrRev, pGrFb, pGrOct, pGrSync, pEcho2Pitch,
+    pCvMix, pCvLen, pCvPre, pCvTone, pCvTune, pCvRev, pCvSync, kNumFxParams };
 
 #define WTS_L(n) fxn::n, (int) std::size (fxn::n)
 inline constexpr FxParamDef kFxParams[] = {
@@ -60,7 +71,7 @@ inline constexpr FxParamDef kFxParams[] = {
     { "fx_slot4", "FX Slot 5", FxKind::choice, 0, 0, fxOff, kFxModuleNames, kNumFxModules, kFxSlotList }, { "fx_slot5", "FX Slot 6", FxKind::choice, 0, 0, fxOff, kFxModuleNames, kNumFxModules, kFxSlotList },
     { "fx_on0", "FX Slot 1 On", FxKind::toggle, 0, 1, 1 }, { "fx_on1", "FX Slot 2 On", FxKind::toggle, 0, 1, 1 }, { "fx_on2", "FX Slot 3 On", FxKind::toggle, 0, 1, 1 },
     { "fx_on3", "FX Slot 4 On", FxKind::toggle, 0, 1, 1 }, { "fx_on4", "FX Slot 5 On", FxKind::toggle, 0, 1, 1 }, { "fx_on5", "FX Slot 6 On", FxKind::toggle, 0, 1, 1 },
-    { "fx_send_src", "FX Send Source", FxKind::choice, 0, 0, 0, WTS_L (src), 3 }, { "fx_send_slot", "FX Send Effect", FxKind::choice, 0, 0, 0, kFxSendNames, 7, kFxSendList },
+    { "fx_send_src", "FX Send Source", FxKind::choice, 0, 0, 0, WTS_L (src), 3 }, { "fx_send_slot", "FX Send Effect", FxKind::choice, 0, 0, 0, kFxSendNames, (int) std::size (kFxSendNames), kFxSendList },
     { "fx_send_lvl", "FX Send Level", FxKind::linear, 0, 1, 0 }, { "fx_send_hp", "FX Send Highpass (Hz)", FxKind::logarithmic, 60, 400, 150 }, { "fx_bass_hz", "FX Bass Mono (Hz)", FxKind::logarithmic, 60, 250, 150 },
     { "rev_engine", "Reverb Engine", FxKind::choice, 0, 0, 0, WTS_L (engine), 2 }, { "rev2_char", "Hall 2 Character", FxKind::choice, 0, 0, 2, WTS_L (chars), kFxModeList },
     { "rev2_size", "Hall 2 Size", FxKind::logarithmic, 0.35f, 1.8f, 1 }, { "rev2_er", "Hall 2 Early Reflections", FxKind::linear, 0, 1, 0.45f }, { "rev2_mod", "Hall 2 Movement", FxKind::linear, 0, 1, 0.35f },
@@ -91,7 +102,15 @@ inline constexpr FxParamDef kFxParams[] = {
     { "chord_mix", "Chord Reverb Mix", FxKind::linear, 0, 1, 0 }, { "chord_decay", "Chord Reverb Decay (s)", FxKind::logarithmic, 0.3f, 8, 2.2f }, { "chord_symp", "Chord Reverb Strings", FxKind::linear, 0, 1, 0.6f }, { "chord_stiff", "Chord Reverb Stiffness", FxKind::linear, 0, 1, 0.2f }, { "chord_hold", "Chord Reverb Hold", FxKind::toggle, 0, 1, 0 },
     { "mecho_mix", "Melody Echo Mix", FxKind::linear, 0, 1, 0 }, { "mecho_mode", "Melody Echo Mode", FxKind::choice, 0, 0, 0, WTS_L (mode), kFxModeList }, { "mecho_sync", "Melody Echo Time", FxKind::choice, 0, 0, 3, WTS_L (echoSync), 9 }, { "mecho_fb", "Melody Echo Repeat", FxKind::linear, 0, 0.85f, 0.45f },
     { "mecho_spread", "Melody Echo Spread", FxKind::linear, 0, 1, 0.65f }, { "mecho_oct", "Melody Echo Octaves", FxKind::choice, 0, 0, 0, WTS_L (oct), 3 },
-    { "fx_hall2_presets", "Factory Presets With Hall 2", FxKind::toggle, 0, 1, 0 } };
+    { "fx_hall2_presets", "Factory Presets With Hall 2", FxKind::toggle, 0, 1, 0 },
+    { "specfx_mix", "Spectral Mix", FxKind::linear, 0, 1, 0 }, { "specfx_mode", "Spectral Mode", FxKind::choice, 0, 0, 0, WTS_L (spectral), kFxModeList }, { "specfx_amt", "Spectral Life", FxKind::linear, 0, 1, 0.35f }, { "specfx_tilt", "Spectral Noise/Tone", FxKind::linear, -1, 1, 0 }, { "specfx_fb", "Spectral Feedback", FxKind::linear, 0, 0.85f, 0.55f },
+    { "specfx_freeze", "Spectral Freeze", FxKind::toggle, 0, 1, 0 }, { "specfx_when", "Spectral Freeze When", FxKind::choice, 0, 0, 2, WTS_L (when), kFxModeList }, { "specfx_time", "Spectral Time (s)", FxKind::logarithmic, 0.2f, 12, 2 }, { "specfx_sync", "Spectral Step", FxKind::choice, 0, 0, 2, WTS_L (grid), kFxModeList },
+    { "specfx_steps", "Spectral Steps", FxKind::whole, 3, 16, 8 }, { "specfx_pattern", "Spectral Pattern", FxKind::choice, 0, 0, 2, WTS_L (pattern), kFxModeList },
+    { "gran_mix", "Grains Mix", FxKind::linear, 0, 1, 0 }, { "gran_size", "Grains Size (ms)", FxKind::logarithmic, 20, 400, 110 }, { "gran_dens", "Grains Density (Hz)", FxKind::logarithmic, 4, 40, 14 }, { "gran_pitch", "Grains Pitch (st)", FxKind::whole, -12, 12, 0 }, { "gran_spray", "Grains Spray", FxKind::linear, 0, 1, 0.35f },
+    { "gran_rev", "Grains Reverse", FxKind::linear, 0, 1, 0.2f }, { "gran_fb", "Grains Feedback", FxKind::linear, 0, 0.75f, 0.2f }, { "gran_oct", "Grains Octave", FxKind::linear, 0, 1, 0 }, { "gran_sync", "Grains Sync", FxKind::choice, 0, 0, 0, WTS_L (grainGrid), kFxModeList },
+    { "echo2_pitch", "Echo 2 Pitch (st)", FxKind::whole, -12, 12, 12 },
+    { "conv_mix", "Room Mix", FxKind::linear, 0, 1, 0 }, { "conv_len", "Room Length (s)", FxKind::logarithmic, 0.2f, 6, 2.5f }, { "conv_pre", "Room Pre-Delay (ms)", FxKind::quadratic, 0, 250, 0 }, { "conv_tone", "Room Tone", FxKind::linear, -1, 1, 0 }, { "conv_tune", "Room Tune (st)", FxKind::whole, -12, 12, 0 },
+    { "conv_rev", "Room Reverse", FxKind::toggle, 0, 1, 0 }, { "conv_sync", "Room Length In Time", FxKind::choice, 0, 0, 0, WTS_L (roomBeat), kFxModeList } };
 #undef WTS_L
 static_assert ((int) std::size (kFxParams) == kNumFxParams, "enum FxP and kFxParams must have the same order and length");
 
@@ -104,6 +123,7 @@ inline float fxFromNorm (const FxParamDef& d, float n) noexcept
         case FxKind::logarithmic: return n <= 0.0f ? d.lo : n >= 1.0f ? d.hi : d.lo * std::pow (d.hi / d.lo, n);
         case FxKind::quadratic:   return d.lo + (d.hi - d.lo) * n * n;
         case FxKind::cubic:       { const float x = 2.0f * n - 1.0f; return d.hi * x * x * x; }                  // symmetrical around 0, fine in the middle
+        case FxKind::whole:       return std::floor (d.lo + (d.hi - d.lo) * n + 0.5f);
         default:                  return d.lo + (d.hi - d.lo) * n;
     }
 }
@@ -119,10 +139,10 @@ inline float fxToNorm (const FxParamDef& d, float v) noexcept
     }
 }
 
-// Matrix targets inside the effects, in the order of the buffers the engine fills. 50 (echo pitch) and 58 (granular) stay free, 61..127 are spare entries of the list.
-enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, kNumFxMod };
-inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60 };
-inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall" };
+// Matrix targets inside the effects, in the order of the buffers the engine fills. 64..127 are spare entries of the list.
+enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, fmEchoPitch, fmGrainDens, fmSpectral, fmGrainSize, fmRoom, kNumFxMod };
+inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60, 50, 58, 61, 62, 63 };
+inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall", "Echo-Tonh\xc3\xb6he", "K\xc3\xb6rner-Dichte", "Spektral-St\xc3\xa4rke", "K\xc3\xb6rner-Gr\xc3\xb6\xc3\x9f" "e", "Eigener Raum Anteil" };
 
 // Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row
 struct FxRouting

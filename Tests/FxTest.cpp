@@ -126,6 +126,25 @@ static void oldProject()
     int fresh = 0; for (const auto& d : wts::kFxParams) fresh += std::abs (p->apvts.getRawParameterValue (d.id)->load() - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); report (fresh == 0, "and with the old chain in its old order");
 }
 
+// The first round of the effects (7936d97): its 494 parameters stand where they stood; a project and a template with every knob off its default come back the same
+static void firstRound()
+{
+    std::puts ("parameters, projects and templates of the first round of effects");
+    auto p = make(); const auto& all = p->getParameters(); juce::StringArray lines; lines.addLines (fixture ("projekt_7936d97.txt").loadFileAsString()); lines.removeEmptyStrings();
+    int order = 0, range = 0; for (int k = 0; k < lines.size(); ++k)
+    {
+        const auto f = juce::StringArray::fromTokens (lines[k], ";", ""); auto* q = k < all.size() ? ranged (all[k]) : nullptr; if (q == nullptr || q->paramID != f[0]) { ++order; continue; }
+        const auto& r = q->getNormalisableRange(); range += q->getNumSteps() != f[3].getIntValue() || std::abs (q->getDefaultValue() - f[4].getFloatValue()) > 2.0e-6f || std::abs (r.start - f[5].getFloatValue()) > 1.0e-4f || std::abs (r.end - f[6].getFloatValue()) > std::abs (f[6].getFloatValue()) * 2.0e-6f;
+    }
+    report (lines.size() == 405 + wts::pSpMix && order == 0 && range == 0, "the %d parameters of the first round: %d moved, %d with another range, default or length of list", lines.size(), order, range);
+    auto off = [&] (WTSynthProcessor& x, bool effects) { int bad = 0; for (int k = 0; k < lines.size(); ++k) { const auto f = juce::StringArray::fromTokens (lines[k], ";", ""); if (effects && ! wts::isEffectParam (f[0])) continue; auto* q = ranged (x.getParameters()[k]); const float v = q->convertFrom0to1 (q->getValue()); const bool d = std::abs (v - f[1].getFloatValue()) > 1.0e-3f * std::max (1.0f, std::abs (v)) || q->getCurrentValueAsText() != f[2]; if (d) std::printf ("    %s: %s, was %s (%s)\n", q->paramID.toRawUTF8(), q->getCurrentValueAsText().toRawUTF8(), f[2].toRawUTF8(), f[1].toRawUTF8()); bad += d; } return bad; };
+    juce::MemoryBlock m; fixture ("projekt_7936d97.bin").loadFileAsData (m); p->setStateInformation (m.getData(), (int) m.getSize()); const int project = off (*p, false);
+    int fresh = 0; for (int k = wts::pSpMix; k < wts::kNumFxParams; ++k) { const auto& d = wts::kFxParams[k]; fresh += std::abs (p->apvts.getRawParameterValue (d.id)->load() - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); }
+    report (m.getSize() > 1000 && project == 0 && fresh == 0, "a project of 7936d97 loads with every value and text (%d differ), the new parameters stand on their defaults (%d differ)", project, fresh);
+    auto t = make(); const auto folder = wts::FxStore::folder(); wts::FxStore::folder() = fixture (""); const auto list = wts::FxStore::list(); wts::FxSet set; int found = 0; for (auto& f : list) if (f.file.getFileName().contains ("7936d97")) { ++found; wts::FxStore::load (f.file, set); } wts::FxStore::folder() = folder; t->loadEffects (set);
+    const int temp = off (*t, true); report (found == 1 && set.values.size() > 50 && temp == 0, "a template saved by 7936d97 loads with every value (%d differ)", temp);
+}
+
 // All six modules sound; returns the order as text
 static const int kSix[6] = { wts::fxDrive, wts::fxEcho, wts::fxSpace, wts::fxHall, wts::fxPhaser, wts::fxCrush };
 static void soundingEffects (WTSynthProcessor& p)
@@ -211,8 +230,8 @@ static void chainBlocks()
 static void rules()
 {
     std::puts ("rules of the chain"); using namespace wts; auto from = [] (std::initializer_list<int> w, int src, int entry) { int s[6] {}; std::copy (w.begin(), w.end(), s); return FxRouting::from (s, src, entry); };
-    auto a = from ({ fxHall, fxEcho, fxHall, fxSpectral, 25, fxDrive }, 0, 0); report (a.slot[0] == fxHall && a.slot[2] == fxOff && a.slot[3] == fxOff && a.slot[4] == fxOff && a.slot[5] == fxDrive, "the first of two equal places counts, reserved entries are empty");
-    auto b = from ({ fxDrive, fxEcho, fxSpace, fxHall }, 1, 1); report (b.send == fxHall && b.slot[3] == fxOff && from ({ fxHall }, 0, 1).slot[0] == fxHall && from ({ fxHall }, 1, 5).send == fxOff, "a module in the send way is silent in the row; without a source or with a reserved entry the send is off");
+    auto a = from ({ fxHall, fxEcho, fxHall, 27, 25, fxDrive }, 0, 0); report (a.slot[0] == fxHall && a.slot[2] == fxOff && a.slot[3] == fxOff && a.slot[4] == fxOff && a.slot[5] == fxDrive, "the first of two equal places counts, reserved entries are empty");
+    auto b = from ({ fxDrive, fxEcho, fxSpace, fxHall }, 1, 1); report (b.send == fxHall && b.slot[3] == fxOff && from ({ fxHall }, 0, 1).slot[0] == fxHall && from ({ fxHall }, 1, 9).send == fxOff, "a module in the send way is silent in the row; without a source or with a reserved entry the send is off");
     auto p = make(); p->plugEffect (0, fxHall); auto slot = [&] (int k) { return (int) p->apvts.getRawParameterValue (kFxParams[pSlot0 + k].id)->load(); }; report (slot (0) == fxHall && slot (3) == fxDrive, "choosing a module that is plugged in elsewhere swaps the two places");
     p->plugEffect (0, fxPhaser); report (slot (0) == fxPhaser && slot (3) == fxDrive, "a new module simply takes the place");
     setParam (*p, "fx_hall2_presets", 1.0f); setParam (*p, "phaser_mix", 0.7f); p->setCurrentProgram (1); const bool kept1 = p->apvts.getRawParameterValue ("fx_hall2_presets")->load() > 0.5f, back1 = slot (0) == fxDrive && p->apvts.getRawParameterValue ("phaser_mix")->load() < 0.001f;
@@ -353,7 +372,7 @@ static void effectPage()
         press (menu, { 10 + 5 * 148, 34 }, true); press (menu, { 10 + 5 * 148, 34 }); report (one && asks && still && wts::FxStore::list().empty(), "own template: saved with a name, asks before deleting, a click elsewhere keeps it"); press (open, { 5, 5 });
     }
     int pictures = 0; auto *tile = find (*ed, "fxTile0"), *more = find (*ed, "fxMore");
-    for (int m = 1; m < wts::kNumFxModules && tile != nullptr && more != nullptr; ++m) if (wts::fxModuleExists (m))
+    for (int m = 1; m < wts::kNumFxModules && tile != nullptr && more != nullptr; ++m) if (wts::fxModuleReady (m))
         for (int engine = 0; engine < (m <= wts::fxHall ? 2 : 1); ++engine)
         {
             for (const char* id : { "drive_ext", "echo_engine", "chorus_ext", "rev_engine" }) setParam (*p, id, (float) engine); p->plugEffect (0, m); const juce::String n = "fx_" + juce::String (m) + "_" + juce::String (engine); shot (n); if (more->isVisible()) { press (more, { 5, 5 }); shot (n + "_mehr"); press (more, { 5, 5 }); } ++pictures;
@@ -363,7 +382,7 @@ static void effectPage()
         // picked by hand, an effect is heard at once (the flat EQ aside), and one that is set already stays as it is
         auto sound = [] (int m, bool pluck) { auto q = make(); q->setCurrentProgram (pluck ? 170 : 136); setParam (*q, "phase_mode", 1.0f); setParam (*q, "uni_rand_phase", 0.0f); setParam (*q, "timbre_drift", 0.0f); for (const char* id : { "drive", "echo_mix", "reverb_mix", "chorus_mix", "disp_amt" }) setParam (*q, id, 0.0f); for (int k = 0; k < wts::kFxSlots; ++k) setParam (*q, ("fx_slot" + std::to_string (k)).c_str(), 0.0f); if (m > 0) q->pickEffect (0, m);
             std::vector<float> o; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb; mb.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 110), 0); for (int k = 0; k < 140; ++k) { b.clear(); q->processBlock (b, mb); mb.clear(); o.insert (o.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); } return o; };
-        const std::vector<float> bares[2] = { sound (0, false), sound (0, true) }; double least = 99; int at = 0; for (int m = 1; m < wts::kNumFxModules; ++m) if (wts::fxModuleExists (m) && m != wts::fxEq) { const bool pluck = m == wts::fxTransient; const auto o = sound (m, pluck); const auto& bare = bares[pluck]; double d = 1e-12, e = 1e-12; const size_t until = pluck ? 2400 : o.size();                // the transient shaper works on the attack: its first 50 ms
+        const std::vector<float> bares[2] = { sound (0, false), sound (0, true) }; double least = 99; int at = 0; for (int m = 1; m < wts::kNumFxModules; ++m) if (wts::fxModuleReady (m) && m != wts::fxEq) { const bool pluck = m == wts::fxTransient; const auto o = sound (m, pluck); const auto& bare = bares[pluck]; double d = 1e-12, e = 1e-12; const size_t until = pluck ? 2400 : o.size();                // the transient shaper works on the attack: its first 50 ms
             for (size_t i = 0; i < until; ++i) { d += std::pow ((double) o[i] - bare[i], 2); e += (double) bare[i] * bare[i]; } if (10 * std::log10 (d / e) < least) { least = 10 * std::log10 (d / e); at = m; } }
         report (least > -20.0, "every effect picked from the list is heard at once: at least %.1f dB against the sound without it (%s)", least, wts::kFxModuleNames[at]);
         auto q = make(); setParam (*q, "reverb_mix", 0.77f); setParam (*q, "fx_slot3", 0.0f); q->pickEffect (2, wts::fxHall); report (std::abs (q->apvts.getRawParameterValue ("reverb_mix")->load() - 0.77f) < 1.0e-3f, "an effect that is set already keeps its value");
@@ -470,7 +489,7 @@ static void plucked()
         report (worst <= 3.0 && least > -9.0, "%s, 48 notes: wet against dry %+.1f to %+.1f LU (%s; at most +3)", body ? "body" : "chord reverb", least, worst, at.c_str());
     }
 }
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked };
-int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount(); }
-void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else runMelody (part - own - moduleCount(), c); }
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked };
+int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
+void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }

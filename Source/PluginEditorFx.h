@@ -165,7 +165,7 @@ struct FxTab final : Component
         menu = std::make_unique<FxTemplateMenu> (p, as, [this] { show(); }); addChildComponent (*menu); menu->setBounds (36, 212, 888, 282); menu->setComponentID ("fxMenu");
         put (new BudToggle (prm ("fx_hall2_presets"), as), { 36, 506, 32, 32 });
         for (int m = 0; m < wts::kNumFxModules; ++m)
-            if (m == wts::fxOff || wts::fxModuleExists (m))
+            if (m == wts::fxOff || wts::fxModuleReady (m))
             {
                 auto* b = list.add (new PencilButton (as, [m] { return m == wts::fxOff ? String ("Leer") : u8 (wts::kFxModuleNames[m]); }, [this, m] { proc.pickEffect (chosen, m); listOpen = false; show(); }, kPaper));
                 b->row = true; const int i = list.size() - 1; addChildComponent (b); b->setBounds (60 + (i % 5) * 170, 222 + (i / 5) * 46, 164, 40); b->setComponentID ("fxPick" + String (m));

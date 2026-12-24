@@ -22,6 +22,9 @@ struct FxBlock
     const float *drive = nullptr, *echoMix = nullptr, *echoFb = nullptr, *echoTime = nullptr, *space = nullptr, *revTime = nullptr;      // matrix targets of the older effects
     bool echoModUsed = false; uint32_t modUsed = 0;                      // which of the matrix targets above are in use at all (bit = FxMod)
     const ChordEvent* chord = nullptr; int chordEvents = 0, pos = 0;      // pos: place of l[0] in the block the events count from
+    const int* starts = nullptr; int startEvents = 0;                    // where in the block notes begin, played ones as well as those of the arpeggiator and the sequencer
+    double song = 0.0, bar = 4.0, barStart = 0.0; bool songOn = false;   // place in the song in quarters like ppq, but also while the melody generator runs on its own; length of a bar and the start of any bar
+    bool cut = false;                                                    // the song has just stopped or jumped (true for the first sample of the block)
     const float *melodyL = nullptr, *melodyR = nullptr;                  // the extra voices of the melody echo
     bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full
     FxBlock at (int offset, int m) const noexcept
@@ -80,6 +83,31 @@ struct FxSplit
     void reset() noexcept { l.reset(); r.reset(); hz.reset(); set = 0.0f; }
     void tick (float target) noexcept { const float f = hz.step (target, fxCoef (0.02, sr, 16)); if (f != set) { set = f; l.setFreq (f, sr); r.a1 = l.a1; r.a2 = l.a2; r.a3 = l.a3; } }
     void process (float x, float y, float& loL, float& loR, float& hiL, float& hiR) noexcept { l.process (x, loL, hiL); r.process (y, loR, hiR); }
+};
+// Lines of the beat grid, exact to the sample and the same for every block size. Without a running song it counts by itself.
+struct FxGrid
+{
+    double len = 0, at = 0; long long k = 0, next = 0, s = 0; bool have = false, song = false;
+    void reset() noexcept { have = song = false; at = 0; }
+    void startNow() noexcept { at = len; }                                // the free count begins here, the next line lies one length away
+    // at the start of every piece of a block (i: from this sample on): beats = distance of the lines, offset = where one of them lies
+    void begin (const FxBlock& b, int i, double beats, double offset, double sr) noexcept
+    {
+        const double spq = sr * 60.0 / std::max (10.0, b.bpm); len = std::max (32.0, beats * spq); song = b.songOn; due = false;
+        if (! song) { have = false; return; }
+        s = (long long) std::llround ((b.song - offset) * spq) + b.pos + i; const long long now = (long long) std::floor (((double) s + 0.5) / len);
+        if (! have) { due = s - line (now) <= 1; k = now; have = true; }
+        else if (now != k && ! (now == k - 1 && line (k) - s <= 2)) { due = s - line (now) <= 2; k = now; }                     // after a jump into the middle of a step nothing starts
+        next = line (k + 1);
+    }
+    bool tick() noexcept                                                  // once per sample: does a line lie here?
+    {
+        if (! song) { const bool hit = at <= 0.0; if (hit) at += len; at -= 1.0; return hit; }
+        const bool hit = due || s >= next; if (s >= next) next = line (++k + 1); due = false; ++s; return hit;
+    }
+private:
+    long long line (long long j) const noexcept { return (long long) std::llround ((double) j * len); }
+    bool due = false;
 };
 inline float fxFlush (float x) noexcept { return std::abs (x) < 1.0e-15f ? 0.0f : x; }
 inline float fxSmoothstep (float x) noexcept { x = std::min (1.0f, std::max (0.0f, x)); return x * x * (3.0f - 2.0f * x); }

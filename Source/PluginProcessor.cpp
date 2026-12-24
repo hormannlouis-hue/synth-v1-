@@ -373,6 +373,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             StringArray names; for (int k = 0; k < d.listLength; ++k) names.add (k < d.numNames ? String::fromUTF8 (d.names[k]) : "(frei " + String (k) + ")");
             layout.add (std::make_unique<AudioParameterChoice> (id, d.name, names, (int) d.def));
         }
+        else if (d.kind == wts::FxKind::whole) layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, 1.0f), d.def, AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)); })));
         else layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, [def] (float, float, float n) { return wts::fxFromNorm (*def, n); }, [def] (float, float, float v) { return wts::fxToNorm (*def, v); }), d.def,
                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { const float a = std::abs (v); return a >= 100.0f ? String (roundToInt (v)) : String (v, a >= 10.0f ? 1 : 2); })));
     }
@@ -751,7 +752,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
-    fx.prepare (sr, pXoverHz->load());
+    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } serveEffects();
     setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
@@ -766,17 +767,20 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();            // never trust samplesPerBlock
     buffer.clear();                                   // all channels, whole block
 
-    bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0;
+    bool playing = false, havePpq = false; double ppq = 0.0, bpm = 120.0, barLen = 4.0, barStart = 0.0;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
         {
             playing = pos->getIsPlaying(); bpm = pos->getBpm().orFallback (120.0);
             if (auto q = pos->getPpqPosition()) { havePpq = true; ppq = *q; }
+            if (auto t = pos->getTimeSignature()) if (t->numerator > 0 && t->denominator > 0) barLen = 4.0 * t->numerator / t->denominator;
+            if (auto q = pos->getPpqPositionOfLastBarStart()) barStart = *q;
         }
     hostBpm = bpm > 1.0 ? bpm : 120.0;
     engine.setParams (readParams());
     if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
-    if (playing != wasPlaying || (playing && havePpq && jumped (ppq, bpm, n))) engine.clearEchoes (false);      // stop or jump: answers of the melody echo that are still to come would be out of place
+    const bool jump = playing && havePpq && jumped (ppq, bpm, n), cut = (wasPlaying && ! playing) || (wasPlaying && jump);
+    if (playing != wasPlaying || jump) engine.clearEchoes (false);      // stop or jump: answers of the melody echo that are still to come would be out of place
     nextPpq = havePpq && playing ? ppq + (double) n * bpm / (60.0 * getSampleRate()) : -1.0e9;
     wasPlaying = playing;
     const bool genOn = pGenOn->load() > 0.5f;
@@ -824,7 +828,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     setMelodyEcho();
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0 };
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0 };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
@@ -833,6 +837,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const int loads = fxLoads.load();
         float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
         wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm; b.ppq = ppq; b.rolling = playing && havePpq;
+        b.songOn = seqPlaying; b.song = seqPpq; b.bar = barLen; b.barStart = b.rolling ? barStart : 0.0; b.cut = cut; b.starts = noteStarts; b.startEvents = fxm.startEvents;
         if (haveSub)
         {
             b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();
@@ -910,6 +915,12 @@ float WTSynthProcessor::echoTimeSeconds() const noexcept
     return std::min (s, (float) (wts::Echo::kMaxSeconds - 0.1));
 }
 
+void WTSynthProcessor::serveEffects()
+{
+    float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load();
+    const std::lock_guard<std::mutex> lock (fxMemory); if (fxReady) fx.provide (v);
+}
+
 double WTSynthProcessor::getTailLengthSeconds() const
 {
     // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
@@ -945,7 +956,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
     setSlots ({});
     bool newer = false; for (int k = 0; k < wts::kNumFxParams; ++k) if (auto* q = apvts.getParameter (wts::kFxParams[k].id)) newer = newer || (! staysOnPresetChange (q->paramID) && std::abs (q->getValue() - q->getDefaultValue()) > 1.0e-6f);
-    const FxLoad whole (fxLoads, newer);
+    const FxLoad whole (*this, newer);
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
     {
@@ -1065,7 +1076,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         return c.isValid() ? q.convertTo0to1 ((float) (double) c.getProperty ("value", (double) q.convertFrom0to1 (q.getDefaultValue()))) : q.getDefaultValue();
     };
     bool newer = false; for (const auto& d : wts::kFxParams) if (auto* q = apvts.getParameter (d.id)) newer = newer || std::abs (q->getValue() - wanted (*q)) > 1.0e-6f;
-    const FxLoad whole (fxLoads, newer);                                 // a state that is loaded while music plays
+    const FxLoad whole (*this, newer);                                 // a state that is loaded while music plays
     apvts.replaceState (tree);
     // replaceState only notifies parameters whose *tree* value changed; a host-side value that rounds to the same stored value (e.g. a bool
     // set to 0.47 stores 0) is not touched. Set every parameter explicitly from the saved tree (or its default if absent).
@@ -1133,7 +1144,7 @@ void WTSynthProcessor::applyFactory (int index)
                 if (prms[j]->paramID == "rev_engine") norm[(size_t) j] = 1.0f;
             }
     bool newer = false; for (int j = 0; j < prms.size(); ++j) if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f) for (const auto& q : wts::kFxParams) newer = newer || prms[j]->paramID == q.id;
-    const FxLoad whole (fxLoads, newer);                                 // between presets with the older effects only, everything stays as it was
+    const FxLoad whole (*this, newer);                                 // between presets with the older effects only, everything stays as it was
     for (int j = 0; j < prms.size(); ++j)
         if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f)
         {
@@ -1151,7 +1162,7 @@ void WTSynthProcessor::plugEffect (int place, int module)
 // Picked by hand in the editor: an effect whose amount still stands at zero gets a starting value, so that it is heard at once. Nothing else changes, and one that is set stays as it is.
 void WTSynthProcessor::pickEffect (int place, int module)
 {
-    pushUndo(); const FxLoad whole (fxLoads, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::pSlot0 + k]->load() == module; plugEffect (place, module); if (there) return;
+    pushUndo(); const FxLoad whole (*this, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::pSlot0 + k]->load() == module; plugEffect (place, module); if (there) return;
     auto v = [&] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     auto start = [&] (const char* id, float x) { if (std::abs (v (id)) < 1.0e-4f) setPlain (id, x); };
     switch (module)
@@ -1196,7 +1207,7 @@ void WTSynthProcessor::loadEffects (const wts::FxSet& s)
     for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (wts::isEffectParam (q->paramID)) set.push_back ({ q, q->getDefaultValue() });
     for (auto& [id, v] : s.values) for (auto& [q, n] : set) if (q->paramID == id) n = juce::jlimit (0.0f, 1.0f, q->convertTo0to1 (juce::jlimit (q->getNormalisableRange().start, q->getNormalisableRange().end, v)));
     if (s.soundA.isNotEmpty() && slots[0].empty() && slots[1].empty()) setSlots ({ slotFor (s.soundA), slotFor (s.soundB) });
-    const FxLoad whole (fxLoads, true); for (auto& [q, n] : set) if (std::abs (q->getValue() - n) > 1.0e-6f) { q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture(); }
+    const FxLoad whole (*this, true); for (auto& [q, n] : set) if (std::abs (q->getValue() - n) > 1.0e-6f) { q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture(); }
 }
 wts::FxSet WTSynthProcessor::currentEffects() const
 {
@@ -1225,7 +1236,7 @@ bool WTSynthProcessor::diceUndo()
     const auto& snap = undoStack[(size_t) undoHead];
     setSlots (undoSlots[(size_t) undoHead]);
     bool newer = false; { size_t j = 0; for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (! staysOnPresetChange (q->paramID) && j < snap.size()) if (const float v = snap[j++]; ! juce::exactlyEqual (q->getValue(), v)) for (const auto& f : wts::kFxParams) newer = newer || q->paramID == f.id; }
-    const FxLoad whole (fxLoads, newer);
+    const FxLoad whole (*this, newer);
     size_t k = 0;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
@@ -1317,7 +1328,7 @@ void WTSynthProcessor::diceSmart()
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)
         for (int j = 0; j < wts::kNumFxParams; ++j)
             if (const auto& d = wts::kFxParams[j]; ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
-    const FxLoad whole (fxLoads, newer);
+    const FxLoad whole (*this, newer);
     writeDiceValues (out, nullptr);
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)   // reverb and echo mode are not in the dice vector: they come from the archetype, so a bass roll is dry even after a pad
         for (const char* id : { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre", "reverb_low", "echo_mode", "echo_offset" })

@@ -17,6 +17,7 @@
 #include "Dynamics.h"
 #include "FxDirt.h"
 #include "FxMotion.h"
+#include "Stft.h"
 
 namespace wts
 {
@@ -55,6 +56,8 @@ public:
         chord.eachLine ([this] (std::vector<float>& v) { cleaner[fxChord].add (v); });
         reset();
     }
+    // Memory that only some effects need, asked for when they are plugged in. Never on the audio thread and never together with prepare(); until it is there the effect is silent.
+    void provide (const float*) {}
     void setBody (const BodyTables& t) noexcept { body.put (t); }          // message thread: partials of the sounds A and B
     void reset() noexcept                                                // host reset: everything at once, nothing is playing
     {
