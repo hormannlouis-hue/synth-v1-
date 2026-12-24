@@ -63,7 +63,7 @@ Der Pegelfaktor eines Korns steht beim Start des Korns fest (Plan 4: fester Fakt
 | 30 s stabil bei Rückkopplung 0,95 | −0,02 bis +0,01 dB, Spitze höchstens 3,5 | ja |
 | Tonhöhe fahren ohne Knackser | 10 Regler, am nächsten `echo_lp` mit 5,0 dB Abstand zur Grenze | ja |
 | Echo-Arten 0 bis 6 bitgleich | alle 267 Programme bitgleich, bestehende Echo-Tests unverändert grün | ja |
-| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | *wird neu gemessen* | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,85 / 0,94 % eines Kerns, 1,21-fach (ein Lauf 1,45) | ja |
 
 Der erste Stand verfehlte das Block-Ziel bei 0,40 s (1,66-fach). Ursache: Beim großen Fenster kosten das Fenstern und das Zusammensetzen der Transformation doppelt so viel Zeit wie veranschlagt. Mit den korrigierten Schätzwerten in `Source/Stft.h` verteilt sich die Arbeit gleichmäßig; das Ergebnis ändert sich dadurch nicht.
 Bei 44,1 kHz sind die Laufzeiten der Fenster 113 und 226 ms; eine Echozeit im Takt, die kürzer als das kleine Fenster ist, wird verdoppelt.
@@ -84,7 +84,7 @@ Bei 44,1 kHz sind die Laufzeiten der Fenster 113 und 226 ms; eine Echozeit im Ta
 | Fehlt die Bibliothek, läuft alles andere, und die Kachel sagt es | ja, und der Raum ist nach dem Speichern wieder da, sobald die Datei da ist | ja |
 | Leer, zu kurz, übersteuert: klare Meldung | je eine deutsche Meldung | ja |
 | Bass unter `fx_bass_hz` mono und trocken | Pegel −0,03 dB, Seitenanteil −46 dB | ja |
-| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | *wird neu gemessen* | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,65 bis 0,95 % eines Kerns, 1,12 bis 1,34; bei 96 kHz bis 1,77 % und 1,48 | ja |
 
 **Womit die Nachhallzeit verglichen wird (geändert):** Zuerst verglich der Test mit dem Wert, mit dem das Kunstsignal gebaut ist. Ein einzelnes Zufallssignal klingt aber selbst bis zu 6 % länger oder kürzer. Maßstab ist jetzt, was derselbe Klatscher ohne Rauschen nach dem üblichen Normverfahren (−5 bis −35 dB) klingt; das Verfahren steht im Test und benutzt nichts aus der Aufbereitung. Gegen den Bauwert liegt der Test-Klatscher bei +7,1 bis +7,6 %, das wäre verfehlt.
 Der Startwert des Reglers „Länge“ streut bei so lautem Rauschen stärker: im Mittel +0,4 %, 8 von 12 innerhalb 5 %, der schlechteste +13,3 % (gegen den Bauwert). Ab einem Rauschboden von −60 dB sind es höchstens 3,3 %.
@@ -114,12 +114,12 @@ Gemessen durch das fertige Plugin, **ungehört**.
 
 | Modul | Mittel | schwerster Block |
 |---|---|---|
-| Spektral: Standbild / Verwischen / Teilton-Echo | 0,65 / 0,70 / 0,43 % | 1,07 / 1,08 / 1,25 |
+| Spektral: Standbild / Verwischen / Teilton-Echo | 0,65 / 0,70 / 0,43 % | 1,08 / 1,13 / 1,39 (schlechtester von drei Läufen) |
 | Körner: Startwerte / Wolke / Maximum | 0,35 / 0,41 / 0,75 % | 1,18 / 1,21 / 1,20 |
-| *wird neu gemessen* | *wird neu gemessen* |
-| *wird neu gemessen* | *wird neu gemessen* |
+| Echo mit Tonhöhe: 0,15 s / 0,40 s | 0,85 / 0,94 % | 1,21 / 1,21 (ein Lauf 1,45) |
+| Eigener Raum: 1 s / 3 s / 6 s | 0,65 / 0,75 / 0,95 % | 1,12 / 1,18 / 1,34 |
 
-Laufen andere Tests daneben, steigen einzelne Werte bis 1,95 (Teilton-Echo). Das ist die Störung durch den Rechner, deshalb zählt nur die Messung allein.
+Einzelne Läufe liegen höher: Teilton-Echo kam einmal auf 2,00, Standbild und Verwischen im selben Lauf auf 1,65, drei Wiederholungen danach auf höchstens 1,39. Vermutlich ist das eine Störung des Containers, weil auch der Mittelwert in diesem Lauf 30 bis 40 % höher war.
 
 **Last der vollen Kette** (`WTSynthMeasure <ordner> fxload`, ein Lauf, 16 Stimmen, 64er-Blöcke, 48 kHz, Anteil an der Zeit eines Blocks: Mittel / längster Block):
 
@@ -160,7 +160,8 @@ Seine Funde und was daraus wurde (alle Zahlen gemessen, **ungehört**):
 | Links und rechts schnell nacheinander geladen: das erste geht verloren | verloren | beide da |
 | Projekt, dessen Aufnahme fehlt, meldet nichts | keine Meldung | „Aufnahme fehlt“ |
 | Körner im Takt nicht ganz bitgleich je Blockgröße (44,1 kHz) | Unterschied vorhanden | Unterschied 0 |
-| PLK Trommelkeller links gegen rechts bei einem Ton | 1,60 dB | Raumanteil von 0,35 auf 0,31 gesenkt: *wird neu gemessen* |
+| BAS Schlagschatten: Effekt nach der Echo-Korrektur knapp zu leise (eigener Fund im vollen Testlauf) | unter der Testgrenze von −12 dB gegen den Klang | Echo-Anteil von 0,60 auf 0,64: −11,4 dB |
+| PLK Trommelkeller links gegen rechts bei einem Ton | 1,60 dB | Raumanteil von 0,35 auf 0,31 gesenkt: höchstens 1,38 dB über 20 Töne |
 
 **Ursachen:** Das Umsteck-Knacken gab es schon in der ersten Effekt-Runde (auch bei Echo und Hall 2): Die Ausblendung kam wegen der 38 Samples Laufzeit nie ganz bei den Modulen an, bevor umgesteckt wurde. Das Echo mit Tonhöhe rechnet jetzt mit einem Schritt von 7/32 statt 8/32 des Fensters. Die Faltung bildet die Produkte ein Stück im Voraus und gibt jedem Rechenschritt gleich viel davon, unabhängig vom Prozessor. Dadurch kommt ein neuer Raum bis zu 85 ms später.
 
@@ -172,4 +173,4 @@ Seine Funde und was daraus wurde (alle Zahlen gemessen, **ungehört**):
 - **ARP Teiltonleiter:** −3,3 dBFS mit Arpeggiator und härtestem Anschlag (Ziel −5).
 - Nicht geprüft: FL Studio, Hören, Ziehen von Dateien, MP3 und M4A.
 
-Neue Tests: `pictureEveryBar`, `changesStaySilent`, `roomCare`, `roomDice` in `Tests/FxTest.cpp`; der Akkord-Test in `Tests/Fx2Test.cpp` misst jetzt bei 230 statt 240 ms. Gegenprobe auf dem alten Stand: *läuft noch*.
+Neue Tests: `pictureEveryBar`, `changesStaySilent`, `roomCare`, `roomDice` in `Tests/FxTest.cpp`; der Akkord-Test in `Tests/Fx2Test.cpp` misst jetzt bei 230 statt 240 ms. Gegenprobe: Auf 8520e87 fallen alle fünf durch (Bild je Takt 1 von 6 richtig, Umstecken bis −32 dB, hängendes Bild −17 dBFS noch 12 s nach dem Stopp, Laden 2,6 s, ein Wurf ohne Raum, Moll-Akkord bei 44,1 kHz 5,4 dB). Zwei der neuen Tests zeigten den Fehler zuerst nicht, weil im Test die Töne nicht überlappten und die Liedposition nicht genau im Tempo lief; beides ist berichtigt.

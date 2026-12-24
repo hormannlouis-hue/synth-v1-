@@ -11,7 +11,7 @@ Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen
 - [ ] **E. Echo mit Tonhöhe:** PLK Frostperle (Oktaven), LED Quintenecho (Quinten), BAS Schlagschatten. Klingen die Wiederholungen sauber, oder verwaschen/metallisch? Ab wann nervt die Treppe?
 - [ ] **F. Raum aus Werkklang:** LED Treppenhaus, PLK Trommelkeller. Klingt es wie ein Raum? Welche Werkklänge lohnen sich als Raum?
 - [ ] **G. Rückwärts-Raum:** PAD Gegenlicht zum Metronom: Läuft die Fahne auf die Zählzeit zu und endet dort? (gemessen ±3 ms, gehört nicht)
-- [ ] **H. Eigener Klatscher:** Im Treppenhaus einmal klatschen, aufnehmen, die Datei auf die Kachel „Eigener Raum“ ziehen. Klingt es nach dem Treppenhaus? Rauscht etwas? Projekt speichern, FL neu starten: ist der Raum noch da?
+- [ ] **H. Eigener Klatscher:** Im Treppenhaus einmal klatschen, aufnehmen, die Datei auf die Kachel „Eigener Raum“ ziehen. Klingt es nach dem Treppenhaus? Rauscht etwas? Projekt speichern, FL neu starten: ist der Raum noch da? Beim Öffnen des Projekts kommt der eigene Raum einen Moment nach dem Rest dazu: Stört das?
 - [ ] **I. Fehlende Dateien:** Eine sehr laute und eine leere Aufnahme laden: ist die Meldung verständlich?
 - [ ] **J. Bedienung:** Kacheln Spektral, Körner, Echo (Art „Tonhöhe“), Eigener Raum bei deiner Windows-Skalierung lesbar? Versteht man die Regler ohne Anleitung?
 - [ ] **K. Rechenlast:** Spektral und Eigener Raum (6 s) zusammen, 16 Stimmen: Anzeige in FL?

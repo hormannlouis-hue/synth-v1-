@@ -859,7 +859,7 @@ _tables.clear()
 syn4("BAS Kiesgrube", "Saw to Square", 0.20, "Pulse", chain("drive", "grains", "comp"), dirt(TUBE, 0.30, 1), grain(0.28, 60, 30, sync=3, rev=0.2, spray=0.10, fb=0.15, oct=0.2), comp(0.7, -18, 4, 10, 90, 140), env(0.003, 0.8, 0.8, 0.14), flt(0.001, 0.35, 0.3, 0.14),
      osc2_level=0.6, osc2_pw=0.30, osc2_fine=7, f2_type=3, ladder_comp=0.7, f2_cutoff=800, f2_res=0.25, f2_drive=0.45, f2_env=1.8, sub_level=0.35, sub_oct=2, sub_bypass=1, timbre_drift=0.30, voice_mode=2, glide=0.04,     # gravel in the sixteenth note grid
      **slots(WHEEL, (VEL, CUT, 0.3), MOT(GDENS, 0.35), MOT(POS, 0.4)))
-syn4("BAS Schlagschatten", "PM 1-2", 0.35, "Basic Shapes", chain("echo", "comp"), pecho(0.60, 2, 0.45, 12, 4200, 120, 0), comp(0.7, -18, 4, 10, 100, 130), env(0.002, 0.45, 0.35, 0.12), flt(0.001, 0.22, 0.15, 0.12),
+syn4("BAS Schlagschatten", "PM 1-2", 0.35, "Basic Shapes", chain("echo", "comp"), pecho(0.64, 2, 0.45, 12, 4200, 120, 0), comp(0.7, -18, 4, 10, 100, 130), env(0.002, 0.45, 0.35, 0.12), flt(0.001, 0.22, 0.15, 0.12),
      osc2_level=0.65, osc2_pos=0.0, osc2_semi=-12, f2_type=4, f2_cutoff=1100, f2_res=0.35, f2_drive=0.4, f2_env=2.2, sub_level=0.30, sub_oct=2, sub_bypass=1, timbre_drift=0.30, voice_mode=2, glide=0.03,               # every stroke throws a shadow one octave up
      **slots(WHEEL, (VEL, CUT, 0.35), MOT(EPITCH, -0.3), MOT(POS, 0.4)))
 syn4("BAS Frostkante", "Wavefold Smooth", 0.35, "Saw to Square", chain("drive", "spek", "comp"), dirt(DIODE, 0.25, 1), spek(0.30, 2, sync=2, steps=6, pattern=0, fb=0.35, amt=0.3), comp(0.7, -18, 4, 8, 90, 140), env(0.002, 0.6, 0.5, 0.14), flt(0.001, 0.28, 0.2, 0.14),
