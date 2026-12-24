@@ -72,3 +72,16 @@ Es sind genau die fünf Presets aus dem Plan, dazu knapp Daumenglocke.
 **Knackser** heißt hier und in allen folgenden Stufen: mehr als 6 dB schärfer als der gehaltene Klang **und** ein Schritt über −60 dB des lautesten Werts.
 **Abweichungen.** Die Verzögerung im Shimmer-Weg ist 75 statt 64 ms, weil die verteilte FFT einen Schritt mehr braucht. Der Pegel des Schalters liegt in der Mitte zwischen einem 2 s und einem 4 s gehaltenen Akkord, bei 120 und 140 BPM: Der alte Hall baut sich langsamer auf als der neue, ein einziger Pegel kann nicht für jede Tonlänge passen. Bei kurzen Tönen ist Hall 2 darum bei etwa der Hälfte der Presets hörbar lauter als der alte. **Das Prüfmaß wurde dabei zweimal geändert** (erst 4 s allein, dann die mittlere von drei Tonlängen, jetzt die Mitte aus 2 und 4 s), die Grenze von 0,5 LU nicht; der Test druckt alle drei Tonlängen. Feder klingt mit Absicht nach Metall (Dispersion).
 Programme: 235 von 235 bitgleich.
+
+## Stufe 3: Echo 2
+`Source/Echo2.h`, `Source/FxCrush.h` (Bitstufen für „Digital“). Tests: `WTSynthHostTests fx 11` und `fx 12`, gemessen durch die ganze Kette. Modus 7 „Tonhöhe“ ist reserviert und klingt wie Classic.
+
+| Messziel | Band | Eimerkette | Digital | Diffus | Rückwärts | Mehrkopf |
+|---|---|---|---|---|---|---|
+| Gleichanteil im Ausklang < −70 dBFS | −104 | −121 | −108 | −124 | −130 | −78 |
+| 30 s bei Rückkopplung 0,95: Spitze ≤ +1,0 dBFS | +0,0 | −7,0 | +0,5 | +0,8 | +0,4 | +0,6 |
+| 12 Regler hart bewegt: Abstand zur Knackser-Grenze | 2,9 dB | 5,9 dB | 2,8 dB | 6,4 dB | 1,5 dB | 5,3 dB |
+| Last, Mittel / schwerster 64er-Block | 0,90 / 0,98 % | 1,15 / 1,27 % | 0,52 / 0,57 % | 0,49 / 0,52 % | 0,68 / 0,76 % | 0,55 / 0,58 % |
+
+Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250,25 ms (Laufzeit ihrer Filter). Mehrkopf verliert in Mono 0,3 bis 0,4 dB. Blockgröße: Unterschied 0. 45 Hz bleiben trocken und mono.
+**Abweichungen.** Bei Band und Eimerkette gleitet die Tonhöhe mit, wenn man die Echozeit fährt; das ist gewollt, der Test erlaubt dort 14,6 dB mehr Schärfe. „Digital“ klingt bei Rückkopplung 0,95 langsam aus (−31 dB in 27 s), die anderen fallen in derselben Zeit um 58 bis 79 dB.

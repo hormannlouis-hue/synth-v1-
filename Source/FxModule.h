@@ -38,6 +38,8 @@ struct FxGlide
     void reset() noexcept { fresh = true; }
     float step (float target, float coef) noexcept { if (fresh) { cur = target; fresh = false; } else { cur += (target - cur) * coef; if (std::abs (target - cur) < 1.0e-7f) cur = target; } return cur; }
 };
+// Straight line from grid point to grid point: to() on the grid, next() per sample
+struct FxRamp { float v = 0, d = 0; bool on = false; void to (float t) noexcept { if (! on) { v = t; d = 0; on = true; } else d = (t - v) / 16.0f; } void next() noexcept { v += d; } };
 inline float fxCoef (double sec, double sr, int samples = 1) noexcept { return (float) (1.0 - std::exp (-(double) samples / (sec * sr))); }
 
 // Lines of the big modules are cleared piece by piece while the module is not in use: a memset of megabytes inside one block would be heard as a dropout

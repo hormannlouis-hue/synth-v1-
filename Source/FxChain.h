@@ -10,6 +10,7 @@
 #include "Space.h"
 #include "Reverb.h"
 #include "Reverb2.h"
+#include "Echo2.h"
 
 namespace wts
 {
@@ -31,7 +32,7 @@ public:
 
     void prepare (double sampleRate, float xoverHz)
     {
-        sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr);
+        sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -41,6 +42,7 @@ public:
         cleaner[fxEcho].add (echoL.line()); cleaner[fxEcho].add (echoR.line());
         reverb.eachLine ([this] (std::vector<float>& v) { cleaner[fxHall].add (v); });
         hall2.eachLine ([this] (std::vector<float>& v) { cleaner[uHall2].add (v); });
+        echo2.eachLine ([this] (std::vector<float>& v) { cleaner[uEcho2].add (v); });
         reset();
     }
     void reset() noexcept                                                // host reset: everything at once, nothing is playing
@@ -83,10 +85,13 @@ public:
     }
 
     // how long the newer modules ring on (seconds), for the plugin's tail
-    static float tailSeconds (const float* v, float revMix, float revTime, double, float) noexcept
+    static float tailSeconds (const float* v, float revMix, float revTime, double echoSec, float fb) noexcept
     {
         const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f;
         if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * 1.3f + 0.2f);
+        // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
+        const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
+        if (sendEcho || reverse) { const double again = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) std::min (0.95f, fb))) : 1.0; t = std::max (t, (float) std::min (12.0, echoSec * (again + 1.0) + (reverse ? echoSec : 0.0))); }
         return t;
     }
 
@@ -101,16 +106,18 @@ private:
     {
         switch (module)
         {
+            case fxEcho: return v[pEchoEngine] > 0.5f && v[pEchoEngine] < (float) Echo2::numKinds - 0.5f ? (int) uEcho2 : (int) fxEcho;      // the reserved entries mean Classic
             case fxHall: return send || v[pRevEngine] > 0.5f ? (int) uHall2 : (int) fxHall;
             default: return module;
         }
     }
     // does the module have anything to do? The older ones always run (their own code decides, bit-identical to before)
-    static bool wanted (int unit, const FxBlock&, const FxClassic& c) noexcept
+    static bool wanted (int unit, const FxBlock& b, const FxClassic& c) noexcept
     {
         switch (unit)
         {
             case uHall2: return c.revMix > 0.0f;
+            case uEcho2: return c.echo.mix > 0.0f || b.echoModUsed;
             default: return unit <= fxHall;
         }
     }
@@ -144,6 +151,7 @@ private:
             case fxSpace: space.reset(); break;
             case fxHall:  reverb.restart(); break;
             case uHall2:  hall2.restart(); break;
+            case uEcho2:  echo2.restart(); duckCur = 1.0f; break;
             default: break;
         }
     }
@@ -229,6 +237,7 @@ private:
             case fxSpace: space.process (b.l, b.r, b.n, c.chorusMode, c.chorusMix, c.disp, c.xoverHz, b.space); break;
             case fxHall:  reverb.process (b.l, b.r, b.n, c.revMix, c.revTime, c.revDamp, c.revPre, c.revLow, nullptr, b.revTime); break;
             case uHall2:  hall2.process (b.l, b.r, b.n, hall2Params (b, c)); break;
+            case uEcho2:  echo2.process (b.l, b.r, b.n, echo2Params (b, c)); break;
             default: break;
         }
     }
@@ -238,6 +247,13 @@ private:
         Reverb2Params p; const float* v = b.v; p.mix = c.revMix; p.time = c.revTime; p.damp = c.revDamp; p.preMs = c.revPre; p.lowHz = c.revLow; p.bassHz = v[pBassHz];
         p.character = (int) v[pRev2Char]; p.size = v[pRev2Size]; p.er = v[pRev2Er]; p.mod = v[pRev2Mod]; p.lo = v[pRev2Lo]; p.hiHz = v[pRev2Hi]; p.shim = v[pRev2Shim]; p.freeze = v[pRev2Freeze] > 0.5f;
         p.wetOnly = b.wetOnly; p.timeMod = b.revTime; p.sizeMod = b.mod[fmSize]; p.shimMod = b.mod[fmShim]; return p;
+    }
+
+    Echo2Params echo2Params (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        Echo2Params p; const float* v = b.v; p.kind = (int) v[pEchoEngine]; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix;
+        p.offset = c.echoOffset; p.pingPong = c.pingPong; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.age = v[pEcho2Age]; p.diff = v[pEcho2Diff]; p.sat = v[pEcho2Sat]; p.heads = (int) v[pEcho2Heads];
+        p.duck = ducking (b, c); p.mixMod = b.echoMix; p.fbMod = b.echoFb; p.timeMod = b.echoTime; p.ageMod = b.mod[fmAge]; return p;
     }
 
     void addSub (const FxBlock& b) noexcept       // clean sub: past the distortion, delayed by the same latency so it stays in phase
@@ -323,7 +339,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

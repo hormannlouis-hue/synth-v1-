@@ -63,8 +63,9 @@ static std::vector<double> spectrum (const Vec& x, size_t from, int n, bool wind
 }
 
 // ------------------------------------------------ a knob is turned hard while a dark, steady sound runs: no click
-struct Turn { const char* id; float a, b; double sec = 0.6; };      // sec: how long each position is held; long enough for the sound to settle, or the last third is no steady sound
+struct Turn { const char* id; float a, b; double sec = 0.6, more = 0; };      // sec: how long each position is held; long enough for the sound to settle, or the last third is no steady sound. more: extra dB where the knob slides the pitch by design
 static double sharpest (const Vec& l, const Vec& r, int from, int to) { double m = 0; for (auto* x : { &l, &r }) for (int i = std::max (3, from); i < to; ++i) { const auto& y = *x; const size_t j = (size_t) i; m = std::max (m, std::abs ((double) y[j] - 3.0 * y[j - 1] + 3.0 * y[j - 2] - y[j - 3])); } return m; }
+static double where (const Vec& l, const Vec& r, int from, int to) { double m = 0; int at = 0; for (int i = from; i + 16 < to; i += 16) { const double v = sharpest (l, r, i, i + 16); if (v > m) { m = v; at = i; } } return at; }
 static void rides (const char* what, int module, std::vector<std::pair<const char*, float>> setup, std::vector<Turn> turns, std::function<void (Rig&)> more = {})
 {
     const double sr = 48000.0; const int calm = (int) (1.2 * sr); double worst = -200; std::string at; int bad = 0;
@@ -81,8 +82,8 @@ static void rides (const char* what, int module, std::vector<std::pair<const cha
             // the sound may well become sharper with the new setting; a click is sharper than both the old and the new steady state
             const double quiet = std::max (sharpest (l, r, calm / 2, calm), std::max (sharpest (l, r, calm + part * 2 / 3, calm + part), sharpest (l, r, total - part / 3, total))), all = sharpest (l, r, calm / 2, total), k = db (all / quiet);
             // a step of height h bends the curve by 2 h: how high would the step be, against the loudest sample? Below a thousandth (-60 dB) nothing is heard, however dark the sound is
-            double loud = 0; for (float x : l) loud = std::max (loud, (double) std::abs (x)); const double step = db (0.5 * all / loud), bend = std::min (k - 6.0, step + 60.0);
-            if (bend > worst) { worst = bend; at = t.id; } if (bend > 0.0) { ++bad; std::printf ("    %s %g > %g (blocks of %d): %+.1f dB, a step of %.0f dB\n", t.id, t.a, t.b, blk, k, step); }
+            double loud = 0; for (float x : l) loud = std::max (loud, (double) std::abs (x)); const double step = db (0.5 * all / loud), bend = std::min (k - 6.0 - t.more, step + 60.0);
+            if (bend > worst) { worst = bend; at = t.id; } if (bend > 0.0) { ++bad; std::printf ("    %s %g > %g (blocks of %d): %+.1f dB, a step of %.0f dB at %.4f s\n", t.id, t.a, t.b, blk, k, step, where (l, r, calm / 2, total) / sr); }
         }
     report (bad == 0, "%s: %d knobs turned hard, no click; closest is %s, %.1f dB below the limit (6 dB over the steady sound and a step of -60 dB)", what, (int) turns.size(), at.c_str(), -worst);
 }
@@ -200,8 +201,61 @@ static void storm()
     }
 }
 
+// ------------------------------------------------ stage 3: Echo 2
+static const char* kEcho[] = { "Classic", "Band", "Eimerkette", "Digital", "Diffus", "Rueckwaerts", "Mehrkopf" };
+static std::vector<std::pair<const char*, float>> echoKind (int k) { return { { "echo_engine", (float) k }, { "echo2_age", 0.6f }, { "echo2_diff", 0.5f } }; }
+static void echo2()
+{
+    std::puts ("Echo 2 through the effect chain");
+    for (int k = 1; k < 7; ++k)
+    {
+        // a loud, lopsided sound (it carries even harmonics and an offset once it is bent), then silence
+        Rig g (48000.0, fxEcho); for (auto& [id, x] : echoKind (k)) g.set (id, x); g.set ("echo2_sat", 1); g.c.echo.mix = 1; g.c.echo.timeSec = 0.3f; g.c.echo.feedback = 0.8f; g.c.echo.lpHz = 8000; g.c.echo.hpHz = 100;
+        Vec l (48000 * 8), r = l; for (size_t i = 0; i < 96000; ++i) { const double s = (double) i / 48000; l[i] = r[i] = (float) (0.35 * std::sin (2 * kPi * 330 * s) + 0.2 * std::sin (2 * kPi * 660 * s + 1.2)); }
+        g.run (l, r); double dc = 0, most = 0, power = 0; const int win = 48000; for (int a = 48000 * 2 + 2400; a + win < (int) l.size(); a += win / 4) { double m = 0, w = 0; for (int i = 0; i < win; ++i) { const double q = 2 * kPi * i / win, h = 0.355768 - 0.487396 * std::cos (q) + 0.144232 * std::cos (2 * q) - 0.012604 * std::cos (3 * q); m += h * l[(size_t) (a + i)]; w += h; } dc = std::max (dc, std::abs (m / w)); if (a < 48000 * 3) power = std::max (power, rms (l, a, a + win)); } (void) most;
+        report (db (dc) < -70 && power > 1.0e-3, "%s: offset in the tail %.0f dBFS (goal below -70), tail %.0f dBFS", kEcho[k], db (dc), db (power));
+    }
+    for (int k = 1; k < 7; ++k)
+    {
+        Rig g (48000.0, fxEcho); for (auto& [id, x] : echoKind (k)) g.set (id, x); g.set ("echo2_age", 0.3f); g.c.echo.mix = 1; g.c.echo.timeSec = 0.21f; g.c.echo.feedback = 0.95f; g.c.echo.lpHz = 18000; g.c.echo.hpHz = 20; g.set ("fx_send_lvl", 0);
+        // what the loop itself does: a loud second, then 30 s alone
+        std::mt19937 rnd (5); std::normal_distribution<float> n; Vec l (48000 * 31), r = l; for (size_t i = 0; i < 48000; ++i) { l[i] = 0.25f * n (rnd); r[i] = 0.25f * n (rnd); } g.run (l, r);
+        double top = 0; for (size_t i = 48000 + 480; i < l.size(); ++i) top = std::max (top, (double) std::max (std::abs (l[i]), std::abs (r[i]))); const double a = rms (l, 48000 * 2, 48000 * 4), b = rms (l, 48000 * 28, 48000 * 31);
+        report (db (top) <= 1.0 && b < a, "%s: 30 s at feedback 0.95: peak %+.1f dBFS (goal +1.0), level %+.1f dB from 3 s to 30 s", kEcho[k], db (top), db (b / a));
+    }
+    for (double sr : { 44100.0, 48000.0, 96000.0 }) for (int k : { 1, 2, 3, 4, 6 })
+    {
+        Rig g (sr, fxEcho); g.set ("echo_engine", (float) k); g.set ("fx_bass_hz", 60); g.c.echo.mix = 1; g.c.echo.timeSec = 0.25f; g.c.echo.feedback = 0; g.c.echo.lpHz = 20000; g.c.echo.hpHz = 20; Vec l ((size_t) (sr / 2)), r = l; l[0] = r[0] = 1; g.run (l, r); l[38] = 0;
+        size_t at = 100; for (size_t i = 100; i < l.size(); ++i) if (std::abs (l[i]) > std::abs (l[at])) at = i; const double ms = 1000.0 * ((double) at - 38) / sr, want = k == 6 ? 250.0 / 3 : 250.0; if (k != 6 || sr == 48000.0) report (std::abs (ms - want) < (k == 2 ? 0.4 : 0.05), "%.1f kHz %s: a click of 250 ms comes back after %.2f ms (%.2f expected)", sr / 1000, kEcho[k], ms, want);
+    }
+    {   // the tape gets older with every round
+        Rig g (48000.0, fxEcho); for (auto& [id, x] : echoKind (1)) g.set (id, x); g.c.echo.mix = 1; g.c.echo.timeSec = 0.5f; g.c.echo.feedback = 0.8f; g.c.echo.lpHz = 18000; std::mt19937 rnd (5); std::normal_distribution<float> n; Vec l (48000 * 3), r = l; for (size_t i = 0; i < 9600; ++i) l[i] = r[i] = 0.1f * n (rnd); g.run (l, r);
+        auto bright = [&] (double t) { auto m = spectrum (l, (size_t) (t * 48000), 8192, true); double lo = 0, hi = 0; for (size_t k = 40; k < m.size(); ++k) (k * 48000.0 / 8192 < 3000 ? lo : hi) += m[k]; return 10 * std::log10 (hi / lo); };
+        const double a = bright (0.51), b = bright (1.01), c = bright (1.51); report (b < a - 3 && c < b - 2, "tape: every round is darker (share above 3 kHz %.1f, %.1f, %.1f dB)", a, b, c);
+    }
+    {   // backwards: a rising ramp of loudness comes back falling
+        Rig g (48000.0, fxEcho); g.set ("echo_engine", 5); g.c.echo.mix = 1; g.c.echo.timeSec = 1.0f; g.c.echo.feedback = 0; std::mt19937 rnd (5); std::normal_distribution<float> n; Vec l (48000 * 3), r = l, d; for (size_t i = 0; i < 48000; ++i) l[i] = r[i] = 0.2f * n (rnd) * (float) std::pow ((double) i / 48000, 3.0); d = l; g.run (l, r); for (size_t i = 38; i < l.size(); ++i) l[i] -= d[i - 38];
+        // second pass alone: heads start every half second, so the loud end of the ramp comes back first
+        const double a = rms (l, 48000 * 1.05, 48000 * 1.25), b = rms (l, 48000 * 1.6, 48000 * 1.8); report (a > 1.5 * b, "backwards: the loud end of a swell comes first (%.3f, later %.3f)", a, b);
+    }
+    {
+        double e[4] {}; for (int h = 0; h < 4; ++h) { Rig g (48000.0, fxEcho); g.set ("echo_engine", 6); g.set ("echo2_heads", (float) h); g.set ("fx_bass_hz", 60); g.c.echo.mix = 1; g.c.echo.timeSec = 0.6f; g.c.echo.feedback = 0; g.c.echo.hpHz = 20; std::mt19937 rnd (5); std::normal_distribution<float> n; Vec l (48000 * 2), r = l, d; for (auto& x : l) x = 0.1f * n (rnd); r = l; d = l; g.run (l, r); for (size_t i = 38; i < l.size(); ++i) { l[i] -= d[i - 38]; r[i] -= d[i - 38]; }
+            Vec m (l.size()); for (size_t i = 0; i < l.size(); ++i) m[i] = 0.5f * (l[i] + r[i]); const double st = std::sqrt (0.5 * (std::pow (rms (l, 48000, 96000), 2) + std::pow (rms (r, 48000, 96000), 2))); e[h] = db (st / rms (d, 48000, 96000)); const double loss = db (rms (m, 48000, 96000) / st); report (loss > -3.0, "heads pattern %d: %.1f dB against dry, mono costs %.1f dB (goal below 3)", h, e[h], -loss); }
+    }
+}
+static void echo2Moves()
+{
+    std::puts ("Echo 2: knobs, blocks, bass, load");
+    auto wet = [] (Rig& g) { g.c.echo.mix = 0.7f; g.c.echo.timeSec = 0.25f; g.c.echo.feedback = 0.6f; };
+    for (int k = 1; k < 7; ++k)
+        rides (kEcho[k], fxEcho, echoKind (k), { { "echo_mix", 1, 0 }, { "echo_time", 0.12f, 0.31f, 0.6, k <= 2 ? 14.6 : 0.0 }, { "echo_time", 0.31f, 0.3f }, { "echo_fb", 0, 0.95f, 4.0 }, { "echo_lp", 500, 18000 }, { "echo2_age", 0, 1 }, { "echo2_diff", 0, 1 }, { "echo2_sat", 0, 1 }, { "echo2_heads", 0, 3 }, { "echo_engine", (float) k, (float) (k == 6 ? 1 : k + 1) }, { "echo_engine", (float) k, 0 }, { "fx_bass_hz", 60, 250 } }, wet);
+    for (int k = 1; k < 7; ++k) blocks (kEcho[k], fxEcho, echoKind (k), [&] (Rig& g, int s) { if (s == 0) wet (g); if (s == 1) { g.c.echo.timeSec = 0.18f; g.c.pingPong = true; } if (s == 2) { g.set ("echo_engine", (float) (k == 6 ? 2 : k + 1)); g.set ("echo2_age", 0.2f); } if (s == 3) g.set ("echo_engine", (float) k); });
+    for (int k : { 1, 2, 5, 6 }) bassStays (kEcho[k], fxEcho, echoKind (k), wet);
+    for (int k = 1; k < 7; ++k) { double mean; const double top = blockLoad (fxEcho, echoKind (k), wet, mean); std::printf ("  [info] load %-11s: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", kEcho[k], mean, top); }
+}
+
 using Part = void (*)();
-static const Part parts2[] = { storm, hall2, hall2Shimmer };
+static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves };
 int moduleCount() { return (int) std::size (parts2); }
 void runModule (int part, Check c) { check2 = c; parts2[part](); }
 }

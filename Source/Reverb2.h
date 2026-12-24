@@ -88,7 +88,7 @@ public:
 
 private:
     static constexpr double kMaxSize = 2.7;
-    struct Ramp { float v = 0, d = 0; bool on = false; void to (float t) noexcept { if (! on) { v = t; d = 0; on = true; } else d = (t - v) / 16.0f; } void next() noexcept { v += d; } };      // straight from grid point to grid point
+    using Ramp = FxRamp;
     static constexpr int kSections = 24;
     struct Shape { float size, er, stage, ap, lo, hi, hz, mod, shim, level; };      // level: every character as loud as the older reverb with the same mix (500 Hz to 4 kHz, 2 s)
     // the table of the characters; the knobs stand for the hall and move the other characters in proportion
