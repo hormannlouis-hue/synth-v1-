@@ -164,7 +164,7 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 | 32 Presets, 8 je Gruppe, mindestens 4 je eigenem Effekt | Klangkörper 6, Akkordhall 4, Melodie-Echo 4 | ja |
 | Pegel −22,5 LU | alle 32 auf 0,01 LU | ja |
 | Spitze höchstens −5 dBFS (eine Note) | höchstens −6,7 dBFS (ARP Pixelpfad) | ja |
-| links gegen rechts höchstens 1,5 dB | höchstens 1,42 dB | ja, siehe unten |
+| links gegen rechts höchstens 1,5 dB | höchstens 1,40 dB | ja, siehe unten |
 | Effekte hört man sofort | mindestens −9,3 dB gegen den Klang selbst (PLK Tropfstein) | ja |
 
 **Grenzen der Messung.** Links gegen rechts ist mit einer Note (C4, Bass C2) und festen Startphasen gemessen; andere Noten und Anfänge kommen bis etwa 2 dB. Ohne Sicherheits-Limiter erreichen vier Tasten oder das laufende Arpeggio bis −0,2 dBFS (ARP Pixelpfad); der Limiter ist ab Werk an.
@@ -183,3 +183,33 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 | Programm 219 | ohne Effekte | 38 bis 55 % | 66 bis 103 % |
 | Programm 219 | Hall 2 mit Shimmer, Klangkörper, Akkordhall, Melodie-Echo, Rotor, Multiband-Zerre | 63 bis 74 % | 100 bis 147 % |
 | Programm 219 | Röhre, Band-Echo, Phaser, Frequenzschieber, 3-Band-Druck, Hall 2 | 35 bis 38 % | 56 bis 123 % |
+
+## Unabhängige Prüfung
+Ein Agent, der den Bau nicht kannte, hat den Stand 7936d97 mit eigenen Messprogrammen gegen Auftrag und Plan geprüft: bitgleiche Presets, Parameter, Laufzeit, Speicher und Sperren im Audio-Thread, Knackser (3886 Reglerbewegungen), Blockgrößen, pluginval, Last, Stabilität. Rechte Spalte: dieselbe Messung nach der Korrektur.
+
+| Fund | vorher | nachher |
+|---|---|---|
+| Bitcrusher: Spitzen, sobald sich die Bitzahl bewegt (Regler, LFO, auch im Preset ARP Pixelpfad) | bis +56,7 dBFS; Pixelpfad +0,8 dBFS | höchstens −9,4 dBFS; Pixelpfad −5,4 dBFS |
+| Echo-Ducking auf 0 bei gehaltener Taste | Sprung, bis +33,7 dB im Hochton | kein Fund mehr |
+| Klangkörper gegen trocken bei gezupften Werkklängen (höchstens +3 LU) | bis +8,5 LU | höchstens +1,7 LU (888 Töne je Nachhallzeit) |
+| Akkordhall gegen trocken, ebenso | bis +8,1 LU | höchstens +2,7 LU |
+| Phaser und Tremolo im Takt: Blockgrößen | bis −156 dBFS Unterschied | 0 |
+| Tempo-Wert von zwei Threads ohne Schutz gelesen (schon vor diesem Auftrag) | ja | atomar |
+| Links gegen rechts, Messnote, 12 Startzeitpunkte (höchstens 1,5 dB) | 5 Presets darüber, bis 2,70 dB | 1 Preset darüber: ARP Trommelreigen 1,66 dB |
+
+**Bleibt, mit Zahl:**
+- **Multiband-Zerre:** Gemeldet werden 38 Samples, die Spitze kommt mit ihr nach 44 (0,13 ms später). Ein trockener Weg ohne Filter daneben würde beim Mischen Löcher in den Klang reißen; der Plan lässt für diesen Fall die Zahl zu.
+- **Andere Tasten und Anfänge:** Eine Quinte höher stehen einzelne Presets bis 2,8 dB schief (PLK Banjonebel), das kommt aus Hall, Akkordhall und Auto-Pan. Startet eine Note später, schwankt die Lautheit je nach Stand der langsamen Schwinger, am meisten bei PAD Gegenstrom (−24,3 bis −21,8 LU).
+- **Melodie-Echo in Schleifen:** Es läuft über das Schleifenende weiter, wenn die Schleife aus ganzen Takten besteht. Schleifen von einem oder zwei Schlägen leeren es bei jedem Umlauf. In FL ungeprüft.
+- **Nahe an der Grenze, kein Knackser:** Die Fahrt der Bitcrusher-Rate ist 2,4 dB schärfer als der schärfste stehende Wert. Werte unter −50 dBFS: Sprung der Körper-Stimmung +11,9 dB, Phaser-Frequenz +11,2 dB, Echozeit beim Band +10,4 dB (die Tonhöhe rutscht mit Absicht).
+- PLK Runenharfe hat im Anschlag einzelner Tasten bis +7,9 dB Hochton, mit alter und neuer Bibliothek gleich; der Plan nennt die Stelle in der Aufnahme.
+
+**Last einer vollen Kette, sauberer gemessen** (kleinster Wert je Block aus fünf gleichen Läufen, damit Störungen des Containers herausfallen; 16 Stimmen, 64er-Blöcke, 48 kHz):
+
+| Kette | Programm 136: Mittel / längster Block | Programm 219: Mittel / längster Block |
+|---|---|---|
+| ohne Effekte | 21 / 28 % | 28 / 32 % |
+| Melodie-Echo, Multiband, Rotor, Klangkörper, Akkordhall, Hall 2 mit Shimmer | 38 / 44 % | 48 / 52 % |
+| Röhre, Band-Echo, Phaser, Frequenzschieber, 3-Band-Druck, Hall 2 | 27 / 38 % | 33 / 37 % |
+
+Die Blöcke über 100 % in der Tabelle bei Stufe 7 waren also sehr wahrscheinlich Störungen des Containers. In FL bleibt es ungeprüft.
