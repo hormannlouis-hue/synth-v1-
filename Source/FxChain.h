@@ -19,6 +19,7 @@
 #include "FxMotion.h"
 #include "Spectral.h"
 #include "Grains.h"
+#include "RoomReverb.h"
 #include "PitchEcho.h"
 
 namespace wts
@@ -43,7 +44,7 @@ public:
     {
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
-        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr); pitched.prepare (sr);
+        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr); pitched.prepare (sr); room.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -59,6 +60,7 @@ public:
         pitched.eachLine ([this] (std::vector<float>& v) { cleaner[uPitch].add (v); });
         grains.eachLine ([this] (std::vector<float>& v) { cleaner[fxGranular].add (v); });
         spectral.eachLine ([this] (std::vector<float>& v) { cleaner[fxSpectral].add (v); });
+        room.eachLine ([this] (std::vector<float>& v) { cleaner[fxRoom].add (v); });
         reset();
     }
     // Memory that only some effects need, asked for when they are plugged in. Never on the audio thread and never together with prepare(); until it is there the effect is silent.
@@ -66,7 +68,9 @@ public:
     {
         auto plugged = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[pSlot0 + k] == module) return true; return v[pSendSrc] > 0.5f && fxSendModule ((int) v[pSendSlot]) == module; };
         if (plugged (fxSpectral)) spectral.provide();      // on plugging, so a change of the kind never waits for memory
+        if (plugged (fxRoom)) room.provide();
     }
+    RoomExchange& roomBox() noexcept { return room.box(); }              // RoomBuilder hands the responses over here
     void setBody (const BodyTables& t) noexcept { body.put (t); }          // message thread: partials of the sounds A and B
     void reset() noexcept                                                // host reset: everything at once, nothing is playing
     {
@@ -135,6 +139,7 @@ public:
             if (mode == SpectralFx::echo) t = std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb)));
         }
         if (on (fxGranular) && (v[pGrMix] > 0.0f || send == fxGranular)) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
+        if (on (fxRoom) && (v[pCvMix] > 0.0f || send == fxRoom)) t = std::max (t, (int) v[pCvSync] > 0 ? 6.5f : std::min (6.5f, 1.3f * v[pCvLen] + 0.001f * v[pCvPre] + 0.1f));
         if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
         // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
         const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
@@ -182,6 +187,7 @@ private:
             case fxShifter: return b.v[pShMix] > 0.0f;
             case fxSpectral: return b.v[pSpMix] > 0.0f || (b.modUsed & (1u << fmSpectral)) != 0;
             case fxGranular: return b.v[pGrMix] > 0.0f;
+            case fxRoom: return b.v[pCvMix] > 0.0f || (b.modUsed & (1u << fmRoom)) != 0;
             case fxTremolo: return b.v[pTrDepth] > 0.0f || (b.modUsed & (1u << fmTrem)) != 0;
             default: return unit <= fxHall;
         }
@@ -243,6 +249,7 @@ private:
             case fxTremolo: trem.reset(); break;
             case fxSpectral: spectral.restart(); break;
             case fxGranular: grains.restart(); break;
+            case fxRoom: room.restart(); break;
             default: break;
         }
     }
@@ -352,6 +359,7 @@ private:
             case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
             case fxSpectral: spectral.process (b, spectralParams (b)); break;
             case fxGranular: grains.process (b, grainParams (b)); break;
+            case fxRoom: { const float* v = b.v; RoomParams p; p.mix = v[pCvMix]; p.pre = 0.001f * v[pCvPre]; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmRoom]; room.process (b.l, b.r, b.n, p); break; }
             default: break;
         }
     }
@@ -493,7 +501,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; PitchEcho pitched; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; PitchEcho pitched; RoomReverb room; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

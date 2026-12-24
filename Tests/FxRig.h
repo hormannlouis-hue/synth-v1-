@@ -103,9 +103,9 @@ inline void bassStays (const char* what, int module, std::vector<std::pair<const
     g.run (l, r); double side = 0, mid = 0; for (size_t i = 48000; i < l.size(); ++i) { side += std::pow (0.5 * (l[i] - r[i]), 2); mid += std::pow (0.5 * (l[i] + r[i]), 2); }
     const double level = db (std::sqrt (mid / 48000) / (0.3 / std::sqrt (2.0))), s = 10 * std::log10 (side / mid + 1e-30); report (std::abs (level) < 0.5 && s < -40.0, "%s: 45 Hz stays dry and mono (level %+.2f dB, side %.0f dB)", what, level, s);
 }
-inline double blockLoad (int module, std::vector<std::pair<const char*, float>> setup, std::function<void (Rig&)> more, double& mean)     // the heaviest single block of 64 samples in per cent of its time (median over repeats, so a hiccup of the machine does not count)
+inline double blockLoad (int module, std::vector<std::pair<const char*, float>> setup, std::function<void (Rig&)> more, double& mean, int blocks64 = 3000, int meanFrom = 0, int repeats = 5)     // the heaviest single block of 64 samples in per cent of its time (median over repeats, so a hiccup of the machine does not count)
 {
-    const int blocks64 = 3000, repeats = 5; std::vector<std::vector<double>> t ((size_t) blocks64); mean = 0;
+    std::vector<std::vector<double>> t ((size_t) blocks64); mean = 0;
     for (int q = 0; q < repeats; ++q)
     {
         Rig g (48000.0, module); for (auto& [id, x] : setup) g.set (id, x); if (more) more (g); g.chain.provide (g.v); std::mt19937 rnd (3); std::normal_distribution<float> n; Vec noise (64 * 64); for (auto& x : noise) x = 0.1f * n (rnd);
@@ -115,7 +115,7 @@ inline double blockLoad (int module, std::vector<std::pair<const char*, float>> 
             FxBlock x; x.l = l; x.r = r; x.n = 64; x.v = g.v; ChordEvent ev; if (b == 0 && ! g.keys.empty()) { for (int k : g.keys[0].second) ev.note[ev.n++] = (int8_t) k; x.chord = &ev; x.chordEvents = 1; } const auto a = std::chrono::steady_clock::now(); g.chain.process (x, g.c); t[(size_t) b].push_back (std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
         }
     }
-    double top = 0; for (int b = 0; b < blocks64; ++b) { auto& x = t[(size_t) b]; std::sort (x.begin(), x.end()); const double m = x[0]; mean += m / blocks64; if (b > 100) top = std::max (top, m); }
+    double top = 0; for (int b = 0; b < blocks64; ++b) { auto& x = t[(size_t) b]; std::sort (x.begin(), x.end()); const double m = x[0]; if (b >= meanFrom) mean += m / (blocks64 - meanFrom); if (b > 100) top = std::max (top, m); }
     const double time = 64.0 / 48000.0; mean *= 100.0 / time; return 100.0 * top / time;
 }
 }

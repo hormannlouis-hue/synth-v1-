@@ -53,7 +53,7 @@ juce_add_binary_data(WTSynthAssets SOURCES
     docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
-set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp)
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp)
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 

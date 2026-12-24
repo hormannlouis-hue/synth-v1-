@@ -1317,14 +1317,14 @@ struct SoundBrowser final : Component
     }
     void refresh()
     {
-        all = proc.library().entries(); favs = proc.library().favourites(); cats.clear(); cats.add ("Alle"); cats.add ("Lieblinge"); if (! proc.recordings().empty()) cats.add ("Eigene");
+        all = proc.library().entries(); favs = proc.library().favourites(); cats.clear(); cats.add ("Alle"); cats.add ("Lieblinge"); if (withOwn && ! proc.recordings().empty()) cats.add ("Eigene");
         for (auto& e : all) cats.addIfNotAlreadyThere (e.category);
         cat = jmin (cat, cats.size() - 1); repaint();
     }
     std::vector<std::pair<String, String>> shown() const          // key, name
     {
         std::vector<std::pair<String, String>> v; const auto what = search.getText().trim(); const auto c = cats[cat];
-        for (auto& r : proc.recordings()) if ((cat == 0 || c == "Eigene") && (what.isEmpty() || r.name.containsIgnoreCase (what))) v.push_back ({ r.key, r.name });
+        if (withOwn) for (auto& r : proc.recordings()) if ((cat == 0 || c == "Eigene") && (what.isEmpty() || r.name.containsIgnoreCase (what))) v.push_back ({ r.key, r.name });
         for (auto& e : all) if ((cat == 0 || c == e.category || (cat == 1 && favs.contains (e.id))) && (what.isEmpty() || e.name.containsIgnoreCase (what) || e.category.containsIgnoreCase (what))) v.push_back ({ e.id, e.name });
         return v;
     }
@@ -1347,7 +1347,7 @@ struct SoundBrowser final : Component
                                                     + u8 ("\n\nEigene Aufnahmen gehen auch ohne sie. Hier klicken, um noch einmal zu suchen."), { 30, 60 + (v.empty() ? 0 : 80), getWidth() - 60, 190 }, Justification::centredTop, 8);
         }
         else if (v.empty()) { g.setColour (kPaper); g.drawText (cat == 1 && search.isEmpty() ? u8 ("Noch keine Lieblinge: Stern vor einem Klang anklicken.") : u8 ("Nichts gefunden."), getLocalBounds().withTrimmedTop (36).withHeight (80), Justification::centred, false); }
-        const String a = proc.soundSlot (0).key, b = proc.soundSlot (1).key;
+        const String a = chosenKey ? chosenKey() : proc.soundSlot (0).key, b = chosenKey ? String() : proc.soundSlot (1).key;
         for (int k = 0; k < kCols * kRows && page * kCols * kRows + k < (int) v.size(); ++k)
         {
             const auto& [key, name] = v[(size_t) (page * kCols * kRows + k)]; const auto r = cell (k); const bool isA = key == a, isB = key == b;
@@ -1355,7 +1355,7 @@ struct SoundBrowser final : Component
             const bool fav = favs.contains (key); const bool mine = key.startsWith ("own:");
             if (! mine) { Path s; s.addStar (Point<float> ((float) r.getX() + 14.0f, (float) r.getCentreY()), 5, 3.4f, 7.5f); g.setColour (fav ? kAmber : kPaper.withAlpha (0.45f)); if (fav) g.fillPath (s); else g.strokePath (s, PathStrokeType (1.0f)); }
             g.setColour (kPaper); g.setFont (handFont (assets, 19.0f)); g.drawFittedText (name, r.withTrimmedLeft (28).withTrimmedRight (isA || isB ? 26 : 4), Justification::centredLeft, 1, 0.75f);
-            if (isA || isB) { g.setColour (kAmber); g.drawText (isA && isB ? "A B" : isA ? "A" : "B", r.withTrimmedLeft (r.getWidth() - 30), Justification::centred, false); }
+            if (isA || isB) { g.setColour (kAmber); if (! chosenKey) g.drawText (isA && isB ? "A B" : isA ? "A" : "B", r.withTrimmedLeft (r.getWidth() - 30), Justification::centred, false); }
         }
         if (pages() > 1) { g.setColour (kPaper); g.setFont (handFont (assets, 17.0f)); g.drawText ("Seite " + String (page + 1) + " von " + String (pages()) + u8 ("  (Mausrad oder klicken)"), pager(), Justification::centredRight, false); }
     }
@@ -1377,6 +1377,7 @@ struct SoundBrowser final : Component
     }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { const int p = jlimit (0, pages() - 1, page + (w.deltaY < 0 ? 1 : -1)); if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); } }
     WTSynthProcessor& proc; const Assets& assets; TextEditor search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
+    bool withOwn = true; std::function<String()> chosenKey;      // "Eigener Raum" shows the library only and marks its own choice
 };
 
 struct SoundTab final : Component
@@ -1671,12 +1672,14 @@ struct MoveOverlay final : Component
 // ---------------------------------------------------------------- content (logical 960x600)
 struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 {
-    // an audio file dropped anywhere on the window becomes the sound of the chosen slot
+    // an audio file dropped anywhere on the window becomes the sound of the chosen slot; on the page "Effekte", with "Eigener Raum" in front or under the mouse, it becomes the room
     bool isInterestedInFileDrag (const StringArray& f) override { return ! f.isEmpty() && SoundTab::wanted (f[0]); }
-    void fileDragEnter (const StringArray&, int, int) override { setPage (11); mark (true); }
-    void fileDragExit (const StringArray&) override { mark (false); }
+    bool forRoom (int x, int y) const { return proc.uiPage.load() == 12 && detail->fx->takesDrop ({ x, y }); }
+    void fileDragEnter (const StringArray&, int x, int y) override { if (! forRoom (x, y)) { setPage (11); mark (true); } }
+    void fileDragExit (const StringArray&) override { if (proc.uiPage.load() == 11) mark (false); }
     void filesDropped (const StringArray& f, int x, int y) override
     {
+        if (forRoom (x, y)) { for (auto& n : f) if (SoundTab::wanted (n)) { detail->fx->drop (File (n), { x, y }); break; } return; }
         setPage (11); mark (false); Array<File> files; for (auto& n : f) if (SoundTab::wanted (n)) files.add (File (n));
         for (int i = 0; i < 2; ++i) if (detail->sound->slotBtn[i]->getBounds().contains (x, y)) detail->sound->pick (i);
         detail->sound->take (files);

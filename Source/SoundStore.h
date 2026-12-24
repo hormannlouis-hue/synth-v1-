@@ -9,6 +9,7 @@
 #include <vector>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "SpectralModel.h"
+#include "RoomResponse.h"
 
 namespace wts
 {
@@ -18,8 +19,12 @@ using SoundPtr = std::shared_ptr<const spec::Sound>;
 juce::String packSound (const spec::Sound&);
 SoundPtr unpackSound (const juce::String&);
 
-// Reads up to maxSeconds of a file as mono. WAV, AIFF, FLAC, OGG everywhere; MP3/M4A only on Windows through the decoders that Windows brings along. `error`: German, for the user.
-struct AudioClip { std::vector<float> mono; double rate = 0.0; };
+// Recordings of a room as they go into projects and templates: 16 bit, packed without loss.
+juce::String packRoomTake (const RoomTake&);
+RoomTakePtr unpackRoomTake (const juce::String&);
+
+// Reads up to maxSeconds of a file as mono (and, for a room, both sides as well). WAV, AIFF, FLAC, OGG everywhere; MP3/M4A only on Windows through the decoders that Windows brings along. `error`: German, for the user.
+struct AudioClip { std::vector<float> mono; double rate = 0.0; std::vector<float> left, right; };      // left, right: the first two channels; right empty for a mono file
 bool readAudioFile (const juce::File&, AudioClip&, juce::String& error, double maxSeconds = 60.0);
 #if JUCE_WINDOWS
 bool readWithMediaFoundation (const juce::File&, AudioClip&, double maxSeconds);      // false: not available (Windows N) or not readable
@@ -48,6 +53,20 @@ private:
     void openLocked();
     mutable std::mutex lock; juce::File at, forced, favFile; bool looked = false, favRead = false; juce::int64 dataStart = 0;
     std::vector<LibraryEntry> list; std::map<juce::String, std::weak_ptr<const spec::Sound>> loaded; juce::StringArray favs;
+};
+
+// ------------------------------------------------ a clap for "Eigener Raum": read and checked in a thread of its own
+class RoomLoader
+{
+public:
+    struct Result { RoomTakePtr take; juce::String name, error; int side = 0; };
+    ~RoomLoader() { if (worker.joinable()) worker.join(); }
+    void start (const juce::File&, int side);        // waits for a running one first
+    bool busy() const noexcept { return running; }
+    bool poll (Result&);                             // message thread: true once per finished file
+    bool wait (Result&);                             // tests
+private:
+    std::thread worker; std::atomic<bool> done { false }; bool running = false; Result result;
 };
 
 // ------------------------------------------------ analysis of own recordings in a thread of its own

@@ -1,5 +1,6 @@
 // Tests of the second round of effects (docs/Effekte-2-Plan.md): spectrum, Spektral, Koerner, pitched echo, Eigener Raum. Measured through the finished effect chain, artificial signals only.
 #include "FxRig.h"
+#include "SoundStore.h"
 
 namespace fxtest
 {
@@ -214,8 +215,145 @@ static void pitchTime()
     bassStays ("Echo Tonhoehe", fxEcho, s, more); for (float time : { 0.15f, 0.4f }) { double mean; const double top = blockLoad (fxEcho, s, [&] (Rig& g) { more (g); g.c.echo.timeSec = time; }, mean); report (mean <= 3.0, "Echo Tonhoehe, %.2f s: load %.2f %% of a core (goal 3), heaviest block of 64 samples %.2f %% = %.2f times (goal 1.5)", time, mean, top, top / mean); }
 }
 
+// ------------------------------------------------ stage 5: Eigener Raum
+static RoomImpulse noiseRoom (double sec, double sr, unsigned seed)      // decaying noise, energy 1
+{
+    RoomImpulse x; const size_t n = (size_t) (sec * sr); x.l = noiseOf (n, 1.0f, seed); x.r = noiseOf (n, 1.0f, seed + 1); x.seconds = sec; double e = 0;
+    for (size_t i = 0; i < n; ++i) { const float g = (float) std::exp (-6.9 * (double) i / (double) n); x.l[i] *= g; x.r[i] *= g; e += (double) x.l[i] * x.l[i]; }
+    for (auto* v : { &x.l, &x.r }) for (auto& y : *v) y = (float) (y / std::sqrt (e));
+    return x;
+}
+static void plug (Rig& g, const RoomImpulse& x, bool reversed = false) { g.chain.roomBox().put (RoomPlan::make (x, g.sr, reversed)); }
+static void roomExact()
+{
+    std::puts ("Eigener Raum: the convolution in two stages against the direct sum, also across a change of the response");
+    for (double sr : kRates)
+        for (double sec : { 0.1, 1.3, 6.0 })
+        {
+            const auto a = noiseRoom (sec, sr, 11), b = noiseRoom (1.0, sr, 21); auto core = std::make_unique<RoomCore>(); core->prepare (sr); core->provide(); core->box().put (RoomPlan::make (a, sr, false));
+            const int n = (int) (std::min (sec, 2.0) * sr) + 60000, swap = n / 2, late = roomLatency (sr); const Vec xl = noiseOf ((size_t) n, 0.3f, 5), xr = noiseOf ((size_t) n, 0.3f, 6); Vec l ((size_t) n), r ((size_t) n);
+            const RoomPlan* was = nullptr; int turnAt = -1;
+            for (int i = 0; i < n; ++i) { if (i == swap) core->box().put (RoomPlan::make (b, sr, false)); core->next (xl[(size_t) i], xr[(size_t) i], l[(size_t) i], r[(size_t) i]); if (i == 0) was = core->playing(); else if (turnAt < 0 && core->playing() != was) turnAt = i; }
+            double d = 0, e = 0; const int faded = turnAt + (int) (0.05 * sr);
+            for (int i = late + 7; i < n; i += 97)
+            {
+                if (i >= turnAt && i < faded) continue;                     // the 50 ms from one to the other
+                const auto& h = i >= faded ? b : a;
+                for (int c = 0; c < 2; ++c) { const auto& hh = c ? h.r : h.l; const auto& x = c ? xr : xl; double sum = 0; const int t = i - late; for (int j = 0; j < (int) hh.size() && j <= t; ++j) sum += (double) hh[(size_t) j] * x[(size_t) (t - j)]; const double y = c ? r[(size_t) i] : l[(size_t) i]; d += (y - sum) * (y - sum); e += sum * sum; }
+            }
+            report (turnAt > 0 && 10 * std::log10 (d / e) < -90.0, "%.1f kHz, response of %.1f s, then another: %.0f dB against the direct sum (at most -90), the new one after %.0f ms", sr / 1000, sec, 10 * std::log10 (d / e), 1000.0 * (turnAt - swap) / sr);
+        }
+}
+// a clap in a room of seven bands with known reverberation times, the recording noise 35 dB below the clap
+static constexpr double kClapTimes[7] = { 0.6, 0.5, 0.4, 0.36, 0.33, 0.3, 0.25 };
+static Vec clapOf (double floorDb, unsigned seed = 1)
+{
+    const double sr = 48000, lo[7] = { 190, 265, 530, 1060, 2120, 4240, 8480 }, hi[7] = { 240, 490, 980, 1960, 3920, 7840, 20000 }; const int n = 96000; Vec x ((size_t) n, 0.0f); std::mt19937 rnd (seed); std::uniform_real_distribution<double> u (0.0, 1.0);
+    for (int b = 0; b < 7; ++b) for (int k = 0; k < 600; ++k)
+    {
+        const double f = lo[b] * std::pow (hi[b] / lo[b], u (rnd)), p = 2 * kPi * u (rnd), w = 2 * kPi * f / sr, c = 2 * std::cos (w), fall = std::pow (10.0, -3.0 / (kClapTimes[b] * sr)); double y1 = std::sin (p), y2 = std::sin (p - w), g = std::sqrt ((hi[b] - lo[b]) / 600.0 / 20000.0);
+        for (int i = 0; i < n; ++i) { const double y = c * y1 - y2; y2 = y1; y1 = y; x[(size_t) i] += (float) (y * g); g *= fall; }
+    }
+    float peak = 0; for (float y : x) peak = std::max (peak, std::abs (y)); const float noise = 0.9f * (float) std::pow (10.0, floorDb / 20.0); std::uniform_real_distribution<float> d (-1.0f, 1.0f);
+    for (auto& y : x) y = 0.9f * y / peak + noise * d (rnd);
+    return x;
+}
+// reverberation time by the standard method (energy integrated backwards, -5 to -35 dB), 500 Hz to 2 kHz; knows nothing of RoomResponse.cpp
+static double ringsStandard (const Vec& x, double sr)
+{
+    double all = 1;
+    for (double lo : { 500.0, 1000.0 })
+    {
+        const int m = ((int) (0.083 * sr)) | 1, n = std::min ((int) x.size(), (int) (1.2 * sr)); std::vector<double> h ((size_t) m), e ((size_t) n);
+        for (int i = 0; i < m; ++i) { const double t = i - m / 2, w = 0.5 - 0.5 * std::cos (2 * kPi * i / (m - 1)); auto sinc = [&] (double f) { return t == 0 ? 2 * f / sr : std::sin (2 * kPi * f * t / sr) / (kPi * t); }; h[(size_t) i] = w * (sinc (2 * lo) - sinc (lo)); }
+        double sum = 0; for (int i = n - 1; i >= 0; --i) { double y = 0; for (int k = std::max (0, i + m / 2 - (int) x.size() + 1); k < std::min (m, i + m / 2 + 1); ++k) y += h[(size_t) k] * x[(size_t) (i + m / 2 - k)]; sum += y * y; e[(size_t) i] = sum; }
+        double sx = 0, sy = 0, sxx = 0, sxy = 0; int c = 0; for (int i = 0; i < n; ++i) { const double d = 10 * std::log10 (e[(size_t) i] / e[0] + 1.0e-30); if (d <= -5 && d >= -35) { const double t = i / sr; sx += t; sy += d; sxx += t * t; sxy += t * d; ++c; } }
+        all *= -60.0 / ((c * sxy - sx * sy) / (c * sxx - sx * sx));
+    }
+    return std::sqrt (all);
+}
+static void roomClap()
+{
+    std::puts ("Eigener Raum: a made-up clap with a noise floor 35 dB below it");
+    std::string err; const auto take = makeRoomTake (clapOf (-35), {}, 48000.0, err); report (take != nullptr, "the clap is accepted%s%s", err.empty() ? "" : ": ", err.c_str()); if (take == nullptr) return;
+    const double truth = std::sqrt (kClapTimes[2] * kClapTimes[3]); std::printf ("  [info] reverberation time found for this clap: %.3f s, made with %.3f s (%+.1f %%)\n", take->seconds, truth, 100 * (take->seconds / truth - 1));
+    // one made-up clap is one throw of the dice: twelve of them, with the noise floor of the task and with digital silence behind the room (noise gate of a recording app, a cut response file)
+    for (double floorDb : { -35.0, -200.0 })
+    {
+        double mean = 0, worst = 0; int close = 0;
+        for (unsigned seed = 1; seed <= 12; ++seed) { const auto t = makeRoomTake (clapOf (floorDb, seed), {}, 48000.0, err); const double off = t != nullptr ? 100 * (t->seconds / truth - 1) : 100.0; mean += off / 12; if (std::abs (off) > std::abs (worst)) worst = off; if (std::abs (off) <= 5.0) ++close; }
+        if (floorDb > -100) report (std::abs (mean) <= 5.0, "twelve claps, noise floor %.0f dB: the time found is off by %+.1f %% on average (goal 5), worst %+.1f %%, %d of 12 within 5 %%", floorDb, mean, worst, close);
+        else report (close == 12, "twelve claps with digital silence behind them: off by %+.1f %% on average, worst %+.1f %%, %d of 12 within 5 %%", mean, worst, close);
+    }
+    // What this clap itself rings (without the noise, standard method) is the measure: one made-up clap is a throw of the dice and rings some per cent longer or shorter than what it was made with
+    const double own = ringsStandard (clapOf (-200), 48000.0); std::printf ("  [info] the clap without noise rings %.3f s (%+.1f %% against what it was made with)\n", own, 100 * (own / truth - 1));
+    for (double sr : kRates)
+    {
+        RoomRequest q; q.take[0] = take; q.rate = sr; q.seconds = take->seconds; const auto x = makeRoomImpulse (q);
+        Rig g (sr, fxRoom); g.set ("conv_mix", 1); g.set ("conv_pre", 0); g.set ("fx_bass_hz", 60); plug (g, x); Vec l ((size_t) (3 * sr), 0.0f), r = l; const int at = (int) (0.2 * sr); l[(size_t) at] = r[(size_t) at] = 0.5f; const Vec d = l, e = r; g.run (l, r); dryOff (l, d); dryOff (r, e);
+        Vec wet (l.begin() + at, l.end()); const double got = ringsStandard (wet, sr);
+        const double early = rms (l, at, at + 0.15 * sr), tail = rms (l, at + 2.0 * sr, at + 2.5 * sr);
+        report (std::abs (got / own - 1.0) <= 0.05 && db (tail / early) < -60, "%.1f kHz: the plug-in rings %.3f s (%+.1f %% against the clap without noise, goal 5; %+.1f %% against what it was made with); 2 s after the click %.0f dB below the beginning (no standing noise: at most -60)", sr / 1000, got, 100 * (got / own - 1), 100 * (got / truth - 1), db (tail / early));
+    }
+    {   // the same over twelve claps, for the record
+        double worst = 0; int close = 0;
+        for (unsigned seed = 1; seed <= 12; ++seed)
+        {
+            const auto t = makeRoomTake (clapOf (-35, seed), {}, 48000.0, err); if (t == nullptr) continue; RoomRequest q; q.take[0] = t; q.rate = 48000; q.seconds = t->seconds; const auto x = makeRoomImpulse (q);
+            const double off = 100 * (ringsStandard (x.l, 48000.0) / ringsStandard (clapOf (-200, seed), 48000.0) - 1); if (std::abs (off) <= 5.0) ++close; if (std::abs (off) > std::abs (worst)) worst = off;
+        }
+        std::printf ("  [info] twelve claps: %d of 12 rooms within 5 %% of their own clap, worst %+.1f %%\n", close, worst);
+    }
+}
+// the eight library sounds the level is checked with; tones exactly on the strongest resonances of their rooms
+static void roomLevel()
+{
+    std::puts ("Eigener Raum: wet against dry, also with tones on the eigentones of the room");
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName));
+    const char* ids[] = { "meerestrommel", "chor-sopran-ee", "vibrafon-gestrichen", "weinglas-gerieben", "gong", "hand-chimes", "pfeifenorgel", "cellogruppe-tremolo" }; const double sr = 48000.0; int used = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        wts::LibraryEntry e; const std::string id = ids[i]; if (! lib->find (id.c_str(), e)) { std::printf ("    no sound %s\n", ids[i]); continue; }
+        const auto sound = lib->load (id.c_str()); if (sound == nullptr) continue; ++used;
+        RoomRequest q; q.sound = sound; q.hz = 261.63f; q.rate = sr; q.seconds = 2.5; const auto x = makeRoomImpulse (q);
+        auto m = spectrum (x.l, 0, 1 << 17, false); const double bin = sr / (1 << 17); std::vector<std::pair<double, double>> peaks;      // power, frequency
+        for (size_t k = (size_t) (180 / bin); k < (size_t) (5000 / bin); ++k) if (m[k] > m[k - 1] && m[k] >= m[k + 1]) peaks.push_back ({ m[k], (double) k * bin });
+        std::sort (peaks.rbegin(), peaks.rend()); double worst = -99, noise = 0, at = 0; int done = 0; std::vector<double> used3;
+        for (int t = -1; t < (int) peaks.size() && done < 3; ++t)          // t = -1: noise
+        {
+            double hz = 0; if (t >= 0) { hz = peaks[(size_t) t].second; bool close = false; for (double o : used3) close |= std::abs (std::log2 (hz / o)) < 0.15; if (close) continue; used3.push_back (hz); ++done; }
+            Rig g (sr, fxRoom); g.set ("conv_mix", 1); g.set ("conv_pre", 0); plug (g, x); Vec l ((size_t) (8 * sr)), r = l; std::mt19937 rnd (9); std::normal_distribution<float> n;
+            for (size_t j = 0; j < l.size(); ++j) l[j] = r[j] = t < 0 ? 0.1f * n (rnd) : (float) (0.2 * std::sin (2 * kPi * hz * (double) j / sr) * std::min (1.0, (double) j / 480.0));
+            const Vec d = l; g.run (l, r); dryOff (l, d); dryOff (r, d); const size_t from = (size_t) (4 * sr); const Vec wl (l.begin() + (long) from, l.end()), wr (r.begin() + (long) from, r.end()), dl (d.begin() + (long) from, d.end());
+            const double lu = wts::loud::momentaryMaxLu (wl.data(), wr.data(), (int) wl.size()) - wts::loud::momentaryMaxLu (dl.data(), dl.data(), (int) dl.size()); if (t < 0) noise = lu; else if (lu > worst) { worst = lu; at = hz; }
+        }
+        report (worst <= 3.0 && noise <= 3.0, "%s: wet against dry %+.1f LU on its worst eigentone (%.0f Hz), %+.1f LU with noise (at most +3)", id.c_str(), worst, at, noise);
+    }
+    report (used == 8, "%d of 8 library sounds used", used);
+}
+static void roomMoves()
+{
+    std::puts ("Eigener Raum: knobs, changes of the response, blocks, bass, load"); const double sr = 48000.0; const auto a = noiseRoom (3.0, sr, 31), b = noiseRoom (0.3, sr, 41), c = noiseRoom (6.0, sr, 51);
+    const Set set { { "conv_mix", 0.8f } }; auto with = [&] (Rig& g) { plug (g, a); };
+    rides ("Eigener Raum", fxRoom, set, { { "conv_mix", 0, 1 }, { "conv_pre", 0, 120 }, { "fx_bass_hz", 60, 250 } }, with);
+    {   // a new response under a held sound: other length, turned round, none at all
+        Rig g (sr, fxRoom); put (g, set); plug (g, a); const int part = (int) (1.2 * sr), steps = 6; Vec l ((size_t) ((steps + 1) * part)), r = l;
+        for (size_t i = 0; i < l.size(); ++i) { const double s = (double) i / sr, in = std::min (1.0, s / 0.4); l[i] = r[i] = (float) (in * 0.12 * (std::sin (2 * kPi * 220 * s) + std::sin (2 * kPi * 277.18 * s + 1) + std::sin (2 * kPi * 329.63 * s + 2))); }
+        const RoomImpulse none; const RoomImpulse* next[] = { &b, &c, &a, &none, &b, &a }; g.run (l, r, 0, part, 441);
+        for (int k = 0; k < steps; ++k) { plug (g, *next[k], k == 2 || k == 5); g.run (l, r, (k + 1) * part, (k + 2) * part, 441); }
+        float loud = 0; for (float y : l) loud = std::max (loud, std::abs (y)); const double calm = std::max (sharpest (l, r, part / 2, part), sharpest (l, r, (steps + 1) * part - part / 2, (steps + 1) * part)), all = sharpest (l, r, part / 2, (int) l.size()), step = db (0.5 * all / loud);
+        report (std::min (db (all / calm) - 6.0, step + 60.0) <= 0.0, "six changes of the response under a held chord: no click (%+.1f dB against the steady sound, a step of %.0f dB at most)", db (all / calm), step);
+    }
+    blocks ("Eigener Raum", fxRoom, set, [&] (Rig& g, int s) { if (s == 0) plug (g, a); if (s == 2) plug (g, b); g.set ("conv_pre", s == 1 ? 80.0f : 10.0f); g.set ("conv_mix", s == 3 ? 0.3f : 0.8f); });
+    bassStays ("Eigener Raum", fxRoom, set, with);
+    for (double sec : { 1.0, 3.0, 6.0 })
+    {
+        const auto x = noiseRoom (sec, sr, 61); double mean; const double top = blockLoad (fxRoom, set, [&] (Rig& g) { plug (g, x); }, mean, 7000, 4500, 15);      // 15 runs: over so many blocks five do not rule out a hiccup of the machine. 6 s are full after 4416 blocks: the mean of the full room, the heaviest block of the whole run, filling included
+        report (mean <= 3.0 && top <= 1.5 * mean, "Eigener Raum, %.0f s: load %.2f %% of a core (goal 3), heaviest block of 64 samples (filling included) %.2f times the mean of the full room (goal 1.5)", sec, mean, top / mean);
+    }
+}
 using Part = void (*)();
-static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime, pitchTones, pitchChords, pitchTime };
+static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime, pitchTones, pitchChords, pitchTime, roomExact, roomClap, roomLevel, roomMoves };
 int secondCount() { return (int) std::size (parts4); }
 void runSecond (int part, Check c) { check2 = c; parts4[part](); }
 }

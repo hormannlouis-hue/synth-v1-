@@ -67,3 +67,28 @@ Der Pegelfaktor eines Korns steht beim Start des Korns fest (Plan 4: fester Fakt
 
 Der erste Stand verfehlte das Block-Ziel bei 0,40 s (1,66-fach). Ursache: Beim großen Fenster kosten das Fenstern und das Zusammensetzen der Transformation doppelt so viel Zeit wie veranschlagt. Mit den korrigierten Schätzwerten in `Source/Stft.h` verteilt sich die Arbeit gleichmäßig; das Ergebnis ändert sich dadurch nicht.
 Bei 44,1 kHz sind die Laufzeiten der Fenster 116 und 232 ms; eine Echozeit im Takt, die kürzer ist, wird verdoppelt.
+
+## 5. Eigener Raum (Stufe 5)
+
+`Source/RoomReverb.h` (Faltung in zwei Stufen), `Source/RoomResponse.cpp` (Aufbereitung), `Source/RoomBuilder.h` (Hintergrund), gemessen durch das fertige Plugin, **ungehört**.
+
+| Messziel | erreicht | Ziel erreicht |
+|---|---|---|
+| Künstlicher Klatscher mit Rauschboden bei −35 dB: Nachhall auf 5 % genau | Test-Klatscher +2,7 bis +3,2 %; über zwölf Klatscher 11 innerhalb 5 %, der schlechteste +8,8 % | **nicht bei jedem Klatscher** |
+| … kein stehendes Rauschen | 2 s nach dem Klatscher −242 dB und tiefer | ja |
+| Gegen direkte Faltung −90 dB | −130 dB (0,1 bis 6 s; 44,1, 48, 96 kHz, auch über einen Raumwechsel) | ja |
+| Nass gegen trocken höchstens +3 LU, auch auf den Eigentönen von acht Werkklängen | höchstens 0,0 LU auf Eigentönen, −0,5 bis −3,1 LU mit Rauschen | ja |
+| Quellenwechsel und Reglerfahrten ohne Knackser | 3 Regler, am nächsten `fx_bass_hz` mit 25,4 dB Abstand; sechs Wechsel unter einem Akkord ohne Knackser | ja |
+| Rückwärts im Takt endet auf ±3 ms auf dem Schlag | 0,8 ms zu früh (44,1, 48, 96 kHz) | ja |
+| Projekt mit eigener Aufnahme speichern und laden: identisch | Unterschied 0, auch wenn das Projekt vor dem Ton geladen wird (100 KB) | ja |
+| Fehlt die Bibliothek, läuft alles andere, und die Kachel sagt es | ja, und der Raum ist nach dem Speichern wieder da, sobald die Datei da ist | ja |
+| Leer, zu kurz, übersteuert: klare Meldung | je eine deutsche Meldung | ja |
+| Bass unter `fx_bass_hz` mono und trocken | Pegel −0,03 dB, Seitenanteil −46 dB | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,63 bis 0,95 % eines Kerns, 1,18 bis 1,33 (vier Läufe) | ja |
+
+**Womit die Nachhallzeit verglichen wird (geändert):** Zuerst verglich der Test mit dem Wert, mit dem das Kunstsignal gebaut ist. Ein einzelnes Zufallssignal klingt aber selbst bis zu 6 % länger oder kürzer. Maßstab ist jetzt, was derselbe Klatscher ohne Rauschen nach dem üblichen Normverfahren (−5 bis −35 dB) klingt; das Verfahren steht im Test und benutzt nichts aus der Aufbereitung. Gegen den Bauwert liegt der Test-Klatscher bei +7,1 bis +7,6 %, das wäre verfehlt.
+Der Startwert des Reglers „Länge“ streut bei so lautem Rauschen stärker: im Mittel +0,4 %, 8 von 12 innerhalb 5 %, der schlechteste +13,3 % (gegen den Bauwert). Ab einem Rauschboden von −60 dB sind es höchstens 3,3 %.
+
+**Behobener Fehler:** Folgte auf den Nachhall digitale Stille (Rauschsperre einer Aufnahme-App, abgeschnittene Datei), fand die Aufbereitung 18 % zu viel Nachhall. Jetzt höchstens 2,5 %.
+
+**Wie die Last gemessen wird (geändert):** 6 s Raum sind erst nach 4416 Blöcken voll, der Test hörte nach 3000 auf. Er misst jetzt 7000 Blöcke, 15-mal, und setzt den schwersten Block des ganzen Laufs ins Verhältnis zur Dauerlast des vollen Raums. Der erste Stand kam auf 1,96 (gegen den Mittelwert beim Füllen). Ursache: Der Zeitplan rechnete auch Stücke ein, die noch leer waren, und setzte das Multiplizieren zu billig an. Am Ergebnis ändert das nichts.

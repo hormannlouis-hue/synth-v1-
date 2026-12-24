@@ -15,7 +15,6 @@ inline constexpr int kFxSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeLi
 inline constexpr const char* kFxModuleNames[kNumFxModules] = { "Aus", "Verzerrung", "Echo", "Space", "Hall", "Multiband-Zerre", "Bitcrusher", "Phaser", "Flanger", "Rotor", "Frequenzschieber",
     "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "K\xc3\xb6rner", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo", "Eigener Raum" };
 inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules; }
-inline bool fxModuleReady (int id) noexcept { return fxModuleExists (id) && id != fxRoom; }      // only reserved so far: it passes the signal on, the editor does not offer it yet
 // Send way: which module a list entry means (0 off)
 inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord, fxSpectral, fxGranular, fxRoom };
 inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "Spektral", "K\xc3\xb6rner", "Eigener Raum" };

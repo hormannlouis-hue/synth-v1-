@@ -34,6 +34,56 @@ SoundPtr unpackSound (const String& text)
 }
 
 // ------------------------------------------------ audio files
+// per side: second difference (small for a decaying room), then all low bytes and all high bytes
+String packRoomTake (const RoomTake& t)
+{
+    const auto n = t.l.size(); const bool two = t.r.size() == n && n > 0; std::vector<uint8_t> raw; raw.reserve (8 + (two ? 4 : 2) * n);
+    for (int k = 0; k < 4; ++k) raw.push_back ((uint8_t) (n >> (8 * k)));
+    raw.push_back (two ? 2 : 1);
+    for (int c = 0; c < (two ? 2 : 1); ++c)
+    {
+        const auto& x = c == 0 ? t.l : t.r; std::vector<uint16_t> d (n); uint16_t a = 0, b = 0;
+        for (size_t i = 0; i < n; ++i) { const uint16_t v = (uint16_t) x[i], step = (uint16_t) (v - a); d[i] = (uint16_t) (step - b); a = v; b = step; }
+        for (size_t i = 0; i < n; ++i) raw.push_back ((uint8_t) d[i]);
+        for (size_t i = 0; i < n; ++i) raw.push_back ((uint8_t) (d[i] >> 8));
+    }
+    MemoryBlock z; deflate (raw.data(), raw.size(), z); return Base64::toBase64 (z.getData(), z.getSize());
+}
+RoomTakePtr unpackRoomTake (const String& text)
+{
+    MemoryOutputStream mem; if (text.isEmpty() || text.length() > (4 << 20) || ! Base64::convertFromBase64 (mem, text)) return {};
+    std::vector<uint8_t> raw; if (! inflate (mem.getData(), mem.getDataSize(), raw, 2u << 20) || raw.size() < 5) return {};
+    size_t n = 0; for (int k = 0; k < 4; ++k) n |= (size_t) raw[(size_t) k] << (8 * k);
+    const int sides = raw[4]; if (n < 1000 || n > (size_t) (RoomTake::kMostSeconds * spec::kRate) || sides < 1 || sides > 2 || raw.size() != 5 + 2 * n * (size_t) sides) return {};
+    auto t = std::make_shared<RoomTake>();
+    for (int c = 0; c < sides; ++c)
+    {
+        auto& x = c == 0 ? t->l : t->r; x.resize (n); uint16_t a = 0, b = 0; const uint8_t* lo = raw.data() + 5 + (size_t) c * 2 * n; const uint8_t* hi = lo + n;
+        for (size_t i = 0; i < n; ++i) { b = (uint16_t) (b + (uint16_t) (lo[i] | (hi[i] << 8))); a = (uint16_t) (a + b); x[i] = (int16_t) a; }
+    }
+    std::vector<float> l (n); for (size_t i = 0; i < n; ++i) l[i] = (float) t->l[i] / 32768.0f;
+    RoomDecay d[kRoomBands]; roomDecays (l, spec::kRate, d); t->seconds = roomSeconds (d); return t;
+}
+
+void RoomLoader::start (const File& f, int side)
+{
+    if (worker.joinable()) worker.join();
+    result = {}; result.side = side; result.name = f.getFileNameWithoutExtension().substring (0, 60); done = false; running = true;
+    worker = std::thread ([this, f]
+    {
+        try
+        {
+            AudioClip c; String why;
+            if (! readAudioFile (f, c, why)) result.error = why;
+            else { std::string error; result.take = makeRoomTake (c.left, c.right, c.rate, error); if (result.take == nullptr) result.error = u8s (error.c_str()); }
+        }
+        catch (const std::bad_alloc&) { result.error = u8s ("Der Speicher reicht nicht f\xc3\xbcr diese Datei."); }
+        done = true;
+    });
+}
+bool RoomLoader::poll (Result& out) { if (! running || ! done) return false; worker.join(); running = false; out = result; return true; }
+bool RoomLoader::wait (Result& out) { if (! running) return false; worker.join(); running = false; out = result; return true; }
+
 bool readAudioFile (const File& f, AudioClip& clip, String& error, double maxSeconds)
 {
     clip = {};
@@ -45,6 +95,7 @@ bool readAudioFile (const File& f, AudioClip& clip, String& error, double maxSec
         AudioBuffer<float> b (chans, n); b.clear();
         if (! r->read (&b, 0, n, 0, true, chans > 1)) { error = u8s ("Die Datei l\xc3\xa4sst sich nicht lesen."); return false; }
         clip.rate = r->sampleRate; clip.mono.assign ((size_t) n, 0.0f);
+        for (int c = 0; c < chans; ++c) { auto& side = c == 0 ? clip.left : clip.right; side.assign ((size_t) n, 0.0f); for (int i = 0; i < n; ++i) { const float v = b.getSample (c, i); side[(size_t) i] = std::isfinite (v) ? v : 0.0f; } }
         for (int c = 0; c < chans; ++c) for (int i = 0; i < n; ++i) { const float v = b.getSample (c, i); clip.mono[(size_t) i] += std::isfinite (v) ? v / (float) chans : 0.0f; }
         return true;
     }

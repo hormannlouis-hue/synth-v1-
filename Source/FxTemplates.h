@@ -1,6 +1,6 @@
 #pragma once
-// Effect templates (page "Effekte", menu "Vorlagen"): they load the effects only, the sound itself stays as it is. 26 of our own, starting points nobody has heard yet
-// (docs/Neon_WT-Synth_Effekt-Architektur.pdf 7, without the four that need spectral or granular effects), and those the user stores, one small XML file each.
+// Effect templates (page "Effekte", menu "Vorlagen"): they load the effects only, the sound itself stays as it is. 38 of our own, starting points nobody has heard yet
+// (docs/Neon_WT-Synth_Effekt-Architektur.pdf 7, and two for each effect of the second round), and those the user stores, one small XML file each.
 #include "FxParams.h"
 #include "FactoryPresets.h"
 #include <juce_core/juce_core.h>
@@ -21,7 +21,7 @@ inline bool isEffectParam (const juce::String& id)
 
 inline constexpr int kNumFxGroups = 5;
 inline constexpr const char* kFxGroupNames[kNumFxGroups] = { "Bass", "Lead", "Fl\xc3\xa4" "che", "Gezupft", "Arp" };
-struct FxTemplate { const char* name; int group; int slot[kFxSlots]; FactoryParam p[24]; const char* soundA = nullptr; const char* soundB = nullptr; };      // p ends at the first empty id; sounds: for the body, only if no sound is loaded
+struct FxTemplate { const char* name; int group; int slot[kFxSlots]; FactoryParam p[24]; const char* soundA = nullptr; const char* soundB = nullptr; const char* room = nullptr; };      // p ends at the first empty id; sounds: for the body, only if no sound is loaded
 inline constexpr FxTemplate kFxTemplates[] = {
     { "Sauberer Druck", 0, { fxMultiDrive, fxEq, fxComp }, { { "mbd_on", 1 }, { "mbd_mix", 0.45f }, { "mbd_lo_drv", 0 }, { "mbd_mid_drv", 0.48f }, { "mbd_hi_drv", 0.30f }, { "mbd_f2", 2200 }, { "eq_on", 1 }, { "eq_b1_hz", 65 }, { "eq_b1_db", 2.5f }, { "eq_b2_hz", 260 }, { "eq_b2_db", -2 }, { "eq_b2_q", 1.2f },
         { "comp_mix", 0.65f }, { "comp_thresh", -18 }, { "comp_ratio", 4.5f }, { "comp_att", 14 }, { "comp_rel", 90 }, { "comp_sc_hp", 130 }, { "comp_makeup", 2 } } },
@@ -61,12 +61,12 @@ inline constexpr FxTemplate kFxTemplates[] = {
 inline constexpr int kNumFxTemplates = (int) std::size (kFxTemplates);
 
 // What a template sets: values of effect parameters (whatever is missing goes back to its default) and, for the body, the sounds of the two slots
-struct FxSet { std::vector<std::pair<juce::String, float>> values; juce::String soundA, soundB; };
+struct FxSet { std::vector<std::pair<juce::String, float>> values; juce::String soundA, soundB, room, roomTake[2], roomName[2]; };      // room: as WTSynthProcessor::Room, recordings packed
 inline FxSet fxSetOf (const FxTemplate& t)
 {
     FxSet s; for (int k = 0; k < kFxSlots; ++k) s.values.push_back ({ kFxParams[pSlot0 + k].id, (float) t.slot[k] });
     for (auto& q : t.p) if (q.id != nullptr) s.values.push_back ({ q.id, q.v });
-    s.soundA = t.soundA; s.soundB = t.soundB; return s;
+    s.soundA = t.soundA; s.soundB = t.soundB; s.room = t.room; return s;
 }
 
 // The user's own templates: <user data>/WT Synth/Effekt-Vorlagen/<name>.xml. Message thread only.
@@ -78,13 +78,15 @@ struct FxStore
     static std::vector<Entry> list()
     {
         std::vector<Entry> v; auto files = folder().findChildFiles (juce::File::findFiles, false, "*.xml"); files.sort();
-        for (auto& f : files) if (v.size() < 200 && f.getSize() < 100000) if (auto x = juce::parseXML (f)) if (x->hasTagName ("WTS_EFFEKTE")) v.push_back ({ cleanName (x->getStringAttribute ("name", f.getFileNameWithoutExtension())), f });
+        for (auto& f : files) if (v.size() < 200 && f.getSize() < (8 << 20)) if (auto x = juce::parseXML (f)) if (x->hasTagName ("WTS_EFFEKTE")) v.push_back ({ cleanName (x->getStringAttribute ("name", f.getFileNameWithoutExtension())), f });
         return v;
     }
     static bool save (const juce::String& wanted, const FxSet& s)            // the same name again: replaced
     {
         const auto name = cleanName (wanted), file = juce::File::createLegalFileName (name).trimCharactersAtEnd (". "); if (name.isEmpty() || file.isEmpty() || ! folder().createDirectory()) return false;
         juce::XmlElement x ("WTS_EFFEKTE"); x.setAttribute ("version", 1); x.setAttribute ("name", name); if (s.soundA.isNotEmpty()) x.setAttribute ("a", s.soundA); if (s.soundB.isNotEmpty()) x.setAttribute ("b", s.soundB);
+        if (s.room.isNotEmpty()) x.setAttribute ("room", s.room);
+        for (int k = 0; k < 2; ++k) if (s.roomTake[k].isNotEmpty()) { auto* t = x.createNewChildElement ("ROOM"); t->setAttribute ("side", k); t->setAttribute ("name", s.roomName[k]); t->setAttribute ("data", s.roomTake[k]); }
         for (auto& [id, v] : s.values) { auto* p = x.createNewChildElement ("P"); p->setAttribute ("id", id); p->setAttribute ("v", (double) v); }
         return x.writeTo (folder().getChildFile (file + ".xml"));
     }
@@ -92,6 +94,8 @@ struct FxStore
     {
         auto x = juce::parseXML (f); if (x == nullptr || ! x->hasTagName ("WTS_EFFEKTE")) return false;
         s = {}; s.soundA = x->getStringAttribute ("a").substring (0, 80); s.soundB = x->getStringAttribute ("b").substring (0, 80);
+        s.room = x->getStringAttribute ("room").substring (0, 80);
+        for (auto* t : x->getChildWithTagNameIterator ("ROOM")) { const int k = juce::jlimit (0, 1, t->getIntAttribute ("side")); s.roomTake[k] = t->getStringAttribute ("data"); s.roomName[k] = t->getStringAttribute ("name").substring (0, 80); }
         for (auto* p : x->getChildWithTagNameIterator ("P")) { const auto id = p->getStringAttribute ("id"); const double v = p->getDoubleAttribute ("v"); if (isEffectParam (id) && std::isfinite (v)) s.values.push_back ({ id, (float) v }); }
         return true;
     }

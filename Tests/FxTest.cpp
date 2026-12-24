@@ -372,17 +372,17 @@ static void effectPage()
         press (menu, { 10 + 5 * 148, 34 }, true); press (menu, { 10 + 5 * 148, 34 }); report (one && asks && still && wts::FxStore::list().empty(), "own template: saved with a name, asks before deleting, a click elsewhere keeps it"); press (open, { 5, 5 });
     }
     int pictures = 0; auto *tile = find (*ed, "fxTile0"), *more = find (*ed, "fxMore");
-    for (int m = 1; m < wts::kNumFxModules && tile != nullptr && more != nullptr; ++m) if (wts::fxModuleReady (m))
+    for (int m = 1; m < wts::kNumFxModules && tile != nullptr && more != nullptr; ++m) if (wts::fxModuleExists (m))
         for (int engine = 0; engine < (m <= wts::fxHall ? 2 : 1); ++engine)
         {
             for (const char* id : { "drive_ext", "echo_engine", "chorus_ext", "rev_engine" }) setParam (*p, id, (float) engine); p->plugEffect (0, m); const juce::String n = "fx_" + juce::String (m) + "_" + juce::String (engine); shot (n); if (more->isVisible()) { press (more, { 5, 5 }); shot (n + "_mehr"); press (more, { 5, 5 }); } ++pictures;
         }
-    report (pictures == 24, "%d pages of the modules open", pictures);
+    report (pictures == 25, "%d pages of the modules open", pictures);
     {
         // picked by hand, an effect is heard at once (the flat EQ aside), and one that is set already stays as it is
         auto sound = [] (int m, bool pluck) { auto q = make(); q->setCurrentProgram (pluck ? 170 : 136); setParam (*q, "phase_mode", 1.0f); setParam (*q, "uni_rand_phase", 0.0f); setParam (*q, "timbre_drift", 0.0f); for (const char* id : { "drive", "echo_mix", "reverb_mix", "chorus_mix", "disp_amt" }) setParam (*q, id, 0.0f); for (int k = 0; k < wts::kFxSlots; ++k) setParam (*q, ("fx_slot" + std::to_string (k)).c_str(), 0.0f); if (m > 0) q->pickEffect (0, m);
             std::vector<float> o; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb; mb.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 110), 0); for (int k = 0; k < 140; ++k) { b.clear(); q->processBlock (b, mb); mb.clear(); o.insert (o.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); } return o; };
-        const std::vector<float> bares[2] = { sound (0, false), sound (0, true) }; double least = 99; int at = 0; for (int m = 1; m < wts::kNumFxModules; ++m) if (wts::fxModuleReady (m) && m != wts::fxEq) { const bool pluck = m == wts::fxTransient; const auto o = sound (m, pluck); const auto& bare = bares[pluck]; double d = 1e-12, e = 1e-12; const size_t until = pluck ? 2400 : o.size();                // the transient shaper works on the attack: its first 50 ms
+        const std::vector<float> bares[2] = { sound (0, false), sound (0, true) }; double least = 99; int at = 0; for (int m = 1; m < wts::kNumFxModules; ++m) if (wts::fxModuleExists (m) && m != wts::fxEq) { const bool pluck = m == wts::fxTransient; const auto o = sound (m, pluck); const auto& bare = bares[pluck]; double d = 1e-12, e = 1e-12; const size_t until = pluck ? 2400 : o.size();                // the transient shaper works on the attack: its first 50 ms
             for (size_t i = 0; i < until; ++i) { d += std::pow ((double) o[i] - bare[i], 2); e += (double) bare[i] * bare[i]; } if (10 * std::log10 (d / e) < least) { least = 10 * std::log10 (d / e); at = m; } }
         report (least > -20.0, "every effect picked from the list is heard at once: at least %.1f dB against the sound without it (%s)", least, wts::kFxModuleNames[at]);
         auto q = make(); setParam (*q, "reverb_mix", 0.77f); setParam (*q, "fx_slot3", 0.0f); q->pickEffect (2, wts::fxHall); report (std::abs (q->apvts.getRawParameterValue ("reverb_mix")->load() - 0.77f) < 1.0e-3f, "an effect that is set already keeps its value");
@@ -500,6 +500,7 @@ static std::vector<Way> secondWays()
     w.push_back ({ "Spektral, smear", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 1 }, { "specfx_time", 0.8f } } });
     w.push_back ({ "Spektral, partial echo", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_sync", 2 }, { "specfx_fb", 0.4f } } });
     w.push_back ({ "Koerner", fxGranular, { { "gran_mix", 1 }, { "gran_size", 90 }, { "gran_pitch", 12 }, { "gran_sync", 3 } } });
+    w.push_back ({ "Eigener Raum", fxRoom, { { "conv_mix", 1 }, { "conv_len", 1.2f } } });
     w.push_back ({ "Echo with pitch", fxEcho, { { "echo_engine", 7 }, { "echo_mix", 1 }, { "echo_sync", 3 }, { "echo_fb", 0.4f }, { "echo2_pitch", 7 } } });
     return w;
 }
@@ -508,6 +509,7 @@ static std::unique_ptr<WTSynthProcessor> withEffect (const Way& w, bool wet = tr
 {
     auto p = make (48000.0, 1024); p->setCurrentProgram (0); for (const char* id : { "drive", "echo_mix", "chorus_mode", "reverb_mix", "lfo_depth", "drift_cents", "var_amt", "limiter", "uni_rand_phase" }) setParam (*p, id, 0.0f); setParam (*p, "phase_mode", 1.0f);
     for (int k = 1; k < 6; ++k) p->plugEffect (k, wts::fxOff); p->pickEffect (0, w.module); for (auto& [id, x] : w.set) setParam (*p, id, x);      /* picked like on the page: that fetches the memory */ setParam (*p, w.set[0].first, wet ? 1.0f : 0.0f); if (w.module == wts::fxEcho) setParam (*p, "echo_mix", wet ? 1.0f : 0.0f);
+    if (w.module == wts::fxRoom) { juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName)); p->chooseRoomSound (WTSynthProcessor::kRoomStartSound); p->waitForRoom(); }
     return p;
 }
 static void secondPlayed()
@@ -547,7 +549,63 @@ static void stillFollowsArp()
     }
     report (right == all, "%d of %d pictures show the note just played, at least %.1f dB over the other two notes of the chord (at least 10)", right, all, least);
 }
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp };
+// ------------------------------------------------ Eigener Raum through the whole plug-in: recordings, messages, projects, a missing library, backwards in time with the beat
+static juce::File clapFile (const char* name, int kind)      // 0 a good clap, 1 silence, 2 too short, 3 clipped
+{
+    const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::String ("wtsynth_test_") + name + ".wav"); f.deleteFile();
+    const int n = kind == 2 ? 6000 : 72000; juce::AudioBuffer<float> b (1, n); b.clear(); juce::Random rnd (7);
+    if (kind != 1) for (int i = 480; i < n; ++i) { const double t = (i - 480) / 48000.0; float x = (float) ((rnd.nextDouble() * 2 - 1) * 0.6 * std::pow (10.0, -3.0 * t / 0.6)); if (kind == 3) x = juce::jlimit (-0.3f, 0.3f, x * 4.0f); b.setSample (0, i, x); }
+    juce::WavAudioFormat fmt; if (auto os = f.createOutputStream()) if (std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (os.get(), 48000.0, 1, 24, {}, 0)); w) { os.release(); w->writeFromAudioSampleBuffer (b, 0, n); }
+    return f;
+}
+static std::unique_ptr<WTSynthProcessor> roomProcessor (double sr = 48000.0, bool plugged = true)
+{
+    auto p = make (sr, 512); p->setCurrentProgram (0); for (const char* id : { "drive", "echo_mix", "chorus_mode", "reverb_mix", "lfo_depth", "drift_cents", "var_amt", "limiter", "uni_rand_phase" }) setParam (*p, id, 0.0f); setParam (*p, "phase_mode", 1.0f);
+    for (int k = 0; k < 6; ++k) p->plugEffect (k, k == 0 && plugged ? (int) wts::fxRoom : (int) wts::fxOff); setParam (*p, "conv_mix", 1.0f); return p;
+}
+// (the very first note after preparing differs from all later ones, with or without a room: a short silent run first)
+static Stereo roomNote (WTSynthProcessor& p, int samples) { p.waitForRoom(); run (p, nullptr, 8192); p.reset(); Stereo o; run (p, &o, samples, notes ({ 60 })); return o; }
+static bool same (const Stereo& a, const Stereo& b) { return a.l == b.l && a.r == b.r; }
+static void roomPlugin()
+{
+    std::puts ("Eigener Raum through the whole plug-in: recordings, messages, projects, missing library, backwards on the beat");
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; const auto libFile = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName); lib->useFile (libFile);
+    {   // messages
+        auto p = roomProcessor(); const char* want[] = { "leer", "kurz", "bersteuert" };
+        for (int k = 1; k <= 3; ++k) { p->loadRoomFile (clapFile ("bad", k), 0); p->waitForRoom(); report (p->roomTrouble && p->roomMessage.contains (want[k - 1]) && p->room().take[0] == nullptr, "a %s recording is refused: \"%s\"", k == 1 ? "silent" : k == 2 ? "too short" : "clipped", p->roomMessage.toRawUTF8()); }
+        p->loadRoomFile (clapFile ("good", 0), 0); p->waitForRoom(); const auto r = p->room();
+        report (! p->roomTrouble && r.key == "own" && r.take[0] != nullptr && std::abs (r.take[0]->seconds / 0.6 - 1.0) < 0.08 && std::abs (p->apvts.getRawParameterValue ("conv_len")->load() / (float) r.take[0]->seconds - 1.0f) < 0.02f, "a clap is loaded: reverberation time %.2f s (made with 0.60), the knob \"Laenge\" starts there", r.take[0] != nullptr ? r.take[0]->seconds : 0.0);
+        const auto one = roomNote (*p, 48000); p->loadRoomFile (clapFile ("right", 0), 1); const auto two = roomNote (*p, 48000); report (p->room().take[1] != nullptr && ! same (one, two), "a second file for the right side changes the room");
+        p->diceUndo();
+        report (p->room().take[1] == nullptr && same (roomNote (*p, 48000), one), "\"Zurueck\" takes it away again, the same samples as before");
+    }
+    for (int source : { 0, 1 })
+    {   // save and load: identical, also when the project is opened before the audio starts
+        auto p = roomProcessor(); if (source == 0) p->chooseRoomSound ("chor-sopran-ee"); else { p->loadRoomFile (clapFile ("good", 0), 0); p->waitForRoom(); } setParam (*p, "conv_tone", 0.3f); setParam (*p, "conv_rev", source == 0 ? 1.0f : 0.0f);
+        const auto a = roomNote (*p, 96000); juce::MemoryBlock state; p->getStateInformation (state);
+        auto q = make(); q->setStateInformation (state.getData(), (int) state.getSize()); const auto b = roomNote (*q, 96000);
+        auto early = std::make_unique<WTSynthProcessor>(); early->setStateInformation (state.getData(), (int) state.getSize()); early->setPlayConfigDetails (0, 2, 48000.0, 512); early->prepareToPlay (48000.0, 512); const auto c = roomNote (*early, 96000);
+        double loud = 0; for (float x : a.l) loud = std::max (loud, (double) std::abs (x));
+        report (loud > 0.01 && same (a, b) && same (a, c), "%s: saved and opened again sounds identical, also opened before the audio starts (project %d KB)", source == 0 ? "library sound, backwards" : "own recording", (int) (state.getSize() / 1024));
+    }
+    {   // the library is missing: everything else runs, the tile says so
+        juce::MemoryBlock state; { auto p = roomProcessor(); p->chooseRoomSound ("meerestrommel"); p->getStateInformation (state); }
+        lib->useFile (libFile.getSiblingFile ("fehlt.wtlib")); auto q = make(); q->setStateInformation (state.getData(), (int) state.getSize()); const auto a = roomNote (*q, 48000);
+        auto plain = roomProcessor (48000.0, false); const auto b = roomNote (*plain, 48000); const bool missing = q->room().missing() && q->room().key == "meerestrommel"; q->chooseRoomSound ("meerestrommel"); const bool said = q->roomTrouble && q->roomMessage.isNotEmpty();
+        juce::MemoryBlock again; q->getStateInformation (again); lib->useFile (libFile); auto back = make(); back->setStateInformation (again.getData(), (int) again.getSize());
+        report (missing && said && same (a, b) && back->room().sound != nullptr, "library missing: the room is silent and says so, the rest sounds as without it; saved like that and opened with the file, the room is back");
+    }
+    for (double sr : { 48000.0, 44100.0, 96000.0 })
+    {   // backwards, one beat: the room ends on the beat
+        auto make1 = [&] (bool plugged, SongHead& head) { auto p = roomProcessor (sr, plugged); for (const char* id : { "amp_a", "amp_d", "amp_s", "amp_r" }) setParam (*p, id, 0.0f); if (plugged) { p->loadRoomFile (clapFile ("good", 0), 0); p->waitForRoom(); setParam (*p, "conv_rev", 1.0f); setParam (*p, "conv_sync", 1.0f); setParam (*p, "conv_pre", 20.0f); } head.on = false; p->setPlayHead (&head); run (*p, nullptr, 4800); return p; };
+        SongHead h1, h2; auto with = make1 (true, h1), without = make1 (false, h2); const auto a = roomNote (*with, (int) (1.2 * sr)), b = roomNote (*without, (int) (1.2 * sr)); with->setPlayHead (nullptr); without->setPlayHead (nullptr);
+        std::vector<float> wet (a.l.size()); for (size_t i = 0; i < wet.size(); ++i) wet[i] = a.l[i] - b.l[i];
+        auto last = [&] (const std::vector<float>& x) { float pk = 0; for (float y : x) pk = std::max (pk, std::abs (y)); size_t i = x.size(); while (i > 0 && std::abs (x[i - 1]) < 0.1f * pk) --i; return (double) i / sr; };
+        const double got = last (wet) - last (b.l), want = 60.0 / 125.0;
+        report (std::abs (got - want) <= 0.003, "%.1f kHz, backwards, length one beat at 125 bpm: the room ends %.1f ms after the note's own end (%.1f ms is one beat; at most 3 ms off)", sr / 1000, got * 1000, want * 1000);
+    }
+}
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }
