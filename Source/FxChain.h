@@ -11,6 +11,7 @@
 #include "Reverb.h"
 #include "Reverb2.h"
 #include "Echo2.h"
+#include "ModalFx.h"
 
 namespace wts
 {
@@ -32,7 +33,7 @@ public:
 
     void prepare (double sampleRate, float xoverHz)
     {
-        sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr);
+        sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -43,8 +44,11 @@ public:
         reverb.eachLine ([this] (std::vector<float>& v) { cleaner[fxHall].add (v); });
         hall2.eachLine ([this] (std::vector<float>& v) { cleaner[uHall2].add (v); });
         echo2.eachLine ([this] (std::vector<float>& v) { cleaner[uEcho2].add (v); });
+        body.eachLine ([this] (std::vector<float>& v) { cleaner[fxBody].add (v); });
+        chord.eachLine ([this] (std::vector<float>& v) { cleaner[fxChord].add (v); });
         reset();
     }
+    void setBody (const BodyTables& t) noexcept { body.put (t); }          // message thread: partials of the sounds A and B
     void reset() noexcept                                                // host reset: everything at once, nothing is playing
     {
         for (int u = 1; u < kNumUnits; ++u) { cleaner[u].begin(); cleaner[u].work (~(size_t) 0 >> 1); dirty[u] = running[u] = false; wait[u] = 0; restart (u); }
@@ -89,6 +93,10 @@ public:
     {
         const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f;
         if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * 1.3f + 0.2f);
+        auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[pSlot0 + k] == module && v[pOn0 + k] > 0.5f) return true; return send == module; };
+        if (on (fxBody) && (v[pBoMix] > 0.0f || send == fxBody)) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
+        if (on (fxChord) && (v[pChMix] > 0.0f || send == fxChord)) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
+        if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
         // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
         const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
         if (sendEcho || reverse) { const double again = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) std::min (0.95f, fb))) : 1.0; t = std::max (t, (float) std::min (12.0, echoSec * (again + 1.0) + (reverse ? echoSec : 0.0))); }
@@ -118,6 +126,9 @@ private:
         {
             case uHall2: return c.revMix > 0.0f;
             case uEcho2: return c.echo.mix > 0.0f || b.echoModUsed;
+            case fxBody: return b.v[pBoMix] > 0.0f;
+            case fxChord: return b.v[pChMix] > 0.0f || (b.modUsed & (1u << fmChord)) != 0;
+            case fxMelody: return b.v[pMeMix] > 0.0f && b.melodyL != nullptr;
             default: return unit <= fxHall;
         }
     }
@@ -152,6 +163,9 @@ private:
             case fxHall:  reverb.restart(); break;
             case uHall2:  hall2.restart(); break;
             case uEcho2:  echo2.restart(); duckCur = 1.0f; break;
+            case fxBody:  body.restart(); break;
+            case fxChord: chord.restart(); break;
+            case fxMelody: melodyMix.reset(); melodyCount = 0; break;
             default: break;
         }
     }
@@ -177,6 +191,7 @@ private:
             if (k == 2 && send && now.sendSrc == 2) tap (b, drivePlace > 2);
         }
         if (send) runSend (b, c, g);
+        if (! running[fxChord]) for (int k = 0; k < b.chordEvents; ++k) if (b.chord[k].at >= b.pos && b.chord[k].at < b.pos + n) chord.keys (b.chord[k]);      // it knows the keys from the first moment on
         if (g != nullptr) { times (b.l, g, n); times (b.r, g, n); }
         for (int u = 1; u < kNumUnits; ++u)
             if (wait[u] > 0) { cleaner[u].work ((size_t) n * (size_t) kCleanRate); if ((wait[u] -= n) <= 0) { wait[u] = 0; dirty[u] = false; } }
@@ -238,6 +253,9 @@ private:
             case fxHall:  reverb.process (b.l, b.r, b.n, c.revMix, c.revTime, c.revDamp, c.revPre, c.revLow, nullptr, b.revTime); break;
             case uHall2:  hall2.process (b.l, b.r, b.n, hall2Params (b, c)); break;
             case uEcho2:  echo2.process (b.l, b.r, b.n, echo2Params (b, c)); break;
+            case fxBody:  body.process (b.l, b.r, b.n, bodyParams (b)); break;
+            case fxChord: chord.process (b.l, b.r, b.n, chordParams (b)); break;
+            case fxMelody: runMelody (b); break;
             default: break;
         }
     }
@@ -247,6 +265,27 @@ private:
         Reverb2Params p; const float* v = b.v; p.mix = c.revMix; p.time = c.revTime; p.damp = c.revDamp; p.preMs = c.revPre; p.lowHz = c.revLow; p.bassHz = v[pBassHz];
         p.character = (int) v[pRev2Char]; p.size = v[pRev2Size]; p.er = v[pRev2Er]; p.mod = v[pRev2Mod]; p.lo = v[pRev2Lo]; p.hiHz = v[pRev2Hi]; p.shim = v[pRev2Shim]; p.freeze = v[pRev2Freeze] > 0.5f;
         p.wetOnly = b.wetOnly; p.timeMod = b.revTime; p.sizeMod = b.mod[fmSize]; p.shimMod = b.mod[fmShim]; return p;
+    }
+
+    static BodyParams bodyParams (const FxBlock& b) noexcept
+    {
+        BodyParams p; const float* v = b.v; p.mix = v[pBoMix]; p.decay = v[pBoDecay]; p.morph = v[pBoMorph]; p.drift = v[pBoAuto]; p.tune = v[pBoTune]; p.diffuse = v[pBoDiff]; p.bassHz = v[pBassHz];
+        p.wetOnly = b.wetOnly; p.morphMod = b.mod[fmBodyMorph]; return p;
+    }
+    static ChordParams chordParams (const FxBlock& b) noexcept
+    {
+        ChordParams p; const float* v = b.v; p.mix = v[pChMix]; p.decay = v[pChDecay]; p.strings = v[pChSymp]; p.stiff = v[pChStiff]; p.hold = v[pChHold] > 0.5f; p.bassHz = v[pBassHz];
+        p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmChord]; p.e = b.chord; p.events = b.chordEvents; p.pos = b.pos; return p;
+    }
+    // The echo notes are played by the engine; here they join the signal, so the effects behind this place work on them and those in front do not
+    void runMelody (const FxBlock& b) noexcept
+    {
+        if (b.melodyL == nullptr) return;
+        for (int i = 0; i < b.n; ++i)
+        {
+            if (melodyCount == 0) melodyMix.to (b.v[pMeMix], melodyCoef);
+            melodyCount = (melodyCount + 1) & 15; b.l[i] += melodyMix.v * b.melodyL[i]; if (b.r != nullptr) b.r[i] += melodyMix.v * b.melodyR[i]; melodyMix.next();
+        }
     }
 
     Echo2Params echo2Params (const FxBlock& b, const FxClassic& c) noexcept
@@ -339,7 +378,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

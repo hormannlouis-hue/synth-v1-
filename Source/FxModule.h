@@ -4,6 +4,7 @@
 // wider or wet (Split); no latency in the dry way.
 #include "FxParams.h"
 #include "Crossover.h"
+#include "MelodyEcho.h"
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -20,12 +21,14 @@ struct FxBlock
     const float* gate = nullptr;                                         // per sample: 1 while a key is held, null = unknown
     const float *drive = nullptr, *echoMix = nullptr, *echoFb = nullptr, *echoTime = nullptr, *space = nullptr, *revTime = nullptr;      // matrix targets of the older effects
     bool echoModUsed = false; uint32_t modUsed = 0;                      // which of the matrix targets above are in use at all (bit = FxMod)
+    const ChordEvent* chord = nullptr; int chordEvents = 0, pos = 0;      // pos: place of l[0] in the block the events count from
+    const float *melodyL = nullptr, *melodyR = nullptr;                  // the extra voices of the melody echo
     bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full
     FxBlock at (int offset, int m) const noexcept
     {
-        FxBlock b = *this; b.n = m; b.l += offset; if (b.r != nullptr) b.r += offset;
+        FxBlock b = *this; b.n = m; b.pos += offset; b.l += offset; if (b.r != nullptr) b.r += offset;
         for (auto& p : b.mod) if (p != nullptr) p += offset;
-        for (auto** p : { &b.gate, &b.drive, &b.echoMix, &b.echoFb, &b.echoTime, &b.space, &b.revTime }) if (*p != nullptr) *p += offset;
+        for (auto** p : { &b.gate, &b.drive, &b.echoMix, &b.echoFb, &b.echoTime, &b.space, &b.revTime, &b.melodyL, &b.melodyR }) if (*p != nullptr) *p += offset;
         return b;
     }
     float m (int which, int i) const noexcept { return mod[which] != nullptr ? mod[which][i] : 0.0f; }
@@ -41,6 +44,14 @@ struct FxGlide
 // Straight line from grid point to grid point: to() on the grid, next() per sample
 struct FxRamp { float v = 0, d = 0; bool on = false; void to (float t) noexcept { if (! on) { v = t; d = 0; on = true; } else d = (t - v) / 16.0f; } void next() noexcept { v += d; } };
 inline float fxCoef (double sec, double sr, int samples = 1) noexcept { return (float) (1.0 - std::exp (-(double) samples / (sec * sr))); }
+// A knob that works on the sound directly (level, gain in dB): two glides behind each other, so the curve has no corner, and a straight line between the grid points
+struct FxSlide
+{
+    FxGlide a, b; FxRamp r; float v = 0;
+    void reset() noexcept { a.reset(); b.reset(); r.on = false; }
+    void to (float t, float coef) noexcept { r.to (b.step (a.step (t, coef), coef)); v = r.v; }
+    void next() noexcept { r.next(); v = r.v; }
+};
 
 // Lines of the big modules are cleared piece by piece while the module is not in use: a memset of megabytes inside one block would be heard as a dropout
 struct FxCleaner

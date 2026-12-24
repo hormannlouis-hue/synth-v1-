@@ -247,6 +247,6 @@ static void hall2Switch()
 
 using Part = void (*)();
 static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch };
-int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount(); }
-void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else runModule (part - own, c); }
+int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount(); }
+void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else runMelody (part - own - moduleCount(), c); }
 }

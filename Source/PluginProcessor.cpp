@@ -638,8 +638,10 @@ void WTSynthProcessor::syncWavetable()
 // ------------------------------------------------ second engine: sounds of the two slots
 void WTSynthProcessor::syncSounds()          // under buildMutex
 {
+    bool changed = false;
     for (size_t k = 0; k < 2; ++k)
-        if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; }
+        if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; (k == 0 ? bodyTables.a : bodyTables.b) = wts::modalTableOf (slots[k].sound.get()); changed = true; }
+    if (changed) fx.setBody (bodyTables);                              // the body reverb rings with the partials of the same two sounds
 }
 void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
     for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
@@ -745,6 +747,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
+    melodyL.assign (subBuf.size(), 0.0f); melodyR.assign (subBuf.size(), 0.0f); nextPpq = -1.0e9;
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
@@ -773,6 +776,8 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     hostBpm = bpm > 1.0 ? bpm : 120.0;
     engine.setParams (readParams());
     if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
+    if (playing != wasPlaying || (playing && havePpq && jumped (ppq, bpm, n))) engine.clearEchoes (false);      // stop or jump: answers of the melody echo that are still to come would be out of place
+    nextPpq = havePpq && playing ? ppq + (double) n * bpm / (60.0 * getSampleRate()) : -1.0e9;
     wasPlaying = playing;
     const bool genOn = pGenOn->load() > 0.5f;
     bool seqPlaying = playing && havePpq; double seqPpq = ppq;
@@ -816,9 +821,10 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             midi.swapWith (seqMidi);
         }
     }
+    setMelodyEcho();
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod };
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0 };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
@@ -829,6 +835,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (haveSub)
         {
             b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();
+            b.melodyL = melodyL.data(); b.melodyR = melodyR.data(); b.chord = chordEvents; b.chordEvents = fxm.chordEvents;
             b.echoModUsed = fxm.echoUsed; for (int t = 0; t < wts::kNumFxMod; ++t) b.mod[t] = fxMod[t];
             for (int k = 0; k < wts::kNumModSlots; ++k) if (pSlot[k][0]->load() > 0.5f && pSlot[k][2]->load() != 0.0f) for (int t = 0; t < wts::kNumFxMod; ++t) if ((int) pSlot[k][1]->load() == wts::kFxModTarget[t]) b.modUsed |= 1u << t;
         }
@@ -865,6 +872,35 @@ juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
     return new WTSynthEditor (*this);
 }
 
+// Has the song position moved to another place? The way back at the end of a loop does not count: there the music goes on, and so do its echoes.
+bool WTSynthProcessor::jumped (double ppq, double bpm, int n) const noexcept
+{
+    if (nextPpq < -1.0e8) return false;
+    const double tol = std::max (0.02, 1.5 * (double) n * bpm / (60.0 * getSampleRate())), d = ppq - nextPpq;
+    if (std::abs (d) < 0.02) return false;
+    if (d > 0.0) return true;
+    // hosts tell the loop only sometimes. A loop goes back by whole bars, from the end of a bar to the beginning of one (bar: four beats, or three)
+    for (double bar : { 4.0, 3.0 }) if (std::abs (d / bar - std::round (d / bar)) * bar < tol && std::abs (ppq / bar - std::round (ppq / bar)) * bar < tol) return false;
+    return true;
+}
+// Notes, scale and time of the melody echo for this block (the notes themselves: MelodyEcho.h, their sound: the engine)
+void WTSynthProcessor::setMelodyEcho() noexcept
+{
+    auto val = [this] (int k) { return pFx[k]->load (std::memory_order_relaxed); };
+    wts::MelodyEchoParams p; if (val (wts::pMeMix) > 0.0f) { for (int k = 0; k < wts::kFxSlots; ++k) if ((int) val (wts::pSlot0 + k) == wts::fxMelody) { p.on = val (wts::pOn0 + k) > 0.5f; break; } if ((int) val (wts::pSendSlot) == wts::fxMelody) p.on = true; }
+    if (p.on)
+    {
+        p.mode = (int) val (wts::pMeMode); p.oct = (int) val (wts::pMeOct); p.fb = val (wts::pMeFb); p.spread = val (wts::pMeSpread); p.bassHz = val (wts::pBassHz); p.voices = pCore[cSpcSaving]->load() > 0.5f ? 4 : 8;
+        const int sync = (int) val (wts::pMeSync); const double beats = sync > 0 && sync < wts::kNumEchoSyncs ? (double) wts::kEchoBeats[sync] : 0.0;
+        p.step = getSampleRate() * (beats > 0.0 ? beats * 60.0 / hostBpm : (double) pEchoTime->load() * 0.001);
+        if (const auto* g = sequencer.pattern (patternExchange); g != nullptr && g->valid)
+        {
+            p.root = g->root % 12; if (g->scaleIdx >= 0 && g->scaleIdx < wts::numScales()) p.scale = wts::scaleMask (g->scaleIdx);
+            if (p.mode == 2) { p.seqLen = std::min (128, g->len); for (int k = 0; k < p.seqLen; ++k) p.seq[k] = (int8_t) (g->steps[k].on ? juce::jlimit (0, 127, g->steps[k].pitch) : -1); }
+        }
+    }
+    engine.setMelodyEcho (p);
+}
 float WTSynthProcessor::echoTimeSeconds() const noexcept
 {
     const int sync = (int) pEchoSync->load();

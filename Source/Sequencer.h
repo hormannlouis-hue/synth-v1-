@@ -39,6 +39,7 @@ GenPattern makePattern (const GenSettings& gs);
 GenPattern makePattern (int profileIndex, int rs, int ts);
 std::string generatorNumber (const GenSettings& gs);     // the melody number (decimal) of a number source; empty for the formula mode
 int numScales();
+unsigned scaleMask (int index) noexcept;                   // bit n = semitone n over the root
 const char* scaleName (int index);                        // UTF-8
 int numProfiles();
 const char* profileName (int index);                      // UTF-8
@@ -71,6 +72,8 @@ public:
     int process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sampleRate,
                  int numSamples, float buildup, SeqEvent* out, int maxOut, bool autoBuild = false) noexcept;
     static float autoBuildAt (double ppq, int len) noexcept;
+    // the pattern that is played, or the newest one while the sequencer is off (audio thread)
+    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! haveEnd || cur == nullptr || ! cur->valid) cur = ex.acquire(); return cur; }
     int currentLen() const noexcept { return cur != nullptr && cur->valid ? cur->len : 64; }
 
 private:

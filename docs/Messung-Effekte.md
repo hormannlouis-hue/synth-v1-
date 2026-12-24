@@ -85,3 +85,25 @@ Programme: 235 von 235 bitgleich.
 
 Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250,25 ms (Laufzeit ihrer Filter). Mehrkopf verliert in Mono 0,3 bis 0,4 dB. Blockgröße: Unterschied 0. 45 Hz bleiben trocken und mono.
 **Abweichungen.** Bei Band und Eimerkette gleitet die Tonhöhe mit, wenn man die Echozeit fährt; das ist gewollt, der Test erlaubt dort 14,6 dB mehr Schärfe. „Digital“ klingt bei Rückkopplung 0,95 langsam aus (−31 dB in 27 s), die anderen fallen in derselben Zeit um 58 bis 79 dB.
+
+## Stufe 4: Klangkörper, Akkordhall, Melodie-Echo
+`Source/ModalFx.h`, `Source/MelodyEcho.h`. Tests: `WTSynthHostTests fx 13` und `fx 14` (Kette), `fx 15` bis `fx 20` (fertiges Plugin).
+
+| Messziel | Ergebnis | erreicht |
+|---|---|---|
+| Klangkörper: nass gegen trocken höchstens +3 LU, Töne genau auf den Moden | 93 Töne genau auf den stärksten Moden aller 32 Werkklänge: −3,6 bis +2,1 LU; Akkorde, Melodie und Rauschen: höchstens +2,8 LU | ja |
+| Akkordhall: nass gegen trocken höchstens +3 LU | 36 gespielte Töne und Akkorde: −1,3 bis +2,1 LU; in der Kette höchstens +2,4 LU | ja |
+| Klangkörper wandert von A zu B | erste Mode 300 Hz (A), eine Sekunde im Ausklang 322 Hz, am Ende 375 Hz (B: 417 Hz) | ja |
+| Klangkörper: Ausklang trifft den Regler | auf 2,1 % | ja |
+| Melodie-Echo: Tonhöhe ±1 Cent | 0,006 Cent, Einsatz auf 0,4 ms genau (44,1 / 48 / 96 kHz) | ja |
+| Akkorde | jedes Echo ist wieder ein Akkord der Tonleiter, falsche Töne mindestens 31 dB darunter | ja |
+| Mono und Legato | zwei überlappende Tasten bekommen beide ihre Antworten | ja |
+| Stopp, Sprung, Alle-Noten-aus leeren die Warteschlange | danach −240 dBFS; eine Schleife am Takt läuft weiter | ja |
+| keine gespielte Stimme wird gestohlen | 16 gehaltene Töne plus schnelle Linie: gespielter Klang mit und ohne Echo identisch (Unterschied 0), höchstens 8 Antwort-Stimmen, im Sparmodus 4 | ja |
+| Hochton-Ausschläge nur an Notenanfängen (< −60 dB) | dunkler Sinus −77 dB; PLK Kammerton −51 dB, PAD Atem neu −41 dB, dort hat der gespielte Klang selbst −45 und −32 dB | beim Sinus ja; die beiden anderen liegen unter ihrem eigenen Klang |
+| Mix auf 0, Modul aus, umstecken, Stopp während Echos klingen | höchstens 2,9 dB schärfer als der Klang davor | ja |
+| Speicher im Audio-Thread | 0 Anforderungen, auch bei Sprung und Stopp | ja |
+| unabhängig von der Blockgröße | Unterschied 0 | ja |
+
+**Last** (Mittel / schwerster 64er-Block): Klangkörper 0,72 / 0,79 %, Akkordhall 0,47 / 0,49 %.
+**Abweichungen.** Klangkörper und Akkordhall kommen zum trockenen Klang dazu. Bei Mix 1 und einem Ton genau auf einer Mode wird die Summe darum bis zu 6,7 LU (Klangkörper) und 4,8 LU (Akkordhall) lauter als der trockene Klang allein. Der Klangkörper ist bei vollem Mix so laut wie der trockene Klang, nicht 1 LU lauter wie im Hörtest. Beim Fahren der Stimmung (`body_tune`) rutschen die Moden durch den Klang; der Test erlaubt dort mehr Schärfe (+30 dB bei Sinus, +10,5 dB bei Klang), weil das Rutschen selbst gewollt ist.

@@ -164,6 +164,8 @@ private:
     static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets"; }     // not part of a sound: presets, dice and undo leave it alone
     std::vector<float> subBuf;                  // sized in prepareToPlay
     bool wasPlaying = false;
+    double nextPpq = -1.0e9; bool jumped (double ppq, double bpm, int n) const noexcept; void setMelodyEcho() noexcept;
+    std::vector<float> melodyL, melodyR; wts::ChordEvent chordEvents[64]; wts::BodyTables bodyTables;
     std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
     std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
     std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;

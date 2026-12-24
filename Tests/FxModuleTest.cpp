@@ -2,6 +2,7 @@
 #include "FxTest.h"
 #include "FxChain.h"
 #include "Fft.h"
+#include "Loudness.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -29,13 +30,15 @@ namespace fxtest
 {
 using namespace wts; using Vec = std::vector<float>; static constexpr double kPi = 3.14159265358979;
 static Check check2;
+void countMemory (bool on) { counting = on; }
+long long memoryCalls() { return heapCalls; }
 template <typename... A> static void report (bool ok, const char* f, A... a) { char b[600]; std::snprintf (b, sizeof b, f, a...); check2 (ok, b); }
 static double db (double v) { return 20.0 * std::log10 (v + 1.0e-15); }
 static int idOf (const char* id) { for (int k = 0; k < kNumFxParams; ++k) if (std::string (kFxParams[k].id) == id) return k; std::printf ("no parameter %s\n", id); return 0; }
 
 struct Rig      // the chain with the default values, one module alone on place 1
 {
-    float v[kNumFxParams]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0;
+    float v[kNumFxParams]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0; std::vector<std::pair<int, std::vector<int>>> keys; Vec melody;
     explicit Rig (double rate, int module) : sr (rate) { for (int k = 0; k < kNumFxParams; ++k) v[k] = kFxParams[k].def; for (int k = 0; k < 6; ++k) v[k] = (float) fxOff; v[pSlot0] = (float) module; c.echo.mix = 0.0f; chain.prepare (sr, 150.0f); }
     void set (const char* id, float x) { v[idOf (id)] = x; }
     void run (Vec& l, Vec& r, int from, int to, int blk = 512, const float* const* mod = nullptr)
@@ -44,6 +47,9 @@ struct Rig      // the chain with the default values, one module alone on place 
         for (int at = from; at < to; at += blk)
         {
             FxBlock b; b.l = l.data() + at; b.r = r.data() + at; b.n = std::min (blk, to - at); b.v = v; b.bpm = bpm; b.gate = gate.data();
+            // keys: a list of (sample, notes), handed over like the engine does it
+            std::vector<ChordEvent> ev; for (auto& [when, notes] : keys) if (when >= at && when < at + b.n) { ChordEvent e; e.at = when - at; for (int k : notes) if (e.n < kChordNotes) e.note[e.n++] = (int8_t) k; ev.push_back (e); }
+            b.chord = ev.data(); b.chordEvents = (int) ev.size(); if (! melody.empty()) b.melodyL = b.melodyR = melody.data() + at;
             if (mod != nullptr) for (int m = 0; m < kNumFxMod; ++m) if (mod[m] != nullptr) { b.mod[m] = mod[m] + at; b.modUsed |= 1u << m; }
             chain.process (b, c);
         }
@@ -63,7 +69,7 @@ static std::vector<double> spectrum (const Vec& x, size_t from, int n, bool wind
 }
 
 // ------------------------------------------------ a knob is turned hard while a dark, steady sound runs: no click
-struct Turn { const char* id; float a, b; double sec = 0.6, more = 0; };      // sec: how long each position is held; long enough for the sound to settle, or the last third is no steady sound. more: extra dB where the knob slides the pitch by design
+struct Turn { const char* id; float a, b; double sec = 0.6, more = 0; };      // more: a sound that slides up an octave bends 18 dB sharper all by itself. sec: how long each position is held; long enough for the sound to settle, or the last third is no steady sound. more: extra dB where the knob slides the pitch by design
 static double sharpest (const Vec& l, const Vec& r, int from, int to) { double m = 0; for (auto* x : { &l, &r }) for (int i = std::max (3, from); i < to; ++i) { const auto& y = *x; const size_t j = (size_t) i; m = std::max (m, std::abs ((double) y[j] - 3.0 * y[j - 1] + 3.0 * y[j - 2] - y[j - 3])); } return m; }
 static double where (const Vec& l, const Vec& r, int from, int to) { double m = 0; int at = 0; for (int i = from; i + 16 < to; i += 16) { const double v = sharpest (l, r, i, i + 16); if (v > m) { m = v; at = i; } } return at; }
 static void rides (const char* what, int module, std::vector<std::pair<const char*, float>> setup, std::vector<Turn> turns, std::function<void (Rig&)> more = {})
@@ -115,7 +121,7 @@ static double blockLoad (int module, std::vector<std::pair<const char*, float>> 
         for (int b = 0; b < blocks64; ++b)
         {
             float l[64], r[64]; for (int i = 0; i < 64; ++i) { l[i] = noise[(size_t) ((b % 64) * 64 + i)]; r[i] = noise[(size_t) (((b + 7) % 64) * 64 + i)]; }
-            FxBlock x; x.l = l; x.r = r; x.n = 64; x.v = g.v; const auto a = std::chrono::steady_clock::now(); g.chain.process (x, g.c); t[(size_t) b].push_back (std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+            FxBlock x; x.l = l; x.r = r; x.n = 64; x.v = g.v; ChordEvent ev; if (b == 0 && ! g.keys.empty()) { for (int k : g.keys[0].second) ev.note[ev.n++] = (int8_t) k; x.chord = &ev; x.chordEvents = 1; } const auto a = std::chrono::steady_clock::now(); g.chain.process (x, g.c); t[(size_t) b].push_back (std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
         }
     }
     double top = 0; for (int b = 0; b < blocks64; ++b) { auto& x = t[(size_t) b]; std::sort (x.begin(), x.end()); const double m = x[0]; mean += m / blocks64; if (b > 100) top = std::max (top, m); }
@@ -193,7 +199,7 @@ static void storm()
             if (b % 160 == 0) { for (int k = 0; k < 6; ++k) { g.v[pSlot0 + k] = (float) (rnd() % (unsigned) kNumFxModules); g.v[pOn0 + k] = 1; used.insert ((int) g.v[pSlot0 + k]); } }
             if (b % 60 == 0) { auto& c = g.c; c.revMix = u(); c.revTime = 0.3f + 11 * u(); c.revDamp = u(); c.revPre = 100 * u(); c.revLow = 20 + 900 * u(); c.echo.mix = u(); c.echo.timeSec = 0.02f + u(); c.echo.feedback = 0.95f * u(); c.echo.lpHz = 500 + 17000 * u(); c.echo.hpHz = 20 + 900 * u(); c.pingPong = u() > 0.5f; c.echoOffset = 0.5f * u(); c.duckDb = 12 * u(); c.drive = u(); c.driveMode = (int) (rnd() % 3u); c.chorusMode = (int) (rnd() % 5u); c.chorusMix = u(); c.disp = u(); }
             const int m = 1 + (int) (rnd() % 512u), at = (int) (rnd() % 60000u); for (int i = 0; i < m; ++i) { const float a = (b / 200) % 3 == 2 ? 0.0f : 1.0f; l[(size_t) i] = a * noise[(size_t) (at + i)]; r[(size_t) i] = a * noise[(size_t) (at / 2 + i)]; }
-            FxBlock x; x.l = l.data(); x.r = r.data(); x.n = m; x.v = g.v; x.bpm = 90 + 90 * u(); x.gate = gate.data(); for (int k = 0; k < kNumFxMod; ++k) if ((b / 100 + k) % 3 == 0) { std::fill_n (mod[(size_t) k].begin(), m, (float) std::sin (0.05 * b + k)); x.mod[k] = mod[(size_t) k].data(); x.modUsed |= 1u << k; }
+            FxBlock x; x.l = l.data(); x.r = r.data(); x.n = m; x.v = g.v; x.bpm = 90 + 90 * u(); x.gate = gate.data(); ChordEvent ev[3]; for (auto& e : ev) { e.at = (int) (rnd() % (unsigned) m); e.n = (int) (rnd() % 7u); for (int k = 0; k < e.n; ++k) e.note[k] = (int8_t) (rnd() % 128u); } std::sort (ev, ev + 3, [] (const ChordEvent& a1, const ChordEvent& a2) { return a1.at < a2.at; }); x.chord = ev; x.chordEvents = b % 3; x.melodyL = x.melodyR = noise.data(); for (int k = 0; k < kNumFxMod; ++k) if ((b / 100 + k) % 3 == 0) { std::fill_n (mod[(size_t) k].begin(), m, (float) std::sin (0.05 * b + k)); x.mod[k] = mod[(size_t) k].data(); x.modUsed |= 1u << k; } if (b % 500 == 0) { BodyTables t; t.a = b % 1000 == 0 ? woodenBody() : ModalTable {}; t.b = modalTable ({ { 200.0 + b, 1 }, { 900.0 + b, 0.5 } }); g.chain.setBody (t); }
             heapCalls = 0; counting = true; g.chain.process (x, g.c); counting = false; calls += heapCalls;
             for (int i = 0; i < m; ++i) { finite = finite && std::isfinite (l[(size_t) i]) && std::isfinite (r[(size_t) i]); top = std::max ({ top, std::abs (l[(size_t) i]), std::abs (r[(size_t) i]) }); }
         }
@@ -254,8 +260,94 @@ static void echo2Moves()
     for (int k = 1; k < 7; ++k) { double mean; const double top = blockLoad (fxEcho, echoKind (k), wet, mean); std::printf ("  [info] load %-11s: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", kEcho[k], mean, top); }
 }
 
+// ------------------------------------------------ stage 4: the reverbs made of modes
+static ModalTable bell() { std::vector<ModePick> m; for (auto [q, a] : { std::pair<double, double> { 0.5, 0.5 }, { 1, 1 }, { 1.19, 0.8 }, { 1.5, 0.6 }, { 2, 0.9 }, { 2.51, 0.4 }, { 2.66, 0.45 }, { 3.01, 0.4 }, { 4.1, 0.3 }, { 5.4, 0.25 }, { 6.8, 0.2 }, { 8.2, 0.15 }, { 9.7, 0.1 } }) m.push_back ({ 440 * q, a }); return modalTable (m); }
+static double lufs (const Vec& l, const Vec& r, double a, double b) { return loud::momentaryMaxLu (l.data() + (size_t) a, r.data() + (size_t) a, (int) (b - a)); }
+struct Played { double at, len, hz; };
+static void playNotes (Vec& l, Vec& r, const std::vector<Played>& notes, int partials, double sr)      // plucked, bright tones with a little width
+{
+    for (auto& p : notes) for (int h = 1; h <= partials; ++h) { const double f = p.hz * h; if (f > 9000) break; for (size_t i = (size_t) (p.at * sr); i < std::min (l.size(), (size_t) ((p.at + p.len + 0.1) * sr)); ++i) { const double t = (double) i / sr - p.at, e = std::min (1.0, t / 0.004) * std::exp (-1.2 * t) * (t > p.len ? std::exp (-(t - p.len) / 0.02) : 1.0), x = 0.12 / h * e; l[i] += (float) (x * std::sin (2 * kPi * f * t + 0.2 * h)); r[i] += (float) (x * std::sin (2 * kPi * f * t + 0.2 * h + 0.5)); } }
+}
+static void lateDry (Vec& wetL, Vec& wetR, const Vec& l, const Vec& r) { for (size_t i = 38; i < l.size(); ++i) { wetL[i] -= l[i - 38]; wetR[i] -= r[i - 38]; } for (size_t i = 0; i < 38; ++i) wetL[i] = wetR[i] = 0; }
+static void modeReverbs()
+{
+    std::puts ("Klangkoerper and Akkordhall through the effect chain"); const double sr = 48000.0; const ModalTable wood = woodenBody();
+    {   // notes exactly on the partials of the body, noise, a melody beside the partials: wet against dry
+        double worst = -99, least = 99, worstN = 0; std::string what;
+        for (int kind = 0; kind < 6; ++kind) for (float T : { 0.6f, 1.2f, 3.2f }) for (float di : { 0.0f, 0.45f, 1.0f })
+        {
+            Rig g (sr, fxBody); g.set ("body_mix", 1); g.set ("body_decay", T); g.set ("body_diffuse", di); BodyTables t; t.b = bell(); g.chain.setBody (t); Vec l ((size_t) (sr * 8)), r = l; std::vector<Played> n;
+            if (kind == 0) for (int k = 0; k < 12; ++k) n.push_back ({ k * 0.5, 0.45, (double) wood.hz[k % wood.n] }); if (kind == 1) for (int k = 0; k < 3; ++k) n.push_back ({ k * 2.0, 1.9, (double) wood.hz[k] }); if (kind == 2) for (int k = 0; k < 12; ++k) n.push_back ({ k * 0.5, 0.45, 220 * std::exp2 ((k * 5 % 12) / 12.0) });
+            if (kind == 3) for (int k = 0; k < 3; ++k) for (int j = 0; j < 3; ++j) n.push_back ({ k * 2.0, 1.9, (double) wood.hz[2 * j + k] }); if (kind == 4) { std::mt19937 rnd (5); std::normal_distribution<float> q; for (size_t i = 0; i < (size_t) (6 * sr); ++i) { l[i] = 0.05f * q (rnd); r[i] = 0.05f * q (rnd); } } if (kind == 5) for (int k = 0; k < 4; ++k) n.push_back ({ k * 1.5, 1.4, (double) bell().hz[k] });
+            playNotes (l, r, n, kind == 1 || kind == 5 ? 1 : 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T); } least = std::min (least, d); if (std::getenv ("DBG")) std::printf ("  body kind %d T %.1f diff %.2f: %+.1f\n", kind, (double) T, (double) di, d); if (kind == 4) worstN = std::max (worstN, std::abs (d));
+        }
+        report (worst <= 3.0, "Klangkoerper: wet against dry %+.1f to %+.1f LU over notes exactly on its partials, chords, a melody and noise (goal at most +3; loudest: sound %s s)", least, worst, what.c_str()); (void) worstN;
+    }
+    {   // the level does not depend on the decay (noise)
+        double lo = 99, hi = -99; for (float T : { 0.2f, 0.5f, 1.2f, 2.5f, 4.0f }) { Rig g (sr, fxBody); g.set ("body_mix", 1); g.set ("body_decay", T); g.set ("body_diffuse", 0); std::mt19937 rnd (5); std::normal_distribution<float> q; Vec l ((size_t) (sr * 14)), r = l; for (size_t i = 0; i < l.size(); ++i) { l[i] = 0.05f * q (rnd); r[i] = 0.05f * q (rnd); } Vec dl = l, dr = r; g.run (l, r); lateDry (l, r, dl, dr); const double v = db (std::hypot (rms (l, 4 * sr, 14 * sr), rms (r, 4 * sr, 14 * sr))); lo = std::min (lo, v); hi = std::max (hi, v); }
+        report (hi - lo <= 2.0, "Klangkoerper: level of the reverb over a decay of 0.2 to 4 s: %.2f dB from lowest to highest (goal +-1)", hi - lo);
+    }
+    {   // it wanders from A to B: early the partials of A are the strong ones, late those of B
+        Rig g (sr, fxBody); g.set ("body_mix", 1); g.set ("body_decay", 4); g.set ("body_diffuse", 0); g.set ("body_auto_morph", 1); BodyTables t; std::vector<ModePick> a, b; for (int k = 1; k <= 8; ++k) { a.push_back ({ 300.0 * k, 1.0 / k }); b.push_back ({ 417.0 * k, 1.0 / k }); } t.a = modalTable (a); t.b = modalTable (b); g.chain.setBody (t);
+        std::mt19937 rnd (5); std::normal_distribution<float> q; Vec l ((size_t) (sr * 6)), r = l; for (size_t i = 0; i < (size_t) (sr * 1.5); ++i) l[i] = r[i] = 0.05f * q (rnd); Vec dl = l, dr = r; g.run (l, r); lateDry (l, r, dl, dr);
+        auto first = [&] (double at) { auto m = spectrum (l, (size_t) (at * sr), 32768, true); size_t k = 180; for (size_t q = 180; q < 310; ++q) if (m[q] > m[k]) k = q; return (double) k * sr / 32768; };      // first partial: 300 Hz in A, 417 Hz in B
+        const double a0 = first (0.6), a1 = first (2.5), a2 = first (5.2); report (std::abs (a0 - 300) < 20 && a1 > a0 + 15 && a2 > a1 + 15 && a2 > 365, "Klangkoerper: first partial (A 300 Hz, B 417 Hz): %.0f Hz while the sound lasts, %.0f Hz one second into the tail, %.0f Hz at its end", a0, a1, a2);
+    }
+    {   // the decay is the one that is set
+        double worst = 0; for (float T : { 0.6f, 2.0f, 5.0f }) { Rig g (sr, fxBody); g.set ("body_mix", 1); g.set ("body_decay", T); g.set ("body_diffuse", 0); g.set ("body_auto_morph", 0); BodyTables t; t.a = modalTable ({ { 300.0, 1.0 } }); g.chain.setBody (t); std::mt19937 rnd (5); std::normal_distribution<float> q; Vec l ((size_t) (sr * (1 + 1.4 * T))), r = l; for (size_t i = 0; i < 48000; ++i) l[i] = r[i] = 0.05f * q (rnd); g.run (l, r); worst = std::max (worst, std::abs (reverbTime (l, 48000 + 200, sr) / T - 1)); }
+        report (worst < 0.05, "Klangkoerper: decay of a partial at 300 Hz is met to %.1f %%", 100 * worst);
+    }
+    {   // chord reverb: level against dry, with the played notes themselves (they sit exactly on the partials)
+        double worst = -99, least = 99, one = 0, four = 0; std::string what;
+        for (int kind = 0; kind < 4; ++kind) for (float T : { 0.8f, 2.2f, 6.0f }) for (float sy : { 0.0f, 0.6f, 1.0f })
+        {
+            const std::vector<std::vector<int>> chords = kind == 0 ? std::vector<std::vector<int>> { { 57 }, { 60 }, { 64 }, { 69 } } : kind == 1 ? std::vector<std::vector<int>> { { 57, 60, 64, 67 }, { 53, 57, 60, 64 }, { 55, 59, 62, 65 }, { 57, 60, 64, 67 } } : kind == 2 ? std::vector<std::vector<int>> { { 36, 43, 48 }, { 41, 48, 53 }, { 31, 43, 47 }, { 36, 43, 48 } } : std::vector<std::vector<int>> { { 72, 76, 79 }, { 77, 81, 84 }, { 79, 83, 86 }, { 84, 88, 91 } };
+            Rig g (sr, fxChord); g.set ("chord_mix", 1); g.set ("chord_decay", T); g.set ("chord_symp", sy); Vec l ((size_t) (sr * 8)), r = l; std::vector<Played> n; for (int k = 0; k < 4; ++k) { g.keys.push_back ({ (int) (k * 1.5 * sr), chords[(size_t) k] }); g.keys.push_back ({ (int) ((k * 1.5 + 1.4) * sr), {} }); for (int m : chords[(size_t) k]) n.push_back ({ k * 1.5, 1.4, 440 * std::exp2 ((m - 69) / 12.0) }); }
+            playNotes (l, r, n, 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T) + " / " + std::to_string (sy); } least = std::min (least, d); if (std::getenv ("DBG")) std::printf ("  chord kind %d T %.1f strings %.2f: %+.1f\n", kind, (double) T, (double) sy, d); if (T == 2.2f && sy == 1.0f) { if (kind == 0) one = d; if (kind == 1) four = d; }
+        }
+        report (worst <= 3.0, "Akkordhall: wet against dry %+.1f to %+.1f LU over single notes, four-note, deep and high chords (goal at most +3; loudest: sound %s)", least, worst, what.c_str());
+        std::printf ("  [info] Akkordhall, played notes: one note %+.1f LU, four notes %+.1f LU against the dry sound\n", one, four);
+    }
+    {   // one note against four with the same noise; every key from C0 to C8 rings above 150 Hz
+        double v[2] {}; for (int k : { 0, 1 }) { double e = 0; for (unsigned seed : { 5u, 6u, 7u, 8u }) { Rig g (sr, fxChord); g.set ("chord_mix", 1); g.set ("chord_symp", 1); g.keys = { { 0, k ? std::vector<int> { 48, 55, 60, 64 } : std::vector<int> { 48 } } }; std::mt19937 rnd (seed); std::normal_distribution<float> q; Vec l ((size_t) (sr * 23)), r = l; for (size_t i = 0; i < l.size(); ++i) { l[i] = 0.05f * q (rnd); r[i] = 0.05f * q (rnd); } Vec dl = l, dr = r; g.run (l, r); lateDry (l, r, dl, dr); e += std::pow (rms (l, 3 * sr, 23 * sr), 2) + std::pow (rms (r, 3 * sr, 23 * sr), 2); } v[k] = db (std::sqrt (e)); }
+        report (std::abs (v[1] - v[0]) <= 1.0, "Akkordhall: four notes against one %+.2f dB (goal +-1)", v[1] - v[0]);
+        float low = 1e9f; ChordReverb c; c.prepare (sr); Vec l (64), r (64); ChordParams p; p.mix = 1; for (int k = 12; k <= 108; ++k) { ChordEvent e; e.n = 1; e.note[0] = (int8_t) k; c.keys (e); c.process (l.data(), r.data(), 64, p); low = std::min (low, c.lowestHz()); } report (low >= 150.0f, "Akkordhall: lowest partial over all keys C0 to C8 %.1f Hz (goal 150)", (double) low);
+    }
+    {   // the reverb sings the chord: noise in, partials of the chord out; and with "hold" it keeps doing so after the keys are up
+        for (float hold : { 0.0f, 1.0f })
+        {
+            Rig g (sr, fxChord); g.set ("chord_mix", 1); g.set ("chord_symp", 1); g.set ("chord_stiff", 0); g.set ("chord_decay", 1); g.set ("chord_hold", hold); g.keys = { { 0, { 57, 61, 64 } }, { 96000, {} } }; std::mt19937 rnd (5); std::normal_distribution<float> q; Vec l ((size_t) (sr * 6)), r = l; for (size_t i = 0; i < l.size(); ++i) l[i] = r[i] = 0.05f * q (rnd); Vec dl = l, dr = r; g.run (l, r); lateDry (l, r, dl, dr);
+            auto m = spectrum (l, 48000, 32768, true); double in = 0, all = 0; for (size_t k = 100; k < 3000; ++k) { all += m[k]; const double hz = (double) k * sr / 32768; for (int n : { 57, 61, 64 }) for (int h = 1; h <= 6; ++h) if (std::abs (hz - h * 440 * std::exp2 ((n - 69) / 12.0)) < 7) { in += m[k]; n = 99; break; } }
+            const double late = db (rms (l, 4.5 * sr, 6 * sr) / rms (l, sr, 2 * sr)); if (hold < 0.5f) report (in / all > 0.9 && late < -60, "Akkordhall: %.0f %% of the reverb lies on the partials of the chord; after the keys are up it dies away (%.0f dB)", 100 * in / all, late); else report (late > -2, "Akkordhall, hold: the chord goes on singing after the keys are up (%+.1f dB)", late);
+        }
+    }
+}
+static void modeMoves()
+{
+    std::puts ("Klangkoerper and Akkordhall: knobs, chord changes, blocks, bass, load");
+    auto body = [] (Rig& g) { g.set ("body_mix", 0.8f); g.set ("body_decay", 2); BodyTables t; t.b = bell(); g.chain.setBody (t); }; auto chord = [] (Rig& g) { g.set ("chord_mix", 0.8f); g.keys = { { 0, { 57, 61, 64 } } }; };
+    rides ("Klangkoerper", fxBody, {}, { { "body_mix", 1, 0 }, { "body_decay", 0.15f, 6, 1.5 }, { "body_morph", 0, 1, 1.0 }, { "body_auto_morph", -1, 1, 1.0 }, { "body_tune", -24, 24, 1.0, 30 }, { "body_tune", 0, 7, 1.0, 10.5 }, { "body_diffuse", 0, 1 }, { "fx_bass_hz", 60, 250 } }, body);
+    rides ("Akkordhall", fxChord, {}, { { "chord_mix", 1, 0 }, { "chord_decay", 0.3f, 8, 2.0 }, { "chord_symp", 0, 1 }, { "chord_stiff", 0, 1, 1.0 }, { "chord_hold", 0, 1 }, { "fx_bass_hz", 60, 250 } }, chord);
+    {   // chords change every 0.4 s under a steady sound; and as fast as an arpeggio
+        for (int step : { 19200, 3000 })
+        {
+            Rig g (48000.0, fxChord); g.set ("chord_mix", 1); g.set ("chord_symp", 1); g.set ("chord_decay", 4); std::mt19937 rnd (7); g.keys = { { 0, { 57, 61, 64 } } }; for (int at = 96000; at < 48000 * 8; at += step) { std::vector<int> n; if (step == 3000) n.push_back (45 + (int) (rnd() % 36)); else for (int k = 0; k < 3 + (int) (rnd() % 4); ++k) n.push_back (45 + (int) (rnd() % 36)); g.keys.push_back ({ at, n }); }
+            Vec l (48000 * 8), r (48000 * 8); for (size_t i = 0; i < l.size(); ++i) { const double s = (double) i / 48000; l[i] = r[i] = (float) (0.12 * std::min (1.0, s / 0.4) * (std::sin (2 * kPi * 220 * s) + std::sin (2 * kPi * 277.18 * s + 1) + std::sin (2 * kPi * 329.63 * s + 2))); }
+            g.run (l, r); const double all = sharpest (l, r, 90000, (int) l.size()), k = db (all / sharpest (l, r, 48000, 96000)); double loud = 0; for (float x : l) loud = std::max (loud, (double) std::abs (x)); const double st = db (0.5 * all / loud); report (k < 6 || st < -60, "Akkordhall: a new chord every %.0f ms: sharpest bend %+.1f dB over the steady sound, like a step of %.0f dB (goal of the plan's source: below -55)", step / 48.0, k, st);
+        }
+    }
+    {   // another sound is loaded while it rings
+        Rig g (48000.0, fxBody); body (g); g.set ("body_mix", 1); Vec l (48000 * 4), r = l; for (size_t i = 0; i < l.size(); ++i) { const double s = (double) i / 48000; l[i] = r[i] = (float) (0.12 * std::min (1.0, s / 0.4) * (std::sin (2 * kPi * 220 * s) + std::sin (2 * kPi * 329.63 * s))); }
+        g.run (l, r, 0, 96000); BodyTables t; t.a = bell(); t.b = woodenBody(); g.chain.setBody (t); g.run (l, r, 96000, (int) l.size()); const double all = sharpest (l, r, 48000, (int) l.size()), k = db (all / std::max (sharpest (l, r, 48000, 96000), sharpest (l, r, 48000 * 3, 48000 * 4))); double loud = 0; for (float x : l) loud = std::max (loud, (double) std::abs (x)); report (k < 6 || db (0.5 * all / loud) < -60, "Klangkoerper: another sound loaded while it rings: sharpest bend %+.1f dB over the steady sound, like a step of %.0f dB", k, db (0.5 * all / loud));
+    }
+    blocks ("Klangkoerper", fxBody, {}, [&] (Rig& g, int s) { if (s == 0) body (g); if (s == 1) { g.set ("body_tune", 5); g.set ("body_decay", 0.5f); } if (s == 2) { g.set ("body_morph", 1); g.set ("body_diffuse", 1); } if (s == 3) g.set ("body_mix", 0); });
+    blocks ("Akkordhall", fxChord, {}, [&] (Rig& g, int s) { if (s == 0) { chord (g); g.keys = { { 0, { 57 } }, { 5000, { 57, 61 } }, { 5000, { 57, 61, 64 } }, { 13001, {} }, { 20000, { 50, 53 } }, { 30011, { 71 } }, { 40000, {} } }; } if (s == 1) g.set ("chord_stiff", 1); if (s == 2) { g.set ("chord_hold", 1); g.set ("chord_symp", 0.2f); } if (s == 3) g.set ("chord_decay", 0.5f); });
+    bassStays ("Klangkoerper", fxBody, {}, body); bassStays ("Akkordhall", fxChord, {}, [&] (Rig& g) { chord (g); g.keys = { { 0, { 28, 30, 45 } } }; });
+    double mean; double top = blockLoad (fxBody, {}, body, mean); std::printf ("  [info] load Klangkoerper: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top); top = blockLoad (fxChord, {}, [&] (Rig& g) { chord (g); g.keys = { { 0, { 45, 48, 52, 57, 60, 64 } } }; g.chain.reset(); }, mean); std::printf ("  [info] load Akkordhall  : mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top);
+}
+
 using Part = void (*)();
-static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves };
+static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves };
 int moduleCount() { return (int) std::size (parts2); }
 void runModule (int part, Check c) { check2 = c; parts2[part](); }
 }

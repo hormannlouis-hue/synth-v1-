@@ -10,6 +10,7 @@ const char* profileName (int i) { return mel::profiles()[(size_t) std::clamp (i,
 
 int numScales() { return (int) mel::scales().size(); }
 const char* scaleName (int i) { return mel::scales()[(size_t) std::clamp (i, 0, numScales() - 1)].name.c_str(); }
+unsigned scaleMask (int i) noexcept { unsigned m = 0; for (int s : mel::scales()[(size_t) std::clamp (i, 0, numScales() - 1)].iv) m |= 1u << (((s % 12) + 12) % 12); return m; }
 
 static const char* const kSourceIds[] = { "", "pi", "e", "w2", "fib", "prim" };
 
