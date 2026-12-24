@@ -117,8 +117,59 @@ static void spectralMoves()
     }
 }
 
+// ------------------------------------------------ stage 3: Koerner
+static const Set kGrain { { "gran_mix", 1 }, { "gran_size", 110 }, { "gran_dens", 14 }, { "gran_pitch", 0 }, { "gran_spray", 0.35f }, { "gran_rev", 0.2f }, { "gran_fb", 0 }, { "gran_oct", 0 } };
+static double topOver8k (const Vec& x, size_t from, size_t to, double sr)      // loudest 5 ms above 8 kHz against the level of the whole
+{
+    Lr4 a, b; a.setFreq (8000, sr); b.setFreq (8000, sr); double top = 0, e = 0; const size_t part = (size_t) (0.005 * sr); size_t k = 0; const double level = rms (x, (double) from, (double) to);
+    for (size_t i = from > 4800 ? from - 4800 : 0; i < to; ++i) { float lo, h, h2; a.process (x[i], lo, h); b.process (h, lo, h2); if (i < from) continue; e += (double) h2 * h2; if (++k == part) { top = std::max (top, e / (double) part); e = 0; k = 0; } } return db (std::sqrt (top) / level);
+}
+static void grainSound()
+{
+    std::puts ("Koerner: sound and level");
+    for (double sr : kRates)
+    {
+        double worst = -300; std::string at; std::vector<Set> all; for (float size : { 20.0f, 110.0f, 400.0f }) for (float dens : { 4.0f, 14.0f, 40.0f }) for (float pitch : { -12.0f, 0.0f, 12.0f }) { all.push_back ({ { "gran_size", size }, { "gran_dens", dens }, { "gran_pitch", pitch }, { "gran_oct", 0.5f }, { "gran_rev", 0.5f } }); if (pitch <= 0) all.push_back ({ { "gran_size", size }, { "gran_dens", dens }, { "gran_pitch", pitch }, { "gran_rev", 0.5f }, { "gran_fb", 0.75f } }); }      // upwards with feedback the tone itself climbs over 8 kHz, an octave or two per round: no measure for crackle
+        for (int k = 0; k < 7; ++k) all.push_back ({ { "gran_sync", (float) k }, { "gran_spray", 0 }, { "gran_size", 60 } });
+        for (auto& s : all) { Rig g (sr, fxGranular); put (g, kGrain); put (g, s); Vec l ((size_t) (2.5 * sr)), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.3 * std::min (1.0, (double) i / (0.3 * sr)) * std::sin (2 * kPi * 220 * (double) i / sr)); r = l; const Vec d = l; g.run (l, r); dryOff (l, d); const double v = topOver8k (l, (size_t) (0.5 * sr), l.size(), sr); if (v > worst) { worst = v; at.clear(); for (auto& [id, x] : s) at += std::string (id) + " " + std::to_string ((int) (x * 100)) + "/100 "; } }
+        report (worst <= -55, "%.1f kHz: sine 220 Hz, %d settings, loudest 5 ms above 8 kHz stay %.1f dB under the level (goal 55; %s)", sr / 1000, (int) all.size(), -worst, at.c_str());
+    }
+    {   // the knobs driven at every grid point while the sine sounds
+        double worst = -300; const char* who = ""; for (const char* id : { "gran_mix", "gran_size", "gran_dens", "gran_pitch", "gran_spray", "gran_rev", "gran_fb", "gran_oct", "gran_sync" })
+        {
+            Rig g (48000, fxGranular); put (g, kGrain); const auto& d = kFxParams[idOf (id)]; Vec l (48000 * 3), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.3 * std::min (1.0, (double) i / 14400) * std::sin (2 * kPi * 220 * (double) i / 48000)); r = l; const Vec dry = l; std::mt19937 rnd (9);
+            for (int at = 0; at < (int) l.size(); at += 960) { const float n = (float) (rnd() % 1000) / 999.0f; g.set (id, std::string (id) == "gran_mix" ? 0.3f + 0.7f * n : d.kind == FxKind::choice ? (float) (int) (n * 6.99f) : fxFromNorm (d, n)); g.run (l, r, at, at + 960, 64); } dryOff (l, dry); const double v = topOver8k (l, 24000, l.size(), 48000); if (v > worst) { worst = v; who = id; }
+        }
+        report (worst <= -55, "every knob thrown to a random place 50 times a second: above 8 kHz at least %.1f dB under the level (goal 55; %s)", -worst, who);
+    }
+    for (int kind : { 0, 1 }) for (float spray : { 0.0f, 0.35f })
+    {
+        double lo = 1e9, hi = -1e9; std::string a, b; for (float size : { 25.0f, 50.0f, 110.0f, 200.0f, 400.0f }) for (float dens : { 4.0f, 9.0f, 18.0f, 40.0f }) { if (size * dens < 1000) continue; Rig g (48000, fxGranular); put (g, kGrain); g.set ("gran_spray", spray); g.set ("gran_size", size); g.set ("gran_dens", dens); const size_t n = 48000 * 14; Vec l = noiseOf (n, 0.1f, 3), r = noiseOf (n, 0.1f, 4); if (kind == 1) for (size_t i = 0; i < n; ++i) l[i] = r[i] = (float) (0.15 * std::sin (2 * kPi * 660 * (double) i / 48000)); const Vec dl = l, dr = r; g.run (l, r); dryOff (l, dl); dryOff (r, dr); const double v = 10 * std::log10 ((std::pow (rms (l, 96000, (double) n), 2) + std::pow (rms (r, 96000, (double) n), 2)) / (std::pow (rms (dl, 96000, (double) n), 2) + std::pow (rms (dr, 96000, (double) n), 2))); const auto name = std::to_string ((int) size) + " ms " + std::to_string ((int) dens) + "/s"; if (v < lo) { lo = v; a = name; } if (v > hi) { hi = v; b = name; } }
+        report (hi <= 1.5 && lo >= -1.5, "%s, spray %.2f: level of the grains over size and density from overlap 1 on: %+.2f (%s) to %+.2f dB (%s) against the input (goal 1.5)", kind == 0 ? "noise" : "sine 660 Hz", spray, lo, a.c_str(), hi, b.c_str());
+    }
+}
+static void grainTime()
+{
+    std::puts ("Koerner: beat, repeatability, knobs, blocks, bass, load");
+    for (double sr : kRates) for (bool drive : { false, true })      // single short grains of a tone of 3 kHz: middle and width of the bell give the place where it began
+    {
+        double worst = 0; int seen = 0; Rig g (sr, fxGranular); if (drive) { g.v[pSlot0 + 1] = (float) fxDrive; } put (g, kGrain); put (g, { { "gran_size", 20 }, { "gran_spray", 0 }, { "gran_rev", 0 }, { "gran_sync", 4 } }); g.rolling = true; g.bpm = 97; g.ppq = 0.1; Vec l ((size_t) (6 * sr)), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.05 * std::sin (2 * kPi * 3000 * (double) i / sr)); r = l; Rig still (sr, fxGranular); still.v[pSlot0 + 1] = g.v[pSlot0 + 1]; Vec d = l, e = r; still.run (d, e, 0, (int) l.size(), 333); g.run (l, r, 0, (int) l.size(), 333); for (size_t i = 0; i < l.size(); ++i) l[i] -= d[i];
+        const double step = sr * 60 / 97 / 3, first = -0.1 * 60 / 97 * sr + 38; for (int k = 8; first + (k + 1) * step < l.size() - 400; ++k) { const double at = first + k * step; double e = 0, m = 0, v = 0; const int a = (int) (at - 0.012 * sr), z = (int) (at + 0.05 * sr); for (int i = a; i < z; ++i) { const double p = std::sqrt (std::pow (l[(size_t) i], 2) + std::pow ((l[(size_t) i + 1] - l[(size_t) i - 1]) / (2 * std::sin (2 * kPi * 3000 / sr)), 2)); e += p; m += p * (i - at); } m /= e; for (int i = a; i < z; ++i) { const double p = std::sqrt (std::pow (l[(size_t) i], 2) + std::pow ((l[(size_t) i + 1] - l[(size_t) i - 1]) / (2 * std::sin (2 * kPi * 3000 / sr)), 2)); v += p * std::pow (i - at - m, 2); } const double len = std::sqrt (v / e / (1.0 / 12 - 1 / (2 * kPi * kPi))), begin = m - 0.5 * len; worst = std::max (worst, std::abs (begin) / sr * 1000); ++seen; }
+        report (seen > 20 && worst <= 1.0, "%.1f kHz%s, 1/8T at 97 bpm: %d grains begin on their line within %.2f ms (goal 1)", sr / 1000, drive ? ", distortion behind it" : "", seen, worst);
+    }
+    {   auto once = [] (double bpm) { Rig g (48000, fxGranular); put (g, kGrain); g.set ("gran_fb", 0.5f); g.set ("gran_oct", 0.5f); g.bpm = bpm; Vec l = noiseOf (96000, 0.1f, 5), r = noiseOf (96000, 0.1f, 6); g.run (l, r); return l; }; report (once (120) == once (120), "the same input gives the same grains"); }
+    const Set s { { "gran_mix", 0.8f }, { "gran_size", 110 }, { "gran_dens", 14 }, { "gran_rev", 0.4f }, { "gran_fb", 0.3f }, { "gran_oct", 0.3f } }, plain { { "gran_mix", 0.8f }, { "gran_size", 110 }, { "gran_dens", 14 }, { "gran_rev", 0.4f }, { "gran_fb", 0 }, { "gran_oct", 0 } };      // plain: without rounds that climb by octaves, whose brightness changes from grain to grain
+    rides ("Koerner", fxGranular, plain, { { "gran_mix", 0, 1 }, { "gran_size", 20, 400, 1.5 }, { "gran_dens", 4, 40, 1.5 }, { "gran_pitch", -12, 12, 1.0 }, { "gran_spray", 0, 1, 1.0 }, { "gran_rev", 0, 1 }, { "gran_fb", 0, 0.75f }, { "gran_oct", 0, 1, 1.0 }, { "gran_sync", 0, 5, 1.0 }, { "fx_bass_hz", 60, 250 } });
+    blocks ("Koerner", fxGranular, s, [&] (Rig& g, int k) { g.rolling = k > 0; if (k == 1) g.set ("gran_sync", 3); if (k == 2) { g.set ("gran_size", 300); g.set ("gran_dens", 40); g.bpm = 91; } if (k == 3) { g.set ("gran_sync", 0); g.set ("gran_pitch", 7); } });
+    bassStays ("Koerner", fxGranular, s); bassStays ("Koerner an octave down", fxGranular, s, [] (Rig& g) { g.set ("gran_pitch", -12); g.set ("fx_bass_hz", 200); });
+    {   // a tone above the bass line, an octave down below it: nothing wide may come out down there
+        Rig g (48000, fxGranular); put (g, s); g.set ("gran_mix", 1); g.set ("gran_pitch", -12); g.set ("gran_oct", 0); g.set ("fx_bass_hz", 200); Vec l (48000 * 5), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.3 * std::sin (2 * kPi * 230 * (double) i / 48000)); r = l; g.run (l, r); Vec side (l.size()); for (size_t i = 0; i < l.size(); ++i) side[i] = 0.5f * (l[i] - r[i]); report (db (rms (side, 48000, 240000) / 0.2121) < -24, "230 Hz shifted an octave down (bass line 200 Hz): what is wide lies %.0f dB under the tone", -db (rms (side, 48000, 240000) / 0.2121));
+    }
+    for (auto [name, size, dens] : { std::tuple<const char*, float, float> { "start values", 110.0f, 14.0f }, { "cloud", 240.0f, 18.0f }, { "most", 400.0f, 40.0f } }) { double mean; Set q = s; q.push_back ({ "gran_size", size }); q.push_back ({ "gran_dens", dens }); const double top = blockLoad (fxGranular, q, {}, mean); report (mean <= 3.0, "Koerner, %s: load %.2f %% of a core (goal 3), heaviest block of 64 samples %.2f %% = %.2f times (goal 1.5)", name, mean, top, top / mean); }
+}
+
 using Part = void (*)();
-static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves };
+static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime };
 int secondCount() { return (int) std::size (parts4); }
 void runSecond (int part, Check c) { check2 = c; parts4[part](); }
 }

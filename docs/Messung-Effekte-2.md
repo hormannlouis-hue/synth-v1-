@@ -32,3 +32,19 @@ Gemessen durch die fertige Effektkette (`Tests/Fx2Test.cpp`) und durch das ganze
 
 Dazu: „Jeder Anschlag“ nimmt mit dem Arpeggiator wirklich jede gespielte Note (Test `stillFollowsArp`). Stopp und Sprung lassen auch ein Bild „von Hand“ ausklingen.
 Das Teilton-Echo arbeitet mit veränderlicher Schrittweite, damit die Wiederholungen auf dem Raster sitzen. Nach einem Tempowechsel behalten schon klingende Echos ihre Schrittweite, daher die bis zu 3,54 ms.
+
+## 3. Körner (Stufe 3)
+
+`Source/Grains.h`, gemessen durch das fertige Plugin (`WTSynthHostTests`), **ungehört**.
+
+| Messziel | erreicht | Ziel erreicht |
+|---|---|---|
+| Sinus 220 Hz, Hochton-Spitze (über 8 kHz) mindestens 55 dB unter dem Pegel, jede Einstellung und jede Reglerfahrt | 98 dB und mehr, bei Fahrten 97 dB | ja |
+| Pegel über Dichte und Größe ±1,5 dB ab Überlappung 1 | −1,05 bis +0,16 dB gegen den Eingang | ja |
+| Im Takt beginnt jedes Korn auf ±1 ms genau | höchstens 0,02 ms (44,1, 48, 96 kHz) | ja |
+| Gleiche Eingabe gibt gleiches Ergebnis, bei jeder Blockgröße | Unterschied 0 | ja |
+| Bass unter `fx_bass_hz` mono und trocken | Pegel ±0,00 dB, Seitenanteil −77 dB | ja |
+| Reglerfahrten ohne Knackser | 10 Regler, am nächsten `gran_oct` mit 16,6 dB Abstand zur Grenze | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,34 bis 0,75 % eines Kerns (1,17 bis 1,23) | ja |
+
+Der Pegelfaktor eines Korns steht beim Start des Korns fest (Plan 4: fester Faktor statt Neons Wurzel).

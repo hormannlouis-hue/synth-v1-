@@ -1192,6 +1192,10 @@ void WTSynthProcessor::pickEffect (int place, int module)
             else if (mode == 2) { setPlain ("specfx_mix", 1.0f); setPlain ("specfx_sync", 2.0f); setPlain ("specfx_steps", 8.0f); setPlain ("specfx_pattern", 2.0f); setPlain ("specfx_fb", 0.55f); }
             else { setPlain ("specfx_mix", 0.8f); setPlain ("specfx_amt", 0.35f); setPlain ("specfx_time", 1.6f); }
             break;
+        case wts::fxGranular:
+            if (v ("gran_mix") > 1.0e-4f) break;
+            setPlain ("gran_mix", 1.0f); setPlain ("gran_fb", v ("gran_sync") > 0.5f ? 0.25f : 0.3f); setPlain ("gran_spray", v ("gran_sync") > 0.5f ? 0.12f : 0.5f);
+            setPlain ("gran_size", v ("gran_sync") > 0.5f ? 90.0f : 240.0f); setPlain ("gran_dens", 18.0f); setPlain ("gran_rev", v ("gran_sync") > 0.5f ? 0.25f : 0.45f); setPlain ("gran_oct", v ("gran_sync") > 0.5f ? 0.35f : 0.45f); break;
         default: break;
     }
 }

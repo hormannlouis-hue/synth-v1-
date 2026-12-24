@@ -428,3 +428,4 @@ Der Plan schlägt Neon. Stand je Stufe, damit ein neuer Chat weitermachen kann:
   `Körner` ist in diesem Stand nur reserviert (`fxModuleReady`).
   - Falle (Test `secondPlayed`): Ein von Hand gehaltenes Standbild klang nach „Alle Noten aus“ (CC 120/123) weiter. Der Motor meldet diese Stellen jetzt an die Effekte (`FxBlock::offs`, nicht in `cut`). Spektral holt seinen Speicher beim Einstecken, nicht erst bei der Art „Teilton-Echo“.
   - Falle beim Messen: `WTSynthMeasure` braucht `WT-Synth-Klaenge.wtlib` neben sich, sonst rechnet `hash` 41 Werkklang-Programme stumm ohne Klang. Die erste Basis dieses Auftrags war so; neu gerechnet sind alle 267 Programme bitgleich zum Stand davor.
+- **Stufe 3 (fertig), Körner:** `Source/Grains.h`, 24 Plätze, `gran_oct`, `gran_sync`; Zahlen in `docs/Messung-Effekte-2.md` 3. Alle Testteile grün, 267 Programme bitgleich. Variable nicht `far` nennen (Windows-Makro).

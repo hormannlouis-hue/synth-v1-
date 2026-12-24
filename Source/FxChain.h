@@ -18,6 +18,7 @@
 #include "FxDirt.h"
 #include "FxMotion.h"
 #include "Spectral.h"
+#include "Grains.h"
 
 namespace wts
 {
@@ -41,7 +42,7 @@ public:
     {
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
-        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr);
+        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -54,6 +55,7 @@ public:
         echo2.eachLine ([this] (std::vector<float>& v) { cleaner[uEcho2].add (v); });
         body.eachLine ([this] (std::vector<float>& v) { cleaner[fxBody].add (v); });
         chord.eachLine ([this] (std::vector<float>& v) { cleaner[fxChord].add (v); });
+        grains.eachLine ([this] (std::vector<float>& v) { cleaner[fxGranular].add (v); });
         spectral.eachLine ([this] (std::vector<float>& v) { cleaner[fxSpectral].add (v); });
         reset();
     }
@@ -130,6 +132,7 @@ public:
             t = std::max (t, mode == SpectralFx::echo ? 60.0f : mode == SpectralFx::smear ? v[pSpTime] + 0.3f : v[pSpFreeze] > 0.5f && (int) v[pSpWhen] == 0 ? 60.0f : v[pSpTime] + 0.6f);
             if (mode == SpectralFx::echo) t = std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb)));
         }
+        if (on (fxGranular) && (v[pGrMix] > 0.0f || send == fxGranular)) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
         if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
         // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
         const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
@@ -176,6 +179,7 @@ private:
             case fxRotor: return b.v[pRotMix] > 0.0f;
             case fxShifter: return b.v[pShMix] > 0.0f;
             case fxSpectral: return b.v[pSpMix] > 0.0f || (b.modUsed & (1u << fmSpectral)) != 0;
+            case fxGranular: return b.v[pGrMix] > 0.0f;
             case fxTremolo: return b.v[pTrDepth] > 0.0f || (b.modUsed & (1u << fmTrem)) != 0;
             default: return unit <= fxHall;
         }
@@ -235,6 +239,7 @@ private:
             case fxShifter: shifter.reset(); break;
             case fxTremolo: trem.reset(); break;
             case fxSpectral: spectral.restart(); break;
+            case fxGranular: grains.restart(); break;
             default: break;
         }
     }
@@ -342,6 +347,7 @@ private:
             case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = v[pBassHz]; p.mod = b.mod[fmShift]; shifter.process (b, p); break; }
             case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
             case fxSpectral: spectral.process (b, spectralParams (b)); break;
+            case fxGranular: grains.process (b, grainParams (b)); break;
             default: break;
         }
     }
@@ -357,6 +363,11 @@ private:
     {
         SpectralFxParams p; const float* v = b.v; p.mode = (int) v[pSpMode]; p.when = (int) v[pSpWhen]; p.sync = (int) v[pSpSync]; p.steps = (int) (v[pSpSteps] + 0.5f); p.pattern = (int) v[pSpPattern]; p.mix = v[pSpMix]; p.life = v[pSpAmt];
         p.tilt = v[pSpTilt]; p.fb = v[pSpFb]; p.time = v[pSpTime]; p.freeze = v[pSpFreeze] > 0.5f; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmSpectral]; return p;
+    }
+    static GrainParams grainParams (const FxBlock& b) noexcept
+    {
+        GrainParams p; const float* v = b.v; p.mix = v[pGrMix]; p.size = 0.001f * v[pGrSize]; p.dens = v[pGrDens]; p.pitch = v[pGrPitch]; p.spray = v[pGrSpray]; p.rev = v[pGrRev]; p.fb = v[pGrFb]; p.oct = v[pGrOct]; p.sync = (int) v[pGrSync];
+        p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.sizeMod = b.mod[fmGrainSize]; p.densMod = b.mod[fmGrainDens]; return p;
     }
     static BodyParams bodyParams (const FxBlock& b) noexcept
     {
@@ -472,7 +483,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

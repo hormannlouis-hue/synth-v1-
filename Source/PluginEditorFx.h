@@ -27,6 +27,7 @@ static const FxPanel kFxPanels[] = {
     { wts::fxSpectral, "specfx_mode", 1, 1, { "specfx_mode" }, { "specfx_mix", "specfx_time", "specfx_tilt", "specfx_amt" }, {}, "Der Klang zerflie\xc3\x9ft. Rauschen / T\xc3\xb6ne: links bleibt der Hauch stehen, rechts bleiben die T\xc3\xb6ne stehen." },
     { wts::fxSpectral, "specfx_mode", 2, 2, { "specfx_mode", "specfx_sync", "specfx_pattern" }, { "specfx_mix", "specfx_fb", "specfx_steps", nullptr }, {}, "Tiefe und hohe Anteile kommen zu verschiedenen Zeiten wieder, immer auf dem Raster. Schritte: wie weit sie auseinanderliegen." },
     { wts::fxSpectral, "specfx_mode", 3, 99, { "specfx_mode", "specfx_freeze", "specfx_when" }, { "specfx_mix", "specfx_amt", "specfx_time", nullptr }, {}, "Friert ein, was gerade klingt, und h\xc3\xa4lt es als Fl\xc3\xa4" "che. Hand: solange Einfrieren an ist. Jeder Anschlag / Jeder Takt: von selbst ein neues Bild." },
+    { wts::fxGranular, nullptr, 0, 99, { "gran_sync" }, { "gran_mix", "gran_size", "gran_dens", "gran_pitch" }, { "gran_spray", "gran_rev", "gran_oct", "gran_fb" }, "Streut kurze St\xc3\xbc" "cke des Klangs. Dichte wirkt nur, wenn der Takt auf Frei steht. Mit Takt beginnt jedes Korn auf dem Raster." },
     { wts::fxMelody, nullptr, 0, 99, { "mecho_mode", "mecho_sync", "mecho_oct" }, { "mecho_mix", "mecho_fb", "mecho_spread", nullptr }, {}, "Echte zus\xc3\xa4tzliche T\xc3\xb6ne in der Tonart der Melodie-Seite. Jede gespielte Note bekommt vier Antworten." } };
 struct FxLabel { const char* id; const char* text; };
 static const FxLabel kFxLabels[] = {

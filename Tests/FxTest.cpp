@@ -377,7 +377,7 @@ static void effectPage()
         {
             for (const char* id : { "drive_ext", "echo_engine", "chorus_ext", "rev_engine" }) setParam (*p, id, (float) engine); p->plugEffect (0, m); const juce::String n = "fx_" + juce::String (m) + "_" + juce::String (engine); shot (n); if (more->isVisible()) { press (more, { 5, 5 }); shot (n + "_mehr"); press (more, { 5, 5 }); } ++pictures;
         }
-    report (pictures == 23, "%d pages of the modules open", pictures);
+    report (pictures == 24, "%d pages of the modules open", pictures);
     {
         // picked by hand, an effect is heard at once (the flat EQ aside), and one that is set already stays as it is
         auto sound = [] (int m, bool pluck) { auto q = make(); q->setCurrentProgram (pluck ? 170 : 136); setParam (*q, "phase_mode", 1.0f); setParam (*q, "uni_rand_phase", 0.0f); setParam (*q, "timbre_drift", 0.0f); for (const char* id : { "drive", "echo_mix", "reverb_mix", "chorus_mix", "disp_amt" }) setParam (*q, id, 0.0f); for (int k = 0; k < wts::kFxSlots; ++k) setParam (*q, ("fx_slot" + std::to_string (k)).c_str(), 0.0f); if (m > 0) q->pickEffect (0, m);
@@ -499,6 +499,7 @@ static std::vector<Way> secondWays()
     w.push_back ({ "Spektral, still by hand", fxSpectral, { { "specfx_mix", 1 }, { "specfx_when", 0 }, { "specfx_time", 0.5f } } });
     w.push_back ({ "Spektral, smear", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 1 }, { "specfx_time", 0.8f } } });
     w.push_back ({ "Spektral, partial echo", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_sync", 2 }, { "specfx_fb", 0.4f } } });
+    w.push_back ({ "Koerner", fxGranular, { { "gran_mix", 1 }, { "gran_size", 90 }, { "gran_pitch", 12 }, { "gran_sync", 3 } } });
     return w;
 }
 struct SongHead : juce::AudioPlayHead { double ppq = 0; bool on = true; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (125.0); i.setPpqPosition (ppq); i.setPpqPositionOfLastBarStart (4.0 * std::floor (ppq / 4.0)); i.setIsPlaying (on); return i; } };
