@@ -60,7 +60,7 @@ Neon wollte das nicht bauen (externe Dateien, starre Räume). Wir bauen es, aber
 **Quellen.** (a) Werkklang aus der Bibliothek, einmal als Ton gerechnet: Der Hall ist dann ein Becken, ein Chor, eine Harfe. (b) Eigene Raumaufnahme (WAV, AIFF, FLAC, MP3, M4A): im Treppenhaus einmal klatschen, laden, fertig.
 **Unterschied zum Klangkörper:** Der bildet 32 Eigentöne nach. Die Faltung nimmt den ganzen Klang samt Rauschen und Verlauf.
 
-**Aufbereitung** (Hintergrund-Thread, `raum_antwort.py`): Anfang suchen; bei eigenen Aufnahmen Rauschboden finden und den Ausklang darüber hinaus fortsetzen (Test: 1,40 s wahr, 1,40 s geschätzt, bei 1,5 s auf 0,1 dB genau, ohne Fortsetzung 29 dB Rauschen zu viel); bei Werkklängen Klangfarbe halb einebnen; Hochpass 180 Hz; auf Energie 1 bringen. Klatscher ist in der Aufnahme übersteuert oder zu kurz: klare Meldung statt schlechtem Hall.
+**Aufbereitung** (Hintergrund-Thread, `raum_antwort.py`): Anfang suchen; bei eigenen Aufnahmen Rauschboden finden und den Ausklang darüber hinaus fortsetzen (Test mit Kunstsignal: 1,40 s wahr, 1,42 s geschätzt, bei 1,5 s auf 0,4 dB genau, ohne Fortsetzung 29 dB Rauschen zu viel); bei Werkklängen Klangfarbe halb einebnen; Hochpass 180 Hz; auf Energie 1 bringen. Klatscher ist in der Aufnahme übersteuert oder zu kurz: klare Meldung statt schlechtem Hall.
 
 **Rechnen.** Zwei Stufen: die ersten 8192 Proben in 256er-Teilen, der Rest in 4096er-Teilen mit einem Block Rechenzeit Vorlauf. Laufzeit 256 Proben, nur im nassen Weg. Prototyp gegen direkte Faltung −126 dB, Last 2,4 / 2,6 / 2,9 % bei 1 / 3 / 6 s. Mit nur einer Teilgröße waren es 16 % bei 6 s. Die 4096er-Arbeit verteilen, sonst trägt ein Block alles.
 
