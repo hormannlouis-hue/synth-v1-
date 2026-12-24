@@ -41,7 +41,8 @@ if only is not None:
 CEILING = {"ARP Raum alt": 8.3, "ARP Raum neu": 7.8}
 # trims taken back in dB, so that held notes of one group stay within 4 LU (Motor 3, step 5): sustained sounds next to decaying ones that sit at the peak cap
 # ARP Kolibri: thirty-seconds over four octaves are 3 dB louder than the held note this file measures (Louis measured -15.3 LUFS with the arpeggiator running; HostContractTest checks it)
-LESS = {"KEY Holzorgel": 1.5, "ARP Uhrwerk": 1.5, "ARP Kolibri": 2.72}
+# ARP Teiltonleiter: the same, the partials that repeat pile up (-16.5 LUFS with the arpeggiator running, at most -17)
+LESS = {"KEY Holzorgel": 1.5, "ARP Uhrwerk": 1.5, "ARP Kolibri": 2.72, "ARP Teiltonleiter": 1.0}
 res = [(n, t - LESS.get(n, 0.0), l - LESS.get(n, 0.0)) for n, t, l in res]
 res = [(n, min(t, CEILING.get(n, t)), l + min(t, CEILING.get(n, t)) - t) for n, t, l in res]
 # listening pairs "X alt" / "X neu": the two must be equally loud, otherwise the louder one wins the comparison. A single note is matched by the rule above;

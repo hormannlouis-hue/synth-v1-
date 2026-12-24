@@ -719,7 +719,7 @@ int main (int argc, char** argv)
     if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 267 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 283 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -1291,6 +1291,7 @@ int main (int argc, char** argv)
             const bool wanted = nm.rfind ("PAD ", 0) == 0 || nm.rfind ("SPC ", 0) == 0 || nm.rfind ("LED ", 0) == 0 || nm.rfind ("KEY ", 0) == 0 || nm.rfind ("BEL ", 0) == 0;
             if (wanted && ! isOldReference && fp.category != 12 && nm.rfind ("LED Paar", 0) != 0)      // the category Kern is dry on purpose, also its pairs that are now in the archive
                 { ++nRevWanted; if (val ("fx_send_src", 0.0f) > 0.5f && wts::fxSendModule ((int) val ("fx_send_slot", 0.0f)) == wts::fxHall && val ("fx_send_lvl", 0.0f) > 0.1f && t >= 1.5f && t <= 6.0f) ++nRev;      // the reverb on the send way
+                  else if (fp.room != nullptr && val ("conv_mix", 0.0f) >= 0.12f) ++nRev;      // "Eigener Raum" is the room of this preset
                   else if (mix > 0.0f) { ++nRev; const bool big = val ("rev_engine", 0.0f) > 0.5f && (val ("rev2_char", 0.0f) == 3.0f || val ("rev2_char", 0.0f) == 5.0f);      // cloud and shimmer: the start values of docs/Effekte-Plan.md section 6 are 8 s and more reverb
                                        revRange &= mix >= 0.12f - 1e-4f && mix <= (big ? 0.50f : 0.45f) + 1e-4f && t >= 1.5f && t <= (big ? 8.0f : 6.0f); } if (nm.rfind ("PAD ", 0) == 0 && padIndex < 0) padIndex = k; }
             if (wts::dice::classOfName (fp.name) == wts::dice::kClsBass && mix > 0.0f) { bassDry = false; std::printf ("    bass preset with reverb: %s\n", fp.name); }
@@ -1568,7 +1569,7 @@ int main (int argc, char** argv)
                 // towards 0.71; before the hall was raised it was too quiet to show). The value with the hall is kept too and may not fall below that floor.
                 const double withHall = monoRatioOf (o);
                 double dryHall = withHall;
-                if (p.apvts.getRawParameterValue ("reverb_mix")->load() > 0.0f || (program >= 3 && wts::kFactoryPresets[program - 3].category == 15))
+                if (p.apvts.getRawParameterValue ("reverb_mix")->load() > 0.0f || (program >= 3 && wts::kFactoryPresets[program - 3].category >= 15))
                 {
                     WTSynthProcessor q; q.setPlayConfigDetails (0, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512);
                     q.setCurrentProgram (program); setParam (q, "arp_on", 0.0f); q.syncWavetable(); settle (q);
@@ -1599,7 +1600,7 @@ int main (int argc, char** argv)
             if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
             else if (fp.category >= 9)
             {   // wave 2: Lead (LED) / Pad+Spacey (PAD, SPC) / Arp+Keys+FX (ARP, KEY, BEL, FX)
-                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" }, { "PAD", "LED", "PLK", "BAS" }, { "BAS", "LED", "PAD", "PLK", "ARP" } };
+                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" }, { "PAD", "LED", "PLK", "BAS" }, { "BAS", "LED", "PAD", "PLK", "ARP" }, { "BAS", "LED", "PAD", "PLK", "ARP" } };
                 bool okp = false; for (const char* sp : okPre.at ((size_t) fp.category - 9)) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
             }
             else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;
@@ -1617,10 +1618,10 @@ int main (int argc, char** argv)
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
-        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24), Welle 3 %d (32)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14], perCat[15]);
+        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24), Welle 3 %d (32), Welle 4 %d (16)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14], perCat[15], perCat[16]);
         check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24 && perCat[15] == 32, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2, 24 of the sound library, 32 of wave 3)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 267, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24 && perCat[15] == 32 && perCat[16] == 16, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2, 24 of the sound library, 32 of wave 3, 16 of wave 4)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 283, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)

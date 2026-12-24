@@ -1,6 +1,36 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Effekte“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Effekte 2“
 
-Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen. Zwölf Punkte, wichtigste zuerst.
+Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
+
+## Neu: Auftrag „Effekte 2“ (Spektral, Körner, Echo mit Tonhöhe, Eigener Raum)
+
+- [ ] **A. Akkord einfrieren:** PAD Standbild spielen (hält jeden Takt neu), dann Kachel Spektral > „Neues Bild“ auf „Hand“ stellen und „Einfrieren“ drücken. Bleibt der Akkord als ruhige Fläche stehen? „Leben“ auf 0 und auf 1: welches klingt besser? Hört man beim Bildwechsel ein Knacken? „Alle Noten aus“ und Stopp lassen es ausklingen: kommt das so an?
+- [ ] **B. Verwischen:** PAD Nebelmeer. „Rauschen / Töne“ ganz nach links und rechts: merkt man den Unterschied deutlich?
+- [ ] **C. Teilton-Echo:** ARP Teiltonleiter, BAS Frostkante. Laufen die einzelnen Obertöne sauber im Raster? Auch nach Tempowechsel?
+- [ ] **D. Körner:** ARP Korntakt, PAD Staubwolke, LED Kristallbahn. Körnig auf schöne Art oder nur unruhig? Wirkt es mit „Takt“ (statt Frei) rhythmisch?
+- [ ] **E. Echo mit Tonhöhe:** PLK Frostperle (Oktaven), LED Quintenecho (Quinten), BAS Schlagschatten. Klingen die Wiederholungen sauber, oder verwaschen/metallisch? Ab wann nervt die Treppe?
+- [ ] **F. Raum aus Werkklang:** LED Treppenhaus, PLK Trommelkeller. Klingt es wie ein Raum? Welche Werkklänge lohnen sich als Raum?
+- [ ] **G. Rückwärts-Raum:** PAD Gegenlicht zum Metronom: Läuft die Fahne auf die Zählzeit zu und endet dort? (gemessen ±3 ms, gehört nicht)
+- [ ] **H. Eigener Klatscher:** Im Treppenhaus einmal klatschen, aufnehmen, die Datei auf die Kachel „Eigener Raum“ ziehen. Klingt es nach dem Treppenhaus? Rauscht etwas? Projekt speichern, FL neu starten: ist der Raum noch da?
+- [ ] **I. Fehlende Dateien:** Eine sehr laute und eine leere Aufnahme laden: ist die Meldung verständlich?
+- [ ] **J. Bedienung:** Kacheln Spektral, Körner, Echo (Art „Tonhöhe“), Eigener Raum bei deiner Windows-Skalierung lesbar? Versteht man die Regler ohne Anleitung?
+- [ ] **K. Rechenlast:** Spektral und Eigener Raum (6 s) zusammen, 16 Stimmen: Anzeige in FL?
+
+**Neue Vorlagen** (Details > Effekte > „Vorlagen“): Spektral-Nebel, Rückwärts-Himmel, Spektral-Horizont, Rückwärts-Blüte, Eingefrorener Anschlag, Körnerschleier, Oktavleiter, Trommelraum, Teiltontreppe, Körner im Takt, Quintensprung, Chor rückwärts.
+
+**Kurzurteil Welle 4** (behalten / ändern / weg):
+
+| Bass | | Lead | | Fläche | | Gezupft / Arp | |
+|---|---|---|---|---|---|---|---|
+| BAS Kiesgrube | | LED Quintenecho | | PAD Standbild | | PLK Frostperle | |
+| BAS Schlagschatten | | LED Kristallbahn | | PAD Nebelmeer | | PLK Trommelkeller | |
+| BAS Frostkante | | LED Treppenhaus | | PAD Gegenlicht | | ARP Korntakt | |
+| BAS Sandsturm | | LED Eisorgel | | PAD Staubwolke | | ARP Teiltonleiter | |
+
+## Offen aus Auftrag „Effekte“
+
+Zwölf Punkte, wichtigste zuerst.
+
 Die Liste zu den Aufnahmen und Werkklängen (Motor 2) und die älteren liegen unverändert in `docs/Hoer-Checkliste-Archiv.md` und sind weiter offen.
 
 Vorbereitung: `docs/Anleitung-Installation.md` (Plugin **und** Bibliotheksdatei), 140 BPM, Lautstärke am Interface einmal einstellen und dann lassen.

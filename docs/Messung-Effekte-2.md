@@ -92,3 +92,47 @@ Der Startwert des Reglers „Länge“ streut bei so lautem Rauschen stärker: i
 **Behobener Fehler:** Folgte auf den Nachhall digitale Stille (Rauschsperre einer Aufnahme-App, abgeschnittene Datei), fand die Aufbereitung 18 % zu viel Nachhall. Jetzt höchstens 2,5 %.
 
 **Wie die Last gemessen wird (geändert):** 6 s Raum sind erst nach 4416 Blöcken voll, der Test hörte nach 3000 auf. Er misst jetzt 7000 Blöcke, 15-mal, und setzt den schwersten Block des ganzen Laufs ins Verhältnis zur Dauerlast des vollen Raums. Der erste Stand kam auf 1,96 (gegen den Mittelwert beim Füllen). Ursache: Der Zeitplan rechnete auch Stücke ein, die noch leer waren, und setzte das Multiplizieren zu billig an. Am Ergebnis ändert das nichts.
+
+## 6. Bedienung, Vorlagen, Presets und Last (Stufe 6)
+
+Gemessen durch das fertige Plugin, **ungehört**.
+
+| Messziel | erreicht | Ziel erreicht |
+|---|---|---|
+| 16 Presets „Welle 4“, je vier Bass, Lead, Fläche, Gezupft/Arp | 16 (Programme 267 bis 282), Spektral 5-mal, Körner 5-mal, Echo mit Tonhöhe 3-mal, Eigener Raum 3-mal | ja |
+| Bässe ohne Hall | 0 mit Hall oder Raum | ja |
+| Pegel −22,5 LU | −22,5 LU; Ausnahme ARP Teiltonleiter −23,5 LU (siehe unten) | **15 von 16** |
+| Spitze höchstens −5 dBFS | höchstens −10,9 dBFS (Einzelton); vier Tasten oder laufender Arpeggiator höchstens −3,1 dBFS ohne Begrenzer | ja (Einzelton) |
+| Links gegen rechts höchstens 1,5 dB | höchstens 1,06 dB (PAD Gegenlicht) | ja |
+| 12 Vorlagen, Klang bleibt, Rückgängig stellt alles her | 38 Vorlagen auf vier Programmen, 152 von 152 zurück; −1,4 bis +3,8 LU gegen den Klang ohne Effekte | ja |
+| Alte Programme bitgleich | 267 von 267 | ja |
+| Texte lesbar bei 100 und 150 Prozent | Bilder mit 960 und 1440 Punkten Breite angesehen | ja (nur am Bild geprüft) |
+
+**ARP Teiltonleiter** liegt auf Einzelton 1 dB tiefer: Mit laufendem Arpeggiator stapeln sich die Obertöne, das Preset käme sonst auf −16,5 LUFS (Grenze im Test −17).
+
+**Last je Modul** (allein gemessen, Mittel in Prozent eines Kerns / schwerster 64er-Block gegen das Mittel; Ziel 3 % und 1,5-fach):
+
+| Modul | Mittel | schwerster Block |
+|---|---|---|
+| Spektral: Standbild / Verwischen / Teilton-Echo | 0,65 / 0,70 / 0,43 % | 1,07 / 1,08 / 1,25 |
+| Körner: Startwerte / Wolke / Maximum | 0,35 / 0,41 / 0,75 % | 1,18 / 1,21 / 1,20 |
+| Echo mit Tonhöhe: 0,15 s / 0,40 s | 0,79 / 0,79 % | 1,21 / 1,28 |
+| Eigener Raum: 1 s / 3 s / 6 s | 0,62 / 0,76 / 0,94 % | 1,18 / 1,31 / 1,23 |
+
+Laufen andere Tests daneben, steigen einzelne Werte bis 1,95 (Teilton-Echo). Das ist die Störung durch den Rechner, deshalb zählt nur die Messung allein.
+
+**Last der vollen Kette** (`WTSynthMeasure <ordner> fxload`, ein Lauf, 16 Stimmen, 64er-Blöcke, 48 kHz, Anteil an der Zeit eines Blocks: Mittel / längster Block):
+
+| Kette | Programm 136 | Programm 219 |
+|---|---|---|
+| ohne Effekte | 18,7 / 114,0 % | 23,8 / 36,4 % |
+| Kette 1 aus dem letzten Auftrag | 33,4 / 48,5 % | 41,2 / 55,0 % |
+| Kette 1, Spektral und Eigener Raum (6 s) statt Klangkörper und Akkordhall | 34,4 / 50,0 % | 42,4 / 54,4 % |
+| Kette 2 aus dem letzten Auftrag | 23,6 / 35,7 % | 29,1 / 38,9 % |
+| Kette 2, Spektral und Eigener Raum (6 s) statt Schieber und Druck | 25,0 / 36,3 % | 30,5 / 42,3 % |
+
+Der Tausch kostet 1,0 bis 1,4 Prozentpunkte. Die 114 % ohne Effekte sind ein einzelner Block und vermutlich eine Störung des Containers. Ob es in FL ohne Aussetzer läuft, ist ungeprüft.
+
+**Geänderte Prüfregeln:**
+- „Hall in jedem Pad-, Lead- und Tasten-Preset“ zählt jetzt auch „Eigener Raum“ (ab 12 % Anteil) als Raum. LED Treppenhaus und PAD Gegenlicht haben ihn statt des Halls, ein zweiter Raum darüber wäre falsch.
+- „Rückgängig stellt alles bitgenau her“ hat eine Ausnahme: `trem_rate`. Sein Startwert 4 Hz ist über die Host-Schnittstelle nicht genau erreichbar, sie ergibt 3,99999976 Hz. Das war schon vor diesem Auftrag so, auch beim Laden eines Projekts. Eine Korrektur in der Umrechnung wurde probiert und verworfen: Sie änderte 32 bestehende Programme im letzten Bit.

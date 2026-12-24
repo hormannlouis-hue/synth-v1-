@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -836,6 +836,86 @@ assert sum(1 for p in presets if p[1] == W3) == 32 and max(_tables.values()) <= 
 _uses = lambda key: sum(1 for p in presets if p[1] == W3 and p[2].get(key, 0) > 0)
 print("wave 3: body", _uses("body_mix"), "chord", _uses("chord_mix"), "melody echo", _uses("mecho_mix")); assert min(_uses("body_mix"), _uses("chord_mix"), _uses("mecho_mix")) >= 4
 
+# --------------------------------------------------------------------------------------- wave 4 (docs/Effekte-2-Plan.md 8): 16 presets around the four new effects, 4 basses, 4 leads, 4 pads, 4 plucked/arps
+# Starting values from the heard examples of the plan. Basses get no hall and no room. Not heard by anybody yet.
+W4 = 16
+FXM.update(spek=16, grains=17, room=21)
+EPITCH, GDENS, SPMIX, GSIZE, RMMIX = 50, 58, 61, 62, 63      # matrix targets of the four new effects
+ROOMS = {}                                                   # preset name -> library sound the room is made of
+def spek(mix, mode, **kw): return dict(specfx_mix=mix, specfx_mode=mode, **{"specfx_" + k: v for k, v in kw.items()})
+def grain(mix, size, dens, **kw): return dict(gran_mix=mix, gran_size=size, gran_dens=dens, **{"gran_" + k: v for k, v in kw.items()})
+def pecho(mix, sync, fb, semis, lp=6000, hp=250, duck=0): return dict(**echo2(7, mix, sync, fb, lp, hp, duck), echo2_pitch=semis)
+def conv(mix, length, **kw): return dict(conv_mix=mix, conv_len=length, **{"conv_" + k: v for k, v in kw.items()})
+def syn4(name, osc1, pos, osc2, *more, room=None, **kw):
+    if room: assert room in _ids, (name, room); ROOMS[name] = room
+    wave(W4, name, osc1, pos, osc2, *more, **kw)
+def lib4(name, a, b, *more, room=None, **kw):
+    if room: assert room in _ids, (name, room); ROOMS[name] = room
+    assert a in _ids and (b is None or b in _ids), (name, a, b)
+    SOUNDS[name] = (a, b); mk(W4, name, SBASE, **{**{k: v for m in more for k, v in m.items()}, **kw})
+_tables.clear()
+
+# ---- basses (C2): dry, the fundamental stays clean and in the middle
+syn4("BAS Kiesgrube", "Saw to Square", 0.20, "Pulse", chain("drive", "grains", "comp"), dirt(TUBE, 0.30, 1), grain(0.28, 60, 30, sync=3, rev=0.2, spray=0.10, fb=0.15, oct=0.2), comp(0.7, -18, 4, 10, 90, 140), env(0.003, 0.8, 0.8, 0.14), flt(0.001, 0.35, 0.3, 0.14),
+     osc2_level=0.6, osc2_pw=0.30, osc2_fine=7, f2_type=3, ladder_comp=0.7, f2_cutoff=800, f2_res=0.25, f2_drive=0.45, f2_env=1.8, sub_level=0.35, sub_oct=2, sub_bypass=1, timbre_drift=0.30, voice_mode=2, glide=0.04,     # gravel in the sixteenth note grid
+     **slots(WHEEL, (VEL, CUT, 0.3), MOT(GDENS, 0.35), MOT(POS, 0.4)))
+syn4("BAS Schlagschatten", "PM 1-2", 0.35, "Basic Shapes", chain("echo", "comp"), pecho(0.60, 2, 0.45, 12, 4200, 120, 0), comp(0.7, -18, 4, 10, 100, 130), env(0.002, 0.45, 0.35, 0.12), flt(0.001, 0.22, 0.15, 0.12),
+     osc2_level=0.65, osc2_pos=0.0, osc2_semi=-12, f2_type=4, f2_cutoff=1100, f2_res=0.35, f2_drive=0.4, f2_env=2.2, sub_level=0.30, sub_oct=2, sub_bypass=1, timbre_drift=0.30, voice_mode=2, glide=0.03,               # every stroke throws a shadow one octave up
+     **slots(WHEEL, (VEL, CUT, 0.35), MOT(EPITCH, -0.3), MOT(POS, 0.4)))
+syn4("BAS Frostkante", "Wavefold Smooth", 0.35, "Saw to Square", chain("drive", "spek", "comp"), dirt(DIODE, 0.25, 1), spek(0.30, 2, sync=2, steps=6, pattern=0, fb=0.35, amt=0.3), comp(0.7, -18, 4, 8, 90, 140), env(0.002, 0.6, 0.5, 0.14), flt(0.001, 0.28, 0.2, 0.14),
+     osc2_level=0.55, osc2_pos=0.2, osc2_fine=-8, f2_type=3, ladder_comp=0.6, f2_cutoff=950, f2_res=0.30, f2_drive=0.4, f2_env=2.0, sub_level=0.35, sub_oct=2, sub_bypass=1, timbre_drift=0.30, voice_mode=2, glide=0.04,    # the partials run up the edge behind the note
+     **slots(WHEEL, (VEL, CUT, 0.3), MOT(SPMIX, 0.35), MOT(POS, 0.4)))
+syn4("BAS Sandsturm", "Formant A-O", 0.40, "Pulse", chain("grains", "press"), grain(0.25, 90, 22, pitch=12, rev=0.35, spray=0.35, fb=0.2), press(0.4, 0.6, 0.6), env(0.004, 0.9, 0.85, 0.18), flt(0.002, 0.45, 0.45, 0.18),
+     osc2_level=0.6, osc2_pw=0.4, osc2_semi=-12, osc2_fine=5, f2_type=3, ladder_comp=0.75, f2_cutoff=700, f2_res=0.22, f2_drive=0.5, f2_env=1.5, sub_level=0.35, sub_oct=2, sub_bypass=1, timbre_drift=0.35, voice_mode=2, glide=0.05, lfo2_rate=0.22,
+     **slots(WHEEL, (L2, POS, 0.3), (L2, GSIZE, 0.35), MOT(GDENS, 0.4), MOT(POS, 0.3)))
+
+# ---- leads (C4)
+syn4("LED Quintenecho", "Harmonic Stack", 0.30, "Pulse", chain("echo", "hall"), pecho(0.40, 3, 0.45, 7, 5500, 300, 2), hall2(PLATE, 0.14, 1.6, low=250), env(0.004, 0.6, 0.8, 0.2), flt(0.003, 0.4, 0.5, 0.2), VIBSET,
+     osc2_level=0.5, osc2_pw=0.32, osc2_fine=6, f2_type=3, ladder_comp=0.5, f2_cutoff=2600, f2_res=0.18, f2_drive=0.3, f2_env=1.0, timbre_drift=0.25, voice_mode=2, glide=0.06,                                    # each repeat a fifth higher
+     **slots(VIB, (VEL, CUT, 0.2), WHEEL, MOT(EPITCH, -0.25), MOT(POS, 0.5)))
+syn4("LED Kristallbahn", "Spectral Glass", 0.45, "Basic Shapes", chain("grains", "echo", "hall"), grain(0.30, 120, 16, pitch=12, rev=0.3, spray=0.3, fb=0.25), echo2(3, 0.18, 4, 0.35, 6000, 300, 4), hall2(HALL, 0.20, 2.4, low=280), env(0.008, 0.8, 0.8, 0.3), flt(0.005, 0.5, 0.55, 0.3), VIBSET,
+     osc2_level=0.55, osc2_pos=0.0, osc2_fine=-5, f2_type=4, f2_cutoff=6500, f2_res=0.10, f2_drive=0.2, f2_env=0.6, timbre_drift=0.25, voice_mode=2, glide=0.05,
+     **slots(VIB, (VEL, CUT, 0.2), WHEEL, MOT(GDENS, 0.35), MOT(POS, 0.5)))
+syn4("LED Treppenhaus", "Reed Nasal", 0.35, "Pulse", chain("echo", "room"), echo2(2, 0.14, 3, 0.30, 4500, 350, 4), conv(0.28, 2.2, pre=18), env(0.01, 0.6, 0.85, 0.25), flt(0.02, 0.5, 0.6, 0.25), VIBSET, room="hand-chimes",
+     osc2_level=0.55, osc2_pw=0.25, osc2_semi=12, osc2_fine=4, f2_type=3, ladder_comp=0.45, f2_cutoff=2000, f2_res=0.18, f2_drive=0.35, f2_env=1.2, timbre_drift=0.30, voice_mode=2, glide=0.07,                  # a voice in a room that rings by itself
+     **slots(VIB, (VEL, CUT, 0.2), WHEEL, MOT(RMMIX, 0.35), MOT(POS, 0.5)))
+syn4("LED Eisorgel", "Analog Warmth", 0.50, "Comb 2", chain("spek", "hall"), spek(0.28, 0, when=1, amt=0.45, time=0.8, tilt=0.2), hall2(PLATE, 0.16, 1.6, low=260), env(0.012, 0.6, 0.85, 0.3), flt(0.01, 0.5, 0.6, 0.3), VIBSET,
+     osc2_level=0.45, osc2_pos=0.3, osc2_semi=12, osc2_fine=2, f2_type=4, f2_cutoff=4200, f2_res=0.14, f2_drive=0.25, f2_env=0.8, timbre_drift=0.20, voice_mode=2, glide=0.03,                                  # the last note stays as glass under the next one
+     **slots(VIB, (VEL, CUT, 0.2), WHEEL, MOT(SPMIX, 0.35), MOT(POS, 0.5)))
+
+# ---- pads (C4)
+syn4("PAD Standbild", "Vocal A-E-I-O-U", 0.35, "Morph B", chain("spek", "hall"), spek(0.42, 0, when=2, amt=0.45, time=1.6), hall2(HALL, 0.30, 3.2, low=240), env(0.35, 1.5, 0.85, 1.4), flt(0.5, 2.0, 0.6, 1.4),
+     osc2_level=0.55, osc2_pos=0.3, osc2_fine=7, f2_type=4, f2_cutoff=3200, f2_res=0.10, f2_drive=0.2, f2_env=1.0, timbre_drift=0.30, unison=2, detune=9, spread=0.6, uni_rand_phase=1, lfo2_rate=0.10,          # every bar stays and breathes under the next
+     **slots(WHEEL, (L2, POS, 0.3), MOT(SPMIX, 0.35), MOT(POS, 0.4)))
+syn4("PAD Nebelmeer", "Bowed String", 0.45, "Tilt Open", chain("spek", "space", "hall"), spek(0.46, 1, amt=0.3, time=3.5, tilt=0.6), chor(1, 0.30, 0.3, 0.55), hall2(HALL, 0.20, 2.8, low=240), env(0.45, 1.5, 0.88, 1.8), flt(0.6, 2.0, 0.6, 1.8),
+     osc2_level=0.6, osc2_pos=0.35, osc2_semi=-12, osc2_fine=4, f2_type=3, ladder_comp=0.4, f2_cutoff=2400, f2_res=0.14, f2_drive=0.25, f2_env=1.0, timbre_drift=0.35, unison=2, detune=10, spread=0.65, uni_rand_phase=1, lfo2_rate=0.08,
+     **slots(WHEEL, (L2, POS, 0.35), MOT(SPMIX, 0.35), MOT(POS, 0.4)))
+syn4("PAD Gegenlicht", "Phase Dispersed Saw", 0.30, "Morph B", chain("room", "eq"), conv(0.42, 2.0, rev=1, sync=3), eq(b4_hz=7000, b4_db=-2.5), env(0.25, 1.5, 0.85, 1.0), flt(0.4, 1.8, 0.6, 1.0), room="chor-sopran-ee",
+     osc2_level=0.5, osc2_pos=0.2, osc2_fine=-6, f2_type=4, f2_cutoff=3600, f2_res=0.10, f2_drive=0.2, f2_env=0.9, timbre_drift=0.30, unison=2, detune=11, spread=0.7, uni_rand_phase=1, lfo2_rate=0.12,          # the room runs backwards towards the next bar
+     **slots(WHEEL, (L2, POS, 0.3), MOT(RMMIX, 0.35), MOT(POS, 0.4)))
+syn4("PAD Staubwolke", "Comb Glide", 0.25, "Basic Shapes", chain("grains", "hall"), grain(0.45, 240, 18, rev=0.45, spray=0.5, fb=0.3, oct=0.45), hall2(CLOUD, 0.28, 4.0, size=1.3, low=260), env(0.4, 1.5, 0.85, 1.6), flt(0.5, 2.0, 0.6, 1.6),
+     osc2_level=0.6, osc2_pos=0.1, osc2_semi=-12, osc2_fine=3, f2_type=3, ladder_comp=0.4, f2_cutoff=2200, f2_res=0.12, f2_drive=0.2, f2_env=1.1, timbre_drift=0.30, unison=2, detune=8, spread=0.55, uni_rand_phase=1, lfo2_rate=0.09,
+     **slots(WHEEL, (L2, POS, 0.35), MOT(GSIZE, -0.35), MOT(GDENS, 0.3)))
+
+# ---- plucked and arps (C4)
+syn4("PLK Frostperle", "Metallic Bell", 0.30, "Basic Shapes", chain("echo", "hall"), pecho(0.34, 3, 0.60, 12, 6500, 300), hall2(ROOM, 0.14, 1.1, low=260), env(0.001, 0.9, 0.0, 0.25), flt(0.001, 0.4, 0.15, 0.25),
+     osc2_level=0.55, osc2_pos=0.0, osc2_fine=4, f2_type=4, f2_cutoff=3800, f2_res=0.18, f2_drive=0.2, f2_env=1.4, timbre_drift=0.20,                                                                             # a ladder of octaves climbs out of every pluck
+     **slots(WHEEL, (VEL, CUT, 0.3), MOT(EPITCH, -0.3), MOT(POS, 0.5)))
+syn4("PLK Trommelkeller", "Square to Hollow", 0.40, "Pulse", chain("room", "comp"), conv(0.35, 1.8, tone=-0.2), comp(0.5, -16, 3, 15, 120), env(0.001, 0.8, 0.0, 0.2), flt(0.001, 0.3, 0.1, 0.2), room="meerestrommel",
+     osc2_level=0.5, osc2_pw=0.2, osc2_semi=12, osc2_fine=3, f2_type=3, ladder_comp=0.6, f2_cutoff=1500, f2_res=0.28, f2_drive=0.35, f2_env=2.2, timbre_drift=0.25,
+     **slots(WHEEL, (VEL, CUT, 0.35), MOT(RMMIX, 0.35), MOT(POS, 0.5)))
+syn4("ARP Korntakt", "Pulse Narrowing", 0.45, "Saw to Square", arp(2, 2, 0.45, 54, 2), chain("grains", "echo"), grain(0.48, 90, 14, sync=3, spray=0.12, rev=0.25, fb=0.25, oct=0.35), echo2(3, 0.16, 3, 0.30, 6500, 300, 4), env(0.001, 0.3, 0.2, 0.1), flt(0.001, 0.18, 0.1, 0.1),
+     osc2_level=0.45, osc2_pos=0.2, osc2_fine=6, f2_type=4, f2_cutoff=3000, f2_res=0.25, f2_drive=0.3, f2_env=1.6, timbre_drift=0.20,
+     **slots(WHEEL, (VEL, CUT, 0.3), MOT(GDENS, 0.35), MOT(GSIZE, 0.3)))
+syn4("ARP Teiltonleiter", "Tilt Open", 0.55, "Comb 4", arp(0, 2, 0.40, 50, 2), chain("spek", "comp"), spek(0.55, 2, sync=2, steps=8, pattern=2, fb=0.55, amt=0.4), comp(0.45, -16, 3, 12, 110), env(0.001, 0.25, 0.15, 0.1), flt(0.001, 0.15, 0.1, 0.1),
+     osc2_level=0.45, osc2_pos=0.3, osc2_semi=12, osc2_fine=2, f2_type=4, f2_cutoff=4200, f2_res=0.18, f2_drive=0.25, f2_env=1.2, timbre_drift=0.20,
+     **slots(WHEEL, (VEL, CUT, 0.3), MOT(SPMIX, 0.3), MOT(POS, 0.5)))
+_w4 = [p for p in presets if p[1] == W4]
+assert len(_w4) == 16 and max(_tables.values()) <= 4, (_tables, len(_w4))
+_fx4 = {k: sum(1 for p in _w4 if p[2].get(key, 0) > 0) for k, key in (("spectral", "specfx_mix"), ("grains", "gran_mix"), ("pitch echo", "echo2_pitch"), ("room", "conv_mix"))}
+print("wave 4:", _fx4); assert min(_fx4.values()) >= 3
+assert not any(p[2].get("reverb_mix", 0) > 0 or p[2].get("conv_mix", 0) > 0 for p in _w4 if p[0].startswith("BAS"))
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -858,6 +938,7 @@ for i, (name, cat, d) in enumerate(presets):
     for k in d: assert k in ids, (name, k)
     out.append(f'const FactoryParam p{i}[] = {{ ' + ', '.join(f'{{ "{k}", {float(v)!r}f }}' for k, v in sorted(d.items())) + ' };')
     snd = ''.join(', "' + x + '"' if x else ', nullptr' for x in SOUNDS[name]) if name in SOUNDS else ''
+    if name in ROOMS: snd = (snd or ', nullptr, nullptr') + ', "' + ROOMS[name] + '"'
     entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)}, {ORIGIN.get(name, cat)}{snd} }}')
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']

@@ -452,13 +452,16 @@ static void fxLoadReport()
 {
     struct Chain { const char* name; int id[6]; };
     static const Chain chains[] = { { "hall 2 with shimmer, body, chord reverb, melody echo, rotor, multiband distortion", { wts::fxMelody, wts::fxBody, wts::fxChord, wts::fxMultiDrive, wts::fxRotor, wts::fxHall } },
-                                    { "tube, tape echo, phaser, shifter, 3-band press, hall 2", { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxShifter, wts::fxPress, wts::fxHall } } };
-    for (int program : { 136, 219 }) for (int c = -1; c < 2; ++c)
+                                    { "tube, tape echo, phaser, shifter, 3-band press, hall 2", { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxShifter, wts::fxPress, wts::fxHall } },
+                                    { "the first chain with Spektral (smear) and Eigener Raum (6 s) instead of body and chord reverb", { wts::fxMelody, wts::fxSpectral, wts::fxRoom, wts::fxMultiDrive, wts::fxRotor, wts::fxHall } },
+                                    { "the second chain with Spektral (smear) and Eigener Raum (6 s) instead of shifter and press", { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxSpectral, wts::fxRoom, wts::fxHall } } };
+    for (int program : { 136, 219 }) for (int c = -1; c < 4; ++c)
     {
         auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 64); p->prepareToPlay (kSr, 64); p->setCurrentProgram (program); setParam (*p, "voice_mode", 0); setParam (*p, "amp_s", 1);
         for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) (c < 0 ? 0 : chains[c].id[k]));
         for (auto kv : { std::pair<const char*, float> { "rev_engine", 1 }, { "rev2_char", 5 }, { "rev2_shim", 0.5f }, { "reverb_mix", 0.4f }, { "body_mix", 0.4f }, { "chord_mix", 0.4f }, { "mecho_mix", 0.5f }, { "mecho_fb", 0.6f }, { "rotor_mix", 0.8f }, { "mbd_on", 1 }, { "mbd_mix", 0.5f },
-                         { "drive_ext", 1 }, { "drive", 0.3f }, { "echo_engine", 1 }, { "echo_mix", 0.3f }, { "phaser_mix", 0.5f }, { "fshift_mix", 0.4f }, { "fshift_fine", 2 }, { "mbc_depth", 0.5f } }) setParam (*p, kv.first, kv.second);
+                         { "drive_ext", 1 }, { "drive", 0.3f }, { "echo_engine", 1 }, { "echo_mix", 0.3f }, { "phaser_mix", 0.5f }, { "fshift_mix", 0.4f }, { "fshift_fine", 2 }, { "mbc_depth", 0.5f }, { "specfx_mix", 0.5f }, { "specfx_mode", 1 }, { "conv_mix", 0.4f }, { "conv_len", 6 } }) setParam (*p, kv.first, kv.second);
+        p->chooseRoomSound (WTSynthProcessor::kRoomStartSound); p->prepareToPlay (kSr, 64);      // no message loop here: preparing fetches the memory of the new effects and builds the room
         FakeHead head; p->setPlayHead (&head); juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer m; std::vector<double> t; double sum = 0;
         for (int i = 0; i < 6000; ++i)
         {

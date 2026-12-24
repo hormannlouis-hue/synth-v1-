@@ -435,3 +435,7 @@ Der Plan schlägt Neon. Stand je Stufe, damit ein neuer Chat weitermachen kann:
   - Falle: Digitale Stille hinter dem Nachhall täuscht die Schätzung in `decayOf` (+18 %). `roomDecays` mischt deshalb nur zum Messen ein Rauschen von −74 dB bei.
   - Falle beim Testen: Die allererste Note nach `prepareToPlay` klingt anders als alle späteren, auch ohne Effekte. Vergleiche „identisch“ erst nach einem kurzen stummen Lauf und `reset()` (`roomNote` in `Tests/FxTest.cpp`). Ob das jemand hört, ist nicht untersucht.
   - Falle bei der Last: Die Preise der großen Stücke (`mulPrice`, `loadPrice`, `joinPrice`) gelten für einen vollen 6-s-Raum, dessen Daten nicht in den schnellen Zwischenspeicher passen.
+- **Stufe 6 (fertig), Bedienung, Vorlagen, Presets:** 12 Vorlagen (jetzt 38) in `Source/FxTemplates.h`, 16 Presets „Welle 4“ (Kategorie 16, Programme 267 bis 282, **283 Programme** = 3 + 280) am Ende von `Tools/gen_presets.py` (`syn4`, `lib4`), Modulationsziele 50, 58, 61, 62, 63 in `kMoveTargets`. Zahlen und geänderte Prüfregeln in `docs/Messung-Effekte-2.md` 6. Alle 99 Testteile grün, die 267 alten Programme bitgleich.
+  - Falle: `fxFromNorm` nie „genauer“ machen. Schon ein Rundungsbit an den Startwerten ändert 32 Programme der ersten Runde.
+  - Falle: Presetnamen im Quelltext ohne Umlaute; „ARP Körnertakt“ kam im Programmnamen verstümmelt an und heißt deshalb „ARP Korntakt“.
+  - `LESS` in `Tools/calc_trims.py` senkt ARP Teiltonleiter um 1 dB, weil sich die Obertöne mit laufendem Arpeggiator stapeln.

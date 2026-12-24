@@ -310,7 +310,7 @@ static void templates()
         }
         for (auto* s : { t.soundA, t.soundB }) { wts::LibraryEntry e; if (s != nullptr && ! lib->find (s, e)) { known = false; std::printf ("    %s: no sound %s\n", t.name, s); } }
     }
-    report (wts::kNumFxTemplates == 26 && names.size() == 26 && known && range && once, "%d templates (bass %d, lead %d, pad %d, plucked %d, arp %d), all parameters known, in range, set once", wts::kNumFxTemplates, perGroup[0], perGroup[1], perGroup[2], perGroup[3], perGroup[4]);
+    report (wts::kNumFxTemplates == 38 && names.size() == 38 && known && range && once, "%d templates (bass %d, lead %d, pad %d, plucked %d, arp %d), all parameters known, in range, set once", wts::kNumFxTemplates, perGroup[0], perGroup[1], perGroup[2], perGroup[3], perGroup[4]);
     int touched = 0, wrong = 0, undone = 0, loaded = 0, sounds = 0;
     for (int prog : { 40, 91, 180, 215 }) for (auto& t : wts::kFxTemplates)
     {
@@ -322,7 +322,14 @@ static void templates()
             const float is = q->convertFrom0to1 (now); if (std::abs (is - target) > 1.0e-3f * std::max (1.0f, std::abs (target))) { ++wrong; std::printf ("    %s: %s is %g, should be %g\n", t.name, q->paramID.toRawUTF8(), (double) is, (double) target); }
         }
         const bool had = s0.isNotEmpty() || s1.isNotEmpty(); sounds += had ? (p->soundSlot (0).key != s0 || p->soundSlot (1).key != s1) : (p->soundSlot (0).key != want.soundA || p->soundSlot (1).key != want.soundB);
-        p->diceUndo(); undone += allValues (*p) == before && p->soundSlot (0).key == s0 && p->soundSlot (1).key == s1;
+        // exact for every value a host can set at all. "trem_rate" is the one parameter whose start value (4 Hz) no normalised value hits: 3.99999976 is what setting it again gives, in a loaded project too
+        p->diceUndo(); const auto after = allValues (*p); bool all = true;
+        for (size_t i = 0; i < after.size(); ++i)
+        {
+            auto* q = dynamic_cast<juce::RangedAudioParameter*> (p->getParameters()[(int) i]); const bool asSetAgain = q->paramID == "trem_rate" && after[i] == q->convertTo0to1 (q->convertFrom0to1 (before[i]));
+            if (after[i] != before[i] && ! asSetAgain) { all = false; std::printf ("    %s, program %d: %s is %.9g after undo, was %.9g\n", t.name, prog, q->paramID.toRawUTF8(), (double) after[i], (double) before[i]); }
+        }
+        undone += all && p->soundSlot (0).key == s0 && p->soundSlot (1).key == s1;
     }
     report (touched == 0 && wrong == 0 && sounds == 0 && undone == loaded, "%d times loaded: %d parameters outside the effects changed, %d effect values wrong, %d times the wrong sounds, %d undone completely", loaded, touched, wrong, sounds, undone);
 
@@ -413,17 +420,19 @@ static void templatesLive()
     report (clicks == 0, "%d changes: the sharpest bend is at most %+.1f dB over the sounds before and after (%s; a click = more than +6)", moves, worst, at.c_str());
 }
 
-// ------------------------------------------------ stage 7: the 32 presets "Welle 3"
-static void newPresets()
+// ------------------------------------------------ the 32 presets "Welle 3" and the 16 presets "Welle 4", the same rules for both
+static void presetsOf (const char* wave, int each)
 {
-    std::puts ("presets \"Welle 3\"");
+    const bool fourth = each == 4; std::printf ("presets \"%s\"\n", wave);
     juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (wts::SoundLibrary::kFileName));
-    int kinds[4] {}, own[3] {}, strong = 0, count = 0, plain = 0; double worstPeak = -200, worstSide = 0, least = 200, worstChord = -200; std::string peakAt, sideAt, leastAt, chordAt;
+    int kinds[4] {}, own[4] {}, wetBass = 0, strong = 0, count = 0, plain = 0; double worstPeak = -200, worstSide = 0, least = 200, worstChord = -200; std::string peakAt, sideAt, leastAt, chordAt;
     for (int k = 0; k < wts::kNumFactoryPresets; ++k)
     {
-        const auto& fp = wts::kFactoryPresets[k]; if (std::string (wts::kPresetCategories[fp.category]) != "Welle 3") continue; ++count; const std::string n = fp.name, kind = n.substr (0, 3); ++kinds[kind == "BAS" ? 0 : kind == "LED" ? 1 : kind == "PAD" ? 2 : 3]; const bool bass = kind == "BAS";
+        const auto& fp = wts::kFactoryPresets[k]; if (std::string (wts::kPresetCategories[fp.category]) != wave) continue; ++count; const std::string n = fp.name, kind = n.substr (0, 3); ++kinds[kind == "BAS" ? 0 : kind == "LED" ? 1 : kind == "PAD" ? 2 : 3]; const bool bass = kind == "BAS";
         auto has = [&] (const char* id) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return 0.0f; };
-        own[0] += has ("body_mix") > 0; own[1] += has ("chord_mix") > 0; own[2] += has ("mecho_mix") > 0; strong += has ("wt_table") >= 31.0f || (fp.soundA != nullptr && has ("spc_level") > 0);
+        if (fourth) { own[0] += has ("specfx_mix") > 0; own[1] += has ("gran_mix") > 0; own[2] += has ("echo_mix") > 0 && has ("echo_engine") == 7.0f; own[3] += has ("conv_mix") > 0 && fp.room != nullptr; wetBass += bass && (has ("conv_mix") > 0 || has ("reverb_mix") > 0 || has ("chord_mix") > 0); }
+        else { own[0] += has ("body_mix") > 0; own[1] += has ("chord_mix") > 0; own[2] += has ("mecho_mix") > 0; }
+        strong += has ("wt_table") >= 31.0f || (fp.soundA != nullptr && has ("spc_level") > 0);
         bool wheel = false, motion = false, moves = false; for (int q = 1; q <= 16; ++q) { const auto id = "m" + std::to_string (q); const int src = (int) has ((id + "_src").c_str()); wheel |= src == 8; motion |= src == 10; moves |= src >= 2 && src != 8 && src != 9 && src != 10; } plain += ! (wheel && motion && moves);
         auto play = [&] (bool fx, juce::MidiBuffer m, std::initializer_list<int> keys, bool arp) { auto p = make(); p->setCurrentProgram (3 + k); setParam (*p, "limiter", 0.0f); setParam (*p, "timbre_drift", 0.0f); setParam (*p, "phase_mode", 1.0f); setParam (*p, "uni_rand_phase", 0.0f); if (! arp) setParam (*p, "arp_on", 0.0f); if (! fx) { for (int s = 0; s < 6; ++s) setParam (*p, ("fx_on" + std::to_string (s)).c_str(), 0.0f); setParam (*p, "fx_send_slot", 0.0f); } p->syncWavetable(); run (*p, nullptr, 2048); Stereo o; run (*p, &o, 192000, m); juce::MidiBuffer off; for (int key : keys) off.addEvent (juce::MidiMessage::noteOff (1, key), 0); run (*p, &o, 96000, off); return o; };
         const auto a = bass ? play (true, notes ({ 36 }, 110), { 36 }, false) : play (true, notes ({ 60 }, 110), { 60 }, false), dry = bass ? play (false, notes ({ 36 }, 110), { 36 }, false) : play (false, notes ({ 60 }, 110), { 60 }, false);
@@ -432,12 +441,17 @@ static void newPresets()
         double cp = -200; if (! bass) { const auto c = play (true, notes ({ 48, 55, 60, 64 }, 110), { 48, 55, 60, 64 }, true); for (size_t i = 0; i < c.l.size(); ++i) cp = std::max (cp, db (std::max (std::abs (c.l[i]), std::abs (c.r[i])))); if (cp > worstChord) { worstChord = cp; chordAt = n; } }
         std::printf ("    %-20s peak %.1f dBFS, left/right %.2f dB, effects %+.1f dB against the sound without them, chord or arp peak %.1f dBFS\n", n.c_str(), db (pk), side, heard, cp);
     }
-    report (count == 32 && kinds[0] == 8 && kinds[1] == 8 && kinds[2] == 8 && kinds[3] == 8, "%d presets: %d basses, %d leads, %d pads, %d plucked and arps", count, kinds[0], kinds[1], kinds[2], kinds[3]);
+    report (count == 4 * each && kinds[0] == each && kinds[1] == each && kinds[2] == each && kinds[3] == each, "%d presets: %d basses, %d leads, %d pads, %d plucked and arps", count, kinds[0], kinds[1], kinds[2], kinds[3]);
+    if (fourth) report (own[0] >= 3 && own[1] >= 3 && own[2] >= 3 && own[3] >= 3 && wetBass == 0, "spectral %d, grains %d, echo with pitch %d, own room %d (at least 3 each); %d basses with a hall or a room", own[0], own[1], own[2], own[3], wetBass);
+    else
     report (own[0] >= 4 && own[1] >= 4 && own[2] >= 4 && strong == count, "body %d, chord reverb %d, melody echo %d (at least 4 each); %d on Motor 3 or a library sound", own[0], own[1], own[2], strong);
     report (plain == 0, "%d without wheel, Motion or a movement of its own", plain);
     report (worstPeak <= -5.0 && worstSide <= 1.5, "peak at most %.1f dBFS (%s, goal -5), left against right at most %.2f dB (%s, goal 1.5)", worstPeak, peakAt.c_str(), worstSide, sideAt.c_str());
     report (least >= -12.0, "the effects change the sound by at least %.1f dB against the sound itself (%s, at least -12)", least, leastAt.c_str()); report (worstChord <= 0.0, "four keys or the running arp stay below full scale without the limiter (%.1f dBFS, %s)", worstChord, chordAt.c_str());
 }
+
+static void newPresets() { presetsOf ("Welle 3", 8); }
+static void wave4Presets() { presetsOf ("Welle 4", 4); }
 
 using Part = void (*)();
 // ------------------------------------------------ found by the independent check of the finished section
@@ -576,8 +590,7 @@ static void roomPlugin()
         p->loadRoomFile (clapFile ("good", 0), 0); p->waitForRoom(); const auto r = p->room();
         report (! p->roomTrouble && r.key == "own" && r.take[0] != nullptr && std::abs (r.take[0]->seconds / 0.6 - 1.0) < 0.08 && std::abs (p->apvts.getRawParameterValue ("conv_len")->load() / (float) r.take[0]->seconds - 1.0f) < 0.02f, "a clap is loaded: reverberation time %.2f s (made with 0.60), the knob \"Laenge\" starts there", r.take[0] != nullptr ? r.take[0]->seconds : 0.0);
         const auto one = roomNote (*p, 48000); p->loadRoomFile (clapFile ("right", 0), 1); const auto two = roomNote (*p, 48000); report (p->room().take[1] != nullptr && ! same (one, two), "a second file for the right side changes the room");
-        p->diceUndo();
-        report (p->room().take[1] == nullptr && same (roomNote (*p, 48000), one), "\"Zurueck\" takes it away again, the same samples as before");
+        p->diceUndo(); report (p->room().take[1] == nullptr && same (roomNote (*p, 48000), one), "\"Zurueck\" takes it away again, the same samples as before");
     }
     for (int source : { 0, 1 })
     {   // save and load: identical, also when the project is opened before the audio starts
@@ -605,7 +618,7 @@ static void roomPlugin()
         report (std::abs (got - want) <= 0.003, "%.1f kHz, backwards, length one beat at 125 bpm: the room ends %.1f ms after the note's own end (%.1f ms is one beat; at most 3 ms off)", sr / 1000, got * 1000, want * 1000);
     }
 }
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin };
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin, wave4Presets };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }
