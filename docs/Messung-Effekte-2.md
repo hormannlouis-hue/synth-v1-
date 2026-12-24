@@ -121,17 +121,17 @@ Gemessen durch das fertige Plugin, **ungehört**.
 
 Einzelne Läufe liegen höher: Teilton-Echo kam einmal auf 2,00, Standbild und Verwischen im selben Lauf auf 1,65, drei Wiederholungen danach auf höchstens 1,39. Vermutlich ist das eine Störung des Containers, weil auch der Mittelwert in diesem Lauf 30 bis 40 % höher war.
 
-**Last der vollen Kette** (`WTSynthMeasure <ordner> fxload`, ein Lauf, 16 Stimmen, 64er-Blöcke, 48 kHz, Anteil an der Zeit eines Blocks: Mittel / längster Block):
+**Last der vollen Kette** (`WTSynthMeasure <ordner> fxload`, Stand nach der Prüfung, 16 Stimmen, 64er-Blöcke, 48 kHz, Anteil an der Zeit eines Blocks: Mittel / längster Block, jeweils der kleinste Wert aus vier Läufen):
 
 | Kette | Programm 136 | Programm 219 |
 |---|---|---|
-| ohne Effekte | 18,7 / 114,0 % | 23,8 / 36,4 % |
-| Kette 1 aus dem letzten Auftrag | 33,4 / 48,5 % | 41,2 / 55,0 % |
-| Kette 1, Spektral und Eigener Raum (6 s) statt Klangkörper und Akkordhall | 34,4 / 50,0 % | 42,4 / 54,4 % |
-| Kette 2 aus dem letzten Auftrag | 23,6 / 35,7 % | 29,1 / 38,9 % |
-| Kette 2, Spektral und Eigener Raum (6 s) statt Schieber und Druck | 25,0 / 36,3 % | 30,5 / 42,3 % |
+| ohne Effekte | 18,6 / 31,8 % | 24,2 / 38,9 % |
+| Kette 1 aus dem letzten Auftrag | 33,7 / 57,7 % | 41,8 / 71,4 % |
+| Kette 1, Spektral und Eigener Raum (6 s) statt Klangkörper und Akkordhall | 35,0 / 51,5 % | 43,1 / 73,6 % |
+| Kette 2 aus dem letzten Auftrag | 23,7 / 44,6 % | 29,1 / 38,4 % |
+| Kette 2, Spektral und Eigener Raum (6 s) statt Schieber und Druck | 25,5 / 42,7 % | 31,6 / 56,2 % |
 
-Der Tausch kostet 1,0 bis 1,4 Prozentpunkte. Die 114 % ohne Effekte sind ein einzelner Block und vermutlich eine Störung des Containers. Ob es in FL ohne Aussetzer läuft, ist ungeprüft.
+Der Tausch kostet 1,3 bis 2,5 Prozentpunkte. Der Container war dabei unruhig: Einzelne längste Blöcke kamen auf 142 % (alte Kette 1) und 149 % (Kette 1 mit den neuen Effekten), und auch unveränderte Ketten streuten im Mittel um bis zu 16 Punkte. In einem ruhigeren Lauf vor der Prüfung lagen die längsten Blöcke mit Effekten bei höchstens 55 %. Ob es in FL ohne Aussetzer läuft, ist ungeprüft.
 
 **Geänderte Prüfregeln:**
 - „Hall in jedem Pad-, Lead- und Tasten-Preset“ zählt jetzt auch „Eigener Raum“ (ab 12 % Anteil) als Raum. LED Treppenhaus und PAD Gegenlicht haben ihn statt des Halls, ein zweiter Raum darüber wäre falsch.
@@ -171,6 +171,7 @@ Seine Funde und was daraus wurde (alle Zahlen gemessen, **ungehört**):
 - **Nachhall je Oktave:** einzelne Oktaven weichen bis +22 / −18 % ab, breitbandig gilt die Tabelle in Abschnitt 5.
 - **Echo Digital** beim Umstecken: −57 dB. Vermutlich das Eigengeräusch dieser Echo-Art (geringe Bitzahl), nicht untersucht.
 - **ARP Teiltonleiter:** −3,3 dBFS mit Arpeggiator und härtestem Anschlag (Ziel −5).
+- **Am Endstand wiederholt:** 103 von 103 Testteilen grün, 267 von 267 alten Programmen bitgleich, pluginval Stufe 10 bestanden, kein Speicher und keine Sperre im Audio-Thread in rund 23 800 Blöcken, Umstecken wie oben.
 - Nicht geprüft: FL Studio, Hören, Ziehen von Dateien, MP3 und M4A.
 
 Neue Tests: `pictureEveryBar`, `changesStaySilent`, `roomCare`, `roomDice` in `Tests/FxTest.cpp`; der Akkord-Test in `Tests/Fx2Test.cpp` misst jetzt bei 230 statt 240 ms. Gegenprobe: Auf 8520e87 fallen alle fünf durch (Bild je Takt 1 von 6 richtig, Umstecken bis −32 dB, hängendes Bild −17 dBFS noch 12 s nach dem Stopp, Laden 2,6 s, ein Wurf ohne Raum, Moll-Akkord bei 44,1 kHz 5,4 dB). Zwei der neuen Tests zeigten den Fehler zuerst nicht, weil im Test die Töne nicht überlappten und die Liedposition nicht genau im Tempo lief; beides ist berichtigt.
