@@ -88,26 +88,27 @@ struct Verwischen
 // 3) Teilton-Echo: jedes Frequenzband (Drittel-Oktave) hat seine eigene Echozeit auf dem Raster. Ganze Rahmen verschieben = exakte Zeitverschiebung.
 struct TeiltonEcho
 {
-    Stft S; int N = 2048, H = 256, M = 1025, Z = 1024; std::vector<C> r[2]; int f = 0; std::vector<int> D[2]; float fb = .5f; int lo = 7;
+    Stft S; int N = 2048, H = 256, M = 1025, Z = 1024; std::vector<C> r[2]; int f = 0; std::vector<int> D[2]; float fb = .5f; int lo = 7;   // D: Ausgang (Laufzeit N abgezogen), Kreis: D + N/H, damit jede Wiederholung auf dem Raster bleibt
+
     // raster: Proben je Schritt; muster 0 auf, 1 ab, 2 auf und ab, 3 gewuerfelt; stufen: Anzahl Schritte
     void init (double raster, int stufen, int muster, float Fb)
     {
         fb = Fb; S.init (N, H); Zufall z; z.s = 77; for (int c = 0; c < 2; ++c) { r[c].assign ((size_t) Z * M, C()); D[c].resize (M); }
         int wuerfel[40][2]; for (auto& x : wuerfel) for (int& y : x) y = 1 + (int) (z.u() * stufen);
         for (int k = 0; k < M; ++k) { const int band = std::max (0, (int) std::floor (3 * std::log2 (std::max (1., k * SR / N) / 160))); int q[2]; for (int c = 0; c < 2; ++c) { const int i = band; const int t = muster == 0 ? 1 + i % stufen : muster == 1 ? stufen - i % stufen : muster == 2 ? 1 + std::abs ((i % (2 * stufen - 2)) - (stufen - 1)) : wuerfel[std::min (39, i)][c]; q[c] = t; }
-            for (int c = 0; c < 2; ++c) D[c][k] = std::max (1, std::min (Z - 1, (int) std::lround ((q[c] * raster - N) / H))); }
+            for (int c = 0; c < 2; ++c) D[c][k] = std::max (1, std::min (Z - 1 - N / H, (int) std::lround ((q[c] * raster - N) / H))); }
     }
     void run (float l, float rr, float& L, float& R)
     {
-        S.run (l, rr, L, R, [&] (C* a, C* d) { C* s[2] = { a, d }; for (int c = 0; c < 2; ++c) { C* neu = &r[c][(size_t) f * M]; for (int k = 0; k < M; ++k) { const C y = k < lo ? C() : r[c][(size_t) ((f - D[c][k]) & (Z - 1)) * M + k]; C x = s[c][k] + fb * y; neu[k] = x; s[c][k] = y; } } f = (f + 1) & (Z - 1); });
+        S.run (l, rr, L, R, [&] (C* a, C* d) { C* s[2] = { a, d }; for (int c = 0; c < 2; ++c) { C* neu = &r[c][(size_t) f * M]; for (int k = 0; k < M; ++k) { const C y = k < lo ? C() : r[c][(size_t) ((f - D[c][k]) & (Z - 1)) * M + k], u = k < lo ? C() : r[c][(size_t) ((f - D[c][k] - N / H) & (Z - 1)) * M + k]; neu[k] = s[c][k] + fb * u; s[c][k] = y; } } f = (f + 1) & (Z - 1); });
     }
 };
 
 // 4) Tonhoehe: Spektralgipfel verschieben (Laroche / Dolson 1999, eigene Umsetzung). Exakt, jedes Intervall.
 struct Tonhoehe
 {
-    Stft S; int N = 4096, H = 512, M = 2049; double q = 1; std::vector<float> rot[2]; std::vector<C> y; std::vector<float> A, pr; std::vector<int> g;
-    void init (double st) { q = std::pow (2., st / 12); S.init (N, H); for (auto& v : rot) v.assign (M, 0); y.resize (M); A.resize (M); pr.resize (M); }
+    Stft S; int N = 4096, H = 1024, M = 2049; double q = 1; std::vector<float> rot[2]; std::vector<C> y; std::vector<float> A, pr; std::vector<int> g;
+    void init (double st, int fenster = 4096) { N = fenster; H = N / 4; M = N / 2 + 1; q = std::pow (2., st / 12); S.init (N, H); for (auto& v : rot) v.assign (M, 0); y.resize (M); A.resize (M); pr.resize (M); }
     std::vector<float> ph[2];
     void run (float l, float r, float& L, float& R)
     {
@@ -123,7 +124,7 @@ struct Tonhoehe
                     const int k = g[i], u = i ? (g[i - 1] + k + 1) / 2 : 0, o = i + 1 < g.size() ? (k + g[i + 1] + 1) / 2 : M;
                     // genaue Frequenz des Gipfels aus der Phasendifferenz
                     const float e = (float) (2 * PI * k * H / N), w = e + wrap (std::arg (s[c][k]) - ph[c][k] - e); const double ziel = w * q, df = ziel - w; const int sh = (int) std::lround (df * N / (2 * PI * H));
-                    float t = wrap (pr[k] + (float) df); const C z = std::polar (1.f, t); for (int j = u; j < o; ++j) { rot[c][j] = t; if (j + sh > 0 && j + sh < M - 1) y[j + sh] += s[c][j] * z * (((sh & 1)) ? 1.f : 1.f); }
+                    float t = wrap (pr[k] + (float) df); const C z = std::polar (1.f, t); for (int j = u; j < o; ++j) { rot[c][j] = t; if (j + sh > 0 && j + sh < M - 1) y[j + sh] += s[c][j] * z; }
                 }
                 for (int k = 0; k < M; ++k) ph[c][k] = std::arg (s[c][k]); std::copy (y.begin(), y.end(), s[c]);
             }
@@ -133,7 +134,7 @@ struct Tonhoehe
 struct TonEcho
 {
     Tonhoehe T; std::vector<float> d[2]; int w = 0, D = 1; float fb = .6f; Bq hp[2], lp[2];
-    void init (double zeit, double st, float Fb) { fb = Fb; T.init (st); D = std::max (16, (int) std::lround (zeit * SR) - T.N); for (int c = 0; c < 2; ++c) { d[c].assign (1 << 18, 0); hp[c].bw (160, true); lp[c].bw (7500, false); } }
+    void init (double zeit, double st, float Fb) { fb = Fb; T.init (st, zeit >= .23 ? 8192 : 4096); D = std::max (16, (int) std::lround (zeit * SR) - T.N); for (int c = 0; c < 2; ++c) { d[c].assign (1 << 18, 0); hp[c].bw (160, true); lp[c].bw (7500, false); } }
     void run (float l, float r, float& L, float& R)
     {
         const int m = (1 << 18) - 1; const float a = d[0][(w - D) & m], b = d[1][(w - D) & m]; float x, y; T.run (a, b, x, y); L = x; R = y;

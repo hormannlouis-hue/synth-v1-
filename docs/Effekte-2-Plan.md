@@ -28,9 +28,9 @@ Neon nimmt Fenster 1024. Das löst Töne unter etwa 200 Hz nicht auf und klingt 
 
 **1 Verwischen.** Jeder Bin klingt einzeln über `specfx_time` nach. `specfx_tilt` trennt Töne und Rauschen: −1 verwischt nur das Rauschen, +1 nur die Töne. Das ersetzt Neons Bilateralfilter.
 
-**2 Teilton-Echo.** Jedes Drittel-Oktav-Band hat seine eigene Echozeit, und zwar auf dem Taktraster (`specfx_sync`, Start 1/16), nicht stufenlos wie bei Neon. Muster `specfx_pattern`: auf, ab, auf und ab, gewürfelt (links und rechts verschieden). Schritte `specfx_steps` 3 bis 16. Rückkopplung `specfx_fb` bis 0,85 mit Sättiger. Die 2048 Proben Laufzeit werden abgezogen, das Echo sitzt auf dem Schlag. Klangwechsel nur durch Verschieben ganzer Rahmen, keine Phasenrechnung.
+**2 Teilton-Echo.** Jedes Drittel-Oktav-Band hat seine eigene Echozeit, und zwar auf dem Taktraster (`specfx_sync`, Start 1/16), nicht stufenlos wie bei Neon. Muster `specfx_pattern`: auf, ab, auf und ab, gewürfelt (links und rechts verschieden). Schritte `specfx_steps` 3 bis 16. Rückkopplung `specfx_fb` bis 0,85 mit Sättiger. Zwei Abgriffe je Band: Der Ausgang liest mit abgezogener Laufzeit (`D − 2048`), der Kreis mit der vollen Zeit `D`. Liest auch der Kreis verkürzt, läuft jede Wiederholung 43 ms zu früh (war im ersten Prototyp so). Gemessen in vier Bändern: Der Abstand zwischen den Wiederholungen stimmt auf 0,03 Sechzehntel (4 ms) genau. Längste Bandzeit 4 s, sonst sinkt die Zahl der Schritte. Ringspeicher danach bemessen (rund 12 MB bei 48 kHz), erst beim Einstecken des Moduls außerhalb des Audio-Threads anfordern. Klangwechsel nur durch Verschieben ganzer Rahmen, keine Phasenrechnung.
 
-Gehörte Werte: Standbild Leben 0,35, Ausklang 1,6 s, nass −2 LU. Verwischen 3,5 s, Tilt 0,6, Leben 0,3, nass −1 LU. Teilton-Echo 1/16, 8 Schritte, auf und ab, Rückkopplung 0,55, nass +1 LU.
+Werte der Hörbeispiele: Standbild Leben 0,35, Ausklang 1,6 s, nass −2 LU. Verwischen 3,5 s, Tilt 0,6, Leben 0,3, nass −1 LU. Teilton-Echo 1/16, 8 Schritte, auf und ab, Rückkopplung 0,55, nass +1 LU.
 
 ## 4. Körner
 Zwei Fehler in Neons Entwurf, beide nachgestellt:
@@ -41,26 +41,26 @@ Dazu: `gran_oct` (Anteil der Körner eine Oktave höher, passt immer zur Tonart)
 
 Rückwärtskörner brauchen keinen Sicherheitsabstand, Vorwärtskörner mit höherer Tonhöhe schon: `(r − 1) × Länge`.
 
-Gehörte Werte: Wolke 240 ms, 18/s, Streuung 0,5, Rückwärts 0,45, Rückkopplung 0,3, Oktave 0,45, nass +1 LU. Takt 90 ms auf 1/16, Streuung 0,12, Rückwärts 0,25, Rückkopplung 0,25, Oktave 0,35, trocken auf 0,35.
+Werte der Hörbeispiele: Wolke 240 ms, 18/s, Streuung 0,5, Rückwärts 0,45, Rückkopplung 0,3, Oktave 0,45, nass +1 LU. Takt 90 ms auf 1/16, Streuung 0,12, Rückwärts 0,25, Rückkopplung 0,25, Oktave 0,35, trocken auf 0,35.
 
 ## 5. Echo mit Tonhöhe (`echo_engine` = 7)
 Kein Versatz mit zwei Leseköpfen (der eierte im letzten Entwurf bis 39 Cent), sondern Spektralgipfel verschieben, nach Laroche und Dolson 1999: Gipfel suchen, genaue Frequenz aus der Phasendifferenz, Umgebung des Gipfels um ganze Bins verschieben, Restfrequenz als laufende Phase. Links und rechts teilen sich die Gipfel.
 
 - `echo2_pitch` −12 bis +12 Halbtöne, Start +12. Jede Wiederholung steigt oder fällt weiter.
-- Gemessen, Einzelton: auf 0,2 Cent genau, 66 bis 76 dB rein, für +12, +7, +5, +3 und −12. Ein Anschlag bleibt kurz.
+- Gemessen mit diesen Fenstern, Einzelton: auf 0,2 Cent genau, 49 bis 63 dB rein, für +12, +7, +5, +3 und −12. Vorecho bei einem gezupften Ton (Fenster 8192): 40 ms vor dem Einsatz −37 dB, 20 ms davor −30 dB; mit 4096 −50 und −34 dB.
 - **Fensterwahl nach Echozeit:** 8192 mit Schritt 2048 ab 230 ms, darunter 4096 mit Schritt 1024. Grund: Ein tiefer enger Moll-Akkord (C3) um eine Quinte versetzt ist mit 4096 nur 5 dB rein, mit 8192 sind es 23 dB (C4-Dur: 30 und 38 dB). Kürzeste Echozeit in diesem Modus 110 ms, längere Notenwerte bleiben im Takt.
 - Die Laufzeit wird von der Echozeit abgezogen. In der Rückkopplung Hochpass 160 Hz, Tiefpass 7,5 kHz, tanh, Seiten getauscht.
 - Feste Intervalle außer der Oktave können aus der Tonart fallen, das ist hier gewollt. Wer in der Tonart bleiben will, nimmt das Melodie-Echo.
 
-Gehörte Werte: 3/16, Rückkopplung 0,62, +12 und +7, nass −3 LU.
+Werte der Hörbeispiele: 3/16, Rückkopplung 0,62, +12 und +7, nass −3 LU.
 
 ## 6. Eigener Raum (Faltung)
 Neon wollte das nicht bauen (externe Dateien, starre Räume). Wir bauen es, aber anders: **Presets nutzen nur Werkklänge als Raum**, es gibt keine Dateipfade. Eigene Aufnahmen sind für Louis selbst.
 
-**Quellen.** (a) Werkklang aus der Bibliothek, einmal als Ton gerechnet: Der Hall ist dann ein Becken, ein Chor, eine Harfe. (b) Eigene Raumaufnahme (WAV, AIFF, FLAC, MP3, M4A): im Treppenhaus einmal klatschen, laden, fertig.
+**Quellen.** (a) Werkklang aus der Bibliothek, einmal als Ton durch `spec::Voice` gerechnet, **stereo mit `width` = 1** und ohne Schleife. Klänge mit Tonhöhe rechnet man auf dem Grundton des Generators (`conv_tune` verschiebt), sonst reibt sich der Raum an der Tonart; Geräusche auf C4. Der Hall ist dann eine Meerestrommel, ein Chor, ein Gong. (b) Eigene Raumaufnahme (WAV, AIFF, FLAC, MP3, M4A): im Treppenhaus einmal klatschen, laden, fertig.
 **Unterschied zum Klangkörper:** Der bildet 32 Eigentöne nach. Die Faltung nimmt den ganzen Klang samt Rauschen und Verlauf.
 
-**Aufbereitung** (Hintergrund-Thread, `raum_antwort.py`): Anfang suchen; bei eigenen Aufnahmen Rauschboden finden und den Ausklang darüber hinaus fortsetzen (Test mit Kunstsignal: 1,40 s wahr, 1,42 s geschätzt, bei 1,5 s auf 0,4 dB genau, ohne Fortsetzung 29 dB Rauschen zu viel); bei Werkklängen Klangfarbe halb einebnen; Hochpass 180 Hz; auf Energie 1 bringen. Klatscher ist in der Aufnahme übersteuert oder zu kurz: klare Meldung statt schlechtem Hall.
+**Aufbereitung** (Hintergrund-Thread, `raum_antwort.py`): Anfang suchen; bei eigenen Aufnahmen Rauschboden finden und den Ausklang darüber hinaus fortsetzen (Test mit Kunstsignal: 1,40 s wahr, 1,42 s geschätzt, bei 1,5 s auf 0,4 dB genau, ohne Fortsetzung 29 dB Rauschen zu viel); bei Werkklängen Klangfarbe halb einebnen; Hochpass 180 Hz; **jede Seite für sich** auf Energie 1 bringen (die Meerestrommel stand sonst 4 dB schief). Klatscher ist in der Aufnahme übersteuert oder zu kurz: klare Meldung statt schlechtem Hall.
 
 **Rechnen.** Zwei Stufen: die ersten 8192 Proben in 256er-Teilen, der Rest in 4096er-Teilen mit einem Block Rechenzeit Vorlauf. Laufzeit 256 Proben, nur im nassen Weg. Prototyp gegen direkte Faltung −126 dB, Last 2,4 / 2,6 / 2,9 % bei 1 / 3 / 6 s. Mit nur einer Teilgröße waren es 16 % bei 6 s. Die 4096er-Arbeit verteilen, sonst trägt ein Block alles.
 
@@ -69,12 +69,46 @@ Neon wollte das nicht bauen (externe Dateien, starre Räume). Wir bauen es, aber
 **Wechsel** der Quelle oder eines Reglers, der die Antwort neu rechnet: fertige Antwort ohne Sperre übergeben (wie `BodyExchange`), 50 ms überblenden.
 **Speichern:** Werkklang als Kennung. Eigene Aufnahme im Projekt, 16 Bit, verlustfrei gepackt, höchstens 6 s. Beim Speichern einer Vorlage mit eigener Aufnahme kommt sie mit.
 
-Gehörte Werte: Becken (PAD Beckenmeer, C4) 3,5 s, nass −2 LU. Chor (PAD Strandstimme, C4) 2,0 s rückwärts, nass gleich laut.
+Werte der Hörbeispiele: `meerestrommel` auf C4, 3,5 s, nass −2 LU. `chor-sopran-ee` auf D4 (Grundton), 2,0 s rückwärts, nass gleich laut.
 
-## 7. Modulation, Vorlagen, Presets
+## 7. Alle neuen Parameter (in dieser Reihenfolge anhängen)
+| Kennung | Bereich | Kurve | Start |
+|---|---|---|---|
+| `specfx_mix` | 0 bis 1 | linear | 0 |
+| `specfx_mode` | Standbild, Verwischen, Teilton-Echo | Auswahl, 16 | Standbild |
+| `specfx_amt` (Leben) | 0 bis 1 | linear | 0,35 |
+| `specfx_tilt` | −1 bis +1 | linear | 0 |
+| `specfx_fb` | 0 bis 0,85 | linear | 0,55 |
+| `specfx_freeze` | aus, an | Schalter | aus |
+| `specfx_when` | Hand, Jeder Anschlag, Jeder Takt | Auswahl, 16 | Jeder Takt |
+| `specfx_time` | 0,2 bis 12 s | log | 2 s |
+| `specfx_sync` | 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 | Auswahl, 16 | 1/16 |
+| `specfx_steps` | 3 bis 16 | ganzzahlig | 8 |
+| `specfx_pattern` | Auf, Ab, Auf und ab, Gewürfelt | Auswahl, 16 | Auf und ab |
+| `gran_mix` | 0 bis 1 | linear | 0 |
+| `gran_size` | 20 bis 400 ms | log | 110 ms |
+| `gran_dens` | 4 bis 40 Hz | log | 14 Hz |
+| `gran_pitch` | −12 bis +12 Halbtöne | ganzzahlig | 0 |
+| `gran_spray` | 0 bis 1 | linear | 0,35 |
+| `gran_rev` | 0 bis 1 | linear | 0,2 |
+| `gran_fb` | 0 bis 0,75 | linear | 0,2 |
+| `gran_oct` | 0 bis 1 | linear | 0 |
+| `gran_sync` | Frei, 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4 | Auswahl, 16 | Frei |
+| `echo2_pitch` | −12 bis +12 Halbtöne | ganzzahlig | +12 |
+| `conv_mix` | 0 bis 1 | linear | 0 |
+| `conv_len` | 0,2 bis 6 s | log | 2,5 s |
+| `conv_pre` | 0 bis 250 ms | quadratisch | 0 |
+| `conv_tone` | −1 bis +1 | linear | 0 |
+| `conv_tune` | −12 bis +12 Halbtöne | ganzzahlig | 0 |
+| `conv_rev` | aus, an | Schalter | aus |
+| `conv_sync` | Frei, 1/4, 1/2, 1 Takt, 2 Takte | Auswahl, 16 | Frei |
+
+Die Quelle des Raums (Werkklang oder eigene Aufnahme) steht im Zustand wie die Klänge des Klangkörpers, nicht als Parameter. `specfx_when` zählt nur, solange das Modul steckt und `specfx_mix` über null ist. Kurven, die `FxKind` noch nicht kennt (ganzzahlig), als gerasterten linearen Regler anlegen.
+
+## 8. Modulation, Vorlagen, Presets
 - Ziele: 50 Echo-Tonhöhe, 58 Körner-Dichte (beide reserviert), neu 61 Spektral-Stärke, 62 Körner-Größe, 63 Eigener Raum Anteil.
 - Vorlagen: Neons F4, F5, F7, G3 und acht neue, je zwei je Effekt.
 - 16 Presets „Welle 4“, vier je Gruppe, Pegelregeln wie Welle 3, Bässe ohne Hall.
 
-## 8. Lizenz und Privates
+## 9. Lizenz und Privates
 Kein GPL-Code, eigene FFT. Repo ist öffentlich: keine Raumaufnahmen von Louis einchecken, Tests nur mit Kunstsignalen.

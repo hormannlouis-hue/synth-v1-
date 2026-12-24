@@ -22,7 +22,7 @@ def klang_raum(x, laenge_s, rueckwaerts=False):
     x = np.fft.irfft(X*((sm/sm[(f > 300) & (f < 4000)].mean())**-.6)[:, None], N, axis=0)*np.exp(-6.9*np.arange(N)/N*.9)[:, None]
     x = sosfilt(butter(2, 180, 'high', fs=SR, output='sos'), x, axis=0); a = int(.03*SR); x[-a:] *= np.linspace(1, 0, a)[:, None]
     if rueckwaerts: x = x[::-1].copy()
-    return x/np.sqrt((x**2).sum()/2)
+    return x/np.sqrt((x**2).sum(0))      # jede Seite fuer sich: sonst steht der Raum schief
 
 if __name__ == '__main__':
     r = np.random.default_rng(1); n = 3*SR; t = np.arange(n)/SR; wahr = .3*r.normal(0, 1, n)*np.exp(-6.908*t/1.4)
