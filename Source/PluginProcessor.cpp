@@ -3,6 +3,7 @@
 #include "FactoryPresets.h"
 #include "Presets.h"
 #include "PluginEditor.h"
+#include "Hall2Mix.h"
 #include "Effects.h"
 #include "WtGen.h"
 #include "MidiExport.h"
@@ -882,8 +883,10 @@ double WTSynthProcessor::getTailLengthSeconds() const
         const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
         tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
     }
-    if (pRevMix->load() > 0.0f) tail += std::min (12.0, (double) pRevTime->load() * 1.2);
-    return tail;
+    double room = pRevMix->load() > 0.0f ? std::min (12.0, (double) pRevTime->load() * 1.2) : 0.0;
+    float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load();
+    room = std::max (room, (double) wts::FxChain::tailSeconds (v, pRevMix->load(), pRevTime->load(), (double) echoTimeSeconds(), fb));
+    return tail + room;
 }
 
 int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }
@@ -1077,6 +1080,14 @@ void WTSynthProcessor::applyFactory (int index)
     for (int k = 0; k < fp.count; ++k)
         for (int j = 0; j < prms.size(); ++j)
             if (prms[j]->paramID == fp.params[k].id) { norm[(size_t) j] = prms[j]->convertTo0to1 (fp.params[k].v); break; }
+    // "Werk-Presets mit Hall 2": the same reverb time, as loud as before. Presets that choose their reverb themselves stay as they are.
+    if (pFx[wts::pHall2Presets]->load() > 0.5f)
+        if (const float mix = wts::hall2MixFor (index); mix > 0.0f)
+            for (int j = 0; j < prms.size(); ++j)
+            {
+                if (prms[j]->paramID == "reverb_mix") norm[(size_t) j] = prms[j]->convertTo0to1 (mix);
+                if (prms[j]->paramID == "rev_engine") norm[(size_t) j] = 1.0f;
+            }
     for (int j = 0; j < prms.size(); ++j)
         if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f)
         {

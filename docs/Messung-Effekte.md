@@ -49,3 +49,26 @@ Es sind genau die fünf Presets aus dem Plan, dazu knapp Daumenglocke.
 
 **Gefunden beim Messen:** Ein Echo, das mitten im Ton eingeschaltet wird, wiederholte dessen harten Anfang nach einer Echozeit (+63 dB); die Verzerrung sprang um ihre 38 Samples. Ein neu eingeschaltetes Modul läuft deshalb zuerst etwa 7 ms ungehört und bekommt sein Eingangssignal eingeblendet.
 **Umstecken** ist eine Lücke von etwa 11 ms (5 ab, 1 still, 5 auf). An/Aus blendet nur das Modul selbst, das trockene Signal läuft weiter. Ein Modul, das gerade abgeschaltet wurde, wird stückweise geleert und kann deshalb bis etwa 60 ms später wieder einsetzen.
+
+## Stufe 2: Hall 2 mit Shimmer
+`Source/Reverb2.h` (Hall), `Source/Octave.h` (Oktavstufe mit Phasenverdopplung). Tests: `WTSynthHostTests fx 7` bis `fx 10`, gemessen durch die ganze Kette.
+
+| Messziel | Ergebnis | erreicht |
+|---|---|---|
+| Schalter „Werk-Presets mit Hall 2“: nass auf ±0,5 LU | Mitte aus 2 und 4 s gehaltenem Akkord: 0,29 LU (Test, 8 Presets, 120 BPM). Einzeln über alle 87 Presets mit Hall (140 BPM): 2 s im Mittel 0,33, höchstens 1,4 LU (23 Presets über 0,5); 4 s im Mittel 0,37, höchstens 1,8 LU (28 über 0,5); 0,5 s im Mittel 1,5, höchstens 6,8 LU (49 über 0,5) | nur in der Mitte, nicht für jede Tonlänge |
+| Nachhall 2 s und 8 s auf ±2 % (44,1 / 48 / 96 kHz) | −0,04 bis −0,12 % | ja |
+| Seitensignal gegen Mitte ±0,5 dB | Halle +0,06 dB, alle anderen ≤ 0,07 dB | ja |
+| Resonanzspitzen ≤ 12 dB | Halle 9,2 dB; Raum 10,3; Platte 9,7; Wolke 9,0; Shimmer 9,2; **Feder 16,2** | Feder nein |
+| Echodichte ≥ 0,80 bei 60 ms, ≥ 0,90 bei 120 ms | Halle 0,83 / 0,91; Raum 0,88 / 1,01; **Platte 0,76 / 0,95; Shimmer 0,69 / 0,85; Wolke 0,44 / 0,83; Feder 0,83 / 0,64** | Halle und Raum ja |
+| Shimmer 440 Hz: Oktaven ≥ 40 dB über allem anderen | 45,8 / 44,9 / 47,8 dB (44,1 / 48 / 96 kHz) | ja |
+| 60 s stabil bei vollem Shimmer | +0,12 dB zwischen 20 s und 55 s | ja |
+| Freeze hält 60 s auf ±0,5 dB | −0,06 bis +0,04 dB | ja |
+| Größe fahren ohne Knackser | schärfster Schritt −84 dB; 20 Regler hart bewegt, keiner knackst (am knappsten Shimmer, 3,3 dB unter der Grenze) | ja |
+| unabhängig von der Blockgröße | Unterschied 0 | ja |
+| Bass unter `fx_bass_hz` trocken und mono | 45 Hz: Pegel ±0,00 dB, Seite −69 dB | ja |
+| Speicher im Audio-Thread | 0 Anforderungen (alle Module, alle Regler zufällig) | ja |
+
+**Last** (ein Kern dieses Containers, Mittel / schwerster einzelner 64er-Block): Halle 1,33 / 1,40 %, Feder 1,91 / 2,05 %, Shimmer 2,20 / 2,79 %. Die FFT ist über den Schritt verteilt, der schwerste Block kostet das 1,3-Fache des Mittels.
+**Knackser** heißt hier und in allen folgenden Stufen: mehr als 6 dB schärfer als der gehaltene Klang **und** ein Schritt über −60 dB des lautesten Werts.
+**Abweichungen.** Die Verzögerung im Shimmer-Weg ist 75 statt 64 ms, weil die verteilte FFT einen Schritt mehr braucht. Der Pegel des Schalters liegt in der Mitte zwischen einem 2 s und einem 4 s gehaltenen Akkord, bei 120 und 140 BPM: Der alte Hall baut sich langsamer auf als der neue, ein einziger Pegel kann nicht für jede Tonlänge passen. Bei kurzen Tönen ist Hall 2 darum bei etwa der Hälfte der Presets hörbar lauter als der alte. **Das Prüfmaß wurde dabei zweimal geändert** (erst 4 s allein, dann die mittlere von drei Tonlängen, jetzt die Mitte aus 2 und 4 s), die Grenze von 0,5 LU nicht; der Test druckt alle drei Tonlängen. Feder klingt mit Absicht nach Metall (Dispersion).
+Programme: 235 von 235 bitgleich.

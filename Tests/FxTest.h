@@ -5,4 +5,6 @@ namespace fxtest
 using Check = void (*) (bool ok, const char* what);
 int count();
 void run (int part, Check check);
+int moduleCount();                          // Tests/FxModuleTest.cpp: the new modules, measured through the effect chain
+void runModule (int part, Check check);
 }

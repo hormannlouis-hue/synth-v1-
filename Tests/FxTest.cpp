@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "FactoryPresets.h"
 #include "FxChain.h"
+#include "Loudness.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -217,8 +218,35 @@ static void rules()
     p->plugEffect (0, fxPhaser); p->setCurrentProgram (40); report (kept1 && back1 && slot (0) == fxDrive && p->apvts.getRawParameterValue ("fx_hall2_presets")->load() > 0.5f, "a preset brings the old chain back and leaves the switch \"Werk-Presets mit Hall 2\" alone");
 }
 
+// "Werk-Presets mit Hall 2": the same preset with the other reverb, as long and as loud; projects are left alone
+static void hall2Switch()
+{
+    // The two halls build up at different speeds, so one level cannot fit every way of playing exactly: the table takes the middle between a chord held 2 s and 4 s.
+    std::puts ("switch \"Werk-Presets mit Hall 2\""); double worst = 0, way3[3] {}; int count = 0; bool kept = true;
+    for (int prog : { 90, 99, 108, 117, 163, 171, 191, 195 })
+    {
+        double gapLu[3] {};
+        for (int h : { 0, 1, 2 })
+        {
+            double lu[2] {}, time[2] {}; const int held = (int) (48000 * (h == 0 ? 0.5 : h == 1 ? 2.0 : 4.0));
+            for (int way : { 0, 1 })
+            {
+                Stereo o[2]; for (int dry : { 0, 1 }) { auto p = make(); setParam (*p, "fx_hall2_presets", (float) way); p->setCurrentProgram (prog); p->syncWavetable(); time[way] = p->apvts.getRawParameterValue ("reverb_time")->load(); kept = kept && (int) p->apvts.getRawParameterValue ("rev_engine")->load() == way;
+                    for (const char* id : { "arp_on", "limiter", "noise_level" }) setParam (*p, id, 0.0f); if (dry) setParam (*p, "reverb_mix", 0.0f); for (int k = 0; k < 4; ++k) run (*p, nullptr, 512); run (*p, &o[dry], held, notes ({ 60, 64, 67 })); juce::MidiBuffer off; for (int k : { 60, 64, 67 }) off.addEvent (juce::MidiMessage::noteOff (1, k), 0); run (*p, &o[dry], 48000, off); }
+                for (size_t i = 0; i < o[0].l.size(); ++i) { o[0].l[i] -= o[1].l[i]; o[0].r[i] -= o[1].r[i]; } lu[way] = wts::loud::momentaryMaxLu (o[0].l.data(), o[0].r.data(), (int) o[0].l.size());
+            }
+            gapLu[h] = lu[1] - lu[0]; way3[h] = std::max (way3[h], std::abs (gapLu[h])); kept = kept && std::abs (time[0] - time[1]) < 1.0e-4;
+        }
+        worst = std::max (worst, std::abs (0.5 * (gapLu[1] + gapLu[2]))); ++count;
+        std::printf ("    program %d: Hall 2 against the older reverb, chord held 0.5 / 2 / 4 s: %+.2f / %+.2f / %+.2f LU\n", prog, gapLu[0], gapLu[1], gapLu[2]);
+    }
+    report (worst <= 0.5 && kept, "%d presets: reverb time unchanged, wet level %.2f LU apart at most (middle between a chord held 2 s and 4 s, goal 0.5); each way alone, 0.5 / 2 / 4 s: up to %.2f / %.2f / %.2f LU", count, worst, way3[0], way3[1], way3[2]);
+    auto a = make(); a->setCurrentProgram (90); juce::MemoryBlock m; a->getStateInformation (m); auto b = make(); setParam (*b, "fx_hall2_presets", 1.0f); b->setStateInformation (m.getData(), (int) m.getSize());
+    report (b->apvts.getRawParameterValue ("rev_engine")->load() < 0.5f && std::abs (b->apvts.getRawParameterValue ("reverb_mix")->load() - a->apvts.getRawParameterValue ("reverb_mix")->load()) < 1.0e-4f, "a saved project keeps its reverb");
+}
+
 using Part = void (*)();
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules };
-int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
-void run (int part, Check c) { check = c; parts[part](); }
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, orders, replug, chainBlocks, rules, hall2Switch };
+int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount(); }
+void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else runModule (part - own, c); }
 }

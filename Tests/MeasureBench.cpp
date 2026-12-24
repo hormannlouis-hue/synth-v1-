@@ -586,9 +586,9 @@ static void tablesReport()
 
 // Roadmap step 4: extended bench. Single notes C3/C4/C5 (7 s, 5 s held), the chord C3-E3-G3-B3 (8 s, 5 s held), long time windows for pads.
 // `programs` = program indices (0..2 legacy, 3.. factory). Reports peak, true peak, RMS in four windows, centroid early/late, L/R correlation and mono loss.
-static Stereo renderNotes (WTSynthProcessor& p, const std::vector<int>& notes, int vel, double holdSec, double totalSec, int blk)
+static Stereo renderNotes (WTSynthProcessor& p, const std::vector<int>& notes, int vel, double holdSec, double totalSec, int blk, double bpm = 140.0)
 {
-    FakeHead head; p.setPlayHead (&head);
+    FakeHead head; head.bpm = bpm; p.setPlayHead (&head);
     Stereo o; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m;
     const int total = (int) (totalSec * kSr), hold = (int) (holdSec * kSr);
     for (int pos = 0; pos < total; pos += blk)
@@ -896,6 +896,43 @@ static void wetReport()
         std::printf ("| %d | %s | %.2f | %.1f | %.1f | %.1f | %.1f | %.2f |\n", prog, nm.c_str(), mix, rt, share (wet, dry, 0.0, 0.5), share (full, dry, 0.0, 0.5), share (wetS, dryS, aS + 1.0, aS + 2.0), aS);
         std::fflush (stdout);
     }
+}
+
+// ---- Hall 2 statt des alten Halls in den Werk-Presets (Schalter "Werk-Presets mit Hall 2"): Nasspegel beider Motoren, Dreiklang C4, nur das Hallsignal, K-gewichtet.
+// hall2mix <von> <bis> [Datei]: Reglerwert, mit dem Hall 2 so laut ist wie der alte Hall. Beide bauen sich verschieden schnell auf, deshalb drei Spielweisen (Akkord 0,5 / 2 / 4 s gehalten)
+// und die Mitte daraus; "Rest" ist der groesste Abstand, der dann in einer Spielweise bleibt. Datei: eine Zeile "Index Wert Rest" je Preset.
+static void hall2MixReport (int from, int to, const char* file)
+{
+    std::FILE* out = file != nullptr ? std::fopen (file, "w") : nullptr;
+    const int last = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms() - 1); static constexpr double holds[3] = { 0.5, 2.0, 4.0 };
+    std::printf ("| # | Preset | Mix alt | Mix Hall 2 | alt LU (0,5 / 2 / 4 s) | mit gleichem Regler leiser um dB | Rest LU | mit Schalter: Abstand LU |\n|---|---|---|---|---|---|---|---|\n");
+    for (int prog = std::max (3, from); prog <= last; ++prog)
+    {
+        float mix = 0.0f; { auto q = std::make_unique<WTSynthProcessor>(); q->setCurrentProgram (prog); mix = q->apvts.getRawParameterValue ("reverb_mix")->load(); }
+        if (mix <= 0.0f) continue;
+        double old[3] {}, gap[3] {}, sw[3] {}, gap2[3] {};      // gap2: at 120 bpm; echoes in time with the beat feed the reverb differently at another tempo
+        for (int h = 0; h < 3; ++h) for (double bpm : { 140.0, 120.0 })
+        {
+            if (h == 0 && bpm < 130.0) continue;
+            auto render = [&] (int way, bool wet)      // way 0 old, 1 Hall 2 with the same knob, 2 as the switch loads it
+            {
+                auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512);
+                setParam (*p, "fx_hall2_presets", way == 2 ? 1.0f : 0.0f); p->setCurrentProgram (prog); p->syncWavetable();
+                setParam (*p, "arp_on", 0.0f); setParam (*p, "limiter", 0.0f); setParam (*p, "noise_level", 0.0f); if (way == 1) setParam (*p, "rev_engine", 1.0f); if (! wet) setParam (*p, "reverb_mix", 0.0f); settle (*p);
+                return renderNotes (*p, { 60, 64, 67 }, 100, holds[h], holds[h] + 1.0, 512, bpm);
+            };
+            const auto d = render (0, false);
+            auto wetLu = [&] (int way) { auto w = render (way, true); for (size_t i = 0; i < w.l.size(); ++i) { w.l[i] -= d.l[i]; w.r[i] -= d.r[i]; } return wts::loud::momentaryMaxLu (w.l.data(), w.r.data(), (int) w.l.size()); };
+            if (bpm < 130.0) { gap2[h] = wetLu (0) - wetLu (1); continue; }
+            old[h] = wetLu (0); gap[h] = old[h] - wetLu (1); sw[h] = wetLu (2) - old[h];
+        }
+        const double way[4] = { gap[1], gap[2], gap2[1], gap2[2] };      // the two halls build up at different speeds: the middle between a chord held 2 s and 4 s, over both tempos
+        const double hi = *std::max_element (way, way + 4), lo = *std::min_element (way, way + 4), mid = 0.25 * (way[0] + way[1] + way[2] + way[3]);
+        const float m2 = std::min (1.0f, mix * (float) std::pow (10.0, mid / 20.0));
+        std::printf ("| %d | %s | %.2f | %.3f | %.1f / %.1f / %.1f | %+.1f / %+.1f / %+.1f | %.2f | %+.2f / %+.2f / %+.2f |\n", prog, wts::kFactoryPresets[prog - 3].name, mix, m2, old[0], old[1], old[2], gap[0], gap[1], gap[2], 0.5 * (hi - lo), sw[0], sw[1], sw[2]); std::fflush (stdout);
+        if (out != nullptr) { std::fprintf (out, "%d %.4f %.3f\n", prog - 3, m2, 0.5 * (hi - lo)); std::fflush (out); }
+    }
+    if (out != nullptr) std::fclose (out);
 }
 
 // ---- Rauschen: Oktavbaender eines Vierklangs gegen denselben Klang mit noise_level 0. WT_ONLY="PAD Atem neu" Preset, WT_VAR="a=1,b=2;a=3" zusaetzliche Varianten. ----
@@ -1461,6 +1498,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
+    if (argc > 4 && std::string (argv[2]) == "hall2mix") { hall2MixReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "acd") { acdReport(); return 0; }
