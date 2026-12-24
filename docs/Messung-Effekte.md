@@ -107,3 +107,24 @@ Alle Ziele erreicht. Echozeit 250 ms: genau 250,00 ms, Eimerkette 250,23 bis 250
 
 **Last** (Mittel / schwerster 64er-Block): Klangkörper 0,72 / 0,79 %, Akkordhall 0,47 / 0,49 %.
 **Abweichungen.** Klangkörper und Akkordhall kommen zum trockenen Klang dazu. Bei Mix 1 und einem Ton genau auf einer Mode wird die Summe darum bis zu 6,7 LU (Klangkörper) und 4,8 LU (Akkordhall) lauter als der trockene Klang allein. Der Klangkörper ist bei vollem Mix so laut wie der trockene Klang, nicht 1 LU lauter wie im Hörtest. Beim Fahren der Stimmung (`body_tune`) rutschen die Moden durch den Klang; der Test erlaubt dort mehr Schärfe (+30 dB bei Sinus, +10,5 dB bei Klang), weil das Rutschen selbst gewollt ist.
+
+## Stufe 5: Druck, Klang, Schmutz
+`Source/Dynamics.h` (Kompressor, 3-Band-Druck, Transienten, EQ), `Source/FxDirt.h` (Verzerrung 2, Multiband-Zerre), `Source/FxCrush.h` (Bitcrusher). Tests: `WTSynthHostTests`, Teile `pressure` und `dirt` in `Tests/FxModuleTest.cpp`.
+
+| Messziel | Ergebnis | erreicht |
+|---|---|---|
+| 3-Band-Druck hebt Stille nicht an: bei −70 dBFS exakt 0 dB | 0,0000 dB bei −70, −80 und −100 dBFS | ja |
+| 3-Band-Druck: Stärke 0 verändert nichts, Einschalten ohne Sprung | 0,0000 dB; höchstens 0,05 dB | ja |
+| 3-Band-Druck klingt wie die gehörte Fassung (`proc.cpp`, Modus `druck`) | Unterschied −152 dB | ja |
+| Kompressor: Kennlinie | auf 0,003 dB; Abfallzeit auf 5 %; links und rechts gleich viel; dritter Teilton bei 110 Hz −158 dB | ja |
+| Transienten: unabhängig vom Pegel, neutral bei 0 | 0,00 dB; 0 | ja |
+| EQ: Kurve wie gerechnet | 0,0000 dB | ja |
+| Spiegeltöne Verzerrung 2 (Ziel mindestens 50 dB darunter), 44,1 / 48 / 96 kHz | Röhre 74,8 / 118 / 149, Band 91,8 / 96 / 145, Diode 72,4 / 80 / 107 dB | ja |
+| Verzerrung 2: kein Gleichanteil | unter −77 dBFS | ja |
+| Multiband-Zerre: neutral glatt | 0,0000 dB; Spiegeltöne bei 1,5 kHz 121 dB, bei 5 kHz 53 dB darunter; Gleichanteil −79 dBFS | ja |
+| Bitcrusher: Spiegeltöne (Ziel 35 und 28 dB) | 40,7 und 39,1 dB | ja |
+| Bitcrusher: in Pausen still, aus = unverändert | ja; 18 kHz +0,00 dB | ja |
+| kein Knackser bei einer Reglerfahrt; Blockgröße egal | keiner; Unterschied 0 | ja |
+
+**Last** (Mittel, Prozent eines Kerns): Kompressor 0,18, 3-Band-Druck 0,55, Transienten 0,18, EQ 0,16, Verzerrung 2 1,43, Multiband-Zerre 1,60, Bitcrusher 0,32.
+**Abweichungen.** Kompressor und Transienten schauen auf die Spitze der letzten Millisekunde, sonst verzerren tiefe Töne. Die Multiband-Zerre rechnet mit doppelter Rate und kurzen Filtern, damit die Laufzeit 38 Samples bleibt. Ihr Pegel gegen trocken hängt von der Lautstärke ab: +5,7 / +3,0 / −0,9 LU bei Rauschen mit −30 / −18 / −9 dBFS. Der weiche Begrenzer im 3-Band-Druck beginnt bei +3 dBFS und lässt nie mehr als +6 durch.

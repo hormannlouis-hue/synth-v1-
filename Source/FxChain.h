@@ -12,6 +12,8 @@
 #include "Reverb2.h"
 #include "Echo2.h"
 #include "ModalFx.h"
+#include "Dynamics.h"
+#include "FxDirt.h"
 
 namespace wts
 {
@@ -29,11 +31,12 @@ class FxChain
 public:
     static constexpr int kSegment = 2048;
     // a unit = one sound engine; a module (place in the chain) uses one of them at a time. Units 0..20 are the modules' own ones
-    enum Unit { uHall2 = kNumFxModules, uEcho2, uDrive2, uChorus2, kNumUnits };
+    enum Unit { uHall2 = kNumFxModules, uEcho2, uChorus2, kNumUnits };
 
     void prepare (double sampleRate, float xoverHz)
     {
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
+        multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -129,6 +132,12 @@ private:
             case fxBody: return b.v[pBoMix] > 0.0f;
             case fxChord: return b.v[pChMix] > 0.0f || (b.modUsed & (1u << fmChord)) != 0;
             case fxMelody: return b.v[pMeMix] > 0.0f && b.melodyL != nullptr;
+            case fxMultiDrive: return b.v[pMbdOn] > 0.5f && b.v[pMbdMix] > 0.0f;
+            case fxCrush: return b.v[pCrushMix] > 0.0f;
+            case fxComp: return b.v[pCoMix] > 0.0f;
+            case fxPress: return b.v[pPrDepth] > 0.0f;
+            case fxTransient: return b.v[pTsOn] > 0.5f;
+            case fxEq: return b.v[pEqOn] > 0.5f;
             default: return unit <= fxHall;
         }
     }
@@ -166,6 +175,12 @@ private:
             case fxBody:  body.restart(); break;
             case fxChord: chord.restart(); break;
             case fxMelody: melodyMix.reset(); melodyCount = 0; break;
+            case fxMultiDrive: multi.reset(); break;
+            case fxCrush: crush.reset(); break;
+            case fxComp:  comp.reset(); break;
+            case fxPress: press.reset(); break;
+            case fxTransient: trans.reset(); break;
+            case fxEq:    eq.reset(); break;
             default: break;
         }
     }
@@ -256,6 +271,12 @@ private:
             case fxBody:  body.process (b.l, b.r, b.n, bodyParams (b)); break;
             case fxChord: chord.process (b.l, b.r, b.n, chordParams (b)); break;
             case fxMelody: runMelody (b); break;
+            case fxMultiDrive: { const float* v = b.v; MultiDriveParams p; p.lo = v[pMbdLo]; p.mid = v[pMbdMid]; p.hi = v[pMbdHi]; p.f1 = c.xoverHz; p.f2 = v[pMbdF2]; p.mix = v[pMbdMix]; multi.process (b.l, b.r, b.n, p); break; }
+            case fxCrush: { const float* v = b.v; CrusherParams p; p.mix = v[pCrushMix]; p.bits = v[pCrushBits]; p.rate = v[pCrushRate]; p.dither = v[pCrushDither]; p.cleanBass = v[pCrushClean] > 0.5f; p.bassHz = v[pBassHz]; p.rateMod = b.mod[fmCrushRate]; p.bitsMod = b.mod[fmCrushBits]; crush.process (b.l, b.r, b.n, p); break; }
+            case fxComp:  { const float* v = b.v; CompParams p; p.mix = v[pCoMix]; p.thresh = v[pCoThresh]; p.ratio = v[pCoRatio]; p.att = v[pCoAtt]; p.rel = v[pCoRel]; p.scHp = v[pCoHp]; p.makeup = v[pCoMakeup]; comp.process (b.l, b.r, b.n, p); break; }
+            case fxPress: { const float* v = b.v; PressParams p; p.depth = v[pPrDepth]; p.time = v[pPrTime]; p.up = v[pPrUp]; p.dn = v[pPrDn]; p.gain[0] = v[pPrLo]; p.gain[1] = v[pPrMid]; p.gain[2] = v[pPrHi]; press.process (b.l, b.r, b.n, p); break; }
+            case fxTransient: { const float* v = b.v; trans.process (b.l, b.r, b.n, { v[pTsAtt], v[pTsSus], v[pTsSpeed] }); break; }
+            case fxEq:    { const float* v = b.v; EqParams p; p.hz[0] = v[pEq1Hz]; p.db[0] = v[pEq1Db]; p.hz[1] = v[pEq2Hz]; p.db[1] = v[pEq2Db]; p.q[1] = v[pEq2Q]; p.hz[2] = v[pEq3Hz]; p.db[2] = v[pEq3Db]; p.q[2] = v[pEq3Q]; p.hz[3] = v[pEq4Hz]; p.db[3] = v[pEq4Db]; eq.process (b.l, b.r, b.n, p); break; }
             default: break;
         }
     }
@@ -303,6 +324,7 @@ private:
     void runDrive (const FxBlock& b, const FxClassic& c) noexcept
     {
         float *ch0 = b.l, *ch1 = b.r; const int n = b.n;
+        const int ext = (int) b.v[pDriveExt], mode = ext >= 1 && ext <= 3 ? 2 + ext : c.driveMode;       // the reserved entries mean Classic
         distL.setTone (c.tone); distL.setCharacter (c.aa, c.bias, c.fb, c.comp); distR.setTone (c.tone); distR.setCharacter (c.aa, c.bias, c.fb, c.comp);
         // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
         const bool dry = c.dryBass;
@@ -317,8 +339,8 @@ private:
                 xoL.process (ch0[i], lo, hi); ch0[i] = hi; lowBufL[(size_t) i] = lo;
                 if (ch1 != nullptr) { xoR.process (ch1[i], lo, hi); ch1[i] = hi; lowBufR[(size_t) i] = lo; }
             }
-        distL.process (ch0, n, c.drive, c.driveMode, 0, b.drive);
-        if (ch1 != nullptr) distR.process (ch1, n, c.drive, c.driveMode, 0, b.drive);
+        distL.process (ch0, n, c.drive, mode, 0, b.drive);
+        if (ch1 != nullptr) distR.process (ch1, n, c.drive, mode, 0, b.drive);
         if (dry)
         {
             lowDelayL.process (lowBufL.data(), n); add (ch0, lowBufL.data(), n);
@@ -378,7 +400,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

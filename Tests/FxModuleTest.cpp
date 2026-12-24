@@ -279,7 +279,7 @@ static void modeReverbs()
             Rig g (sr, fxBody); g.set ("body_mix", 1); g.set ("body_decay", T); g.set ("body_diffuse", di); BodyTables t; t.b = bell(); g.chain.setBody (t); Vec l ((size_t) (sr * 8)), r = l; std::vector<Played> n;
             if (kind == 0) for (int k = 0; k < 12; ++k) n.push_back ({ k * 0.5, 0.45, (double) wood.hz[k % wood.n] }); if (kind == 1) for (int k = 0; k < 3; ++k) n.push_back ({ k * 2.0, 1.9, (double) wood.hz[k] }); if (kind == 2) for (int k = 0; k < 12; ++k) n.push_back ({ k * 0.5, 0.45, 220 * std::exp2 ((k * 5 % 12) / 12.0) });
             if (kind == 3) for (int k = 0; k < 3; ++k) for (int j = 0; j < 3; ++j) n.push_back ({ k * 2.0, 1.9, (double) wood.hz[2 * j + k] }); if (kind == 4) { std::mt19937 rnd (5); std::normal_distribution<float> q; for (size_t i = 0; i < (size_t) (6 * sr); ++i) { l[i] = 0.05f * q (rnd); r[i] = 0.05f * q (rnd); } } if (kind == 5) for (int k = 0; k < 4; ++k) n.push_back ({ k * 1.5, 1.4, (double) bell().hz[k] });
-            playNotes (l, r, n, kind == 1 || kind == 5 ? 1 : 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T); } least = std::min (least, d); if (std::getenv ("DBG")) std::printf ("  body kind %d T %.1f diff %.2f: %+.1f\n", kind, (double) T, (double) di, d); if (kind == 4) worstN = std::max (worstN, std::abs (d));
+            playNotes (l, r, n, kind == 1 || kind == 5 ? 1 : 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T); } least = std::min (least, d); if (kind == 4) worstN = std::max (worstN, std::abs (d));
         }
         report (worst <= 3.0, "Klangkoerper: wet against dry %+.1f to %+.1f LU over notes exactly on its partials, chords, a melody and noise (goal at most +3; loudest: sound %s s)", least, worst, what.c_str()); (void) worstN;
     }
@@ -303,7 +303,7 @@ static void modeReverbs()
         {
             const std::vector<std::vector<int>> chords = kind == 0 ? std::vector<std::vector<int>> { { 57 }, { 60 }, { 64 }, { 69 } } : kind == 1 ? std::vector<std::vector<int>> { { 57, 60, 64, 67 }, { 53, 57, 60, 64 }, { 55, 59, 62, 65 }, { 57, 60, 64, 67 } } : kind == 2 ? std::vector<std::vector<int>> { { 36, 43, 48 }, { 41, 48, 53 }, { 31, 43, 47 }, { 36, 43, 48 } } : std::vector<std::vector<int>> { { 72, 76, 79 }, { 77, 81, 84 }, { 79, 83, 86 }, { 84, 88, 91 } };
             Rig g (sr, fxChord); g.set ("chord_mix", 1); g.set ("chord_decay", T); g.set ("chord_symp", sy); Vec l ((size_t) (sr * 8)), r = l; std::vector<Played> n; for (int k = 0; k < 4; ++k) { g.keys.push_back ({ (int) (k * 1.5 * sr), chords[(size_t) k] }); g.keys.push_back ({ (int) ((k * 1.5 + 1.4) * sr), {} }); for (int m : chords[(size_t) k]) n.push_back ({ k * 1.5, 1.4, 440 * std::exp2 ((m - 69) / 12.0) }); }
-            playNotes (l, r, n, 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T) + " / " + std::to_string (sy); } least = std::min (least, d); if (std::getenv ("DBG")) std::printf ("  chord kind %d T %.1f strings %.2f: %+.1f\n", kind, (double) T, (double) sy, d); if (T == 2.2f && sy == 1.0f) { if (kind == 0) one = d; if (kind == 1) four = d; }
+            playNotes (l, r, n, 12, sr); Vec dl = l, dr = r; const double dry = lufs (l, r, 0, 6 * sr); g.run (l, r); lateDry (l, r, dl, dr); const double d = lufs (l, r, 0, 6 * sr) - dry; if (d > worst) { worst = d; what = std::to_string (kind) + " / " + std::to_string (T) + " / " + std::to_string (sy); } least = std::min (least, d); if (T == 2.2f && sy == 1.0f) { if (kind == 0) one = d; if (kind == 1) four = d; }
         }
         report (worst <= 3.0, "Akkordhall: wet against dry %+.1f to %+.1f LU over single notes, four-note, deep and high chords (goal at most +3; loudest: sound %s)", least, worst, what.c_str());
         std::printf ("  [info] Akkordhall, played notes: one note %+.1f LU, four notes %+.1f LU against the dry sound\n", one, four);
@@ -346,8 +346,109 @@ static void modeMoves()
     double mean; double top = blockLoad (fxBody, {}, body, mean); std::printf ("  [info] load Klangkoerper: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top); top = blockLoad (fxChord, {}, [&] (Rig& g) { chord (g); g.keys = { { 0, { 45, 48, 52, 57, 60, 64 } } }; g.chain.reset(); }, mean); std::printf ("  [info] load Akkordhall  : mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top);
 }
 
+// ------------------------------------------------ stage 5: pressure, tone, dirt
+using Set = std::vector<std::pair<const char*, float>>;
+static Vec sine (double hz, double amp, double sec, double sr) { Vec x ((size_t) (sec * sr)); for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (amp * std::sin (2 * kPi * hz * (double) i / sr)); return x; }
+static double amplitude (const Vec& x, size_t from, size_t n, double hz, double sr) { std::complex<double> c; double w = 0; for (size_t i = 0; i < n; ++i) { const double g = 0.5 - 0.5 * std::cos (2 * kPi * (double) i / (double) n); c += g * (double) x[from + i] * std::polar (1.0, -2 * kPi * hz * (double) i / sr); w += g; } return 2.0 * std::abs (c) / w; }
+// steady sine through one module: gain in dB, left
+static double sineGain (int module, const Set& set, double hz, double amp, double sr = 48000.0) { Rig g (sr, module); for (auto& [id, x] : set) g.set (id, x); Vec l = sine (hz, amp, 2.0, sr), r = l; g.run (l, r); return db (amplitude (l, (size_t) sr, (size_t) (0.9 * sr), hz, sr) / amp); }
+static double flatness (int module, const Set& set, std::function<void (Rig&)> more = {}) // impulse response against flat, 20 Hz to 20 kHz, worst deviation in dB
+{
+    Rig g (48000.0, module); for (auto& [id, x] : set) g.set (id, x); if (more) more (g); Vec l (1 << 17), r (1 << 17); l[0] = r[0] = 1.0e-4f; g.run (l, r); auto m = spectrum (l, 0, 1 << 17, false); double w = 0; for (size_t k = 55; k < 54613; ++k) w = std::max (w, std::abs (10 * std::log10 (m[k] / 1.0e-8))); return w;
+}
+static void pressure()
+{
+    std::puts ("compressor, 3-band press, transients, EQ");
+    {   // compressor: curve, release, balance
+        double worst = 0; for (double hz : { 200.0, 1000.0, 5000.0 }) for (double ratio : { 2.0, 4.0, 20.0 }) for (double in = -40; in <= 0; in += 4)
+        {
+            const double d = in + 16.0, want = 2 * d < -6 ? 0 : 2 * d > 6 ? (1 / ratio - 1) * d : (1 / ratio - 1) * (d + 3) * (d + 3) / 12; Set s { { "comp_mix", 1 }, { "comp_ratio", (float) ratio }, { "comp_sc_hp", 20 } }; worst = std::max (worst, std::abs (sineGain (fxComp, s, hz, std::pow (10.0, in / 20)) - want));
+        }
+        report (worst <= 0.1, "compressor: curve met within %.3f dB (goal 0.1; 200 Hz to 5 kHz, ratio 2 to 20, -40 to 0 dBFS)", worst);
+        double off = 0; for (double rel : { 20.0, 120.0, 1000.0 })
+        {
+            Rig g (48000.0, fxComp); g.set ("comp_mix", 1); g.set ("comp_rel", (float) rel); g.set ("comp_sc_hp", 20); const int turn = 48000; Vec l ((size_t) (turn + 48000 * 4)), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (((int) i < turn ? 0.8 : 0.01) * std::sin (2 * kPi * 3000 * (double) i / 48000)); r = l; const Vec d = l; g.run (l, r);
+            auto gain = [&] (int at) { double a = 0, b = 0; for (int i = at - 16; i < at + 16; ++i) { a += std::pow (l[(size_t) (i + 38)], 2); b += std::pow (d[(size_t) i], 2); } return 10 * std::log10 (a / b); };
+            const double first = gain (turn - 200); int t = turn + 20; while (gain (t) < first * (1 - 0.632)) ++t; off = std::max (off, std::abs ((t - turn) / 48.0 / rel - 1));
+        }
+        report (off <= 0.05, "compressor: release of 20, 120 and 1000 ms met within %.1f %% (goal 5)", 100 * off);
+        Rig g (48000.0, fxComp); g.set ("comp_mix", 1); std::mt19937 rnd (2); std::normal_distribution<float> n; Vec l (96000), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.25 * n (rnd) * (1 + std::sin (i * 1e-3))); r = l; g.run (l, r); report (l == r, "compressor: left and right stay the same");
+        const double low = sineGain (fxComp, { { "comp_mix", 1 }, { "comp_rel", 60 }, { "comp_sc_hp", 20 } }, 80, 0.9), clean = [] { Rig h (48000.0, fxComp); h.set ("comp_mix", 1); h.set ("comp_sc_hp", 20); Vec a = sine (110, 0.9, 2, 48000), b = a; h.run (a, b); return db (amplitude (a, 48000, 43636, 330, 48000) / amplitude (a, 48000, 43636, 110, 48000)); }(); (void) low;
+        report (clean < -50, "compressor: a steady 110 Hz tone stays clean (third partial %.0f dB)", clean);
+    }
+    {   // press: silence, neutral, level, against the version that was heard
+        const Set heard { { "mbc_depth", 0.75f }, { "mbc_up", 1 }, { "mbc_dn", 1 } }, start { { "mbc_depth", 0.75f } }; double quiet = 0, loud = 0;
+        for (double in : { -70.0, -80.0, -100.0 }) for (double hz : { 60.0, 800.0, 8000.0 }) { Rig g (48000.0, fxPress); for (auto& [id, x] : heard) g.set (id, x); Vec l = sine (hz, std::pow (10.0, in / 20), 2, 48000), r = l; g.run (l, r); const double a = db (rms (l, 48000, 96000) / std::pow (10.0, in / 20) * std::sqrt (2.0)); quiet = std::max (quiet, std::abs (a)); }
+        report (quiet <= 0.01, "press: -70, -80 and -100 dBFS at 60, 800 and 8000 Hz: %.4f dB (goal exactly 0)", quiet);
+        const double flat = flatness (fxPress, { { "mbc_depth", 1 }, { "mbc_up", 0 }, { "mbc_dn", 0 } }); report (flat <= 0.01, "press: neutral sum flat within %.4f dB (goal 0.01)", flat);
+        std::string t; for (double hz : { 60.0, 800.0, 8000.0 }) { const double a = sineGain (fxPress, start, hz, 0.1); loud = std::max (loud, std::abs (a)); char b[30]; std::snprintf (b, sizeof b, " %+.2f", a); t += b; } report (loud <= 1.0, "press: switched on at -20 dBFS the level changes by%s dB (60, 800, 8000 Hz; goal 1)", t.c_str());
+        // the heard version, written down once more after Tools/effekt_prototyp/proc.cpp
+        std::mt19937 rnd (2); std::normal_distribution<float> n; Vec l (96000), r (96000); for (size_t i = 0; i < l.size(); ++i) { const float e = 0.3f * std::exp (-(float) (i % 24000) / 5000); l[i] = e * n (rnd); r[i] = e * n (rnd); } Vec o = l, q = r, x = l, y = r; Rig g (48000.0, fxPress); for (auto& [id, v] : heard) g.set (id, v); g.run (x, y);
+        Lr4 A[2], C[2], X[2]; for (int c = 0; c < 2; ++c) { A[c].setFreq (150, 48000); C[c].setFreq (2500, 48000); X[c].setFreq (2500, 48000); } double gg[3] {}, diff = 0, all = 0; const double hi[3] { -18, -18, -20 }, lo[3] { -34, -36, -38 }, at[3] { .02, .012, .006 }, re[3] { .16, .11, .08 };
+        for (size_t i = 0; i < l.size(); ++i) { double z[3][2]; for (int c = 0; c < 2; ++c) { float a, b, d, e, f, h; A[c].process (c ? q[i] : o[i], a, b); C[c].process (b, d, e); X[c].process (a, f, h); z[0][c] = f + h; z[1][c] = d; z[2][c] = e; } double s = 0; for (int k = 0; k < 3; ++k) { const double v = k == 0 ? std::abs (.5 * (z[0][0] + z[0][1])) : std::max (std::abs (z[k][0]), std::abs (z[k][1])), d = 20 * std::log10 (std::max (v, 1e-6)), u = std::min (1., std::max (0., (d + 60) / 12)); const double gc = .75 * (d > hi[k] ? -.75 * (d - hi[k]) : d < lo[k] ? u * u * (3 - 2 * u) * std::min (18., .75 * (lo[k] - d)) : 0); gg[k] += (gc - gg[k]) * (1 - std::exp (-1 / ((gc < gg[k] ? at[k] : re[k]) * 48000))); s += z[k][0] * std::pow (10, gg[k] / 20); } if (i + 38 < x.size()) { diff += std::pow (x[i + 38] - s, 2); all += s * s; } }
+        report (10 * std::log10 (diff / all) < -80, "press: with up and down at full it is the version that was heard (difference %.0f dB)", 10 * std::log10 (diff / all));
+    }
+    {   // transients: no matter how loud, neutral, steady sounds stay
+        auto shaped = [] (double amp, float att, float sus, Vec& gain) { Rig g (48000.0, fxTransient); g.set ("trans_on", 1); g.set ("trans_att", att); g.set ("trans_sus", sus); Vec l (48000), r; for (size_t i = 0; i < l.size(); ++i) { const double t = ((double) i - 9600) / 48000; l[i] = t < 0 ? 0.0f : (float) (amp * std::exp (-t / 0.12) * std::sin (2 * kPi * 330 * t + 0.3)); } r = l; const Vec d = l; g.run (l, r); gain.clear(); for (size_t i = 9700; i + 138 < 38000; i += 96) { double a = 0, b = 0; for (size_t k = 0; k < 145; ++k) { a += std::pow (l[i + k + 38 < l.size() ? i + k + 38 : i], 2); b += std::pow (d[i + k], 2); } gain.push_back ((float) (10 * std::log10 (a / b))); } };
+        double worst = 0, top = 0, keep = 0; for (float w : { 100.0f, -100.0f }) { Vec a, b; shaped (0.5, w, w, a); shaped (0.063, w, w, b); for (size_t i = 0; i < a.size(); ++i) { worst = std::max (worst, (double) std::abs (a[i] - b[i])); top = std::max (top, (double) std::abs (a[i])); } } { Vec a; shaped (0.5, 0, 0, a); for (float x : a) keep = std::max (keep, (double) std::abs (x)); }
+        report (worst <= 0.5 && top > 6, "transients: 18 dB softer gives the same shape within %.2f dB (goal 0.5; the shape itself reaches %.1f dB)", worst, top); report (keep == 0.0, "transients: both knobs at 0 change nothing (%.4f dB)", keep);
+        double steady = 0; for (double hz : { 60.0, 200.0, 2000.0 }) steady = std::max (steady, std::abs (sineGain (fxTransient, { { "trans_on", 1 }, { "trans_att", 100 }, { "trans_sus", 100 } }, hz, 0.3))); report (steady < 0.1, "transients: a held tone keeps its level (%.3f dB at 60, 200 and 2000 Hz)", steady);
+    }
+    {   // EQ: the four bands on their frequency
+        double worst = 0; for (double sr : { 44100.0, 48000.0, 96000.0 }) for (double d : { -15.0, 6.0, 15.0 }) { worst = std::max ({ worst, std::abs (sineGain (fxEq, { { "eq_on", 1 }, { "eq_b2_db", (float) d }, { "eq_b2_q", 3 } }, 500, 0.05, sr) - d), std::abs (sineGain (fxEq, { { "eq_on", 1 }, { "eq_b3_db", (float) d } }, 2500, 0.05, sr) - d), std::abs (sineGain (fxEq, { { "eq_on", 1 }, { "eq_b1_db", (float) d } }, 100, 0.05, sr) - d / 2), std::abs (sineGain (fxEq, { { "eq_on", 1 }, { "eq_b4_db", (float) d } }, 8000, 0.05, sr) - d / 2) }); }
+        report (worst <= 0.01, "EQ: gain at the frequency of each band within %.4f dB (goal 0.01; shelves: half their gain there)", worst); const double flat = flatness (fxEq, { { "eq_on", 1 } }); report (flat < 0.001, "EQ: all bands at 0 dB: flat within %.5f dB", flat);
+    }
+    const Set comp { { "comp_mix", 1 }, { "comp_thresh", -24 } }, press { { "mbc_depth", 0.75f } }, tr { { "trans_on", 1 }, { "trans_att", 80 }, { "trans_sus", 60 } }, eq { { "eq_on", 1 }, { "eq_b1_db", 6 }, { "eq_b2_db", -8 }, { "eq_b3_db", 5 }, { "eq_b4_db", -6 } };
+    rides ("compressor", fxComp, comp, { { "comp_mix", 0, 1 }, { "comp_thresh", 0, -48 }, { "comp_ratio", 1, 20 }, { "comp_att", 0.5f, 100 }, { "comp_rel", 20, 1000 }, { "comp_sc_hp", 20, 300 }, { "comp_makeup", -6, 18 } });
+    rides ("press", fxPress, press, { { "mbc_depth", 0, 1 }, { "mbc_time", 0.25f, 4 }, { "mbc_up", 0, 1 }, { "mbc_dn", 0, 1 }, { "mbc_lo_gain", -12, 12 }, { "mbc_mid_gain", -12, 12 }, { "mbc_hi_gain", -12, 12 } });
+    rides ("transients", fxTransient, tr, { { "trans_on", 0, 1 }, { "trans_att", -100, 100 }, { "trans_sus", -100, 100 }, { "trans_speed", 0.5f, 2 } });
+    rides ("EQ", fxEq, eq, { { "eq_on", 0, 1 }, { "eq_b1_hz", 30, 400 }, { "eq_b1_db", -15, 15 }, { "eq_b2_hz", 150, 2000 }, { "eq_b2_db", -15, 15 }, { "eq_b2_q", 0.4f, 8 }, { "eq_b3_hz", 800, 8000 }, { "eq_b3_db", -15, 15 }, { "eq_b3_q", 0.4f, 8 }, { "eq_b4_hz", 2000, 16000 }, { "eq_b4_db", -15, 15 } });
+    struct M { const char* name; int id; const Set& set; const char* knob; float a, b; }; const M all[] { { "compressor", fxComp, comp, "comp_thresh", -10, -40 }, { "press", fxPress, press, "mbc_time", 0.5f, 2 }, { "transients", fxTransient, tr, "trans_att", -50, 90 }, { "EQ", fxEq, eq, "eq_b2_hz", 200, 1500 } };
+    for (auto& m : all) { blocks (m.name, m.id, m.set, [&] (Rig& g, int s) { g.set (m.knob, s & 1 ? m.a : m.b); }); double mean; const double top = blockLoad (m.id, m.set, {}, mean); std::printf ("  [info] load %-11s: mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", m.name, mean, top); }
+}
+
+// Share of everything that is no multiple of the tone, against the multiples. The tone lies on a bin of the transform
+static double aliasing (Rig& g, double hz, double amp, double sr, double* dc = nullptr, const std::vector<double>& alsoWanted = {})
+{
+    const int n = 1 << 16; const double bin = sr / n, f = std::round (hz / bin) * bin; Vec l = sine (f, amp, 2.6, sr), r = l; g.run (l, r); auto m = spectrum (l, l.size() - (size_t) n - 8, n, true); std::vector<char> good (m.size(), 0);
+    auto mark = [&] (double x) { const int k = (int) std::lround (x / bin); for (int j = k - 4; j <= k + 4; ++j) if (j >= 0 && j < (int) good.size()) good[(size_t) j] = 1; }; mark (0); for (double x = f; x < sr / 2; x += f) mark (x); for (double w : alsoWanted) for (double x = 0; x < sr / 2; x += f) { if (w + x < sr / 2) mark (w + x); if (std::abs (w - x) < sr / 2) mark (std::abs (w - x)); }
+    double in = 0, out = 0; for (size_t k = 5; k < m.size(); ++k) if ((double) k * bin < 20000) (good[k] ? in : out) += m[k]; if (dc != nullptr) { double s = 0; for (size_t i = l.size() - (size_t) sr; i < l.size(); ++i) s += l[i]; *dc = db (std::abs (s / sr)); } return 10 * std::log10 (in / out);
+}
+static void dirt()
+{
+    std::puts ("distortion characters, 3-band distortion, bit crusher"); const char* const names[] { "", "tube", "tape", "diode" };
+    for (int k = 1; k < 4; ++k)
+    {
+        double least = 999, dc = -300, d; std::string t; for (double sr : { 44100.0, 48000.0, 96000.0 }) { Rig g (sr, fxDrive); g.set ("drive_ext", (float) k); g.c.drive = 5.0f / 9.0f; const double a = aliasing (g, 1512, 0.9, sr, &d); least = std::min (least, a); dc = std::max (dc, d); char b[20]; std::snprintf (b, sizeof b, " %.1f", a); t += b; }
+        report (least >= 50, "%s: 1.5 kHz at 6x drive: wanted partials over aliasing%s dB (44.1 / 48 / 96 kHz, goal 50)", names[k], t.c_str()); report (dc < -70, "%s: direct current %.0f dBFS (goal below -70)", names[k], dc);
+    }
+    {
+        Rig g (48000.0, fxDrive); g.c.drive = 0.5f; Vec l = sine (220, 0.3, 1, 48000), r = l, a = l, b = l; g.run (l, r); Rig h (48000.0, fxDrive); h.c.drive = 0.5f; h.set ("drive_ext", 9); h.run (a, b); report (l == a && r == b, "a reserved entry of the character list sounds like Classic");
+    }
+    const Set multi { { "mbd_on", 1 }, { "mbd_mix", 1 }, { "mbd_lo_drv", 0.3f }, { "mbd_mid_drv", 0.6f }, { "mbd_hi_drv", 0.5f } }, crush { { "crush_mix", 1 }, { "crush_bits", 5 }, { "crush_rate", 9000 } };
+    {
+        const double flat = flatness (fxMultiDrive, { { "mbd_on", 1 }, { "mbd_mix", 1 }, { "mbd_lo_drv", 0 }, { "mbd_mid_drv", 0 }, { "mbd_hi_drv", 0 } }); report (flat <= 0.01, "3-band distortion: all drives at 0: flat within %.4f dB (goal 0.01)", flat);
+        double least = 999, dc = -300, d; std::string t; for (double sr : { 44100.0, 48000.0, 96000.0 }) for (double hz : { 1512.0, 5000.0 }) { Rig g (sr, fxMultiDrive); g.set ("mbd_on", 1); g.set ("mbd_mix", 1); g.set ("mbd_mid_drv", 5.0f / 9.0f); g.set ("mbd_hi_drv", 5.0f / 9.0f); const double a = aliasing (g, hz, 0.9, sr, &d); if (hz < 2000) least = std::min (least, a); dc = std::max (dc, d); char b[20]; std::snprintf (b, sizeof b, " %.1f", a); t += b; }
+        report (least >= 50, "3-band distortion, 6x drive: wanted partials over aliasing at 1.5 kHz and 5 kHz%s dB (44.1, 48, 96 kHz; goal 50 at 1.5 kHz)", t.c_str()); report (dc < -70, "3-band distortion: direct current %.0f dBFS (goal below -70)", dc);
+        std::string v; for (double in : { -30.0, -18.0, -9.0 }) { Rig g (48000.0, fxMultiDrive); for (auto& [id, x] : multi) g.set (id, x); std::mt19937 rnd (3); std::normal_distribution<float> n; Vec l (96000), r (96000); const float a = (float) std::pow (10.0, in / 20); for (size_t i = 0; i < l.size(); ++i) { l[i] = a * n (rnd); r[i] = a * n (rnd); } const double before = lufs (l, r, 48000, 96000); g.run (l, r); char b[20]; std::snprintf (b, sizeof b, " %+.1f", lufs (l, r, 48000, 96000) - before); v += b; } std::printf ("  [info] 3-band distortion, level against dry with noise of -30, -18, -9 dBFS:%s LU\n", v.c_str());
+        const double low = sineGain (fxMultiDrive, { { "mbd_on", 1 }, { "mbd_mix", 1 }, { "mbd_mid_drv", 1 }, { "mbd_hi_drv", 1 } }, 45, 0.3); report (std::abs (low) < 0.5, "3-band distortion: low drive 0 leaves 45 Hz alone (%+.2f dB)", low);
+    }
+    {
+        Rig a (48000.0, fxCrush); a.set ("crush_mix", 1); a.set ("crush_bits", 4); a.set ("crush_dither", 0); const double bits = aliasing (a, 1512, 0.9, 48000); report (bits >= 35, "bit crusher: 4 bits: wanted partials over aliasing %.1f dB (goal 35)", bits);
+        std::vector<double> images; for (int k = 1; k < 8; ++k) images.push_back (6500.0 * k); Rig b (48000.0, fxCrush); b.set ("crush_mix", 1); b.set ("crush_rate", 6500); const double rate = aliasing (b, 1512, 0.9, 48000, nullptr, images); report (rate >= 28, "bit crusher: 6.5 kHz: wanted images over the rest %.1f dB (goal 28)", rate);
+        double still = 0; for (float d : { 0.3f, 1.0f }) { Rig g (48000.0, fxCrush); g.set ("crush_mix", 1); g.set ("crush_bits", 3); g.set ("crush_dither", d); Vec l (96000), r (96000); for (size_t i = 0; i < 4800; ++i) l[i] = r[i] = 0.3f; g.run (l, r); for (size_t i = 72000; i < l.size(); ++i) still = std::max (still, (double) std::abs (l[i])); } report (still < 1e-4, "bit crusher: silent in pauses (%.0f dBFS)", db (still));
+        const double low = sineGain (fxCrush, crush, 45, 0.3); report (std::abs (low) < 0.5, "bit crusher: clean bass: 45 Hz %+.2f dB", low); const double open2 = sineGain (fxCrush, { { "crush_mix", 1 } }, 18000, 0.3); report (std::abs (open2) < 0.2, "bit crusher wide open (16 bits, 48 kHz): 18 kHz %+.2f dB", open2);
+    }
+    for (int k = 1; k < 4; ++k) rides (names[k], fxDrive, { { "drive_ext", (float) k } }, { { "drive", 0, 1 }, { "drive_ext", (float) k, 0 }, { "drive_ext", (float) k, (float) (k % 3 + 1) } }, [] (Rig& g) { g.c.drive = 0.5f; });
+    rides ("3-band distortion", fxMultiDrive, multi, { { "mbd_on", 0, 1 }, { "mbd_mix", 0, 1 }, { "mbd_lo_drv", 0, 1 }, { "mbd_mid_drv", 0, 1 }, { "mbd_hi_drv", 0, 1 }, { "mbd_f2", 800, 6000 } });
+    rides ("bit crusher", fxCrush, crush, { { "crush_mix", 0, 1 }, { "crush_bits", 2, 16 }, { "crush_rate", 500, 48000, 0.6, 3 /* on the way it passes rates that are sharper than both ends */ }, { "crush_dither", 0, 1 }, { "crush_bass_clean", 0, 1 }, { "fx_bass_hz", 60, 250 } });
+    
+    blocks ("distortion characters", fxDrive, {}, [] (Rig& g, int s) { g.c.drive = 0.4f + 0.1f * (float) s; g.set ("drive_ext", (float) s); }); blocks ("3-band distortion", fxMultiDrive, multi, [] (Rig& g, int s) { g.set ("mbd_mid_drv", 0.2f * (float) s); g.set ("mbd_f2", s & 1 ? 1200 : 4000); }); blocks ("bit crusher", fxCrush, crush, [] (Rig& g, int s) { g.set ("crush_bits", 3.0f + (float) s); g.set ("crush_rate", s & 1 ? 5000 : 20000); });
+    double mean, top = blockLoad (fxDrive, { { "drive_ext", 1 } }, [] (Rig& g) { g.c.drive = 0.5f; }, mean); std::printf ("  [info] load distortion tube : mean %.2f %% of a core, heaviest block of 64 samples %.2f %%\n", mean, top); top = blockLoad (fxMultiDrive, multi, {}, mean); std::printf ("  [info] load 3-band distortion: mean %.2f %%, heaviest %.2f %%\n", mean, top); top = blockLoad (fxCrush, crush, {}, mean); std::printf ("  [info] load bit crusher: mean %.2f %%, heaviest %.2f %%\n", mean, top);
+}
+
 using Part = void (*)();
-static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves };
+static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves, pressure, dirt };
 int moduleCount() { return (int) std::size (parts2); }
 void runModule (int part, Check c) { check2 = c; parts2[part](); }
 }

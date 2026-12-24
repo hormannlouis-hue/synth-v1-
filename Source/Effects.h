@@ -1,5 +1,6 @@
 #pragma once
 #include "DcBlock.h"
+#include "FxDirt.h"
 // Effects behind the voice sum (stage 2): waveshaper distortion with 2x oversampling and tempo-synced echo.
 // Real-time rules as everywhere: allocation only in prepare(); all state changes per sample or on the global 16-sample grid,
 // so the output does not depend on the host's block size. Nothing here has been heard in FL Studio.
@@ -34,6 +35,7 @@ public:
         {
             case 1:  { const float a = std::abs (u), a2 = a * a, a4 = a2 * a2; return u / std::pow (1.0f + a4 * a2, 1.0f / 6.0f); }
             case 2:  return std::sin (u * 1.5707963f);
+            case 3: case 4: case 5: return (float) DirtCurve::shape (mode - 3, (double) u);      // tube, tape, diode ("drive_ext")
             default: return std::tanh (u);
         }
     }
@@ -125,7 +127,7 @@ public:
                     runPath (foldOld, xfMode, oldOut, m, g, gc, w, stX, nullptr, 0, nullptr, force);
                 }
                 runPath (fold, mode, x, m, g, gc, w, st, xf && ! crossPath ? tw : nullptr, xfMode, xf && ! crossPath ? &stX : nullptr, force);
-                if (crossPath) for (int i = 0; i < m; ++i) x[i] = oldOut[i] + (x[i] - oldOut[i]) * tw[i];
+                if (crossPath) for (int i = 0; i < m; ++i) if (tw[i] < 1.0f) x[i] = oldOut[i] + (x[i] - oldOut[i]) * tw[i];
             }
             else
                 for (int i = 0; i < m; ++i) x[i] = x[i] + (shape (mode, x[i] * g[i] + 0.6f * biasAmt) - (biasAmt > 0.0f ? shape (mode, 0.6f * biasAmt) : 0.0f) - x[i]) * w[i];
@@ -149,7 +151,7 @@ private:
         const float base = a * (1.0f - wb) + peakOut (gb * a) * gcb * wb, mod = a * (1.0f - wMod) + peakOut (gMod * a) * gcMod * wMod;
         return mod > kMaxRise * base ? kMaxRise * base / mod : 1.0f;
     }
-    struct PathState { float argPrev = 0.0f, yPrev = 0.0f; };
+    struct PathState { float argPrev = 0.0f, yPrev = 0.0f; DirtShaper dirt; };
     // One oversampled shaper pass over m samples, in place. blendW != nullptr: the old mode (oldMode, state stOld) runs alongside on the same
     // up-sampled signal and the wet signals are blended with blendW (weight of the new mode).
     void runPath (bool fold, int mode, float* x, int m, const float* g, const float* gc, const float* w, PathState& stA, const float* blendW, int oldMode, PathState* stOld, int force) noexcept
@@ -166,7 +168,8 @@ private:
             const float b0 = 0.6f * biasAmt, sb = b0 != 0.0f ? shape (md, b0) : 0.0f;
             const float arg = in * gi + b0 + fbAmt * s2.yPrev;
             float y;
-            if (adaa)
+            if (md >= 3) y = (float) s2.dirt.run (md - 3, (double) arg);                    // always with antialiasing
+            else if (adaa)
             {
                 const float d = arg - s2.argPrev;
                 y = std::abs (d) > 1.0e-4f ? (anti (md, arg) - anti (md, s2.argPrev)) / d : shape (md, 0.5f * (arg + s2.argPrev));
@@ -179,7 +182,7 @@ private:
         {
             const int i = j >> sh; const float in = u[j];
             float wet = one (mode, stA, in, g[i], gc[i]);
-            if (blendW != nullptr && stOld != nullptr) { const float wo = one (oldMode, *stOld, in, g[i], gc[i]); wet = wo + (wet - wo) * blendW[i]; }
+            if (blendW != nullptr && stOld != nullptr && blendW[i] < 1.0f) { const float wo = one (oldMode, *stOld, in, g[i], gc[i]); wet = wo + (wet - wo) * blendW[i]; }
             u[j] = in + (wet - in) * w[i];
         }
         o.processSamplesDown (blk);
