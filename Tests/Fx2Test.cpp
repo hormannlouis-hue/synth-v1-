@@ -168,8 +168,54 @@ static void grainTime()
     for (auto [name, size, dens] : { std::tuple<const char*, float, float> { "start values", 110.0f, 14.0f }, { "cloud", 240.0f, 18.0f }, { "most", 400.0f, 40.0f } }) { double mean; Set q = s; q.push_back ({ "gran_size", size }); q.push_back ({ "gran_dens", dens }); const double top = blockLoad (fxGranular, q, {}, mean); report (mean <= 3.0, "Koerner, %s: load %.2f %% of a core (goal 3), heaviest block of 64 samples %.2f %% = %.2f times (goal 1.5)", name, mean, top, top / mean); }
 }
 
+// ------------------------------------------------ stage 4: the pitched echo
+struct PitchRig : Rig { PitchRig (double rate, float time, float fb, float pitch) : Rig (rate, fxEcho) { Rig& g = *this; g.set ("echo_engine", 7); g.set ("echo2_pitch", pitch); g.set ("fx_bass_hz", 60); g.c.echo.mix = 1; g.c.echo.timeSec = time; g.c.echo.feedback = fb; g.c.echo.lpHz = 7500; g.c.echo.hpHz = 160; } };
+static void shiftedTone (double sr, float time, float pitch, const std::vector<double>& hz, double& cents, double& clean)      // the first repeat of a steady sound against what it should be
+{
+    PitchRig g (sr, time, 0, pitch); Vec l ((size_t) (sr * (time + 7.0))), r; for (size_t i = 0; i < l.size(); ++i) { double x = 0; for (size_t k = 0; k < hz.size(); ++k) x += std::sin (2 * kPi * hz[k] * (double) i / sr + 1.3 * (double) k); l[i] = (float) (0.2 * x / (double) hz.size() * std::min (1.0, (double) i / (0.05 * sr))); } r = l; const Vec d = l; g.run (l, r); dryOff (l, d);
+    const int n = sr > 90000 ? 1 << 19 : 1 << 18; const size_t from = (size_t) (sr * (time + 0.5)); auto m = spectrum (l, from, n, true); const double all = power (m, sr, 60, 20000); double in = 0; cents = 0;
+    for (double f : hz) { const double t = f * std::exp2 (pitch / 12.0); in += power (m, sr, t - 3, t + 3); size_t best = 0; for (size_t i = (size_t) ((t - 4) * n / sr); i < (size_t) ((t + 4) * n / sr); ++i) if (best == 0 || m[i] > m[best]) best = i; const double a = std::log (m[best - 1]), b = std::log (m[best]), c = std::log (m[best + 1]), f2 = ((double) best + 0.5 * (a - c) / (a - 2 * b + c)) * sr / n; cents = std::max (cents, std::abs (1200 * std::log2 (f2 / t))); }
+    clean = 10 * std::log10 (in / std::max (1e-30, all - in));
+}
+static void pitchTones()
+{
+    std::puts ("Echo Tonhoehe: pitch and purity");
+    for (float time : { 0.35f, 0.15f }) for (double sr : kRates)
+    {
+        double off = 0, clean = 999; std::string at; for (float p : { -12.0f, 3.0f, 5.0f, 7.0f, 12.0f }) for (double f : { 196.0, 261.63, 440.0, 1000.0, 2217.46 }) { double c, q; shiftedTone (sr, time, p, { f }, c, q); off = std::max (off, c); if (q < clean) { clean = q; at = std::to_string ((int) f) + " Hz " + std::to_string ((int) p); } }
+        report (off <= 1.0 && clean >= 45, "%.1f kHz, %.2f s: single tones 196 to 2217 Hz by -12, +3, +5, +7, +12: at most %.2f cents off (goal 1), at least %.1f dB clean (goal 45; %s)", sr / 1000, time, off, clean, at.c_str());
+    }
+}
+static void pitchChords()
+{
+    std::puts ("Echo Tonhoehe: chords");
+    for (auto& [name, hz, goal] : { std::tuple<const char*, std::vector<double>, double> { "C major on C4", { 261.63, 329.63, 392.0 }, 30 }, { "C minor on C3", { 130.81, 155.56, 196.0 }, 20 } }) for (double sr : kRates)
+    {
+        double worst = 999, off = 0; int at = 0; for (float p : { -12.0f, 3.0f, 5.0f, 7.0f, 12.0f }) { if (p < 0 && hz[0] < 200) continue; double c, q; shiftedTone (sr, 0.24f, p, hz, c, q); off = std::max (off, c); if (q < worst) { worst = q; at = (int) p; } }
+        report (worst >= goal, "%.1f kHz, 0.24 s, %s: at least %.1f dB clean (goal %.0f; at %+d), %.2f cents", sr / 1000, name, worst, goal, at, off);
+    }
+}
+static void pitchTime()
+{
+    std::puts ("Echo Tonhoehe: time, stability, moves, blocks, bass, load"); auto middle = [] (const Vec& x, double at, double reach) { double e = 0, m = 0; for (int i = (int) (at - reach); i < (int) (at + reach); ++i) if (i >= 0 && i < (int) x.size()) { const double p = (double) x[(size_t) i] * x[(size_t) i]; e += p; m += p * (i - at); } return std::pair<double, double> (m / (e + 1e-30), std::sqrt (e)); };
+    for (double sr : kRates) for (float pitch : { 12.0f, 7.0f, -5.0f })
+    {
+        double worst = 0; int seen = 0; for (auto [time, sync] : { std::pair<double, bool> { 0.12, false }, { 0.2, false }, { 0.24, false }, { 0.375, true }, { 0.8, true }, { 0.0625, true } })
+        {
+            PitchRig g (sr, (float) time, 0.8f, pitch); g.c.echoSynced = sync; const double real = time < 0.1 ? 2 * time : time; const int n = (int) (0.05 * sr); const size_t at = (size_t) (0.1 * sr); Vec l ((size_t) (sr * (0.4 + 3.5 * real))), r; for (int i = 0; i < n; ++i) l[at + (size_t) i] = (float) (0.4 * (0.5 - 0.5 * std::cos (2 * kPi * i / n)) * std::sin (2 * kPi * 740 * i / sr)); r = l; const Vec d = l; g.run (l, r); dryOff (l, d); dryOff (r, d);
+            for (int k = 1; k <= 3; ++k) { auto [off, loud] = middle (l, (double) at + 38 + 0.5 * n + k * real * sr, 0.45 * real * sr); worst = std::max (worst, std::abs (off) / sr * 1000); if (loud > 0.05) ++seen; if (std::abs (off) / sr > 0.004) std::printf ("    %.3f s repeat %d: %+.2f ms\n", real, k, 1000 * off / sr); }
+        }
+        report (seen == 18 && worst <= 6, "%.1f kHz, %+.0f semitones, six times from 0.12 to 0.8 s (0.0625 in time with the beat becomes 0.125): repeats 1 to 3 within %.2f ms of their place (goal 6)", sr / 1000, pitch, worst);
+    }
+    for (float pitch : { 0.0f, 1.0f, 12.0f, -7.0f }) { PitchRig g (48000, 0.25f, 0.95f, pitch); Vec l = noiseOf (48000 * 33, 0.3f, 7), r = noiseOf (48000 * 33, 0.3f, 8); for (size_t i = 0; i < l.size(); ++i) { const float s = (float) (0.5 * std::sin (2 * kPi * 523.25 * (double) i / 48000)); l[i] += s; r[i] += s; } g.run (l, r); double top = 0; for (float x : l) top = std::max (top, (double) std::abs (x)); const double grow = db (rms (l, 48000 * 27, 48000 * 32) / rms (l, 48000 * 9, 48000 * 14)); report (std::abs (grow) < 0.5 && top < 8, "30 s of a loud tone and noise at feedback 0.95, %+.0f semitones: stable (%+.2f dB, peak %.1f)", pitch, grow, top); }
+    auto more = [] (Rig& g) { g.c.echo.mix = 0.8f; g.c.echo.timeSec = 0.3f; g.c.echo.feedback = 0.5f; g.c.echo.lpHz = 6000; }; const Set s { { "echo_engine", 7 }, { "echo2_pitch", 7 } };
+    rides ("Echo Tonhoehe", fxEcho, s, { { "echo_mix", 0, 1 }, { "echo_fb", 0, 0.9f, 5.0 }, { "echo_time", 0.12f, 0.6f, 2.0 }, { "echo_time", 0.12f, 0.2f, 2.0 }, { "echo_lp", 1500, 7500, 2.0 }, { "echo2_pitch", -12, 12, 2.5, 12 }, { "echo2_pitch", 3, 7, 2.5 }, { "echo_engine", 1, 7, 2.0, 6 }, { "echo_engine", 0, 7, 2.0, 6 }, { "fx_bass_hz", 60, 250 } }, more);
+    blocks ("Echo Tonhoehe", fxEcho, s, [&] (Rig& g, int k) { if (k == 0) more (g); g.c.pingPong = k == 2; if (k == 0) g.c.echo.timeSec = 0.12f; if (k == 1) { g.c.echo.timeSec = 0.26f; g.set ("echo2_pitch", -5); } if (k == 3) { g.c.echo.timeSec = 0.15f; g.c.echoOffset = 0.2f; } });
+    bassStays ("Echo Tonhoehe", fxEcho, s, more); for (float time : { 0.15f, 0.4f }) { double mean; const double top = blockLoad (fxEcho, s, [&] (Rig& g) { more (g); g.c.echo.timeSec = time; }, mean); report (mean <= 3.0, "Echo Tonhoehe, %.2f s: load %.2f %% of a core (goal 3), heaviest block of 64 samples %.2f %% = %.2f times (goal 1.5)", time, mean, top, top / mean); }
+}
+
 using Part = void (*)();
-static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime };
+static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime, pitchTones, pitchChords, pitchTime };
 int secondCount() { return (int) std::size (parts4); }
 void runSecond (int part, Check c) { check2 = c; parts4[part](); }
 }

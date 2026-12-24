@@ -48,3 +48,22 @@ Das Teilton-Echo arbeitet mit veränderlicher Schrittweite, damit die Wiederholu
 | Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,34 bis 0,75 % eines Kerns (1,17 bis 1,23) | ja |
 
 Der Pegelfaktor eines Korns steht beim Start des Korns fest (Plan 4: fester Faktor statt Neons Wurzel).
+
+## 4. Echo mit Tonhöhe (Stufe 4)
+
+`Source/PitchEcho.h` (Echo-Art 7, Spektralgipfel verschieben), gemessen durch das fertige Plugin, **ungehört**.
+
+| Messziel | erreicht | Ziel erreicht |
+|---|---|---|
+| Einzelton auf 1 Cent genau bei −12, +3, +5, +7, +12 | höchstens 0,01 Cent | ja |
+| … und mindestens 45 dB rein | mindestens 47,4 dB (196 bis 2217 Hz; 44,1, 48, 96 kHz) | ja |
+| Dur-Akkord auf C4 mindestens 30 dB rein ab 230 ms | mindestens 49,4 dB | ja |
+| Moll-Akkord auf C3 mindestens 20 dB rein ab 230 ms | mindestens 45,3 dB | ja |
+| Jede Wiederholung sitzt auf ±6 ms | höchstens 1,00 ms (Wiederholungen 1 bis 3, 0,12 bis 0,8 s) | ja |
+| 30 s stabil bei Rückkopplung 0,95 | −0,02 bis +0,01 dB, Spitze höchstens 3,5 | ja |
+| Tonhöhe fahren ohne Knackser | 10 Regler, am nächsten `echo_lp` mit 5,0 dB Abstand zur Grenze | ja |
+| Echo-Arten 0 bis 6 bitgleich | alle 267 Programme bitgleich, bestehende Echo-Tests unverändert grün | ja |
+| Last höchstens 3 %, schwerster 64er-Block höchstens 1,5-fach | 0,79 bis 0,86 % eines Kerns, 1,20 bis 1,21 | ja |
+
+Der erste Stand verfehlte das Block-Ziel bei 0,40 s (1,66-fach). Ursache: Beim großen Fenster kosten das Fenstern und das Zusammensetzen der Transformation doppelt so viel Zeit wie veranschlagt. Mit den korrigierten Schätzwerten in `Source/Stft.h` verteilt sich die Arbeit gleichmäßig; das Ergebnis ändert sich dadurch nicht.
+Bei 44,1 kHz sind die Laufzeiten der Fenster 116 und 232 ms; eine Echozeit im Takt, die kürzer ist, wird verdoppelt.

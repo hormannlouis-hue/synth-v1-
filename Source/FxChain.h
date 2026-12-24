@@ -19,6 +19,7 @@
 #include "FxMotion.h"
 #include "Spectral.h"
 #include "Grains.h"
+#include "PitchEcho.h"
 
 namespace wts
 {
@@ -26,7 +27,7 @@ namespace wts
 struct FxClassic
 {
     float drive = 0, tone = 20000, bias = 0, fb = 0, comp = 0; int driveMode = 0, aa = 0; bool dryBass = false; float xoverHz = 150;
-    EchoParams echo; bool pingPong = false; float echoOffset = 0, duckDb = 0;
+    EchoParams echo; bool pingPong = false, echoSynced = false; float echoOffset = 0, duckDb = 0;
     int chorusMode = 0; float chorusMix = 0, disp = 0; float revMix = 0, revTime = 2, revDamp = 0.4f, revPre = 15, revLow = 200;
     const float* cleanSub = nullptr;                                     // sub oscillator that goes round the distortion, null = already in the signal
 };
@@ -36,13 +37,13 @@ class FxChain
 public:
     static constexpr int kSegment = 2048;
     // a unit = one sound engine; a module (place in the chain) uses one of them at a time. Units 0..20 are the modules' own ones
-    enum Unit { uHall2 = kNumFxModules, uEcho2, uChorus2, kNumUnits };
+    enum Unit { uHall2 = kNumFxModules, uEcho2, uChorus2, uPitch, kNumUnits };
 
     void prepare (double sampleRate, float xoverHz)
     {
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
-        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr);
+        phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr); pitched.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
@@ -55,6 +56,7 @@ public:
         echo2.eachLine ([this] (std::vector<float>& v) { cleaner[uEcho2].add (v); });
         body.eachLine ([this] (std::vector<float>& v) { cleaner[fxBody].add (v); });
         chord.eachLine ([this] (std::vector<float>& v) { cleaner[fxChord].add (v); });
+        pitched.eachLine ([this] (std::vector<float>& v) { cleaner[uPitch].add (v); });
         grains.eachLine ([this] (std::vector<float>& v) { cleaner[fxGranular].add (v); });
         spectral.eachLine ([this] (std::vector<float>& v) { cleaner[fxSpectral].add (v); });
         reset();
@@ -151,7 +153,7 @@ private:
     {
         switch (module)
         {
-            case fxEcho: return v[pEchoEngine] > 0.5f && v[pEchoEngine] < (float) Echo2::numKinds - 0.5f ? (int) uEcho2 : (int) fxEcho;      // the reserved entries mean Classic
+            case fxEcho: return (int) v[pEchoEngine] == Echo2::numKinds ? (int) uPitch : v[pEchoEngine] > 0.5f && v[pEchoEngine] < (float) Echo2::numKinds - 0.5f ? (int) uEcho2 : (int) fxEcho;      // the reserved entries mean Classic
             case fxHall: return send || v[pRevEngine] > 0.5f ? (int) uHall2 : (int) fxHall;
             case fxSpace: return v[pChorusExt] > 0.5f && v[pChorusExt] < 2.5f ? (int) uChorus2 : (int) fxSpace;
             default: return module;
@@ -163,7 +165,7 @@ private:
         switch (unit)
         {
             case uHall2: return c.revMix > 0.0f;
-            case uEcho2: return c.echo.mix > 0.0f || b.echoModUsed;
+            case uEcho2: case uPitch: return c.echo.mix > 0.0f || b.echoModUsed;
             case fxBody: return b.v[pBoMix] > 0.0f;
             case fxChord: return b.v[pChMix] > 0.0f || (b.modUsed & (1u << fmChord)) != 0;
             case fxMelody: return b.v[pMeMix] > 0.0f && b.melodyL != nullptr;
@@ -223,6 +225,7 @@ private:
             case fxHall:  reverb.restart(); break;
             case uHall2:  hall2.restart(); break;
             case uEcho2:  echo2.restart(); duckCur = 1.0f; break;
+            case uPitch:  pitched.restart(); duckCur = 1.0f; break;
             case fxBody:  body.restart(); break;
             case fxChord: chord.restart(); break;
             case fxMelody: melodyMix.reset(); melodyCount = 0; break;
@@ -327,6 +330,7 @@ private:
             case fxHall:  reverb.process (b.l, b.r, b.n, c.revMix, c.revTime, c.revDamp, c.revPre, c.revLow, nullptr, b.revTime); break;
             case uHall2:  hall2.process (b.l, b.r, b.n, hall2Params (b, c)); break;
             case uEcho2:  echo2.process (b.l, b.r, b.n, echo2Params (b, c)); break;
+            case uPitch:  pitched.process (b.l, b.r, b.n, pitchParams (b, c)); break;
             case fxBody:  body.process (b.l, b.r, b.n, bodyParams (b)); break;
             case fxChord: chord.process (b.l, b.r, b.n, chordParams (b)); break;
             case fxMelody: runMelody (b); break;
@@ -395,6 +399,12 @@ private:
         Echo2Params p; const float* v = b.v; p.kind = (int) v[pEchoEngine]; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix;
         p.offset = c.echoOffset; p.pingPong = c.pingPong; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.age = v[pEcho2Age]; p.diff = v[pEcho2Diff]; p.sat = v[pEcho2Sat]; p.heads = (int) v[pEcho2Heads];
         p.duck = ducking (b, c); p.mixMod = b.echoMix; p.fbMod = b.echoFb; p.timeMod = b.echoTime; p.ageMod = b.mod[fmAge]; return p;
+    }
+
+    PitchEchoParams pitchParams (const FxBlock& b, const FxClassic& c) noexcept
+    {
+        PitchEchoParams p; const float* v = b.v; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix; p.offset = c.echoOffset; p.pingPong = c.pingPong; p.synced = c.echoSynced; p.bassHz = v[pBassHz];
+        p.pitch = v[pEcho2Pitch]; p.wetOnly = b.wetOnly; p.duck = ducking (b, c); p.mixMod = b.echoMix; p.fbMod = b.echoFb; p.timeMod = b.echoTime; p.pitchMod = b.mod[fmEchoPitch]; return p;
     }
 
     void addSub (const FxBlock& b) noexcept       // clean sub: past the distortion, delayed by the same latency so it stays in phase
@@ -483,7 +493,7 @@ private:
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
     std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
-    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
+    Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; PitchEcho pitched; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;

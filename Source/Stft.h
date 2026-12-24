@@ -81,7 +81,7 @@ public:
         const size_t pad = (size_t) ((M + 7) & ~3); line.assign ((size_t) (6 * N), 0.0f); inL = line.data(); inR = inL + N; outL = inR + N; outR = outL + 2 * N;
         store.assign (4 * pad, 0.0f); for (int c = 0; c < 2; ++c) { bin.re[c] = store.data() + (size_t) (2 * c) * pad; bin.im[c] = bin.re[c] + pad; } bin.bins = M;
         const double tau = 6.283185307179586; energy = 0;
-        inPrice = N >= 8192 ? 21 : kWindow; joinPrice = N >= 8192 ? 9 : kJoin;      // the large ones hop through more memory than the nearest cache holds
+        inPrice = N >= 8192 ? 42 : kWindow; joinPrice = N >= 8192 ? 20 : kJoin;      // the large ones hop through more memory than the nearest cache holds: twice the time per unit, measured
         own = N / 4 * (inPrice + kWindow + 2 * kFour) + M * kSplit + N / 2 * joinPrice; for (int k = 2; k < bits; ++k) own += 2 * (N / 8 * passCost (k));
         for (int i = 0; i < N; ++i) { win[(size_t) i] = (float) (0.5 - 0.5 * std::cos (tau * i / N)); energy += (double) win[(size_t) i] * win[(size_t) i]; } setStep (N / overlap);
         restart();

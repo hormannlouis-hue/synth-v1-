@@ -500,6 +500,7 @@ static std::vector<Way> secondWays()
     w.push_back ({ "Spektral, smear", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 1 }, { "specfx_time", 0.8f } } });
     w.push_back ({ "Spektral, partial echo", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_sync", 2 }, { "specfx_fb", 0.4f } } });
     w.push_back ({ "Koerner", fxGranular, { { "gran_mix", 1 }, { "gran_size", 90 }, { "gran_pitch", 12 }, { "gran_sync", 3 } } });
+    w.push_back ({ "Echo with pitch", fxEcho, { { "echo_engine", 7 }, { "echo_mix", 1 }, { "echo_sync", 3 }, { "echo_fb", 0.4f }, { "echo2_pitch", 7 } } });
     return w;
 }
 struct SongHead : juce::AudioPlayHead { double ppq = 0; bool on = true; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (125.0); i.setPpqPosition (ppq); i.setPpqPositionOfLastBarStart (4.0 * std::floor (ppq / 4.0)); i.setIsPlaying (on); return i; } };

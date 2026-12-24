@@ -848,7 +848,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         wts::FxClassic c;
         c.drive = pDrive->load(); c.driveMode = (int) pDriveMode->load(); c.tone = pTone->load(); c.aa = (int) pDistAa->load(); c.bias = pDistBias->load(); c.fb = pDistFb->load(); c.comp = pDistComp->load();
         c.dryBass = haveSub && pXoverDry->load() > 0.5f; c.xoverHz = pXoverHz->load(); c.cleanSub = haveSub && pSubBypass->load() > 0.5f ? subBuf.data() : nullptr;
-        c.echo.mix = pEchoMix->load(); c.echo.feedback = pEchoFb->load(); c.echo.lpHz = pEchoLp->load(); c.echo.hpHz = pEchoHp->load(); c.echo.timeSec = echoTimeSeconds();
+        c.echo.mix = pEchoMix->load(); c.echo.feedback = pEchoFb->load(); c.echo.lpHz = pEchoLp->load(); c.echo.hpHz = pEchoHp->load(); c.echo.timeSec = echoTimeSeconds(); c.echoSynced = pEchoSync->load() > 0.5f;
         c.pingPong = pEchoMode->load() > 0.5f; c.echoOffset = pEchoOff->load(); c.duckDb = pEchoDuck->load();
         c.chorusMode = (int) pChorusMode->load(); c.chorusMix = pChorusMix->load(); c.disp = pDisp->load();
         c.revMix = pRevMix->load(); c.revTime = pRevTime->load(); c.revDamp = pRevDamp->load(); c.revPre = pRevPre->load(); c.revLow = pRevLow->load();
@@ -1168,7 +1168,9 @@ void WTSynthProcessor::pickEffect (int place, int module)
     switch (module)
     {
         case wts::fxDrive: start ("drive", 0.3f); break;
-        case wts::fxEcho: start ("echo_mix", 0.25f); break;
+        case wts::fxEcho:
+            if (v ("echo_engine") > 6.5f && v ("echo_engine") < 7.5f && v ("echo_mix") < 1.0e-4f) { setPlain ("echo_mix", 0.7f); setPlain ("echo_sync", 3.0f); setPlain ("echo_fb", 0.62f); }
+            start ("echo_mix", 0.25f); break;
         case wts::fxSpace: if (v ("chorus_ext") < 0.5f && v ("disp_amt") < 1.0e-4f) start ("chorus_mode", 1.0f); break;
         case wts::fxHall: start ("reverb_mix", 0.3f); break;
         case wts::fxMultiDrive: start ("mbd_on", 1.0f); start ("mbd_mix", 0.5f); break;
