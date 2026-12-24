@@ -3,7 +3,13 @@
 
 namespace fxtest
 {
+using Set = std::vector<std::pair<const char*, float>>;
+static constexpr double kRates[] = { 48000.0, 44100.0, 96000.0 };
+static void put (Rig& g, const Set& s) { for (auto& [id, x] : s) g.set (id, x); }
+// the wet part alone: the dry way is a plain delay of 38 samples
+static void dryOff (Vec& x, const Vec& dry) { for (size_t i = x.size(); i-- > 38;) x[i] -= dry[i - 38]; for (size_t i = 0; i < 38; ++i) x[i] = 0; }
 static Vec noiseOf (size_t n, float level, unsigned seed) { std::mt19937 rnd (seed); std::normal_distribution<float> d; Vec x (n); for (auto& y : x) y = level * d (rnd); return x; }
+static double power (const std::vector<double>& m, double sr, double a, double b) { const double k = sr / (2.0 * (double) m.size()); double e = 0; for (size_t i = (size_t) std::max (1.0, std::ceil (a / k)); i < m.size() && (double) i * k <= b; ++i) e += m[i]; return e; }
 
 // ------------------------------------------------ stage 1: the shared short-time spectrum
 struct Untouched { void begin() noexcept {} int passes() const noexcept { return 0; } int length (int) const noexcept { return 0; } int cost (int) const noexcept { return 1; } int total() const noexcept { return 0; } void run (int, int, int, StftBins&) noexcept {} };
@@ -21,8 +27,98 @@ static void stftBack()
     }
 }
 
+// ------------------------------------------------ stage 2: Spektral
+static const Set kStill { { "specfx_mix", 1 }, { "specfx_mode", 0 }, { "specfx_when", 0 }, { "specfx_amt", 0 } };
+static void harmonics (Vec& l, Vec& r, double f, double sr, size_t from, size_t to, int partials = 8, float level = 0.1f) { for (size_t i = from; i < to; ++i) { double x = 0; const double t = (double) i / sr, in = std::min ({ 1.0, (double) (i - from) / (0.005 * sr), (double) (to - i) / (0.005 * sr) }); for (int k = 1; k <= partials; ++k) x += std::sin (2 * kPi * f * k * t + k) / k; l[i] += (float) (level * in * x); r[i] += (float) (level * in * x); } }
+static double purity (const Vec& x, size_t from, int n, double sr, double f, int partials, double hz) { auto m = spectrum (x, from, n, true); double in = 0, all = power (m, sr, 100, 20000); for (int k = 1; k <= partials; ++k) in += power (m, sr, f * k - hz, f * k + hz); return 10 * std::log10 (in / std::max (1.0e-30, all - in)); }
+static void still()
+{
+    std::puts ("Spektral, Standbild");
+    for (double sr : kRates)
+    {
+        double level[2] {}, wobble = 0, clean = 0;
+        for (int life : { 0, 1 })
+        {
+            Rig g (sr, fxSpectral); put (g, kStill); g.set ("specfx_amt", (float) life); const size_t n = (size_t) (13.0 * sr); Vec l (n), r (n); harmonics (l, r, 220, sr, 0, (size_t) (1.0 * sr)); const Vec dl = l, dr = r;
+            g.run (l, r, 0, (int) (0.4 * sr)); g.set ("specfx_freeze", 1); g.run (l, r, (int) (0.4 * sr), (int) n); dryOff (l, dl); dryOff (r, dr); const double ref = rms (l, 2 * sr, 12 * sr); level[life] = db (ref);
+            if (life == 0) { for (double t = 2; t < 11.9; t += 0.5) wobble = std::max (wobble, std::abs (db (rms (l, t * sr, (t + 0.5) * sr) / ref))); clean = purity (l, (size_t) (3 * sr), 1 << 18, sr, 220, 8, 4.0); }
+        }
+        report (wobble <= 0.1 && clean >= 50, "%.1f kHz, life 0: a tone of 220 Hz holds 10 s within %.3f dB (goal 0.1) and is %.1f dB clean (goal 50)", sr / 1000, wobble, clean);
+        report (level[1] - level[0] >= -1.5 && level[1] - level[0] < 1.0, "%.1f kHz, life 1: %+.2f dB against life 0 (goal at most 1.5 dB quieter)", sr / 1000, level[1] - level[0]);
+    }
+    // by hand: it stays when the keys are up and dies away over specfx_time after letting go; the key-off kinds die away with the keys; a stop or a jump ends every kind
+    auto ring = [] (int when, float seconds, std::vector<std::pair<int, std::vector<int>>> keys, std::function<void (Rig&, Vec&, Vec&)> how) { Rig g (48000.0, fxSpectral); put (g, kStill); g.set ("specfx_when", (float) when); g.set ("specfx_time", seconds); g.gateFromKeys = true; g.keys = std::move (keys); Vec l (48000 * 8), r (48000 * 8); harmonics (l, r, 330, 48000, 480, 48000 * 2); const Vec d = l, e = r; how (g, l, r); dryOff (l, d); dryOff (r, e); return l; };
+    const std::vector<std::pair<int, std::vector<int>>> key { { 480, { 60 } }, { 48000 * 2, {} } }; auto lev = [] (const Vec& x, double t) { return db (rms (x, t * 48000, (t + 0.25) * 48000)); };
+    auto hand = ring (0, 1.0f, key, [] (Rig& g, Vec& l, Vec& r) { g.run (l, r, 0, 48000); g.set ("specfx_freeze", 1); g.run (l, r, 48000, 48000 * 5); g.set ("specfx_freeze", 0); g.run (l, r, 48000 * 5, 48000 * 8); });
+    report (std::abs (lev (hand, 4.5) - lev (hand, 2.5)) < 0.1 && std::abs (lev (hand, 5.6) - lev (hand, 5.35) + 15.0) < 1.5 && lev (hand, 7) < -80, "by hand: stands while the keys are up (%+.2f dB), after letting go it falls 60 dB in %.2f s (knob: 1 s)", lev (hand, 4.5) - lev (hand, 2.5), 15.0 / std::max (0.1, lev (hand, 5.35) - lev (hand, 5.6)));
+    auto strike = ring (1, 1.0f, key, [] (Rig& g, Vec& l, Vec& r) { g.run (l, r); });
+    report (lev (strike, 1) > -40 && lev (strike, 4) < -80 && std::abs (lev (strike, 2.75) - lev (strike, 2.5) + 15.0) < 1.5, "every note: the picture is there 0.12 s after the key, dies away when the last key goes up and is gone (%.0f dB after 2 s)", lev (strike, 4));
+    auto cut = ring (1, 1.0f, { { 480, { 60 } } }, [] (Rig& g, Vec& l, Vec& r) { g.rolling = true; g.cuts = { 48000 * 3 }; g.run (l, r, 0, 48000 * 3, 480); g.rolling = false; g.run (l, r, 48000 * 3, 48000 * 8, 480); });
+    report (lev (cut, 2.6) > -40 && lev (cut, 5) < -80, "stop of the song with a key still down: the picture dies away (%.0f dB before, %.0f dB 2 s after)", lev (cut, 2.6), lev (cut, 5));
+    auto handCut = ring (0, 1.0f, key, [] (Rig& g, Vec& l, Vec& r) { g.rolling = true; g.set ("specfx_freeze", 1); g.cuts = { 48000 * 3 }; g.run (l, r, 0, 48000 * 8, 480); });
+    report (lev (handCut, 2.6) > -40 && lev (handCut, 5) < -80, "a jump in the song ends the picture by hand as well (%.0f / %.0f dB)", lev (handCut, 2.6), lev (handCut, 5));
+    {   // every bar: the pitch heard is the one struck on the one, not the ones in between; a bar without a new sound keeps the old picture
+        Rig g (48000.0, fxSpectral); put (g, kStill); g.set ("specfx_when", 2); g.set ("specfx_time", 0.5f); g.gateFromKeys = true; g.rolling = true; g.ppq = 0; Vec l (48000 * 8), r (48000 * 8); const double f[] { 330, 440, 550, 660, 770, 880 }; const double at[] { 0, 0.5, 1.25, 2.0, 2.5, 3.0 };
+        for (int k = 0; k < 6; ++k) { harmonics (l, r, f[k], 48000, (size_t) (at[k] * 48000), (size_t) ((at[k] + 0.45) * 48000), 1, 0.2f); g.keys.push_back ({ (int) (at[k] * 48000), { 60 + k } }); }      // the last key stays down, its sound is gone
+        const Vec d = l; const Vec e = r; g.run (l, r); dryOff (l, d); auto at1 = [&] (double t, double hz) { auto m = spectrum (l, (size_t) (t * 48000), 1 << 14, true); return 10 * std::log10 (power (m, 48000, hz - 12, hz + 12) / power (m, 48000, 100, 5000)); };
+        report (at1 (1.0, 330) > -0.5 && at1 (3.4, 660) > -0.5 && at1 (5.5, 660) > -0.5, "every bar (120 bpm, 4/4): first bar holds the note of the one (%.1f dB of all), second bar its own (%.1f dB), the silent third bar keeps the old picture (%.1f dB)", at1 (1.0, 330), at1 (3.4, 660), at1 (5.5, 660));
+    }
+    {   // a new picture every 0.35 s: no step where they meet
+        Rig g (48000.0, fxSpectral); put (g, kStill); g.set ("specfx_when", 1); g.set ("specfx_time", 0.4f); g.gateFromKeys = true; Vec l (48000 * 6), r (48000 * 6); for (size_t i = 0; i < l.size(); ++i) { const double s = (double) i / 48000, in = std::min (1.0, s / 0.4); const int c = (int) (s / 0.7) % 3; static double ph[3] {}; double x = 0; const double root = 220 * std::pow (2.0, (c == 0 ? 0 : c == 1 ? 3 : 7) / 12.0); for (int k = 0; k < 3; ++k) { ph[k] += root * (k == 0 ? 1 : k == 1 ? 1.26 : 1.5) / 48000; x += std::sin (2 * kPi * ph[k]); } l[i] = r[i] = (float) (0.1 * in * x); }
+        for (int k = 0; k < 16; ++k) g.keys.push_back ({ (int) ((0.5 + 0.35 * k) * 48000), { 60 } }); const Vec d = l; g.run (l, r); const Vec whole = l; dryOff (l, d); dryOff (r, d); double loud = 0; for (float x : l) loud = std::max (loud, (double) std::abs (x));
+        const double step = db (0.5 * sharpest (l, r, 48000, 48000 * 6) / loud), dry = db (0.5 * sharpest (d, d, 48000, 48000 * 6) / loud); report (loud > 0.05 && step < -60, "pictures follow each other without a click: sharpest bend like a step of %.0f dB (limit -60, the sound itself %.0f)", step, dry);
+    }
+}
+static void smearAndEcho()
+{
+    std::puts ("Spektral, Verwischen and Teilton-Echo");
+    {   // tones and noise of the same loudness, both stop: what rings on?
+        double left[2] {}; for (int side : { 0, 1 })
+        {
+            Rig g (48000.0, fxSpectral); put (g, { { "specfx_mix", 1 }, { "specfx_mode", 1 }, { "specfx_amt", 0 }, { "specfx_time", 3 }, { "specfx_tilt", side ? 1.0f : -1.0f } }); Vec l = noiseOf (48000 * 4, 0.05f, 5), r = noiseOf (48000 * 4, 0.05f, 6); for (size_t i = 0; i < l.size(); ++i) { const double t = (double) i / 48000; for (double f : { 440.0, 1130.0, 2710.0 }) { const float x = (float) (0.04 * std::sin (2 * kPi * f * t)); l[i] += x; r[i] += x; } if (t > 2) l[i] = r[i] = 0; }
+            const Vec d = l; g.run (l, r); auto ratio = [&] (const Vec& x, size_t from) { auto m = spectrum (x, from, 1 << 15, true); double tone = 0; for (double f : { 440.0, 1130.0, 2710.0 }) tone += power (m, 48000, f - 30, f + 30); return 10 * std::log10 (tone / (power (m, 48000, 200, 16000) - tone)); }; dryOff (l, d); left[side] = ratio (l, (size_t) (2.25 * 48000)) - ratio (d, 48000);
+        }
+        report (left[0] <= -12 && left[1] >= 12, "Verwischen: in the tail the tones stand %+.1f dB against the noise at tilt -1 and %+.1f dB at +1, compared with the sound itself (goal 12 dB each)", left[0], left[1]);
+    }
+    // Teilton-Echo: a short burst in the middle of a band; every repeat is looked for by comparing with the burst itself
+    double worst = 0, third = 0; int found = 0; const double beats[] { 0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 1.0 };
+    auto burst = [] (Vec& l, Vec& r, double sr, double f, size_t at) { const int n = (int) (0.05 * sr); for (int i = 0; i < n; ++i) { const float x = (float) (0.4 * (0.5 - 0.5 * std::cos (2 * kPi * i / n)) * std::sin (2 * kPi * f * i / sr)); l[at + (size_t) i] += x; r[at + (size_t) i] += x; } };
+    auto lagOf = [] (const Vec& x, const Vec& pat, size_t around, int reach) { double best = -1; int at = 0; for (int d = -reach; d <= reach; ++d) { double s = 0; for (size_t i = 0; i < pat.size(); i += 2) s += (double) pat[i] * x[(size_t) ((long long) (around + i) + d)]; if (std::abs (s) > best) { best = std::abs (s); at = d; } } double e = 0, p = 0; for (size_t i = 0; i < pat.size(); i += 2) { e += std::pow (x[(size_t) ((long long) (around + i) + at)], 2); p += pat[i] * pat[i]; } return std::pair<int, double> (at, best / std::sqrt (e * p + 1e-20)); };
+    for (double sr : kRates) for (auto [bpm, sync] : { std::pair<double, int> { 120, 2 }, { 97, 2 }, { 174, 0 }, { 140, 3 }, { 128, 4 }, { 133.7, 1 } })
+    {
+        if (sr != 48000.0 && sync != 2) continue;
+        const double raster = beats[sync] * 60 / bpm * sr; const int steps = 5;
+        for (int bnd : { 4, 9, 14 })
+        {
+            const double f = 160 * std::pow (2.0, (bnd + 0.5) / 3); Rig g (sr, fxSpectral); put (g, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_sync", (float) sync }, { "specfx_steps", (float) steps }, { "specfx_pattern", 0 }, { "specfx_fb", 0.7f } }); g.bpm = bpm;
+            int q = 1 + bnd % steps; while (q * raster < 2304 * (sr > 90000 ? 2 : 1)) ++q; const size_t n = (size_t) (3.4 * q * raster + sr * 0.6); Vec l (n), r (n); const size_t at = (size_t) (0.2 * sr); burst (l, r, sr, f, at); Vec pat (l.begin() + (long) at, l.begin() + (long) at + (long) (0.05 * sr)); const Vec d = l; g.run (l, r); dryOff (l, d);
+            for (int rep = 1; rep <= 3; ++rep) { auto [lag, same] = lagOf (l, pat, (size_t) (at + 38 + std::lround (rep * q * raster)), (int) (0.02 * sr)); const double ms = 1000.0 * lag / sr; if (same > 0.7) ++found; else std::printf ("    %.1f kHz %.1f bpm sync %d band %d repeat %d: likeness %.2f\n", sr / 1000, bpm, sync, bnd, rep, same); worst = std::max (worst, std::abs (ms) / rep); third = std::max (third, std::abs (ms)); if (std::abs (ms) > 2) std::printf ("    %.1f kHz %.1f bpm sync %d band %d repeat %d: %+.2f ms (likeness %.2f)\n", sr / 1000, bpm, sync, bnd, rep, ms, same); }
+        }
+    }
+    report (found == 90 && third <= 6.0, "Teilton-Echo, 6 tempi and note values, 3 bands, 3 sample rates: distance of the repeats off by %.2f ms at most (goal 6), the third repeat %.2f ms from its line", worst, third);
+    {   // the tempo changes while echoes ring, later the song jumps: bursts played afterwards repeat in the new time
+        Rig g (48000.0, fxSpectral); put (g, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_steps", 5 }, { "specfx_pattern", 0 }, { "specfx_fb", 0.6f } }); g.rolling = true; const int bnd = 6, q = 2; const double f = 160 * std::pow (2.0, (bnd + 0.5) / 3); Vec l (48000 * 9), r (48000 * 9), one (48000), two (48000); burst (one, two, 48000, f, 0); one.resize (2400);
+        for (double t = 0.1; t < 2; t += 0.5) burst (l, r, 48000, f, (size_t) (t * 48000)); burst (l, r, 48000, f, 48000 * 4); burst (l, r, 48000, f, 48000 * 6 + 4800); const Vec d = l; g.bpm = 120; g.run (l, r, 0, 48000 * 2); g.bpm = 101; g.run (l, r, 48000 * 2, 48000 * 6); g.ppq += 13.3; g.cuts = { 48000 * 6 }; g.run (l, r, 48000 * 6, 48000 * 9, 480); dryOff (l, d);
+        double off = 0; const double raster = 0.25 * 60 / 101.0 * 48000; for (int at : { 48000 * 4, 48000 * 6 + 4800 }) for (int rep = 1; rep <= 3; ++rep) off = std::max (off, std::abs (lagOf (l, one, (size_t) (at + 38 + std::lround (rep * q * raster)), 960).first / 48.0) / rep); report (off <= 6, "after a change of tempo with echoes still ringing and after a jump: off by %.2f ms per repeat at most (goal 6)", off);
+    }
+    {   Rig g (48000.0, fxSpectral); put (g, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_fb", 0.85f }, { "specfx_steps", 3 } }); Vec l = noiseOf (48000 * 32, 0.3f, 7), r = noiseOf (48000 * 32, 0.3f, 8); for (size_t i = 0; i < l.size(); ++i) { const float s = (float) (0.5 * std::sin (2 * kPi * 523.25 * (double) i / 48000)); l[i] += s; r[i] += s; } g.run (l, r); double top = 0; for (float x : l) top = std::max (top, (double) std::abs (x)); const double grow = db (rms (l, 48000 * 26, 48000 * 31) / rms (l, 48000 * 8, 48000 * 13)); report (std::abs (grow) < 0.5 && top < 8, "30 s of a loud tone and noise at feedback 0.85: stable (%+.2f dB, peak %.1f)", grow, top); }
+}
+static void spectralMoves()
+{
+    std::puts ("Spektral: knobs, blocks, bass, load"); struct M { const char* name; Set set; std::vector<Turn> turns; };
+    const M all[] {
+        { "Standbild", { { "specfx_mix", 0.8f }, { "specfx_mode", 0 }, { "specfx_when", 0 }, { "specfx_freeze", 1 } }, { { "specfx_mix", 0, 1 }, { "specfx_amt", 0, 1 }, { "specfx_time", 0.2f, 12 }, { "specfx_freeze", 1, 0 }, { "specfx_when", 0, 1 }, { "specfx_when", 0, 2 }, { "specfx_mode", 0, 1 }, { "fx_bass_hz", 60, 250 } } },
+        { "Verwischen", { { "specfx_mix", 0.8f }, { "specfx_mode", 1 } }, { { "specfx_mix", 0, 1 }, { "specfx_amt", 0, 1 }, { "specfx_time", 0.2f, 12 }, { "specfx_tilt", -1, 1 }, { "specfx_mode", 1, 2 }, { "fx_bass_hz", 60, 250 } } },
+        { "Teilton-Echo", { { "specfx_mix", 0.8f }, { "specfx_mode", 2 } }, { { "specfx_mix", 0, 1 }, { "specfx_fb", 0, 0.85f, 3.0 }, { "specfx_sync", 0, 4, 2.0 }, { "specfx_steps", 3, 16, 2.0 }, { "specfx_pattern", 0, 3, 2.0 }, { "specfx_mode", 2, 0, 1.0 }, { "fx_bass_hz", 60, 250 } } } };
+    for (auto& m : all)
+    {
+        rides (m.name, fxSpectral, m.set, m.turns); blocks (m.name, fxSpectral, m.set, [&] (Rig& g, int s) { g.rolling = true; g.gateFromKeys = true; g.keys = { { 100, { 60 } }, { 7000, { 62 } }, { 20001, {} }, { 22222, { 60, 64 } }, { 40000, { 67 } } }; if (s == 1) { g.set ("specfx_when", 1); g.set ("specfx_amt", 0.7f); } if (s == 2) { g.set ("specfx_when", 2); g.set ("specfx_steps", 5); g.set ("specfx_tilt", 0.5f); } if (s == 3) g.set ("specfx_mode", (float) (((int) g.v[pSpMode] + 1) % 3)); });
+        bassStays (m.name, fxSpectral, m.set); for (int four : { 0, 1 }) { if (four && m.name[0] != 'S') continue; double mean; const double top = blockLoad (fxSpectral, m.set, {}, mean); report (mean <= 3.0, "%s: load %.2f %% of a core (goal 3), heaviest block of 64 samples %.2f %% = %.2f times (goal 1.5)", m.name, mean, top, top / mean); break; }
+    }
+}
+
 using Part = void (*)();
-static const Part parts4[] = { stftBack };
+static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves };
 int secondCount() { return (int) std::size (parts4); }
 void runSecond (int part, Check c) { check2 = c; parts4[part](); }
 }

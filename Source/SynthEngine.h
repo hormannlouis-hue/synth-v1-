@@ -318,16 +318,16 @@ public:
     // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
     // Per-sample additive modulation of the global effects (constant within a 16-sample tick, so block-size independent): the processor adds
     // drive[i] to the distortion drive and echoMix[i] / echoFb[i] to the echo send and feedback. echoUsed is set when any echo value was non-zero.
-    struct FxModOut { float* drive = nullptr; float* echoMix = nullptr; float* echoFb = nullptr; bool echoUsed = false; float* echoTime = nullptr; float* spaceMix = nullptr; float* reverbTime = nullptr; float* const* more = nullptr; /* kNumFxMod buffers */ float *melodyL = nullptr, *melodyR = nullptr; ChordEvent* chord = nullptr; int chordMax = 0, chordEvents = 0; int* starts = nullptr; int startMax = 0, startEvents = 0; };      // melody: the answers of the melody echo; chord: every change of the held keys
+    struct FxModOut { float* drive = nullptr; float* echoMix = nullptr; float* echoFb = nullptr; bool echoUsed = false; float* echoTime = nullptr; float* spaceMix = nullptr; float* reverbTime = nullptr; float* const* more = nullptr; /* kNumFxMod buffers */ float *melodyL = nullptr, *melodyR = nullptr; ChordEvent* chord = nullptr; int chordMax = 0, chordEvents = 0; int* starts = nullptr; int startMax = 0, startEvents = 0; int* offs = nullptr; int offMax = 0, offEvents = 0; };      // offs: all notes off / all sound off      // melody: the answers of the melody echo; chord: every change of the held keys
 
     void render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, int start, int num, float* subOut = nullptr, float* gateOut = nullptr, FxModOut* fx = nullptr) noexcept
     {
         const PinTables pin (*this);
-        fxOut = fx; if (fx != nullptr) { fx->echoUsed = false; fx->chordEvents = fx->startEvents = 0; }
+        fxOut = fx; if (fx != nullptr) { fx->echoUsed = false; fx->chordEvents = fx->startEvents = fx->offEvents = 0; }
         if (num <= 0 || out.getNumChannels() == 0)
         {
             // Hosts may send MIDI with numSamples == 0 (transport stop, FL "reset"): never drop it.
-            for (const auto meta : midi) { handleMidi (meta.data, meta.numBytes); startWaits = startWaits || isStart (meta.data, meta.numBytes); }
+            for (const auto meta : midi) { handleMidi (meta.data, meta.numBytes); startWaits = startWaits || isStart (meta.data, meta.numBytes); offWaits = offWaits || isAllOff (meta.data, meta.numBytes); }
             return;
         }
         float* left = out.getWritePointer (0, start);
@@ -337,12 +337,13 @@ public:
         float* right = out.getNumChannels() > 1 ? out.getWritePointer (1, start) : nullptr;
         if (right != nullptr) juce::FloatVectorOperations::clear (right, num);
 
-        int pos = 0; reportChord (0); if (startWaits) reportStart (0); startWaits = false;
+        int pos = 0; reportChord (0); if (startWaits) reportStart (0); if (offWaits) reportOff (0); startWaits = offWaits = false;
         for (const auto meta : midi)
         {
             const int t = juce::jlimit (0, num, meta.samplePosition);
             if (t > pos) { if (gateOut != nullptr) fillGate (gateOut + pos, t - pos); renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos, pos); pos = t; }
             handleMidi (meta.data, meta.numBytes); reportChord (std::min (pos, num - 1)); if (isStart (meta.data, meta.numBytes)) reportStart (std::min (pos, num - 1));
+            if (isAllOff (meta.data, meta.numBytes)) reportOff (std::min (pos, num - 1));
         }
         if (num > pos && gateOut != nullptr) fillGate (gateOut + pos, num - pos);
         if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos, pos);
@@ -1038,6 +1039,8 @@ private:
 
     // Where notes begin, for the frozen chord (effect "Spektral")
     static bool isStart (const juce::uint8* d, int n) noexcept { return n >= 3 && (d[0] & 0xF0) == 0x90 && d[2] > 0; }
+    static bool isAllOff (const juce::uint8* d, int n) noexcept { return n >= 3 && (d[0] & 0xF0) == 0xB0 && (d[1] == 120 || d[1] == 123); }
+    void reportOff (int at) noexcept { if (fxOut != nullptr && fxOut->offs != nullptr && fxOut->offEvents < fxOut->offMax) fxOut->offs[fxOut->offEvents++] = at; }
     void reportStart (int at) noexcept { if (fxOut != nullptr && fxOut->starts != nullptr && fxOut->startEvents < fxOut->startMax) fxOut->starts[fxOut->startEvents++] = at; }
     // The held keys for the chord reverb: the six played last
     void reportChord (int at) noexcept
@@ -1900,7 +1903,7 @@ private:
     bool sustainPedal = false;
     double sr = 44100.0;
     // Paket 3 state
-    bool startWaits = false;                              // a note came with a block of no samples
+    bool startWaits = false, offWaits = false;            // a note / "all notes off" came with a block of no samples
     float aftertouch = 0.0f, aftertouchSm = 0.0f, fxEchoTime = 0.0f, fxSpaceMix = 0.0f, modWheel = 0.0f, wheelSm = 0.0f, gritCur = 0.0f, motionCur = 0.0f, fixCur[4] {}, slotDepth[kNumModSlots] {};
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};
     double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;

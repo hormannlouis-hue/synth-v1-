@@ -377,7 +377,7 @@ static void effectPage()
         {
             for (const char* id : { "drive_ext", "echo_engine", "chorus_ext", "rev_engine" }) setParam (*p, id, (float) engine); p->plugEffect (0, m); const juce::String n = "fx_" + juce::String (m) + "_" + juce::String (engine); shot (n); if (more->isVisible()) { press (more, { 5, 5 }); shot (n + "_mehr"); press (more, { 5, 5 }); } ++pictures;
         }
-    report (pictures == 22, "%d pages of the modules open", pictures);
+    report (pictures == 23, "%d pages of the modules open", pictures);
     {
         // picked by hand, an effect is heard at once (the flat EQ aside), and one that is set already stays as it is
         auto sound = [] (int m, bool pluck) { auto q = make(); q->setCurrentProgram (pluck ? 170 : 136); setParam (*q, "phase_mode", 1.0f); setParam (*q, "uni_rand_phase", 0.0f); setParam (*q, "timbre_drift", 0.0f); for (const char* id : { "drive", "echo_mix", "reverb_mix", "chorus_mix", "disp_amt" }) setParam (*q, id, 0.0f); for (int k = 0; k < wts::kFxSlots; ++k) setParam (*q, ("fx_slot" + std::to_string (k)).c_str(), 0.0f); if (m > 0) q->pickEffect (0, m);
@@ -489,7 +489,63 @@ static void plucked()
         report (worst <= 3.0 && least > -9.0, "%s, 48 notes: wet against dry %+.1f to %+.1f LU (%s; at most +3)", body ? "body" : "chord reverb", least, worst, at.c_str());
     }
 }
-static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked };
+// ------------------------------------------------ second round (docs/Effekte-2-Plan.md): the new effects in the whole plug-in, played by the arpeggiator, by the melody sequencer and by hand
+struct Way { const char* name; int module; std::vector<std::pair<const char*, float>> set; };
+static std::vector<Way> secondWays()
+{
+    using namespace wts; std::vector<Way> w;
+    w.push_back ({ "Spektral, still, every note", fxSpectral, { { "specfx_mix", 1 }, { "specfx_when", 1 }, { "specfx_time", 0.5f } } });
+    w.push_back ({ "Spektral, still, every bar", fxSpectral, { { "specfx_mix", 1 }, { "specfx_when", 2 }, { "specfx_time", 0.5f } } });
+    w.push_back ({ "Spektral, still by hand", fxSpectral, { { "specfx_mix", 1 }, { "specfx_when", 0 }, { "specfx_time", 0.5f } } });
+    w.push_back ({ "Spektral, smear", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 1 }, { "specfx_time", 0.8f } } });
+    w.push_back ({ "Spektral, partial echo", fxSpectral, { { "specfx_mix", 1 }, { "specfx_mode", 2 }, { "specfx_sync", 2 }, { "specfx_fb", 0.4f } } });
+    return w;
+}
+struct SongHead : juce::AudioPlayHead { double ppq = 0; bool on = true; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (125.0); i.setPpqPosition (ppq); i.setPpqPositionOfLastBarStart (4.0 * std::floor (ppq / 4.0)); i.setIsPlaying (on); return i; } };
+static std::unique_ptr<WTSynthProcessor> withEffect (const Way& w, bool wet = true)
+{
+    auto p = make (48000.0, 1024); p->setCurrentProgram (0); for (const char* id : { "drive", "echo_mix", "chorus_mode", "reverb_mix", "lfo_depth", "drift_cents", "var_amt", "limiter", "uni_rand_phase" }) setParam (*p, id, 0.0f); setParam (*p, "phase_mode", 1.0f);
+    for (int k = 1; k < 6; ++k) p->plugEffect (k, wts::fxOff); p->pickEffect (0, w.module); for (auto& [id, x] : w.set) setParam (*p, id, x);      /* picked like on the page: that fetches the memory */ setParam (*p, w.set[0].first, wet ? 1.0f : 0.0f); if (w.module == wts::fxEcho) setParam (*p, "echo_mix", wet ? 1.0f : 0.0f);
+    return p;
+}
+static void secondPlayed()
+{
+    std::puts ("the new effects through the whole plug-in: arpeggiator, sequencer, stop, all notes off"); const double step = 125.0 / (60.0 * 48000.0);
+    for (auto& w : secondWays())
+        for (int who : { 0, 1 })                                           // 0: the arpeggiator with a running host, 1: the melody sequencer on its own clock
+        {
+            double worst = 0, early = 0, rest = -200; std::vector<Stereo> all;
+            for (int blk : { 512, 64, 0 })
+            {
+                auto p = withEffect (w); SongHead head; head.on = who == 0; head.ppq = 3.31; p->setPlayHead (&head); setParam (*p, who == 0 ? "arp_on" : "gen_on", 1.0f); run (*p, nullptr, 480); p->reset();
+                Stereo o; juce::MidiBuffer m = who == 0 ? notes ({ 60, 64, 67 }) : juce::MidiBuffer(); juce::Random rnd (5); int pos = 0; auto play = [&] (int to) { while (pos < to) { const int n = std::min (to - pos, blk > 0 ? blk : 1 + rnd.nextInt (700)); run (*p, &o, n, m, n); m.clear(); if (head.on) head.ppq += n * step; pos += n; } };
+                play (24000); if (w.module == wts::fxSpectral) setParam (*p, "specfx_freeze", 1.0f); play (120000); head.on = false; setParam (*p, "gen_on", 0.0f); m = juce::MidiBuffer(); for (int k : { 60, 64, 67 }) m.addEvent (juce::MidiMessage::noteOff (1, k), 0); m.addEvent (juce::MidiMessage::allNotesOff (1), 0); play (132000);
+                if (blk == 512) { Stereo end; run (*p, nullptr, 48000 * 11); run (*p, &end, 48000); for (float x : end.l) rest = std::max (rest, db (std::abs (x))); }
+                p->setPlayHead (nullptr); all.push_back (std::move (o));
+            }
+            for (size_t k = 1; k < all.size(); ++k) for (size_t i = 0; i < all[0].l.size(); ++i) worst = std::max ({ worst, (double) std::abs (all[k].l[i] - all[0].l[i]), (double) std::abs (all[k].r[i] - all[0].r[i]) });
+            auto d = withEffect (w, false); SongHead head; head.on = who == 0; head.ppq = 3.31; d->setPlayHead (&head); setParam (*d, who == 0 ? "arp_on" : "gen_on", 1.0f); run (*d, nullptr, 480); d->reset(); Stereo dry; juce::MidiBuffer m = who == 0 ? notes ({ 60, 64, 67 }) : juce::MidiBuffer();
+            for (int pos = 0; pos < 120000; pos += 480) { run (*d, &dry, 480, m, 480); m.clear(); if (head.on) head.ppq += 480 * step; } d->setPlayHead (nullptr); for (size_t i = 48000; i < 120000; ++i) early += std::pow ((double) all[0].l[i] - dry.l[i], 2); early = 0.5 * db (early / 72000);
+            report (worst == 0.0 && early > -50.0 && rest < -80.0, "%s, %s: blocks 64, 512 and random %g apart, wet %.1f dBFS, 11 s after stop and all notes off %.1f dBFS (at most -80)", w.name, who == 0 ? "arpeggiator" : "sequencer", worst, early, rest);
+        }
+}
+// "Every note" really means the notes the arpeggiator makes: after each of them the picture is that note
+static void stillFollowsArp()
+{
+    std::puts ("Spektral \"jeder Anschlag\" with the arpeggiator: every note makes a new picture"); const Way w = secondWays()[0]; Stereo o[2]; const double step = 125.0 / (60.0 * 48000.0); const int keys[] = { 60, 64, 67 }, quarter = 23040; int right = 0, all = 0; double least = 200;
+    for (int wet : { 0, 1 })
+    {
+        auto p = withEffect (w, wet != 0); SongHead head; p->setPlayHead (&head); setParam (*p, "arp_on", 1.0f); setParam (*p, "arp_rate", 6.0f); setParam (*p, "arp_gate", 0.5f); setParam (*p, "specfx_time", 0.05f); run (*p, nullptr, 480); p->reset(); auto m = notes ({ 60, 64, 67 });
+        for (int pos = 0; pos < 12 * quarter; pos += 480) { run (*p, &o[wet], 480, m, 480); m.clear(); head.ppq += 480 * step; } p->setPlayHead (nullptr);
+    }
+    for (int k = 3; k < 12; ++k)                                           // the second half of the beat: the note itself is over, only the picture sounds
+    {
+        const size_t from = (size_t) (k * quarter + quarter * 6 / 10), len = (size_t) (quarter * 35 / 100); double e[3] {}; for (int j = 0; j < 3; ++j) { const double f = 440.0 * std::exp2 ((keys[j] - 69) / 12.0); for (int h = 1; h <= 4; ++h) { double c = 0, s = 0; for (size_t i = 0; i < len; ++i) { const double x = o[1].l[from + i] - o[0].l[from + i], a = 6.283185307179586 * f * h * (double) i / 48000.0, u = 0.5 - 0.5 * std::cos (6.283185307179586 * (double) i / (double) len); c += x * u * std::cos (a); s += x * u * std::sin (a); } e[j] += c * c + s * s; } }
+        const int now = k % 3; ++all; const double gap = 10.0 * std::log10 (e[now] / std::max (e[(now + 1) % 3], e[(now + 2) % 3])); least = std::min (least, gap); right += gap > 10.0;
+    }
+    report (right == all, "%d of %d pictures show the note just played, at least %.1f dB over the other two notes of the chord (at least 10)", right, all, least);
+}
+static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }

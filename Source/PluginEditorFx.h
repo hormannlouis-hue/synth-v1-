@@ -23,6 +23,10 @@ static const FxPanel kFxPanels[] = {
     { wts::fxEq, nullptr, 0, 99, { "eq_on" }, { "eq_b1_db", "eq_b2_db", "eq_b3_db", "eq_b4_db" }, { "eq_b1_hz", "eq_b2_hz", "eq_b3_hz", "eq_b4_hz", "eq_b2_q", "eq_b3_q" }, "" },
     { wts::fxBody, nullptr, 0, 99, {}, { "body_mix", "body_decay", "body_morph", "body_auto_morph" }, { "body_tune", "body_diffuse" }, "Der Ton regt den geladenen Klang A an wie einen Raum und wandert im Ausklang zu Klang B. Ohne geladenen Klang klingt ein Holzk\xc3\xb6rper." },
     { wts::fxChord, nullptr, 0, 99, { "chord_hold" }, { "chord_mix", "chord_decay", "chord_symp", "chord_stiff" }, {}, "Der Hall singt die Akkorde nach, die du spielst." },
+    { wts::fxSpectral, "specfx_mode", 0, 0, { "specfx_mode", "specfx_freeze", "specfx_when" }, { "specfx_mix", "specfx_amt", "specfx_time", nullptr }, {}, "Friert ein, was gerade klingt, und h\xc3\xa4lt es als Fl\xc3\xa4" "che. Hand: solange Einfrieren an ist. Jeder Anschlag / Jeder Takt: von selbst ein neues Bild." },
+    { wts::fxSpectral, "specfx_mode", 1, 1, { "specfx_mode" }, { "specfx_mix", "specfx_time", "specfx_tilt", "specfx_amt" }, {}, "Der Klang zerflie\xc3\x9ft. Rauschen / T\xc3\xb6ne: links bleibt der Hauch stehen, rechts bleiben die T\xc3\xb6ne stehen." },
+    { wts::fxSpectral, "specfx_mode", 2, 2, { "specfx_mode", "specfx_sync", "specfx_pattern" }, { "specfx_mix", "specfx_fb", "specfx_steps", nullptr }, {}, "Tiefe und hohe Anteile kommen zu verschiedenen Zeiten wieder, immer auf dem Raster. Schritte: wie weit sie auseinanderliegen." },
+    { wts::fxSpectral, "specfx_mode", 3, 99, { "specfx_mode", "specfx_freeze", "specfx_when" }, { "specfx_mix", "specfx_amt", "specfx_time", nullptr }, {}, "Friert ein, was gerade klingt, und h\xc3\xa4lt es als Fl\xc3\xa4" "che. Hand: solange Einfrieren an ist. Jeder Anschlag / Jeder Takt: von selbst ein neues Bild." },
     { wts::fxMelody, nullptr, 0, 99, { "mecho_mode", "mecho_sync", "mecho_oct" }, { "mecho_mix", "mecho_fb", "mecho_spread", nullptr }, {}, "Echte zus\xc3\xa4tzliche T\xc3\xb6ne in der Tonart der Melodie-Seite. Jede gespielte Note bekommt vier Antworten." } };
 struct FxLabel { const char* id; const char* text; };
 static const FxLabel kFxLabels[] = {
@@ -40,7 +44,10 @@ static const FxLabel kFxLabels[] = {
     { "mbc_depth", "St\xc3\xa4rke" }, { "mbc_time", "Zeit" }, { "mbc_up", "Leises hoch" }, { "mbc_dn", "Lautes runter" }, { "mbc_lo_gain", "Tief (dB)" }, { "mbc_mid_gain", "Mitte (dB)" }, { "mbc_hi_gain", "Hoch (dB)" }, { "trans_on", "An" }, { "trans_att", "Anschlag (%)" }, { "trans_sus", "Ausklang (%)" }, { "trans_speed", "Tempo" },
     { "eq_on", "An" }, { "eq_b1_db", "Tief (dB)" }, { "eq_b2_db", "Mitte 1 (dB)" }, { "eq_b3_db", "Mitte 2 (dB)" }, { "eq_b4_db", "Hoch (dB)" }, { "eq_b1_hz", "Tief (Hz)" }, { "eq_b2_hz", "Mitte 1 (Hz)" }, { "eq_b3_hz", "Mitte 2 (Hz)" }, { "eq_b4_hz", "Hoch (Hz)" }, { "eq_b2_q", "Mitte 1 G\xc3\xbcte" }, { "eq_b3_q", "Mitte 2 G\xc3\xbcte" },
     { "body_mix", "Anteil" }, { "body_decay", "Ausklang (s)" }, { "body_morph", "A wird B" }, { "body_auto_morph", "Wandern" }, { "body_tune", "Stimmung (HT)" }, { "body_diffuse", "Verwischen" }, { "chord_hold", "Halten" }, { "chord_mix", "Anteil" }, { "chord_decay", "Ausklang (s)" }, { "chord_symp", "Saiten" }, { "chord_stiff", "Steife" },
-    { "mecho_mode", "Art" }, { "mecho_sync", "Takt" }, { "mecho_oct", "Oktaven" }, { "mecho_mix", "Anteil" }, { "mecho_fb", "Wiederholen" }, { "mecho_spread", "Breite" } };
+    { "mecho_mode", "Art" }, { "mecho_sync", "Takt" }, { "mecho_oct", "Oktaven" }, { "mecho_mix", "Anteil" }, { "mecho_fb", "Wiederholen" }, { "mecho_spread", "Breite" },
+    { "echo2_pitch", "Tonh\xc3\xb6he (HT)" }, { "specfx_mode", "Art" }, { "specfx_freeze", "Einfrieren" }, { "specfx_when", "Neues Bild" }, { "specfx_mix", "Anteil" }, { "specfx_amt", "Leben" }, { "specfx_time", "Ausklang (s)" }, { "specfx_tilt", "Rauschen / T\xc3\xb6ne" },
+    { "specfx_sync", "Raster" }, { "specfx_pattern", "Muster" }, { "specfx_fb", "R\xc3\xbc" "ckkopplung" }, { "specfx_steps", "Schritte" }, { "gran_sync", "Takt" }, { "gran_mix", "Anteil" }, { "gran_size", "Korngr\xc3\xb6\xc3\x9f" "e (ms)" }, { "gran_dens", "K\xc3\xb6rner je s" }, { "gran_pitch", "Tonh\xc3\xb6he (HT)" },
+    { "gran_spray", "Streuung" }, { "gran_rev", "R\xc3\xbc" "ckw\xc3\xa4rts" }, { "gran_oct", "Oktave dazu" }, { "gran_fb", "R\xc3\xbc" "ckkopplung" } };
 static String fxLabel (const String& id) { for (auto& l : kFxLabels) if (id == l.id) return u8 (l.text); return id; }
 
 struct FxTile final : Component, MultiParam

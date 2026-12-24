@@ -23,9 +23,11 @@ struct FxBlock
     bool echoModUsed = false; uint32_t modUsed = 0;                      // which of the matrix targets above are in use at all (bit = FxMod)
     const ChordEvent* chord = nullptr; int chordEvents = 0, pos = 0;      // pos: place of l[0] in the block the events count from
     const int* starts = nullptr; int startEvents = 0;                    // where in the block notes begin, played ones as well as those of the arpeggiator and the sequencer
+    const int* offs = nullptr; int offEvents = 0;                        // where in the block "all notes off" / "all sound off" arrives
     double song = 0.0, bar = 4.0, barStart = 0.0; bool songOn = false;   // place in the song in quarters like ppq, but also while the melody generator runs on its own; length of a bar and the start of any bar
     bool cut = false;                                                    // the song has just stopped or jumped (true for the first sample of the block)
     const float *melodyL = nullptr, *melodyR = nullptr;                  // the extra voices of the melody echo
+    int late = 0;                                                        // samples the signal has already lost on its way here (latency of the distortion); the host makes up for them, so lines of the beat lie this much later
     bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full
     FxBlock at (int offset, int m) const noexcept
     {

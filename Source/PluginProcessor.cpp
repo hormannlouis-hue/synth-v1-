@@ -828,7 +828,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     setMelodyEcho();
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0 };
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0, noteOffs, (int) std::size (noteOffs), 0 };
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) return;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
@@ -837,7 +837,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const int loads = fxLoads.load();
         float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
         wts::FxBlock b; b.l = buffer.getWritePointer (0); b.r = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr; b.n = n; b.v = v; b.bpm = hostBpm; b.ppq = ppq; b.rolling = playing && havePpq;
-        b.songOn = seqPlaying; b.song = seqPpq; b.bar = barLen; b.barStart = b.rolling ? barStart : 0.0; b.cut = cut; b.starts = noteStarts; b.startEvents = fxm.startEvents;
+        b.songOn = seqPlaying; b.song = seqPpq; b.bar = barLen; b.barStart = b.rolling ? barStart : 0.0; b.cut = cut; b.starts = noteStarts; b.startEvents = fxm.startEvents; b.offs = noteOffs; b.offEvents = fxm.offEvents;
         if (haveSub)
         {
             b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();
@@ -1185,6 +1185,13 @@ void WTSynthProcessor::pickEffect (int place, int module)
         case wts::fxBody: start ("body_mix", 0.5f); break;
         case wts::fxChord: start ("chord_mix", 0.5f); break;
         case wts::fxMelody: start ("mecho_mix", 0.4f); break;
+        // the values of the listening examples in docs/Effekte-2-Plan.md, for the kind that is chosen
+        case wts::fxSpectral:
+            if (v ("specfx_mix") > 1.0e-4f) break;
+            if (const int mode = (int) v ("specfx_mode"); mode == 1) { setPlain ("specfx_mix", 0.9f); setPlain ("specfx_time", 3.5f); setPlain ("specfx_tilt", 0.6f); setPlain ("specfx_amt", 0.3f); }
+            else if (mode == 2) { setPlain ("specfx_mix", 1.0f); setPlain ("specfx_sync", 2.0f); setPlain ("specfx_steps", 8.0f); setPlain ("specfx_pattern", 2.0f); setPlain ("specfx_fb", 0.55f); }
+            else { setPlain ("specfx_mix", 0.8f); setPlain ("specfx_amt", 0.35f); setPlain ("specfx_time", 1.6f); }
+            break;
         default: break;
     }
 }

@@ -171,7 +171,7 @@ private:
     bool wasPlaying = false;
     std::mutex fxMemory; bool fxReady = false; void serveEffects();                              // memory that only some effects need, message thread
     double nextPpq = -1.0e9; bool jumped (double ppq, double bpm, int n) const noexcept; void setMelodyEcho() noexcept;
-    std::vector<float> melodyL, melodyR; wts::ChordEvent chordEvents[64]; int noteStarts[128]; wts::BodyTables bodyTables;
+    std::vector<float> melodyL, melodyR; wts::ChordEvent chordEvents[64]; int noteStarts[128], noteOffs[32]; wts::BodyTables bodyTables;
     std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
     std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
     std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;
