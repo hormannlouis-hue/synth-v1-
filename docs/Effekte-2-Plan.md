@@ -4,7 +4,7 @@ Setzt auf Stufe 7 des Auftrags „Effekte“ auf (`7936d97` oder neuer). Formeln
 
 Danach ist die Effektliste vollständig: keine reservierten Module mehr, Neons 30 Vorlagen komplett.
 
-**Hörstand:** Acht Beispiele liegen bei Louis („Effekt-Hörprobe 2“), Urteil offen. Alles hier ist gemessen und **ungehört**.
+**Hörstand (24.12.):** Louis hat die acht Beispiele des Prototyps gehört („Effekt-Hörprobe 2“), alle acht „geil“: Standbild, Verwischen, Teilton-Echo, Körner-Wolke, Takt-Körner, Echo mit Tonhöhe, Klang als Raum, Rückwärts-Raum. Eine Person, ein Durchgang, ohne Blindvergleich. Die Werte der Hörbeispiele sind damit die Startwerte. Ungehört bleiben alle anderen Einstellungen, die eigene Raumaufnahme (Klatscher) und der Bau im Plugin.
 
 ## 1. Regeln, die weiter gelten
 Alles aus `Effekte-Plan.md`, Abschnitt 2: neue Parameter nur anhängen, Auswahllisten mit Reserve, 38 Samples Latenz, Bass unter `fx_bass_hz` trocken und mono, ein Modul nur einmal. Die Laufzeit der Spektren liegt immer nur im nassen Weg.
