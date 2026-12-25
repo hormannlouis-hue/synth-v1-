@@ -457,14 +457,17 @@ struct DiceButton final : Component
 };
 
 // ---------------------------------------------------------------- displays (drawn in code)
-struct Display : Component
+struct Display : Component, Live
 {
     Display (AudioProcessorValueTreeState& s, const Assets& a) : state (s), assets (a) {}
     float v (const char* id) const { return state.getRawParameterValue (id)->load(); }
-    virtual float signature() const = 0;
-    AudioProcessorValueTreeState& state; const Assets& assets; float lastSig = -1.0f;
-    void frame (Graphics& g) const
+    virtual std::vector<const char*> ids() const = 0;                 // every parameter that paint() reads
+    std::vector<float> values() const { std::vector<float> now; for (auto* id : ids()) now.push_back (v (id)); return now; }
+    void look() override { if (shown.due (values())) repaint(); }
+    AudioProcessorValueTreeState& state; const Assets& assets; Drawn<std::vector<float>> shown;
+    void frame (Graphics& g)
     {
+        shown.painted (values());
         g.setColour (Colours::black.withAlpha (0.18f));
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
         std::vector<Point<float>> box { { 4, 4 }, { (float) getWidth() - 4, 4 }, { (float) getWidth() - 4, (float) getHeight() - 4 }, { 4, (float) getHeight() - 4 }, { 4, 4 } };
@@ -475,7 +478,7 @@ struct Display : Component
 struct WaveDisplay final : Display
 {
     using Display::Display;
-    float signature() const override { return v ("wt_pos"); }
+    std::vector<const char*> ids() const override { return { "wt_pos" }; }
     void paint (Graphics& g) override
     {
         frame (g);
@@ -496,7 +499,7 @@ struct WaveDisplay final : Display
 struct FilterDisplay final : Display
 {
     using Display::Display;
-    float signature() const override { return v ("cutoff") * 1.0f + v ("resonance") * 7919.0f + v ("filter_mode") * 104729.0f; }
+    std::vector<const char*> ids() const override { return { "cutoff", "resonance", "filter_mode" }; }
     void paint (Graphics& g) override
     {
         frame (g);
@@ -523,12 +526,7 @@ struct FilterDisplay final : Display
 struct EnvDisplay final : Display
 {
     using Display::Display;
-    float signature() const override
-    {
-        float s = 0; int i = 1;
-        for (const char* id : { "amp_a", "amp_d", "amp_s", "amp_r", "flt_a", "flt_d", "flt_s", "flt_r" }) s += v (id) * (float) (i++ * 31);
-        return s;
-    }
+    std::vector<const char*> ids() const override { return { "amp_a", "amp_d", "amp_s", "amp_r", "flt_a", "flt_d", "flt_s", "flt_r" }; }
     std::vector<Point<float>> curve (const char* pre, float totalT, float w, float h) const
     {
         const String p (pre);
@@ -1891,7 +1889,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     }
     void refresh()
     {
-        if (page == 0) repaint (0, 286, kLogicalW, 314);                 // value read-outs under the knobs
+        if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
         if (page == 1) melody->tick();
         if (page == 2) sound->repaint();
         if (page >= 3 && page < 11) detail->repaint();
@@ -1903,25 +1901,17 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void tick()
     {
         moves.update();                                                // the widgets and the overlay see it in look()
-        if (page != 0) return;
-        for (auto* d : displays)
-        {
-            const float sig = d->signature();
-            if (std::abs (sig - d->lastSig) > 1.0e-6f) { d->lastSig = sig; d->repaint(); }
-        }
     }
 
     void paint (Graphics& g) override
     {
         if (page != 0) return;                       // the melody and sound pages paint themselves
-        g.setFont (handFont (assets, 46.0f));
-        g.setColour (kPaper);
-        g.drawText ("WT Synth", 36, 4, 300, 50, Justification::centredLeft);
-
-        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centred)
-        {
-            pageText (g, assets, t, r, h, c, j, false);
-        };
+        Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list);
+    }
+    void write (Pen& pen) const
+    {
+        pen.plain ("WT Synth", { 36, 4, 300, 50 }, 46.0f, kPaper, Justification::centredLeft);
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centred) { pen.text (t, r, h, c, j, false); };
         text (u8 ("Verzerrungsart"), { 30, 226, 120, 20 }, 15.0f, kPaper); text ("Echo", { 190, 226, 110, 20 }, 15.0f, kPaper); text ("Takt", { 316, 226, 70, 20 }, 15.0f, kPaper);
         text ("Zeit (frei)", { 400, 226, 110, 20 }, 15.0f, kPaper); text (u8 ("R\xc3\xbc" "ckkopplung"), { 530, 226, 110, 20 }, 15.0f, kPaper);
         text ("Echo Tiefpass", { 660, 226, 110, 20 }, 15.0f, kPaper); text ("Echo Hochpass", { 790, 226, 110, 20 }, 15.0f, kPaper);
@@ -1983,7 +1973,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     WTSynthProcessor& proc; MoveView moves; std::vector<ParamWidget*> places; std::vector<std::pair<Component*, Live*>> lives; PebbleSlider* accentSlider = nullptr; bool stripOpen = false;
     Assets assets;
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
-    std::vector<Label> labels;
+    std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
     std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; int page = 0;
 };
