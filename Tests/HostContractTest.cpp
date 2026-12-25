@@ -279,6 +279,7 @@ static void testArpLevels()
 
 static float value (WTSynthProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); }
 #include "SoundHostTest.h"
+#include "UiRepaintTest.h"
 
 // Second engine, step 5: the library file next to the program and the 24 presets that play its sounds
 static void testLibraryPresets()
@@ -2343,6 +2344,7 @@ int main (int argc, char** argv)
     }
 
     for (int k = 0; k < fxtest::count(); ++k) if (block (fxtest::judgesTimes (k))) fxtest::run (k, check);
+    for (int k = 0; k < uitest::count(); ++k) if (block()) uitest::run (k);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }
