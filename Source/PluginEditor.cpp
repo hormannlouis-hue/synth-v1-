@@ -939,7 +939,7 @@ struct MelodyPage final : Component, Live
 };
 
 // ---------------------------------------------------------------- sound page: factory presets by category, dice, locks, undo
-struct SoundPage final : Component
+struct SoundPage final : Component, Live
 {
     SoundPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
     {
@@ -983,8 +983,11 @@ struct SoundPage final : Component
         for (size_t k = 0; k < progs.size(); ++k)
             if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
     }
+    std::pair<int, int> state() const { return { proc.getCurrentProgram(), cat }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
+    void look() override { if (shown.due (state())) repaint(); }
     void paint (Graphics& g) override
     {
+        shown.painted (state());
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
@@ -1009,7 +1012,7 @@ struct SoundPage final : Component
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
         text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum; 5 Schritte zur\xc3\xbc" "ck. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
-    WTSynthProcessor& proc; const Assets& assets; int cat = 0;
+    WTSynthProcessor& proc; const Assets& assets; int cat = 0; Drawn<std::pair<int, int>> shown;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
 };
 
@@ -1924,7 +1927,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void refresh()
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
-        if (page == 2) sound->repaint();
         if (page >= 3 && page < 11) detail->repaint();
         if (page == 11) detail->sound->repaint();
         if (page == 12) detail->fx->tick();
