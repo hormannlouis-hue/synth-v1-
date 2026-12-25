@@ -130,11 +130,33 @@ public:
 
     // --- a stretch of samples of one oscillator at once -------------------------------------------------------------------------------
     // Same results as readMorphMip sample by sample: `Places` = where the reads are (table index and fraction), `Frames` = which two frames they mix.
-    static constexpr int kRun = 16;                    // most samples per run; the readers work in fours and may fill up to the next multiple of four
+    static constexpr int kRun = 32;                    // most samples per run (one control tick at twice the rate); the readers work in fours and may fill up to the next multiple of four
     struct Places { alignas (16) int at[kRun]; alignas (16) float f[kRun]; };
     struct Frames { alignas (16) int off[kRun]; alignas (16) float mix[kRun]; };
 
     static void placeOf (double phase, Places& p, int i) noexcept { const double x = phase * kFrameSize; const int k = (int) x; p.at[i] = k & kMask; p.f[i] = (float) (x - (double) k); }
+
+    static double wrapped (double x) noexcept { const double t = (double) (int) x; return x - (t > x ? t - 1.0 : t); }                  // x - floor (x) for |x| < 2^31
+    static double wrapUp (double x) noexcept { return x < 1.0 ? x : (x < 2.0 ? x - 1.0 : x - std::floor (x)); }                      // the same for x >= 0, mostly below one
+
+    // Where n phases read. at[] is filled up to the next multiple of four.
+    static void placesOf (const double* x, int n, Places& p) noexcept
+    {
+#if WTS_SSE2
+        const __m128d size = _mm_set1_pd ((double) kFrameSize); const __m128i mask = _mm_set1_epi32 (kMask);
+        int i = 0;
+        for (; i + 4 <= n; i += 4)
+        {
+            const __m128d a = _mm_mul_pd (_mm_loadu_pd (x + i), size), b = _mm_mul_pd (_mm_loadu_pd (x + i + 2), size); const __m128i ka = _mm_cvttpd_epi32 (a), kb = _mm_cvttpd_epi32 (b);
+            _mm_store_si128 (reinterpret_cast<__m128i*> (p.at + i), _mm_and_si128 (_mm_unpacklo_epi64 (ka, kb), mask));
+            _mm_store_ps (p.f + i, _mm_movelh_ps (_mm_cvtpd_ps (_mm_sub_pd (a, _mm_cvtepi32_pd (ka))), _mm_cvtpd_ps (_mm_sub_pd (b, _mm_cvtepi32_pd (kb)))));
+        }
+        for (; i < n; ++i) placeOf (x[i], p, i);
+#else
+        for (int i = 0; i < n; ++i) placeOf (x[i], p, i);
+#endif
+        for (int k = n; (k & 3) != 0; ++k) { p.at[k] = 0; p.f[k] = 0.0f; }
+    }
 
     void framesOf (const float* pos, int n, Frames& out) const noexcept
     {

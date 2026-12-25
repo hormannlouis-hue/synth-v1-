@@ -1697,29 +1697,26 @@ private:
         if (b <= a) return;
         constexpr int N = kControlPeriod; constexpr double kTurn = 6.283185307179586;
         const int U = unisonCur, U2 = unison2Cur; const bool stereo = tick.stereo, nf = target.fundRemove, osOn = tick.osOn, o2Os = tick.o2Os;
-        const WavetableSet &wavetables = *pinned1, &tables2 = *pinned2, &tables3 = *pinned3; float *oscL = s.io[0], *oscR = s.io[1];
+        const WavetableSet &wavetables = *pinned1, &tables2 = *pinned2; float *oscL = s.io[0], *oscR = s.io[1];
         double inc[N]; for (int i = a; i < b; ++i) inc[i] = tick.incA + tick.incStep * (double) (tickPos + i);
         const unsigned osW0 = v.osW;                                  // write index of the oversampling histories at sample a, two steps per sample
 
         // oscillator 3 first: it may modulate either of the others
         float o3s[N][2], o3Lv[N]; const double o3To1 = tick.o3Pm1 ? 0.7 : 0.0, o3To2 = tick.o3Pm1 ? 0.0 : (tick.o3Pm2 ? 0.7 : 0.0);      // the same scale as oscillator 2: about +-0.5 cycles at level 1 with a sine
-        if (tick.o3On)
+        if (tick.o3On && ! target.osc3Noise) runOscillator3 (v, tick, inc, a, b, tickPos, o3s, o3Lv);
+        else if (tick.o3On)
             for (int i = a; i < b; ++i)
             {
                 const float k = (float) (tickPos + i); o3Lv[i] = tick.o3L + tick.o3LS * k;
-                const double d3 = std::min (0.49, inc[i] * (tick.o3R + tick.o3RS * (double) k));
-                if (target.osc3Noise)
-                {
-                    v.rng3 = v.rng3 * 1664525u + 1013904223u; const float c = tick.o3A + tick.o3AS * k; v.lp3 += c * ((float) (int32_t) v.rng3 * (1.0f / 2147483648.0f) - v.lp3); v.lp3b += c * (v.lp3 - v.lp3b);
-                    const float x = v.lp3b * (tick.o3G + tick.o3GS * k); o3s[i][0] = osOn || o2Os ? 0.5f * (v.nz3 + x) : x; o3s[i][1] = v.nz3 = x;
-                }
-                else { const float ps = tick.o3P + tick.o3PS * k; double q = v.ph3 + 0.5 * d3; q -= std::floor (q); o3s[i][0] = tables3.readMorphMip (v.ph3, ps, tick.mip3); o3s[i][1] = tick.o3Pm1 || tick.o3Pm2 ? tables3.readMorphMip (q, ps, tick.mip3) : o3s[i][0]; }
-                v.ph3 += d3; v.ph3 -= std::floor (v.ph3);
+                v.rng3 = v.rng3 * 1664525u + 1013904223u; const float c = tick.o3A + tick.o3AS * k; v.lp3 += c * ((float) (int32_t) v.rng3 * (1.0f / 2147483648.0f) - v.lp3); v.lp3b += c * (v.lp3 - v.lp3b);
+                const float x = v.lp3b * (tick.o3G + tick.o3GS * k); o3s[i][0] = osOn || o2Os ? 0.5f * (v.nz3 + x) : x; o3s[i][1] = v.nz3 = x;
+                v.ph3 += std::min (0.49, inc[i] * (tick.o3R + tick.o3RS * (double) k)); v.ph3 -= std::floor (v.ph3);
             }
 
         // oscillator 2: value(s) of each sample (two half-steps when the 2x path runs), so oscillator 1 can use them as modulator
         float o2s[N][2], o2Lv[N], o2side[2][N][2];
-        if (tick.o2On)
+        if (tick.o2On && ! tick.o2Sync) runOscillator2 (v, tick, inc, a, b, tickPos, tick.o3Pm2 ? o3To2 : 0.0, o3s, o3Lv, o2s, o2Lv, o2side);
+        else if (tick.o2On)
         {
             double master = v.phase;                                  // the master of the sync is the first oscillator 1: its phase, one step ahead of its own turn below
             for (int i = a; i < b; ++i)
@@ -1775,9 +1772,9 @@ private:
         const bool extras = tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1;   // osOn (2x oversampling) is only ever true while extras is
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         if (! extras) runOscillators (v, tick, inc + a, wtM + a, oscL + a, oscR + a, b - a, tickPos + a, uniGain);
+        else if (! tick.syncOn) runExtras (v, tick, inc, wtM, a, b, tickPos, osW0, o3To1, o2s, o2Lv, o3s, o3Lv, oscL, oscR, uniGain);
         else
         {
-            static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
             const double pmRatioV = pmRatio(), ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
             const double warpW = 0.5 - 0.45 * (double) tick.warpE;
             for (int i = a; i < b; ++i)
@@ -1947,6 +1944,131 @@ private:
             }
         }
     }
+    static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
+    using Pairs = float[2];
+
+    // Oscillator 3 as a table (level 0 = off does not get here): the value of every sample and, for the modulated ones, half a step later
+    void runOscillator3 (Voice& v, const Tick& tick, const double* inc, int a, int b, int tickPos, Pairs* o3s, float* o3Lv) noexcept
+    {
+        constexpr int N = WavetableSet::kRun; const int n = b - a; const bool both = tick.o3Pm1 || tick.o3Pm2; double q0[N], q1[N], ph = v.ph3; float ps[N] {}, x0[N], x1[N];
+        for (int i = 0; i < n; ++i)
+        {
+            const float k = (float) (tickPos + a + i); o3Lv[a + i] = tick.o3L + tick.o3LS * k; ps[i] = tick.o3P + tick.o3PS * k;
+            const double d = std::min (0.49, inc[a + i] * (tick.o3R + tick.o3RS * (double) k)); q0[i] = ph; q1[i] = WavetableSet::wrapUp (ph + 0.5 * d); ph = WavetableSet::wrapUp (ph + d);
+        }
+        v.ph3 = ph; WavetableSet::Places at; WavetableSet::Frames frames; pinned3->framesOf (ps, n, frames);
+        WavetableSet::placesOf (q0, n, at); pinned3->readRun (at, frames, n, tick.mip3, false, x0);
+        if (both) { WavetableSet::placesOf (q1, n, at); pinned3->readRun (at, frames, n, tick.mip3, false, x1); }
+        for (int i = 0; i < n; ++i) { o3s[a + i][0] = x0[i]; o3s[a + i][1] = both ? x1[i] : x0[i]; }
+    }
+
+    // Oscillator 2 and its unison without sync, one oscillator after the other over the whole stretch. o3To2: depth of oscillator 3 on its phase, 0 = none.
+    void runOscillator2 (Voice& v, const Tick& tick, const double* inc, int a, int b, int tickPos, double o3To2, const Pairs* o3s, const float* o3Lv, Pairs* o2s, float* o2Lv, float (*o2side)[kControlPeriod][2]) noexcept
+    {
+        constexpr int N = WavetableSet::kRun; using W = WavetableSet; const W& set = *pinned2; const int n = b - a, U2 = unison2Cur, steps = tick.o2Os || (tick.osOn && (tick.o2Pm || tick.o2Ring)) ? 2 : 1, m = n * steps;
+        const bool pulse = target.osc2Pulse; double base[kControlPeriod], w[N], back[N], shift[N], q[N], x[N]; float ps[N] {}, r2[N], r2g[N], x1[N], x2[N], o[N], sum[N] {}, sumL[N] {}, sumR[N] {};
+        for (int j = 0; j < m; ++j)
+        {
+            const int i = a + j / steps; const float k = (float) (tickPos + i); ps[j] = tick.o2P + tick.o2PS * k; w[j] = (double) (tick.o2W + tick.o2WS * k);
+            if (tick.ripOn) { r2[j] = tick.rip2.a + tick.rip2.s * k; r2g[j] = tick.rip2.g + tick.rip2.gs * k; back[j] = tick.rip2.ph + tick.rip2.phS * (double) k; }
+            if (tick.o3Pm2) shift[j] = o3To2 * (double) o3Lv[i] * (double) o3s[i][j % steps];
+        }
+        for (int i = 0; i < n; ++i) { const float k = (float) (tickPos + a + i); o2Lv[a + i] = tick.o2L + tick.o2LS * k; base[i] = inc[a + i] * (tick.o2R + tick.o2RS * (double) k) * tick.o2Drift; }
+        W::Places at; W::Frames frames; set.framesOf (ps, m, frames);
+        auto plain = [&] (double* y, float* out) noexcept      // y: phases, used up
+        {
+            for (int j = 0; j < m; ++j) y[j] = W::wrapped (y[j]);
+            W::placesOf (y, m, at); set.readRun (at, frames, m, tick.mip2, false, out); if (! pulse) return;
+            for (int j = 0; j < m; ++j) { const double z = y[j] + w[j]; y[j] = z >= 1.0 ? z - 1.0 : z; }
+            alignas (16) float other[N]; W::placesOf (y, m, at); set.readRun (at, frames, m, tick.mip2, false, other); for (int j = 0; j < m; ++j) out[j] = kPulseGain * (out[j] - other[j]);
+        };
+        for (int u = 0; u < U2; ++u)
+        {
+            double p = v.ph2[u]; const double ratio = tick.o2U[u];
+            if (steps == 1) for (int i = 0; i < n; ++i) { q[i] = p; p = W::wrapUp (p + std::min (0.49, base[i] * ratio)); }
+            else for (int i = 0; i < n; ++i) { const double h = std::min (0.49, base[i] * ratio) * 0.5; q[2 * i] = p; p = W::wrapUp (p + h); q[2 * i + 1] = p; p = W::wrapUp (p + h); }
+            v.ph2[u] = p;
+            if (tick.o3Pm2) for (int j = 0; j < m; ++j) q[j] += shift[j];
+            if (! tick.ripOn) plain (q, o);
+            else
+            {
+                for (int j = 0; j < m; ++j) { q[j] -= back[j]; x[j] = q[j] + W::kRippleShift; }
+                plain (q, x1); plain (x, x2); for (int j = 0; j < m; ++j) o[j] = r2g[j] * x1[j] + r2[j] * x2[j];
+            }
+            const float norm = tick.norm2, gl = g2L[u], gr = g2R[u];
+            if (U2 == 1) for (int j = 0; j < m; ++j) sum[j] = o[j]; else for (int j = 0; j < m; ++j) sum[j] += norm * o[j];
+            if (tick.o2Stereo) for (int j = 0; j < m; ++j) { const float y = norm * o[j]; sumL[j] += y * gl; sumR[j] += y * gr; }
+        }
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < 2; ++j) { const int at2 = i * steps + (steps == 2 ? j : 0); o2s[a + i][j] = sum[at2]; o2side[0][a + i][j] = sumL[at2]; o2side[1][a + i][j] = sumR[at2]; }
+    }
+
+    // Decimator over a whole stretch: x holds 2n new samples (index w and up), the history before them comes from the ring, which takes the new ones. Same order of the sum as decimate().
+    void decimateRun (float* hb, unsigned w, const float* x, int n, float* out) const noexcept
+    {
+        constexpr int K = kOsK, M = kControlPeriod; static_assert (kOsC == 2 * K - 1); float even[M + 2 * K], odd[M + 2 * K];      // sample w - 2K * 2 + 3 + ... : even[] holds the taps, odd[] the centres
+        const unsigned first = w + 1u - (unsigned) (2 * kOsC);                                                            // the oldest tap of the first output
+        for (int k = 0; k < 2 * K - 1; ++k) { even[k] = hb[(first + 2u * (unsigned) k) & (kOsHist - 1)]; odd[k] = hb[(first + 1u + 2u * (unsigned) k) & (kOsHist - 1)]; }
+        for (int i = 0; i < n; ++i) { hb[(w + 2u * (unsigned) i) & (kOsHist - 1)] = x[2 * i]; hb[(w + 2u * (unsigned) i + 1u) & (kOsHist - 1)] = x[2 * i + 1]; }
+        // first has the parity of w + 1: the newest tap of output i is x[2i + 1], its centre lies kOsC samples earlier
+        for (int i = 0; i < n; ++i) { even[2 * K - 1 + i] = x[2 * i + 1]; odd[2 * K - 1 + i] = i + 1 < n ? x[2 * i + 2] : 0.0f; }
+        odd[2 * K - 2] = x[0];
+        float y[M]; for (int i = 0; i < n; ++i) y[i] = osCentre * odd[K - 1 + i];
+        for (int k = 0; k < K; ++k) { const float c = osK[k]; const float *l = even + K - 1 - k, *r = even + K + k; for (int i = 0; i < n; ++i) y[i] += c * (l[i] + r[i]); }
+        for (int i = 0; i < n; ++i) out[i] = y[i];
+    }
+
+    // Oscillator 1 and its unison with warp, PM, ring or a modulator, everything but sync: the phases of the stretch first, then all reads, then the decimator
+    void runExtras (Voice& v, const Tick& tick, const double* inc, const float* wtM, int a, int b, int tickPos, unsigned osW0, double o3To1, const Pairs* o2s, const float* o2Lv, const Pairs* o3s, const float* o3Lv,
+                    float* oscL, float* oscR, float uniGain) noexcept
+    {
+        constexpr int N = WavetableSet::kRun, T = kControlPeriod; constexpr double kTurn = 6.283185307179586; using W = WavetableSet;
+        const W& set = *pinned1; const int U = unisonCur, n = b - a, steps = tick.osOn ? 2 : 1, m = n * steps; const bool stereo = tick.stereo, nf = target.fundRemove;
+        const double pmStep = pmRatio(), ringStep = kRingRatios[std::min (3, std::max (0, target.ringRatio))], warpW = 0.5 - 0.45 * (double) tick.warpE;
+        double push[N], sine[N], q[N], back[N]; float wt[N], pos[N] {}, rip[N], ripG[N], o2v[N], o2l[N], sumL[T] {}, sumR[T] {}, o[N], other[N];
+        for (int j = 0; j < m; ++j)
+        {
+            const int i = a + j / steps, half = j % steps; const float k = (float) (tickPos + i); wt[j] = wtBase + wtStep * k;                  // chunk-independent
+            if (tick.pmOn) sine[j] = 0.5 * (double) (tick.pmE + tick.pmES * k);
+            if (tick.o2Pm) push[j] = 0.7 * (double) o2Lv[i] * (double) o2s[i][half];                                    // phase modulation: about +-0.5 cycles at level 1 with a sine
+            if (tick.o2Ring) { o2v[j] = o2s[i][half]; o2l[j] = o2Lv[i]; }
+            if (tick.ripOn) { rip[j] = tick.rip1.a + tick.rip1.s * k; ripG[j] = tick.rip1.g + tick.rip1.gs * k; back[j] = tick.rip1.ph + tick.rip1.phS * (double) k; }
+        }
+        double push3[N]; if (tick.o3Pm1) for (int j = 0; j < m; ++j) { const int i = a + j / steps; push3[j] = o3To1 * (double) o3Lv[i] * (double) o3s[i][j % steps]; }
+        W::Places at; W::Frames frames; double pm[N], ring[N]; bool framed = false; float framedAt = 0.0f;
+        for (int u = 0; u < U; ++u)
+        {
+            double& ph = u == 0 ? v.phase : v.uphase[u - 1]; double p = ph, pmPh = v.mph[u], ringPh = v.rph[u]; const double ratio = tick.uRat[u], drift = tick.driftMul[u];
+            for (int j = 0; j < m; ++j)
+            {
+                const double d = inc[a + j / steps] * ratio * drift, h = steps == 2 ? 0.5 * d : d; q[j] = p; p = W::wrapUp (p + h);
+                if (tick.pmOn) { pm[j] = pmPh; pmPh = W::wrapUp (pmPh + h * pmStep); }
+                if (tick.ringOn) { ring[j] = ringPh; ringPh = W::wrapUp (ringPh + h * ringStep); }
+            }
+            ph = p; v.mph[u] = pmPh; v.rph[u] = ringPh;
+            if (tick.mute[u]) continue;
+            if (tick.warpOn) for (int j = 0; j < m; ++j) q[j] = q[j] < warpW ? 0.5 * q[j] / warpW : 0.5 + 0.5 * (q[j] - warpW) / (1.0 - warpW);
+            if (tick.pmOn) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + sine[j] * std::sin (kTurn * pm[j]));
+            if (tick.o2Pm) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + push[j]);
+            if (tick.o3Pm1) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + push3[j]);
+            if (tick.ripOn) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] - back[j]);
+            if (! framed || framedAt != tick.wtOff[u]) { framed = true; framedAt = tick.wtOff[u]; for (int j = 0; j < m; ++j) pos[j] = wt[j] + framedAt + wtM[a + j / steps]; set.framesOf (pos, m, frames); }
+            W::placesOf (q, m, at); set.readRun (at, frames, m, tick.mip[u], nf, o);
+            if (tick.ripOn)
+            {
+                for (int j = 0; j < m; ++j) { const double z = q[j] + W::kRippleShift; q[j] = z >= 1.0 ? z - 1.0 : z; }
+                W::placesOf (q, m, at); set.readRun (at, frames, m, tick.mip[u], nf, other); for (int j = 0; j < m; ++j) o[j] = ripG[j] * o[j] + rip[j] * other[j];
+            }
+            if (tick.ringOn) for (int j = 0; j < m; ++j) { const float rm = (float) std::sin (kTurn * ring[j]); o[j] = o[j] * (1.0f - ringCur) + ringCur * 1.4142f * o[j] * rm; }
+            if (tick.o2Ring) for (int j = 0; j < m; ++j) o[j] = o[j] * (1.0f - o2l[j]) + o2l[j] * 2.0f * o[j] * o2v[j];      // both at rms 0.5: the product is made up to the same level
+            if (steps == 2) decimateRun (v.osH[u], osW0, o, n, o);
+            const float w = uW[u], gl = gL[u], gr = gR[u];
+            if (stereo) for (int i = 0; i < n; ++i) { const float x = o[i] * w; sumL[i] += x * gl; sumR[i] += x * gr; }
+            else for (int i = 0; i < n; ++i) sumL[i] += o[i] * w;
+        }
+        for (int i = 0; i < n; ++i) { oscL[a + i] = U > 1 ? sumL[i] * uniGain : sumL[i]; oscR[a + i] = U > 1 ? sumR[i] * uniGain : sumR[i]; }
+    }
+
     // Oscillator 1 and its unison, nothing but tables: one oscillator after the other over the whole stretch, the sum grows in the order of the oscillators
     void runOscillators (Voice& v, const Tick& tick, const double* inc, const float* wtM, float* l, float* r, int n, int k0, float uniGain) noexcept
     {
