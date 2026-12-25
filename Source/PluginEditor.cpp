@@ -264,7 +264,7 @@ struct MoveView
     String said; Point<int> saidAt; int saidFor = 0;
 };
 
-struct ParamWidget : Component
+struct ParamWidget : Component, Live
 {
     ParamWidget (RangedAudioParameter& prm, const Assets& as) : param (prm), assets (as)
     {
@@ -289,6 +289,16 @@ struct ParamWidget : Component
         auto where = [&] (const float* sums) { return param.convertTo0to1 (jlimit (param.getNormalisableRange().start, param.getNormalisableRange().end, MoveView::moved (t, plain, sums[t] + (u > 0 ? sums[u] : 0.0f)))); };
         a = where (view->lo); b = where (view->hi); at = where (view->now);
     }
+    struct Way { bool on = false; float a = 0.0f, b = 0.0f, at = 0.0f; bool operator== (const Way&) const = default; };
+    Way movement() const { Way w; w.on = isMoved(); if (w.on) moveNorms (w.a, w.b, w.at); return w; }
+    void look() override {}                                            // switches and lists do not show the movement
+    template <typename Dot> void lookMoved (Dot dot)                   // dot: the place of the small circle for a value; while only that moves, only its two places are drawn again
+    {
+        const Way was = way.last, now = movement(); const bool only = way.sure && was.on && now.on && was.a == now.a && was.b == now.b;
+        if (! way.due (now)) return;
+        if (only) { repaint (dot (was.at)); repaint (dot (now.at)); } else repaint();
+    }
+    static Rectangle<int> around (float x, float y, float r) { return Rectangle<float> (x - r, y - r, 2.0f * r, 2.0f * r).getSmallestIntegerContainer(); }
     bool depthDown (const MouseEvent& e)                               // right mouse button on a moved control: depth of its connection
     {
         depthSlot = -1; if (view == nullptr || ! e.mods.isRightButtonDown()) return false;
@@ -302,7 +312,7 @@ struct ParamWidget : Component
     }
     bool depthUp() { if (depthSlot < 0) return false; view->slot[depthSlot].amt->endChangeGesture(); depthSlot = -1; return true; }
     void tell() { Component* top = this; Point<int> at (getWidth() / 2, getHeight()); while (top->getParentComponent() != nullptr && top->getComponentID() != "content") { at += top->getPosition(); top = top->getParentComponent(); } view->say (view->describe (depthSlot), at); }
-    MoveView* view = nullptr; const MoveTarget* target = nullptr; bool wasMoved = false; int depthSlot = -1; float depth0 = 0.0f;
+    MoveView* view = nullptr; const MoveTarget* target = nullptr; Drawn<Way> way; int depthSlot = -1; float depth0 = 0.0f;
 
     RangedAudioParameter& param;
     const Assets& assets;
@@ -321,14 +331,15 @@ struct Knob final : ParamWidget
         const float k = s / (float) assets.knob.getWidth();
         g.drawImageTransformed (assets.knob, AffineTransform::scale (k).rotated (angle, s * 0.5f, s * 0.5f)
                                                 .translated ((getWidth() - s) * 0.5f, (getHeight() - s) * 0.5f));
-        if (! isMoved()) return;
-        float a, b, at; moveNorms (a, b, at); const float r = s * 0.5f - 3.0f, cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f;
-        auto turn = [] (float n) { return degreesToRadians (-135.0f + 270.0f * n); };
+        const auto mv = movement(); way.painted (mv); if (! mv.on) return;
+        const float a = mv.a, b = mv.b, r = s * 0.5f - 3.0f, cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f;
         std::vector<Point<float>> arc; const int n = 2 + (int) (40.0f * std::abs (b - a)); for (int i = 0; i <= n; ++i) { const float w = turn (a + (b - a) * (float) i / (float) n); arc.push_back ({ cx + r * std::sin (w), cy - r * std::cos (w) }); }
         g.setColour (kInk.withAlpha (0.55f)); { Path p; p.startNewSubPath (arc[0]); for (auto& q : arc) p.lineTo (q); g.strokePath (p, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
         pencilLine (g, arc, kAmber, 3.2f, 6.0f);
-        const float w = turn (at); g.setColour (kPaper); g.fillEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f); g.setColour (kInk); g.drawEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f, 1.0f);
+        const float w = turn (mv.at); g.setColour (kPaper); g.fillEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f); g.setColour (kInk); g.drawEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f, 1.0f);
     }
+    static float turn (float n) { return degreesToRadians (-135.0f + 270.0f * n); }
+    void look() override { lookMoved ([this] (float at) { const float r = (float) jmin (getWidth(), getHeight()) * 0.5f - 3.0f; return around ((float) getWidth() * 0.5f + r * std::sin (turn (at)), (float) getHeight() * 0.5f - r * std::cos (turn (at)), 6.0f); }); }
     void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); dragNorm = norm; }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -351,16 +362,17 @@ struct PebbleSlider final : ParamWidget
     {
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
         g.drawImage (isLong ? assets.trackL : assets.trackS, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
-        const float d = 26.0f, cy = (float) getHeight() * 0.5f; float at = 0.0f; const bool mv = isMoved();
+        const float d = 26.0f, cy = (float) getHeight() * 0.5f; const auto w = movement(); way.painted (w); const bool mv = w.on; const float at = w.at;
         if (mv)       // the way of the movement on the track, the pebble stays where the hand put it
         {
-            float a, b; moveNorms (a, b, at); const float x0 = xFor (jmin (a, b)), x1 = jmax (x0 + 3.0f, xFor (jmax (a, b)));
+            const float x0 = xFor (jmin (w.a, w.b)), x1 = jmax (x0 + 3.0f, xFor (jmax (w.a, w.b)));
             g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (x0 - 1.5f, cy - 4.0f, x1 - x0 + 3.0f, 8.0f, 4.0f);
             pencilLine (g, { { x0, cy }, { (x0 + x1) * 0.5f, cy }, { x1, cy } }, kAmber, 4.0f, 6.0f);
         }
         g.setOpacity (1.0f); g.drawImage (assets.pebble, Rectangle<float> (xFor (norm) - d * 0.5f, ((float) getHeight() - d) * 0.5f, d, d), RectanglePlacement::stretchToFit);
         if (mv) { g.setColour (kPaper); g.fillEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f); g.setColour (kInk); g.drawEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f, 1.0f); }
     }
+    void look() override { lookMoved ([this] (float at) { return around (xFor (at), (float) getHeight() * 0.5f, 6.0f); }); }
     void setFromX (float x) { setNorm ((x - 15.0f) / ((float) getWidth() - 30.0f), true); }
     void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); setFromX ((float) e.x); }
     void mouseDrag (const MouseEvent& e) override { if (! depthDrag (e)) setFromX ((float) e.x); }
@@ -1696,12 +1708,17 @@ struct SourceStrip final : Component
     MoveView& view; const Assets& assets; std::function<void (Point<int>)> onDrop;
 };
 
-struct MoveOverlay final : Component
+struct MoveOverlay final : Component, Live
 {
     MoveOverlay (MoveView& v, const Assets& a, std::function<std::vector<std::pair<Rectangle<int>, String>>()> places) : view (v), assets (a), dropPlaces (std::move (places)) { setInterceptsMouseClicks (false, false); }
+    Rectangle<int> labelPlace (const String& t, Point<int> at) const
+    {
+        const int w = (int) std::ceil (GlyphArrangement::getStringWidth (handFont (assets, 18.0f), t)) + 20, h = 26;
+        return { jlimit (6, getWidth() - w - 6, at.x - w / 2), jlimit (6, getHeight() - h - 6, at.y + 2), w, h };
+    }
     void label (Graphics& g, const String& t, Point<int> at) const
     {
-        const auto f = handFont (assets, 18.0f); const int w = (int) std::ceil (GlyphArrangement::getStringWidth (f, t)) + 20, h = 26; const Rectangle<int> r (jlimit (6, getWidth() - w - 6, at.x - w / 2), jlimit (6, getHeight() - h - 6, at.y + 2), w, h);
+        const auto f = handFont (assets, 18.0f); const auto r = labelPlace (t, at);
         g.setColour (kInk.withAlpha (0.9f)); g.fillRoundedRectangle (r.toFloat(), 7.0f); g.setColour (kAmber); g.drawRoundedRectangle (r.toFloat().reduced (0.7f), 7.0f, 1.2f); g.setColour (kPaper); g.setFont (f); g.drawText (t, r, Justification::centred, false);
     }
     void paint (Graphics& g) override
@@ -1714,8 +1731,17 @@ struct MoveOverlay final : Component
             label (g, view.sourceName (view.dragged) + u8 (" \xe2\x86\x92 ") + (under.isEmpty() ? String ("auf einen umrandeten Regler ziehen") : under), view.dragAt + Point<int> (0, view.dragAt.y > 90 ? -44 : 20));
         }
         else if (view.saidFor > 0) label (g, view.said, view.saidAt);
+        said.painted (saying());
     }
-    MoveView& view; const Assets& assets; std::function<std::vector<std::pair<Rectangle<int>, String>>()> dropPlaces;
+    struct Saying { String t; Point<int> at; bool operator== (const Saying& o) const { return t == o.t && at == o.at; } };
+    Saying saying() const { return view.dragged > 0 || view.saidFor <= 0 ? Saying {} : Saying { view.said, view.saidAt }; }
+    void look() override                                               // the label comes, changes and goes; while a source is carried, the mouse repaints everything
+    {
+        const bool known = said.sure; const auto was = said.last, now = saying(); if (! said.due (now)) return;
+        if (! known) { repaint(); return; }
+        for (auto* x : { &was, &now }) if (x->t.isNotEmpty()) repaint (labelPlace (x->t, x->at).expanded (2));
+    }
+    MoveView& view; const Assets& assets; std::function<std::vector<std::pair<Rectangle<int>, String>>()> dropPlaces; Drawn<Saying> said;
 };
 
 // ---------------------------------------------------------------- content (logical 960x600)
@@ -1876,8 +1902,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 
     void tick()
     {
-        const bool said = moves.saidFor > 0; moves.update(); if (said) overlay->repaint();
-        for (auto* w : places) { const bool m = w->isMoved(); if ((m || w->wasMoved) && shown (w)) w->repaint(); w->wasMoved = m; }
+        moves.update();                                                // the widgets and the overlay see it in look()
         if (page != 0) return;
         for (auto* d : displays)
         {
