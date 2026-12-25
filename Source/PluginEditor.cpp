@@ -88,6 +88,50 @@ void pageNote (Graphics& g, const Assets& a, const String& t, Rectangle<int> r, 
     washBehind (g, q, box.toFloat().expanded (6.0f, 2.0f)); g.setFont (f); g.setColour (q.text); g.drawFittedText (t, r, Justification::topLeft, lines, 0.95f);
 }
 
+// ---------------------------------------------------------------- repaint only what has changed
+// The timer asks every visible widget to look(): it compares what it would draw now with what it drew last, and repaints only that place.
+struct Live { virtual ~Live() = default; virtual void look() = 0; };
+
+// The values one picture is drawn from. due(): they differ from the last repaint. painted(): what paint() really found; if a value moved between the timer and paint(),
+// the next look() repaints once more, so a picture can never stay behind, even when the value has gone back by then.
+template <typename T> struct Drawn
+{
+    T last {}; bool sure = false;
+    bool due (const T& now) { if (sure && now == last) return false; last = now; sure = true; return true; }
+    void painted (const T& now) { if (! (now == last)) sure = false; }
+};
+
+// Everything a page writes goes through a pen: with a Graphics it draws, without one it only lists. So the list the timer compares cannot miss a value that is drawn.
+struct Written
+{
+    String t; Rectangle<int> r; float h = 0.0f; Colour c; int just = 0, lines = 0;
+    bool operator== (const Written& o) const { return r == o.r && h == o.h && c == o.c && just == o.just && lines == o.lines && t == o.t; }
+    Rectangle<int> reach() const { return r.expanded (8); }                // the wash behind a text goes up to 6 px over its place
+};
+struct Pen
+{
+    Graphics* g; const Assets& a; std::vector<Written> list;
+    void text (const String& t, Rectangle<int> r, float h, Colour c, Justification j, bool dots) { list.push_back ({ t, r, h, c, j.getFlags(), 0 }); if (g != nullptr) pageText (*g, a, t, r, h, c, j, dots); }
+    void note (const String& t, Rectangle<int> r, float h, int lines) { list.push_back ({ t, r, h, {}, 0, lines }); if (g != nullptr) pageNote (*g, a, t, r, h, lines); }
+    void plain (const String& t, Rectangle<int> r, float h, Colour c, Justification j) { list.push_back ({ t, r, h, c, j.getFlags(), -1 }); if (g != nullptr) { g->setColour (c); g->setFont (handFont (a, h)); g->drawText (t, r, j); } }
+    void box (Rectangle<int> r, Colour c, float round) { list.push_back ({ {}, r, round, c, 0, -2 }); if (g != nullptr) { g->setColour (c); g->fillRoundedRectangle (r.toFloat(), round); } }
+};
+struct PageList                                                             // what a page has written, and the repaint of the places that changed
+{
+    std::vector<Written> last; bool sure = false;
+    void look (Component& page, std::vector<Written>&& now)
+    {
+        if (! sure || now.size() != last.size()) page.repaint();
+        else for (size_t i = 0; i < now.size(); ++i) if (! (now[i] == last[i])) { page.repaint (last[i].reach()); page.repaint (now[i].reach()); }
+        last = std::move (now); sure = true;
+    }
+    void painted (const std::vector<Written>& now)
+    {
+        if (now.size() != last.size()) { sure = false; return; }
+        for (size_t i = 0; i < now.size(); ++i) if (! (now[i] == last[i])) { last[i].r = last[i].r.getUnion (now[i].r); last[i].h = -1.0f; }      // no text is written that small: the next look() finds a difference here
+    }
+};
+
 // ---------------------------------------------------------------- pencil line
 float smoothNoise (float x, float seed)
 {
@@ -554,7 +598,7 @@ void setIntParam (RangedAudioParameter& prm, float plain)
 }
 
 // Pencil box with a caption, click runs a callback (page switch, band/ring switch).
-struct PencilButton final : Component
+struct PencilButton final : Component, Live
 {
     PencilButton (const Assets& as, std::function<String()> txt, std::function<void()> cb, Colour c = kInk) : assets (as), text (std::move (txt)), onClick (std::move (cb)), ink (c) {}
     void paint (Graphics& g) override
@@ -564,10 +608,12 @@ struct PencilButton final : Component
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 5.0f);
         g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
-        g.drawText (text(), getLocalBounds().reduced (6, 0), Justification::centred, true);
+        const auto t = text(); shown.painted (t); g.drawText (t, getLocalBounds().reduced (6, 0), Justification::centred, true);
     }
+    void look() override { if (shown.due (text())) repaint(); }
     void mouseDown (const MouseEvent&) override { onClick(); repaint(); }
     const Assets& assets; std::function<String()> text; std::function<void()> onClick; Colour ink;
+    Drawn<String> shown;
     bool row = false;            // one of several equal buttons: all in the same colours, whatever lies behind
 };
 
@@ -1778,6 +1824,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
         std::function<void (Component&)> collect = [&] (Component& c) { if (auto* w = dynamic_cast<ParamWidget*> (&c)) { w->watch (moves); auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&w->param); if (w->view != nullptr || (q != nullptr && q->paramID.startsWith ("m") && (q->paramID.endsWith ("_src") || q->paramID.endsWith ("_via")))) places.push_back (w); } for (auto* k : c.getChildren()) collect (*k); };
         collect (*this); moves.update();
+        std::function<void (Component&)> gather = [&] (Component& c) { if (auto* l = dynamic_cast<Live*> (&c)) lives.push_back ({ &c, l }); for (auto* k : c.getChildren()) gather (*k); }; gather (*this);      // a page comes before its widgets: it may show and hide them
         setInterceptsMouseClicks (false, true);
         setPage (p.uiPage.load());
     }
@@ -1818,7 +1865,13 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     }
     void refresh()
     {
-        if (page == 1) melody->tick(); else if (page == 2) sound->repaint(); else if (page >= 3) { if (page == 12) detail->fx->tick(); detail->repaint(); } else repaint (0, 286, kLogicalW, 314);      // value read-outs under the knobs
+        if (page == 0) repaint (0, 286, kLogicalW, 314);                 // value read-outs under the knobs
+        if (page == 1) melody->tick();
+        if (page == 2) sound->repaint();
+        if (page >= 3 && page < 11) detail->repaint();
+        if (page == 11) detail->sound->repaint();
+        if (page == 12) detail->fx->tick();
+        for (auto& l : lives) if (shown (l.first)) l.second->look();
     }
 
     void tick()
@@ -1902,7 +1955,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     }
 
     struct Label { String id, text; Rectangle<int> bounds; };
-    WTSynthProcessor& proc; MoveView moves; std::vector<ParamWidget*> places; PebbleSlider* accentSlider = nullptr; bool stripOpen = false;
+    WTSynthProcessor& proc; MoveView moves; std::vector<ParamWidget*> places; std::vector<std::pair<Component*, Live*>> lives; PebbleSlider* accentSlider = nullptr; bool stripOpen = false;
     Assets assets;
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels;
