@@ -1966,7 +1966,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void refresh()
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
-        if (page == 12) detail->fx->tick();
         for (auto& l : lives) if (shown (l.first)) l.second->look();
     }
 

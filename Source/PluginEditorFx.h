@@ -54,7 +54,7 @@ static const FxLabel kFxLabels[] = {
     { "conv_mix", "Anteil" }, { "conv_len", "L\xc3\xa4nge (s)" }, { "conv_pre", "Vorlauf (ms)" }, { "conv_tone", "Klangfarbe" }, { "conv_tune", "Stimmung (HT)" }, { "conv_rev", "R\xc3\xbc" "ckw\xc3\xa4rts" }, { "conv_sync", "L\xc3\xa4nge im Takt" } };
 static String fxLabel (const String& id) { for (auto& l : kFxLabels) if (id == l.id) return u8 (l.text); return id; }
 
-struct FxTile final : Component, MultiParam
+struct FxTile final : Component, MultiParam, Live
 {
     FxTile (WTSynthProcessor& p, const Assets& a, int k, std::function<void (int)> choose, std::function<void (int, Point<int>, bool)> move) : proc (p), assets (a), place (k), onChoose (std::move (choose)), onMove (std::move (move)) {}
     StringArray paramIds() const override { return { "fx_slot" + String (place) }; }
@@ -64,9 +64,12 @@ struct FxTile final : Component, MultiParam
         int want[wts::kFxSlots]; for (int k = 0; k < wts::kFxSlots; ++k) want[k] = (int) proc.apvts.getRawParameterValue ("fx_slot" + String (k))->load();
         return wts::FxRouting::from (want, (int) proc.apvts.getRawParameterValue ("fx_send_src")->load(), (int) proc.apvts.getRawParameterValue ("fx_send_slot")->load()).slot[place] != wts::fxOff;
     }
+    struct State { int module = 0; bool counts = false, on = false, missing = false, own = false; bool operator== (const State&) const = default; };
+    State state() const { State s; s.module = module(); s.counts = counts(); s.on = proc.apvts.getRawParameterValue ("fx_on" + String (place))->load() > 0.5f; if (s.module == wts::fxRoom) { const auto r = proc.room(); s.missing = r.missing(); s.own = r.key == "own"; } return s; }      // all that paint() reads; chosen and target come with a repaint
+    void look() override { if (shown.due (state())) repaint(); }
     void paint (Graphics& g) override
     {
-        const int m = module(); const bool real = wts::fxModuleExists (m), on = real && counts() && proc.apvts.getRawParameterValue ("fx_on" + String (place))->load() > 0.5f;
+        shown.painted (state()); const int m = module(); const bool real = wts::fxModuleExists (m), on = real && counts() && proc.apvts.getRawParameterValue ("fx_on" + String (place))->load() > 0.5f;
         const auto r = getLocalBounds().toFloat().reduced (3.0f); g.setColour (kInk.withAlpha (chosen ? 0.72f : 0.5f)); g.fillRoundedRectangle (r, 9.0f);
         pencilLine (g, { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() }, chosen || target ? kAmber : kPaper.withAlpha (on ? 0.8f : 0.35f), target ? 2.6f : chosen ? 2.0f : 1.2f, 3.0f + (float) place);
         g.setColour (kPaper.withAlpha (on ? 0.75f : 0.5f)); g.setFont (handFont (assets, 15.0f)); g.drawText (String (place + 1), getLocalBounds().reduced (10, 5), Justification::topLeft, false);
@@ -78,7 +81,7 @@ struct FxTile final : Component, MultiParam
     void mouseDown (const MouseEvent&) override { dragging = false; }
     void mouseDrag (const MouseEvent& e) override { if (dragging || e.getDistanceFromDragStart() > 6) { dragging = true; onMove (place, e.getPosition() + getPosition(), false); } }
     void mouseUp (const MouseEvent& e) override { if (dragging) onMove (place, e.getPosition() + getPosition(), true); else onChoose (place); dragging = false; }
-    WTSynthProcessor& proc; const Assets& assets; int place; bool chosen = false, target = false, dragging = false; std::function<void (int)> onChoose; std::function<void (int, Point<int>, bool)> onMove;
+    WTSynthProcessor& proc; const Assets& assets; int place; bool chosen = false, target = false, dragging = false; Drawn<State> shown; std::function<void (int)> onChoose; std::function<void (int, Point<int>, bool)> onMove;
 };
 
 // Menu "Vorlagen": our own templates in five columns, the user's in the sixth. A click loads the effects, the sound stays. Right mouse button on an own one: delete, asks first.
@@ -138,7 +141,7 @@ struct FxTemplateMenu final : Component
     WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1;
 };
 
-struct FxTab final : Component
+struct FxTab final : Component, Live
 {
     struct Ctl { String id, label; Component* c; bool more, head; int kind; };          // kind 0 knob / slider, 1 choice, 2 on/off
     struct Panel { const FxPanel* def; std::vector<Ctl> ctl; bool anyMore = false; };
@@ -246,10 +249,19 @@ struct FxTab final : Component
         roomPick->setVisible (roomShown()); for (auto& b : roomLoad) b->setVisible (roomShown()); roomClose->setVisible (browsing); browser.setVisible (browsing); if (browsing) { browser.toFront (false); roomClose->toFront (false); }
         repaint();
     }
-    void tick() { if (! listOpen && ! menuOpen && panel() != shownPanel) show(); else repaint(); }      // a preset, undo or the host may have changed the chain
+    void look() override
+    {
+        if (! listOpen && ! menuOpen && panel() != shownPanel) show();      // a preset, undo or the host may have changed the chain
+        Pen pen { nullptr, assets, {} }; write (pen); written.look (*this, std::move (pen.list));
+    }
     void paint (Graphics& g) override
     {
-        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j = Justification::centredLeft) { pageText (g, assets, t, r, h, kPaper, j, true); };
+        Pen pen { &g, assets, {} }; write (pen); written.painted (pen.list);
+        if (flying >= 0) { const auto r = Rectangle<int> (145, 62).withCentre (flyAt).toFloat(); g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (r, 9.0f); }
+    }
+    void write (Pen& pen) const
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j = Justification::centredLeft) { pen.text (t, r, h, kPaper, j, true); };
         auto value = [&] (const char* id) { return shortValue (*proc.apvts.getParameter (id)); };
         text ("Send", { 40, 128, 54, 28 }, 20.0f); text ("Pegel", { 346, 128, 54, 28 }, 16.0f); text (value ("fx_send_lvl"), { 502, 128, 40, 28 }, 14.0f); text ("ab Hz", { 544, 128, 44, 28 }, 16.0f); text (value ("fx_send_hp"), { 690, 128, 34, 28 }, 14.0f);
         text (u8 ("Bass mono"), { 726, 128, 66, 28 }, 16.0f); text (value ("fx_bass_hz"), { 894, 128, 40, 28 }, 14.0f);
@@ -257,22 +269,21 @@ struct FxTab final : Component
         text (menuOpen ? String ("Effekt-Vorlagen") : listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
         if (shownPanel != nullptr && ! listOpen)
         {
-            if (more) { int low = 0; for (auto& c : shownPanel->ctl) if (c.c->isVisible() && ! c.head) low = jmax (low, c.c->getBottom()); g.setColour (kInk.withAlpha (0.5f)); g.fillRoundedRectangle (Rectangle<int> (36, 230, 888, low + 14 - 230).toFloat(), 10.0f); }      // the horizon runs right through the small values: light on dark everywhere
+            if (more) { int low = 0; for (auto& c : shownPanel->ctl) if (c.c->isVisible() && ! c.head) low = jmax (low, c.c->getBottom()); pen.box ({ 36, 230, 888, low + 14 - 230 }, kInk.withAlpha (0.5f), 10.0f); }      // the horizon runs right through the small values: light on dark everywhere
             for (auto& c : shownPanel->ctl)
             {
                 if (! c.c->isVisible()) continue; const auto b = c.c->getBounds();
                 if (c.head) { text (c.label, { b.getX() + (c.kind == 2 ? 34 : 4), c.kind == 2 ? b.getY() : b.getY() - 19, 134, c.kind == 2 ? 30 : 20 }, c.kind == 2 ? 18.0f : 15.0f); continue; }
                 const bool knob = ! c.more && c.kind == 0;
                 if (knob) { text (c.label, { b.getX() - 40, b.getBottom(), b.getWidth() + 80, 24 }, 20.0f, Justification::centred); text (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getX() - 20, b.getBottom() + 22, b.getWidth() + 40, 20 }, 16.0f, Justification::centred); }
-                else { g.setColour (kPaper); g.setFont (handFont (assets, 16.0f)); g.drawText (c.label, Rectangle<int> (b.getX(), c.kind == 0 ? b.getY() - 20 : b.getY() - 18, 200, 20), Justification::centredLeft); if (c.kind == 0) { g.setFont (handFont (assets, 15.0f)); g.drawText (shortValue (static_cast<ParamWidget*> (c.c)->param), Rectangle<int> (b.getRight() + 4, b.getY(), 50, 26), Justification::centredLeft); } }
+                else { pen.plain (c.label, { b.getX(), c.kind == 0 ? b.getY() - 20 : b.getY() - 18, 200, 20 }, 16.0f, kPaper, Justification::centredLeft); if (c.kind == 0) pen.plain (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getRight() + 4, b.getY(), 50, 26 }, 15.0f, kPaper, Justification::centredLeft); }
             }
             const String note = u8 (shownPanel->def->note);
-            if (roomShown()) { pageNote (g, assets, roomLine(), { 36, 450, 888, 24 }, 17.0f, 1); pageNote (g, assets, note, { 36, 476, 888, 24 }, 17.0f, 1); }
-            else if (note.isNotEmpty()) pageNote (g, assets, note, { 36, 452, 888, 44 }, 17.0f, 2);
+            if (roomShown()) { pen.note (roomLine(), { 36, 450, 888, 24 }, 17.0f, 1); pen.note (note, { 36, 476, 888, 24 }, 17.0f, 1); }
+            else if (note.isNotEmpty()) pen.note (note, { 36, 452, 888, 44 }, 17.0f, 2);
         }
         text ("Werk-Presets mit Hall 2", { 72, 508, 220, 28 }, 18.0f); if (! browsing) text (u8 ("wirkt beim Laden eines Werk-Presets, gespeicherte Projekte bleiben, wie sie sind"), { 262, 508, 660, 28 }, 16.0f);
-        if (flying >= 0) { const auto r = Rectangle<int> (145, 62).withCentre (flyAt).toFloat(); g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (r, 9.0f); }
     }
     WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
-    std::unique_ptr<PencilButton> moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], roomClose; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false;
+    std::unique_ptr<PencilButton> moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], roomClose; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
 };
