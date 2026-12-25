@@ -980,6 +980,117 @@ static void testSameBits()
     blocks ("hall with octave", [&] (float* l, float* r, int n, int at) { wts::Reverb2Params q; q.mix = 0.6f; q.character = 5; q.shim = 0.6f; q.time = at < N / 2 ? 2.0f : 5.0f; hall->process (l, r, n, q); }, [&] { hall->prepare (kFs); });
 }
 
+// ------------------------------------------------------------------------------------------------ tempo: the bundled paths give the same bits as the plain ones
+static bool same (double a, double b) { return a == b || (std::isnan (a) && std::isnan (b)); }
+
+static void testTempo()
+{
+    std::puts ("\n== Tempo: bundled paths against the plain ones ==");
+    std::mt19937 g (2026); auto rnd = [&] (double a, double b) { return a + (b - a) * ((double) (g() >> 5) / 134217728.0); };
+
+    {   // table reads: four tables at once, and whole runs, against the read of a single table
+        auto set = std::make_unique<wts::WavetableSet>(); set->buildClassic(); long long wrong = 0, wrongRun = 0;
+        for (int k = 0; k < 20000; ++k)
+        {
+            const double ph = k % 50 == 0 ? 0.0 : (k % 50 == 1 ? std::nextafter (1.0, 0.0) : rnd (0, 1)); const float pos = k % 40 == 0 ? 0.0f : (k % 40 == 1 ? 1.0f : (float) rnd (-0.2, 1.2)); const bool nf = k % 3 == 0;
+            const wts::WavetableSet::Mip m = set->mipFor (std::exp2 (rnd (-12, -1.1)));
+            const float a = set->readMorph (ph, pos, m.level, nf); float want = a; if (m.w < 1.0f) { const float b = set->readMorph (ph, pos, m.level + 1, nf); want = b + (a - b) * m.w; }
+            if (set->readMorphMip (ph, pos, m, nf) != want) ++wrong;
+        }
+        for (int k = 0; k < 3000; ++k)
+        {
+            using W = wts::WavetableSet; const int U = 1 + (int) (g() % 7), n = 1 + (int) (g() % W::kRun); const bool drift = k % 3 == 0, nf = k % 5 == 0; const double top = k % 7 == 0 ? 1.7 : 0.4;
+            double phase[7], check1[7], ratio[7], mul[7], inc[W::kRun], back[W::kRun]; double* ph[7]; float pos[W::kRun] {};
+            for (int u = 0; u < U; ++u) { phase[u] = check1[u] = k % 11 == 0 && u == 0 ? 1.0 : rnd (0, 1); ph[u] = &phase[u]; ratio[u] = rnd (0.9, 1.1); mul[u] = rnd (0.99, 1.01); }
+            const double i0 = rnd (0.0001, top), i1 = rnd (0.0001, top); for (int i = 0; i < n; ++i) { inc[i] = i0 + (i1 - i0) * i / (double) W::kRun; back[i] = rnd (-0.2, 0.2); pos[i] = (float) rnd (-0.1, 1.1); }
+            W::Places at[7], partner[7]; W::Frames fr; float o[W::kRun], o2[W::kRun]; W::runPhases (ph, ratio, mul, U, inc, n, at, drift ? back : nullptr, drift ? partner : nullptr); set->framesOf (pos, n, fr);
+            for (int u = 0; u < U; ++u)
+            {
+                const W::Mip m = set->mipFor (std::min (0.49, i1)); set->readRun (at[u], fr, n, m, nf, o); if (drift) set->readRun (partner[u], fr, n, m, nf, o2);
+                for (int i = 0; i < n; ++i)
+                {
+                    double q = check1[u]; if (drift) { q -= back[i]; q -= std::floor (q); }
+                    if (o[i] != set->readMorphMip (q, pos[i], m, nf)) ++wrongRun;
+                    if (drift) { q += W::kRippleShift; if (q >= 1.0) q -= 1.0; if (o2[i] != set->readMorphMip (q, pos[i], m, nf)) ++wrongRun; }
+                    check1[u] += inc[i] * ratio[u] * mul[u]; check1[u] -= std::floor (check1[u]);
+                }
+                if (check1[u] != phase[u]) ++wrongRun;
+            }
+        }
+        check (wrong == 0, fmt ("four tables at once = one after the other (20000 reads, %lld differ)", wrong));
+        check (wrongRun == 0, fmt ("runs of samples = single samples, phases included (3000 runs, %lld differ)", wrongRun));
+    }
+    {   // filters: many lanes at once against Svf and Filter2 one by one
+        long long wrong = 0; auto bank = std::make_unique<wts::VoiceFilterBank>(); constexpr int kLanes = 32;
+        for (int round = 0; round < 60; ++round)
+        {
+            const int n = 1 + (int) (g() % kLanes), mode = round % 3; std::vector<wts::Svf> a ((size_t) n), a2; std::vector<F2> b ((size_t) n), b2; std::vector<int> type ((size_t) n); const double fs = round % 4 == 0 ? 96000.0 : 48000.0;
+            auto tune = [&] (int k) { a[(size_t) k].setCoefficients (std::exp2 (rnd (4.4, 14.2)), rnd (0.02, 1.4), fs); b[(size_t) k].setCoefficients (std::exp2 (rnd (4.4, 14.2)), rnd (0, 1), rnd (0, 1), fs, rnd (0, 1)); b[(size_t) k].biasAdd = rnd (-0.2, 0.2); };
+            for (int k = 0; k < n; ++k) { type[(size_t) k] = round % 6 == 5 ? (int) (g() % 5) : round % 6; a[(size_t) k].reset(); b[(size_t) k].reset(); tune (k); }
+            a2 = a; b2 = b; const float loud = round % 5 == 0 ? 6.0f : 0.4f;
+            for (int part = 0; part < 60; ++part)
+            {
+                float x[kLanes][16], want[kLanes][16]; const int from = (int) (g() % 8), to = from + 1 + (int) (g() % (unsigned) (16 - from));
+                bank->clear();
+                for (int k = 0; k < n; ++k)
+                {
+                    for (int i = 0; i < 16; ++i) x[k][i] = want[k][i] = part == 7 ? 0.0f : loud * (float) rnd (-1, 1);
+                    const auto t = (F2::Type) type[(size_t) k]; const auto m = mode == 1 ? wts::Svf::Highpass : (mode == 2 ? wts::Svf::Bandpass : wts::Svf::Lowpass);
+                    for (int i = from; i < to; ++i) { auto& f = a2[(size_t) k]; float y = m == wts::Svf::Highpass ? f.process<wts::Svf::Highpass> (x[k][i]) : (m == wts::Svf::Bandpass ? f.process<wts::Svf::Bandpass> (x[k][i]) : f.process<wts::Svf::Lowpass> (x[k][i])); if (t != F2::Off) y = b2[(size_t) k].process (t, y); want[k][i] = y; }
+                    bank->add (a[(size_t) k], b[(size_t) k], type[(size_t) k], x[k]);
+                }
+                bank->process (mode == 1 ? wts::Svf::Highpass : (mode == 2 ? wts::Svf::Bandpass : wts::Svf::Lowpass), from, to);
+                for (int k = 0; k < n; ++k) for (int i = 0; i < 16; ++i) if (! same (x[k][i], want[k][i])) ++wrong;
+                if (part % 9 == 8) { const int k = (int) (g() % (unsigned) n); tune (k); a2[(size_t) k].copyCoefficients (a[(size_t) k]); b2[(size_t) k].copyCoefficients (b[(size_t) k]); b2[(size_t) k].biasAdd = b[(size_t) k].biasAdd; }
+            }
+        }
+        check (wrong == 0, fmt ("filters of up to 32 lanes together = one by one (all types and modes, %lld samples differ)", wrong));
+    }
+    {   // what the engine keeps from one block to the next: against an engine that has to compute everything anew at every block, with changes in the middle of the control grid
+        std::vector<std::pair<const char*, wts::Params>> cs; auto wide = [] { auto p = plain(); p.unison = 7; p.detuneCents = 14.0f; p.stereoSpread = 0.7f; p.cutoffHz = 1500.0f; p.filterEnvOct = 2.0f; p.resonance = 0.5f; return p; };
+        { auto p = wide(); p.f2Type = 4; p.f2Drive = 0.5f; p.f2EnvOct = 2.0f; cs.push_back ({ "unison 7, Sallen-Key v2", p }); p.f2Type = 3; p.fltEnvStep = 2; p.driftCents = 3.0f; p.driftMode = 1; cs.push_back ({ "ladder v2, fine envelope, drift", p }); }
+        { auto p = wide(); p.unison = 3; p.osc2Level = 0.7f; p.osc2Route = 1; p.osc3Level = 0.5f; p.osc3Route = 2; p.timbreDrift = 0.6f; p.voiceWidth = 0.5f; cs.push_back ({ "3 on 2 on 1, timbre drift, width", p }); }
+        { auto p = wide(); p.warpAmt = 0.4f; p.syncRatio = 1.7f; p.ringMix = 0.3f; p.noiseLevel = 0.3f; p.clickLevel = 0.5f; p.subLevel = 0.4f; p.voiceSpread = 0.6f; cs.push_back ({ "warp, sync, ring, noise, click, sub", p }); }
+        { auto p = wide(); p.voiceMode = 2; p.glideSec = 0.05f; p.lfoDest = 1; p.lfoDepth = 0.5f; p.lfoHz = 7.0f; p.slots[0] = { 1, 1, 0, 0.6f }; p.slots[1] = { 2, 3, 0, 0.5f }; p.preSat = 0.4f; cs.push_back ({ "legato, LFO, matrix", p }); }
+        for (int route = 0; route < 4; ++route)
+        { auto p = wide(); p.unison = 1 + 2 * route; p.osc2Level = 0.6f; p.osc2Route = route; p.osc2Unison = 1 + route; p.osc2Detune = 12.0f; p.osc2Spread = 0.5f; p.osc2Pan = 0.2f; p.osc2Pulse = route == 0; p.osc3Level = 0.4f; p.osc3Route = route % 3; p.voiceWidth = route % 2 == 0 ? 0.6f : 0.0f; p.timbreDrift = route >= 2 ? 0.5f : 0.0f; p.warpAmt = route == 3 ? 0.3f : 0.0f; p.svfResComp = 0.7f; p.polyGlide = true; p.glideSec = 0.03f; p.slots[2] = { 2, 23, 0, 0.5f };
+          static const char* const names[] { "oscillator 2 mixed, pulse, 3 mixed", "oscillator 2 on the phase of 1", "oscillator 2 as ring", "oscillator 2 synced" }; cs.push_back ({ names[route], p }); }
+        std::vector<float> tab (2048 * 4); for (int f = 0; f < 4; ++f) for (int i = 0; i < 2048; ++i) { const double w = 2.0 * kPi * i / 2048.0; tab[(size_t) (f * 2048 + i)] = (float) (std::sin (w) + 0.3 * f * std::sin ((2.0 + f) * w)); }
+        for (auto& [name, base] : cs)
+        {
+            auto run = [&, &base = base] (int block, bool anew)
+            {
+                auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (base); eng->prepare (kFs); eng->spareWavetables().buildFromFrames (tab.data(), 4);
+                constexpr int total = 18000; const auto ev = busy(); Out o; o.l.resize (total); o.r.resize (total); juce::AudioBuffer<float> buf (2, 1024); juce::MidiBuffer midi; std::mt19937 r (5);
+                for (int done = 0; done < total;)
+                {
+                    int n = std::min (block > 0 ? block : 1 + (int) (r() % 90), total - done); for (int stop : { 3001, 5005, 7003, 11111 }) if (done < stop) n = std::min (n, stop - done);      // both changes and swaps fall between two grid points
+                    auto p = base; if (done >= 3001) { p.cutoffHz *= 0.6f; p.f2Res = 0.8f; p.uniWtSpread = 0.6f; } if (done >= 7003) { p.wtPos = 0.2f; p.stereoSpread = 0.2f; p.osc2Semi = 7.0f; }
+                    if (done == 5005 || done == 11111) eng->publishSpareWavetables();
+                    buf.clear(); midi.clear(); for (const auto& e : ev) if (e.t >= done && e.t < done + n) midi.addEvent (e.b, 3, e.t - done);
+                    eng->setParams (p); if (anew) eng->forgetAll(); eng->render (buf, midi, 0, n);
+                    for (int i = 0; i < n; ++i) { o.l[(size_t) (done + i)] = buf.getSample (0, i); o.r[(size_t) (done + i)] = buf.getSample (1, i); }
+                    done += n;
+                }
+                return o;
+            };
+            const auto ref = run (512, true); bool ok = rms (ref.l, 0, 18000) > 1.0e-3; for (int b : { 512, 64, 17, 1, 0 }) ok = ok && run (b, false) == ref; ok = ok && run (1, true) == ref;
+            check (ok, fmt ("%s: nothing stale at blocks of 512, 64, 17, 1 and mixed", name));
+            auto rate = [&, &base = base] (bool anew)      // another sample rate on an engine that has already played
+            {
+                auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (base); juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; std::vector<float> out;
+                for (double fs : { 48000.0, 96000.0, 44100.0 })
+                {
+                    eng->prepare (fs); if (anew) eng->forgetAll();
+                    for (int k = 0; k < 12; ++k) { buf.clear(); midi.clear(); if (k == 0) for (int n : { 43, 55, 60 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), n - 40); if (k == 7) midi.addEvent (juce::MidiMessage::noteOff (1, 55), 5); eng->render (buf, midi, 0, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }
+                }
+                return out;
+            };
+            check (rate (false) == rate (true), fmt ("%s: nothing stale after another sample rate", name));
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -1009,6 +1120,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "motion") testMotion();
     if (only.empty() || only == "spectral") testSpectral();
     if (only.empty() || only == "bits") testSameBits();
+    if (only.empty() || only == "tempo") testTempo();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
