@@ -2133,6 +2133,7 @@ private:
     {
         constexpr int N = kControlPeriod; static_assert (N <= WavetableSet::kRun);
         const int U = unisonCur; const WavetableSet& set = *pinned1; const bool nf = target.fundRemove, stereo = tick.stereo; double* ph[kMaxUnison] { &v.phase }; for (int u = 1; u < U; ++u) ph[u] = &v.uphase[u - 1];
+        if (n <= 2) { stepOscillators (v, tick, inc, wtM, l, r, n, k0, uniGain); return; }      // block size 1, the edges of a block: a run is not worth its preparation
         WavetableSet::Places at[kMaxUnison], partner[kMaxUnison]; double back[N]; float rip[N], ripG[N];
         if (tick.ripOn) for (int i = 0; i < n; ++i) { const float k = (float) (k0 + i); rip[i] = tick.rip1.a + tick.rip1.s * k; ripG[i] = tick.rip1.g + tick.rip1.gs * k; back[i] = tick.rip1.ph + tick.rip1.phS * (double) (k0 + i); }
         WavetableSet::runPhases (ph, tick.uRat, tick.driftMul, U, inc, n, at, tick.ripOn ? back : nullptr, tick.ripOn ? partner : nullptr);
@@ -2151,6 +2152,29 @@ private:
             else for (int i = 0; i < n; ++i) l[i] += o[i] * w;
         }
         if (U > 1) for (int i = 0; i < n; ++i) { l[i] *= uniGain; r[i] *= uniGain; }
+    }
+    // The same for one or two samples, read one at a time
+    void stepOscillators (Voice& v, const Tick& tick, const double* inc, const float* wtM, float* l, float* r, int n, int k0, float uniGain) noexcept
+    {
+        const int U = unisonCur; const WavetableSet& set = *pinned1; const bool nf = target.fundRemove, stereo = tick.stereo;
+        for (int i = 0; i < n; ++i)
+        {
+            const float k = (float) (k0 + i), wt = wtBase + wtStep * k; float sumL = 0.0f, sumR = 0.0f, rip = 0.0f, ripG = 1.0f; double back = 0.0;
+            if (tick.ripOn) { rip = tick.rip1.a + tick.rip1.s * k; ripG = tick.rip1.g + tick.rip1.gs * k; back = tick.rip1.ph + tick.rip1.phS * (double) (k0 + i); }
+            for (int u = 0; u < U; ++u)
+            {
+                double& ph = u == 0 ? v.phase : v.uphase[u - 1]; double q = ph;
+                ph += inc[i] * tick.uRat[u] * tick.driftMul[u]; ph -= std::floor (ph);
+                if (tick.o1Off || tick.mute[u]) continue;
+                const float pos = wt + tick.wtOff[u] + wtM[i];
+                if (tick.ripOn) { q -= back; q -= std::floor (q); }
+                float x = set.readMorphMip (q, pos, tick.mip[u], nf);
+                if (tick.ripOn) { q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0; x = ripG * x + rip * set.readMorphMip (q, pos, tick.mip[u], nf); }
+                const float y = x * uW[u];
+                if (stereo) { sumL += y * gL[u]; sumR += y * gR[u]; } else sumL += y;
+            }
+            l[i] = U > 1 ? sumL * uniGain : sumL; r[i] = U > 1 ? sumR * uniGain : sumR;
+        }
     }
     static void stepMaster (double& ph, double d, bool twoSteps) noexcept      // the phase of an oscillator 1 one sample on, exactly as in sourceVoice
     {

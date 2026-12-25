@@ -187,6 +187,20 @@ public:
         const bool one = m.w >= 1.0f; const __m128 w = _mm_set1_ps (m.w);
         for (int i = 0; i < n; i += 4)
         {
+            if (n - i <= 2)      // one or two left (block size 1, the edges of a block, a note start): alone is cheaper than four lanes, same operations as readMorphMip
+            {
+                for (; i < n; ++i)
+                {
+                    const float* t = base + p.at[i] + fr.off[i]; const float* t2 = one ? t : t + kStride;
+                    const __m128 a0 = _mm_loadu_ps (t), a1 = _mm_loadu_ps (t2), b0 = _mm_loadu_ps (t + next), b1 = _mm_loadu_ps (t2 + next);
+                    const __m128 x = _mm_unpacklo_ps (a0, a1), y = _mm_unpacklo_ps (b0, b1), z = _mm_unpackhi_ps (a0, a1), v = _mm_unpackhi_ps (b0, b1);
+                    const __m128 r = curve (_mm_movelh_ps (x, y), _mm_movehl_ps (y, x), _mm_movelh_ps (z, v), _mm_movehl_ps (v, z), _mm_set1_ps (p.f[i]));
+                    const __m128 mix = _mm_add_ps (r, _mm_mul_ps (_mm_sub_ps (_mm_movehl_ps (r, r), r), _mm_set1_ps (fr.mix[i])));
+                    const float a = _mm_cvtss_f32 (mix), b = _mm_cvtss_f32 (_mm_shuffle_ps (mix, mix, 1));
+                    out[i] = one ? a : b + (a - b) * m.w;
+                }
+                return;
+            }
             alignas (16) int o[4]; _mm_store_si128 (reinterpret_cast<__m128i*> (o), _mm_add_epi32 (_mm_load_si128 (reinterpret_cast<const __m128i*> (p.at + i)), _mm_load_si128 (reinterpret_cast<const __m128i*> (fr.off + i))));
             const float *a = base + o[0], *b = base + o[1], *c = base + o[2], *d = base + o[3]; const __m128 f = _mm_load_ps (p.f + i), mix = _mm_load_ps (fr.mix + i);
             auto level = [&] (int at) noexcept { const __m128 x = four (a + at, b + at, c + at, d + at, f), y = four (a + at + next, b + at + next, c + at + next, d + at + next, f); return _mm_add_ps (x, _mm_mul_ps (_mm_sub_ps (y, x), mix)); };
