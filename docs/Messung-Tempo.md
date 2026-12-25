@@ -149,6 +149,30 @@ Am wenigsten gewinnen PLK Kaffeehaus (37,27 auf 36,75, Faktor 1,01), ARP Akkordr
 | Effekte | 34,3 / 38,7 | 1,7 / 1,6 |
 | Melodie läuft | 28,1 | 7,4 |
 
+**Windows** (CI-Lauf 51851414265, Visual Studio, beide Stände im selben Job, abwechselnd, Minimum aus 4 Runden zu 15 Läufen). Der Ton ist in jedem Fall gleich, ebenso die Prüfsummen aller 283 Programme bei Block 512 und der ersten 40 bei Block 17 und bei 96 kHz. Auch Visual Studio und Ninja liefern dieselben Bits.
+
+| Fall | schwerster Block vorher | nachher | Faktor | Mittel vorher | nachher | Faktor |
+|---|---|---|---|---|---|---|
+| cpu16 | 25,09 | 11,99 | 2,09 | 19,25 | 7,91 | 2,43 |
+| fx136-3 | 40,21 | 20,14 | 2,00 | 27,96 | 14,63 | 1,91 |
+| fx219-1 | 44,34 | 27,04 | 1,64 | 35,01 | 21,33 | 1,64 |
+| fx219-4 | 32,17 | 21,68 | 1,48 | 26,02 | 16,19 | 1,61 |
+| cpu16-tog | 23,75 | 11,11 | 2,14 | 19,22 | 7,90 | 2,43 |
+| steal | 32,64 | 20,30 | 1,61 | 21,43 | 12,34 | 1,74 |
+| one-voice | 2,43 | 2,73 | 0,89 | 1,57 | 1,51 | 1,04 |
+| one-uni7 | 3,54 | 3,13 | 1,13 | 2,19 | 1,68 | 1,30 |
+| uni1-16 | 16,14 | 9,01 | 1,79 | 12,19 | 6,14 | 1,99 |
+| uni2-16 | 11,57 | 7,18 | 1,61 | 7,41 | 4,45 | 1,67 |
+| cpu16-96k | 49,62 | 26,20 | 1,89 | 38,30 | 15,70 | 2,44 |
+| cpu16-b17 | 41,62 | 21,60 | 1,93 | 20,52 | 8,68 | 2,36 |
+| cpu16-b1 | 182,40 | 194,40 | 0,94 | 41,62 | 19,91 | 2,09 |
+
+Langsamer im schwersten Block sind wie unter Linux eine einzelne Stimme (2,43 auf 2,73, rund 4 µs) und Blockgröße 1 (182 auf 194; dort überschritt schon die Basis die erlaubte Zeit).
+
+Oberfläche auf dem Windows-Rechner der CI: vorher 157 bis 259 % eines Kerns, nachher unter 1 %. Der Rechner hat vermutlich keine Grafikkarte und zeichnet alles mit dem Prozessor. Die hohen Zahlen vorher sind deshalb nicht auf einen normalen PC übertragbar.
+
+**CI**, gemessene Laufzeiten: Linux vorher 35 bis 47 min, Windows 29 bis 50 min, und das zweimal je Commit. Nachher einmal je Commit: Linux 17 min (mit gefülltem Zwischenspeicher, sonst 30 min), Windows 21 bis 32 min. 133 von 133 Tests und pluginval Stufe 10 auf beiden Systemen bestanden (Lauf 51851419477).
+
 ## 5. Probiert, lohnt nicht (unter 3 % am Ganzen, nicht eingebaut)
 
 | Versuch | gemessen |
