@@ -63,8 +63,8 @@ public:
     void restart() noexcept                                              // everything but the long lines
     {
         for (auto* v : { &scatter1, &scatter2, &springAp }) std::fill (v->begin(), v->end(), 0.0f);
-        for (int c = 0; c < 2; ++c) { for (auto& a : inAp[c]) a.reset(); for (auto& a : erAp[c]) a.reset(); std::fill (hp[c], hp[c] + 4, 0.0f); springLp[c] = springHp[c] = springHp2[c] = springLp2[c] = 0.0f; shHp[c] = shLp[c] = {}; back[c] = 0.0f; }
-        bass.reset(); octave.restart(); std::memset (hx, 0, sizeof hx); std::memset (hy, 0, sizeof hy); std::memset (lx, 0, sizeof lx); std::memset (ly, 0, sizeof ly);
+        for (int c = 0; c < 2; ++c) { for (auto& a : inAp[c]) a.reset(); for (auto& a : erAp[c]) a.reset(); springLp[c] = springHp[c] = springHp2[c] = springLp2[c] = 0.0f; back[c] = 0.0f; }
+        shHp = shLp = {}; bass.reset(); octave.restart(); std::memset (hp, 0, sizeof hp); std::memset (hx, 0, sizeof hx); std::memset (hy, 0, sizeof hy); std::memset (lx, 0, sizeof lx); std::memset (ly, 0, sizeof ly);
         for (int p = 0; p < 8; ++p) { ph1[p] = 0.137 * p; ph2[p] = 0.211 * p + 0.05; }
         for (auto* g : { &gTime, &gLo, &gHi, &gHz, &gEr, &gMod, &gAp, &gLow, &gShim, &gStage, &gSpring, &gLevel }) g->reset();
         w = pw = sw = saw = 0; count = 0; fadeAt = -1; fresh = true; mixCur = -1.0f; springShare = 0.0f; frozen = 0.0f; energy = 0.0; reference = 0.0; guard = 1.0f; filling = 0; calm = 0; coefKey[0] = -1.0f; inEnv = 0.0f;
@@ -105,10 +105,11 @@ private:
         void reset() noexcept { std::fill (b.begin(), b.end(), 0.0f); w = 0; }
         float run (float x, float g) noexcept { const float z = b[(size_t) w], v = x - g * z; b[(size_t) w] = v; if (++w >= d) w = 0; return z + g * v; }
     };
-    static void hadamard (float* v) noexcept
+    static void hadamard (F4* v) noexcept                                 // 16 values, distances 1, 2, 4, 8
     {
-        for (int h = 1; h < kN; h <<= 1) for (int i = 0; i < kN; i += 2 * h) for (int j = i; j < i + h; ++j) { const float a = v[j], b = v[j + h]; v[j] = a + b; v[j + h] = a - b; }
-        for (int i = 0; i < kN; ++i) v[i] *= 0.25f;
+        static const float s1[4] { 1, -1, 1, -1 }, s2[4] { 1, 1, -1, -1 }; const F4 near1 = F4::load (s1), near2 = F4::load (s2), quarter = F4::all (0.25f);
+        for (int g = 0; g < 4; ++g) { const F4 e = F4::evens (v[g], v[g]), o = F4::odds (v[g], v[g]), a = F4::zipLow (e, e) + F4::zipLow (o, o) * near1; v[g] = F4::lowHalves (a, a) + F4::highHalves (a, a) * near2; }
+        const F4 a = v[0] + v[1], b = v[0] - v[1], c = v[2] + v[3], d = v[2] - v[3]; v[0] = (a + c) * quarter; v[1] = (b + d) * quarter; v[2] = (a - c) * quarter; v[3] = (b - d) * quarter;
     }
 
     void tick (const Reverb2Params& p, int i) noexcept
@@ -197,10 +198,11 @@ private:
         if (shimOn) for (int c = 0; c < 2; ++c) x[c] += 4.0f * soft (0.25f * rShim.v * back[c]);
         float early[2];
         const int pm = preSize - 1;
+        F4 lowCut = F4::of (x[0], x[1], 0.0f, 0.0f); for (auto& z : hp) { const F4 q = F4::load (z), n = (q + F4::all (rHp.v) * (lowCut - q)).flushed (F4::all (1.0e-15f)); n.store (z); lowCut = lowCut - n; }      // low cut, 24 dB per octave, left and right together
+        float cut[4]; lowCut.store (cut);
         for (int c = 0; c < 2; ++c)
         {
-            float y = x[c]; for (float& z : hp[c]) { z = fxFlush (z + rHp.v * (y - z)); y -= z; }                            // low cut, 24 dB per octave
-            auto& b = pre[c]; b[(size_t) pw] = y;
+            auto& b = pre[c]; b[(size_t) pw] = cut[c];
             x[c] = readPre (b, 0); if (fadeAt >= 0) x[c] += blend * (readPre (b, 1) - x[c]);
             static const float g[2][8] = { { 0.48f,-0.41f,0.36f,-0.31f,0.27f,-0.23f,0.19f,-0.15f }, { -0.46f,0.40f,-0.35f,0.30f,-0.26f,0.22f,-0.18f,0.14f } };
             float s0 = 0.0f, s1 = 0.0f; for (int k = 0; k < 8; ++k) s0 += g[c][k] * b[(size_t) ((pw - preD[0] - erTap[c][k]) & pm)];
@@ -212,10 +214,11 @@ private:
         if (netRuns)
         {
             const float e0 = early[0] + 0.18f * early[1], e1 = early[1] + 0.18f * early[0], ei[2] = { e0, e1 }; float e[2], y[2]; static const float ag[4] = { 0.65f, 0.62f, 0.60f, 0.58f };
+            float gk[4]; for (int k = 0; k < 4; ++k) gk[k] = std::min (0.78f, ag[k] * rAp.v);
             for (int c = 0; c < 2; ++c)
             {
                 e[c] = 0.45f * ei[c] + 0.55f * erAp[c][1].run (erAp[c][0].run (ei[c], 0.60f), 0.55f);
-                y[c] = x[c]; for (int k = 0; k < 4; ++k) y[c] = inAp[c][k].run (y[c], std::min (0.78f, ag[k] * rAp.v));
+                y[c] = x[c]; for (int k = 0; k < 4; ++k) y[c] = inAp[c][k].run (y[c], gk[k]);
                 y[c] *= rGate.v * (1.0f - rSpring.v);
             }
             float tl, trr; network (y[0], y[1], tl, trr);
@@ -223,9 +226,8 @@ private:
         }
         if (shimOn)
         {
-            float a, b; octave.process (rFeed.v * outL, rFeed.v * outR, a, b); rFeed.next(); double lp, h;
-            shHp[0].process ((double) a, hpC[0], hpC[1], hpC[2], lp, h); shLp[0].process (h, lpC[0], lpC[1], lpC[2], lp, h); back[0] = (float) lp;
-            shHp[1].process ((double) b, hpC[0], hpC[1], hpC[2], lp, h); shLp[1].process (h, lpC[0], lpC[1], lpC[2], lp, h); back[1] = (float) lp;
+            float a, b; octave.process (rFeed.v * outL, rFeed.v * outR, a, b); rFeed.next(); D2 lp, h;
+            shHp.process (D2::of ((double) a, (double) b), D2::all (hpC[0]), D2::all (hpC[1]), D2::all (hpC[2]), lp, h); shLp.process (h, D2::all (lpC[0]), D2::all (lpC[1]), D2::all (lpC[2]), lp, h); back[0] = (float) lp.low(); back[1] = (float) lp.high();
         }
         if (springRuns) { float a, b; springs (x[0], x[1], a, b); outL += rSpring.v * a; outR += rSpring.v * b; }
         for (auto* q : { &rEr, &rAp, &rHp, &rStage, &rGate, &rShim, &rSpring }) q->next();
@@ -236,35 +238,44 @@ private:
 
     void network (float inL, float inR, float& outL, float& outR) noexcept
     {
-        float v[kN]; const int m = lineSize - 1;
-        for (int j = 0; j < kN; ++j) v[j] = line[j][(size_t) ((w - dist[0][j]) & m)];
-        if (fadeAt >= 0) for (int j = 0; j < kN; ++j) { const float a = v[j] * gain[0][j]; v[j] = a + blend * (line[j][(size_t) ((w - dist[1][j]) & m)] * gain[1][j] - a); }
-        else if (frozen < 1.0f) for (int j = 0; j < kN; ++j) v[j] *= gain[0][j];
-        if (gliding > 0) { --gliding; for (int s = 0; s < 2; ++s) for (int j = 0; j < kN; ++j) gain[s][j] += gainStep[s][j]; }
-        if (frozen < 1.0f)
+        F4 v[4]; const int m = lineSize - 1;                              // four groups of four lines; every sum below is added up in the order of the lines
+        auto read = [&] (const int* d, int j) { return F4::of (line[j][(size_t) ((w - d[j]) & m)], line[j + 1][(size_t) ((w - d[j + 1]) & m)], line[j + 2][(size_t) ((w - d[j + 2]) & m)], line[j + 3][(size_t) ((w - d[j + 3]) & m)]); };
+        for (int g = 0; g < 4; ++g)
         {
-            for (int j = 0; j < kN; ++j) { const float y = h0[j] * v[j] + h1[j] * hx[j] - h2[j] * hy[j]; hx[j] = v[j]; hy[j] = y; v[j] = y; }
-            for (int j = 0; j < kN; ++j) { const float y = l0[j] * v[j] + l1[j] * lx[j] - l2[j] * ly[j]; lx[j] = v[j]; ly[j] = y; v[j] = y; }
+            const int j = 4 * g; F4 x = read (dist[0], j);
+            if (fadeAt >= 0) { const F4 a = x * F4::load (gain[0] + j); x = a + F4::all (blend) * (read (dist[1], j) * F4::load (gain[1] + j) - a); }
+            else if (frozen < 1.0f) x = x * F4::load (gain[0] + j);
+            if (frozen < 1.0f)
+            {
+                const F4 y = F4::load (h0 + j) * x + F4::load (h1 + j) * F4::load (hx + j) - F4::load (h2 + j) * F4::load (hy + j); x.store (hx + j); y.store (hy + j);
+                x = F4::load (l0 + j) * y + F4::load (l1 + j) * F4::load (lx + j) - F4::load (l2 + j) * F4::load (ly + j); y.store (lx + j); x.store (ly + j);
+            }
+            else { x.store (hx + j); x.store (hy + j); x.store (lx + j); x.store (ly + j); x = x * F4::all (guard); }
+            v[g] = x;
         }
-        else for (int j = 0; j < kN; ++j) { hx[j] = hy[j] = lx[j] = ly[j] = v[j]; v[j] *= guard; }
+        if (gliding > 0) { --gliding; for (int s = 0; s < 2; ++s) for (int j = 0; j < kN; ++j) gain[s][j] += gainStep[s][j]; }
         static const float cl[kN] = { 1,1,1,1,-1,-1,-1,-1,1,1,-1,-1,-1,-1,1,1 }, cr[kN] = { 1,-1,1,-1,1,-1,1,-1,-1,1,-1,1,-1,1,-1,1 };
-        float a = 0.0f, b = 0.0f, e = 0.0f; for (int j = 0; j < kN; ++j) { a += cl[j] * v[j]; b += cr[j] * v[j]; e += v[j] * v[j]; }
-        outL = a; outR = b; energy += ((double) e - energy) * energyC;
+        F4 sum = F4::zero(); for (int g = 0; g < 4; ++g) { F4 a = F4::load (cl + 4 * g) * v[g], b = F4::load (cr + 4 * g) * v[g], e = v[g] * v[g], none = F4::zero(); F4::turned (a, b, e, none); sum = sum + a + b + e + none; }
+        float lre[4]; sum.store (lre); outL = lre[0]; outR = lre[1]; energy += ((double) lre[2] - energy) * energyC;
         // scattering: Hadamard, short delays, Hadamard, (longer delays, Hadamard), then the turning pairs
         static const float n1[kN] = { 1,-1,1,1,-1,1,-1,-1,1,-1,-1,1,1,-1,1,-1 }, n2[kN] = { -1,1,1,-1,1,-1,1,1,-1,1,-1,-1,1,-1,-1,1 };
-        const int sm = scSize - 1; hadamard (v); float* p1 = scatter1.data() + (size_t) (w & sm) * kN; std::copy_n (v, kN, p1);
-        for (int j = 0; j < kN; ++j) v[j] = n1[j] * scatter1[(size_t) (((w - sc1[j]) & sm) * kN + j)];
-        hadamard (v); float* p2 = scatter2.data() + (size_t) (w & sm) * kN; std::copy_n (v, kN, p2);
-        if (stageTo > 0.0f || rStage.v > 0.0f)
+        const int sm = scSize - 1; auto put = [&] (std::vector<float>& to) { float* p = to.data() + (size_t) (w & sm) * kN; for (int g = 0; g < 4; ++g) v[g].store (p + 4 * g); };
+        auto late = [&] (const std::vector<float>& from, const int* d, const float* sign, F4* u)
         {
-            float u[kN]; for (int j = 0; j < kN; ++j) u[j] = n2[j] * scatter2[(size_t) (((w - sc2[j]) & sm) * kN + j)];
-            hadamard (u); for (int j = 0; j < kN; ++j) v[j] += rStage.v * (u[j] - v[j]);
-        }
-        for (int q = 0; q < 8; ++q) { const float s = v[2 * q], t = v[2 * q + 1]; v[2 * q] = s * turn[0][q] - t * turn[1][q]; v[2 * q + 1] = s * turn[1][q] + t * turn[0][q]; }
-        for (int q = 0; q < 8; ++q) { const int i = 2 * q + 1, k = (2 * q + 2) & 15; const float s = v[i], t = v[k]; v[i] = s * turn[2][q] - t * turn[3][q]; v[k] = s * turn[3][q] + t * turn[2][q]; }
-        for (int k = 0; k < 4; ++k) for (int q = 0; q < 8; ++q) turn[k][q] += turnStep[k][q];
-        const float in[2] = { inL * 0.35355339f, inR * 0.35355339f };
-        for (int j = 0; j < kN; ++j) line[j][(size_t) w] = v[j] + ((j / 2) & 1 ? -in[j & 1] : in[j & 1]);
+            const float* p = from.data(); auto at = [&] (int j) { return p[(size_t) (((w - d[j]) & sm) * kN + j)]; };
+            for (int j = 0; j < kN; j += 4) u[j / 4] = F4::load (sign + j) * F4::of (at (j), at (j + 1), at (j + 2), at (j + 3));
+            hadamard (u);
+        };
+        hadamard (v); put (scatter1); late (scatter1, sc1, n1, v); put (scatter2);
+        if (stageTo > 0.0f || rStage.v > 0.0f) { F4 u[4]; late (scatter2, sc2, n2, u); for (int g = 0; g < 4; ++g) v[g] = v[g] + F4::all (rStage.v) * (u[g] - v[g]); }
+        // lines 2q and 2q + 1 turn, then 2q + 1 and 2q + 2 (the last one with line 0): even and odd lines apart, for the second turn the even ones move up by one
+        auto spin = [&] (F4* s, F4* t, int k) { for (int g = 0; g < 2; ++g) { const F4 c = F4::load (turn[k] + 4 * g), d = F4::load (turn[k + 1] + 4 * g), x = s[g], y = t[g]; s[g] = x * c - y * d; t[g] = x * d + y * c; } };
+        F4 even[2] { F4::evens (v[0], v[1]), F4::evens (v[2], v[3]) }, odd[2] { F4::odds (v[0], v[1]), F4::odds (v[2], v[3]) }; spin (even, odd, 0);
+        F4 next[2] { F4::shifted (even[0], even[1]), F4::shifted (even[1], even[0]) }; spin (odd, next, 2);
+        for (int k = 0; k < 4; ++k) for (int q = 0; q < 8; q += 4) (F4::load (turn[k] + q) + F4::load (turnStep[k] + q)).store (turn[k] + q);
+        const float a = inL * 0.35355339f, b = inR * 0.35355339f; const F4 toOdd = F4::of (b, -b, b, -b), toNext = F4::of (-a, a, -a, a); float o[8], e[8];      // lines 0, 1 get left, right; 2, 3 the same turned over, and so on
+        for (int g = 0; g < 2; ++g) { (odd[g] + toOdd).store (o + 4 * g); (next[g] + toNext).store (e + 4 * g); }
+        for (int q = 0; q < 8; ++q) { line[2 * q + 1][(size_t) w] = o[q]; line[(2 * q + 2) & 15][(size_t) w] = e[q]; }
         w = (w + 1) & m;
     }
 
@@ -291,11 +302,11 @@ private:
     }
 
     double sr = 48000.0, k48 = 1.0; int lineSize = 32768, scSize = 256, preSize = 8192, springSize = 8192, stretch = 6, fadeLen = 960, sc1[kN] {}, sc2[kN] {}, erTap[2][8] {}; float mean1 = 42.06f, mean2 = 102.69f, mixCoef = 0.002f;
-    std::vector<float> line[kN], scatter1, scatter2, pre[2], springLine[2], springAp; Allpass inAp[2][4], erAp[2][2]; FxSplit bass; OctaveUp octave; Tpt2 shHp[2], shLp[2];
+    std::vector<float> line[kN], scatter1, scatter2, pre[2], springLine[2], springAp; Allpass inAp[2][4], erAp[2][2]; FxSplit bass; OctaveUp octave; Tpt2Pair shHp, shLp;
     FxGlide gTime, gLo, gHi, gHz, gEr, gMod, gAp, gLow, gShim, gStage, gSpring, gLevel; Ramp rEr, rAp, rHp, rStage, rGate, rShim, rSpring, rOut, rFeed;
     int w = 0, pw = 0, sw = 0, saw = 0, count = 0, fadeAt = -1, filling = 0, calm = 0, shimRun = 0, settle = 0, gliding = 0, dist[2][kN] {}, preD[2] { 1, 1 }, springD[2][2] {};
     float sizeOf[2] { 1, 1 }, gain[2][kN] {}, gainStep[2][kN] {}, h0[kN] {}, h1[kN] {}, h2[kN] {}, l0[kN] {}, l1[kN] {}, l2[kN] {}, hx[kN] {}, hy[kN] {}, lx[kN] {}, ly[kN] {}, turn[4][8] {}, turnTo[4][8] {}, turnStep[4][8] {}, coefKey[7] {};
-    float shimFade = 0, hp[2][4] {}, springLp[2] {}, springLp2[2] {}, springHp[2] {}, springHp2[2] {}, back[2] {}, stageTo = 1, inEnv = 0, frozen = 0, guard = 1, mixCur = -1, mixTo = 0, blend = 0, blendStep = 0,
+    float shimFade = 0, hp[4][4] {}, springLp[2] {}, springLp2[2] {}, springHp[2] {}, springHp2[2] {}, back[2] {}, stageTo = 1, inEnv = 0, frozen = 0, guard = 1, mixCur = -1, mixTo = 0, blend = 0, blendStep = 0,
           springShare = 0, springG = 0.5f, springA = 0.5f, springB = 0.02f;
     double ph1[8] {}, ph2[8] {}, energy = 0, reference = 0, energyC = 0.00005, hpC[3] {}, lpC[3] {}, shimSet = 0; bool fresh = true, shimOn = false, netRuns = true, springRuns = false, turning = false, gainSet = false;
 };

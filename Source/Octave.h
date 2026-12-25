@@ -5,6 +5,7 @@
 #include <vector>
 #include <cmath>
 #include <algorithm>
+#include "Simd.h"
 
 namespace wts
 {
@@ -46,19 +47,37 @@ public:
 
 private:
     static int rev (int x, int b) noexcept { int y = 0; for (int i = 0; i < b; ++i) { y = (y << 1) | (x & 1); x >>= 1; } return y; }
-    // butterflies at .. at+n of one pass, half = distance
+    // butterflies at .. at+n of one pass, half = distance. Four at a time from the next multiple of four on; a run may begin and end anywhere, the bits do not depend on it
     static void pass (float* a, float* b, const float* cr, const float* ci, float sign, int half, int from, int n) noexcept
     {
-        while (n > 0)
+        const int end = from + n, four = std::min (end, (from + 3) & ~3), last = four + ((end - four) & ~3);
+        single (a, b, cr, ci, sign, half, from, four);
+        if (half < 4)                                                     // the partners lie within one or two vectors
         {
-            const int k0 = from & (half - 1), base = (from - k0) * 2, m = std::min (n, half - k0);
-            float *ar = a + base + k0, *ai = b + base + k0, *br = ar + half, *bi = ai + half; const float *c = cr + half + k0, *s = ci + half + k0;
-            for (int k = 0; k < m; ++k)
+            const int k1 = half == 2 ? 1 : 0; const float *c = cr + half, *s = ci + half; const F4 cc = F4::of (c[0], c[k1], c[0], c[k1]), ss = F4::of (s[0], s[k1], s[0], s[k1]) * F4::all (sign);
+            for (int f = four; f < last; f += 4)
             {
-                const float tq = br[k] * c[k] - sign * bi[k] * s[k], tp = sign * br[k] * s[k] + bi[k] * c[k], ur = ar[k], ui = ai[k];
-                ar[k] = ur + tq; ai[k] = ui + tp; br[k] = ur - tq; bi[k] = ui - tp;
+                float *pr = a + 2 * f, *pi = b + 2 * f; const F4 r0 = F4::load (pr), r1 = F4::load (pr + 4), i0 = F4::load (pi), i1 = F4::load (pi + 4); F4 r[2], i[2];
+                if (half == 1) { turn (F4::evens (r0, r1), F4::evens (i0, i1), F4::odds (r0, r1), F4::odds (i0, i1), cc, ss, r, i); F4::zipLow (r[0], r[1]).store (pr); F4::zipHigh (r[0], r[1]).store (pr + 4); F4::zipLow (i[0], i[1]).store (pi); F4::zipHigh (i[0], i[1]).store (pi + 4); }
+                else { turn (F4::lowHalves (r0, r1), F4::lowHalves (i0, i1), F4::highHalves (r0, r1), F4::highHalves (i0, i1), cc, ss, r, i); F4::lowHalves (r[0], r[1]).store (pr); F4::highHalves (r[0], r[1]).store (pr + 4); F4::lowHalves (i[0], i[1]).store (pi); F4::highHalves (i[0], i[1]).store (pi + 4); }
             }
-            from += m; n -= m;
+        }
+        else for (int f = four; f < last;)
+        {
+            const int k0 = f & (half - 1), base = (f - k0) * 2, m = std::min (last - f, half - k0); const F4 sg = F4::all (sign);
+            float *ar = a + base + k0, *ai = b + base + k0, *br = ar + half, *bi = ai + half; const float *c = cr + half + k0, *s = ci + half + k0;
+            for (int k = 0; k < m; k += 4) { F4 r[2], i[2]; turn (F4::load (ar + k), F4::load (ai + k), F4::load (br + k), F4::load (bi + k), F4::load (c + k), F4::load (s + k) * sg, r, i); r[0].store (ar + k); i[0].store (ai + k); r[1].store (br + k); i[1].store (bi + k); }
+            f += m;
+        }
+        single (a, b, cr, ci, sign, half, last, end);
+    }
+    static void turn (F4 ur, F4 ui, F4 x, F4 y, F4 c, F4 s, F4* r, F4* i) noexcept { const F4 tq = x * c - y * s, tp = x * s + y * c; r[0] = ur + tq; i[0] = ui + tp; r[1] = ur - tq; i[1] = ui - tp; }
+    static void single (float* a, float* b, const float* cr, const float* ci, float sign, int half, int from, int end) noexcept
+    {
+        for (int f = from; f < end; ++f)
+        {
+            const int k = f & (half - 1), at = (f - k) * 2 + k; const float c = cr[half + k], s = ci[half + k] * sign, x = a[at + half], y = b[at + half], tq = x * c - y * s, tp = x * s + y * c, ur = a[at], ui = b[at];
+            a[at] = ur + tq; b[at] = ui + tp; a[at + half] = ur - tq; b[at + half] = ui - tp;
         }
     }
     void work() noexcept
