@@ -65,3 +65,102 @@ Windows: Einrichten 1,5 bis 2,4 min, Bauen 12 bis 21 min, Tests 15 bis 26 min. V
 | 6 | Effektkette (Hall 2, Raum, Zerre) | 6 % / 16 % | 1 % / 3–5 % | gering |
 | 7 | Oberfläche nur zeichnen, wenn sich etwas ändert | 26–52 % eines Kerns | fast alles davon | gering |
 | 8 | CI: einfach statt doppelt, Tests in Teilen, JUCE und Objekte im Zwischenspeicher | 36–50 min | Hälfte | gering |
+
+## 3. Was eingebaut ist
+
+Jede Zeile ist ein eigener Commit. Die Instruktionszahlen sind mit callgrind gemessen (`processBlock` mit allem darunter, in Millionen),
+jeweils nach dem Commit und alle davor.
+
+| Commit | Was | cpu16 | fx136-3 | fx219-1 |
+|---|---|---|---|---|
+| (Basis `d16c490`) | | 6370 | 8410 | 9550 |
+| `ce8dbc6`, `8fcbe83` | Vier Tabellen eines Lesevorgangs auf einmal (SSE2); Stimmen in Stufen, Werte je Raster nur einmal | 4020 | 6805 | |
+| `19f3fd9` | Filterwerte für rechts übernehmen, Sättigungsterm merken (kein doppeltes `log`/`tan`) | 3948 | 6290 | |
+| `5b424e9` | Filter mehrerer Stimmen paarweise (`Source/VoiceFilter.h`) | 3706 | 6125 | |
+| `6d49987` | Oszillator 1 in Läufen von bis zu 16 Samples | 2448 | 5603 | |
+| `6613e68`, `6041db8` | Oszillator 2/3 und Zusätze in Läufen; Ergebnisse behalten bei gleichem Eingang | 2390 | 4832 | |
+| `aef01db`, `6ab06fc`, `a0d6d3b` | Aufnahme-Stimme (Rauschen, Teiltöne), Hall und Oktave zu viert bis acht | 2400 | 4449 | 6094 |
+
+Danach, nur in der Zeitmessung sichtbar:
+- Ein oder zwei Samples wieder einzeln lesen. Die Läufe hatten Blockgröße 1 und den Block mit den Notenstarts langsamer gemacht.
+- Gestohlene Stimmen erst ab dem Beginn der neuen Note einzeln rechnen (`steal`, schwerster Block 6 %).
+- Oberfläche: je sichtbarem Teil nur zeichnen, wenn sich sein Wert geändert hat (10 Commits, Test `Tests/UiRepaintTest.h`).
+- CI: ein Lauf je Commit statt zweier, 133 Tests nebeneinander, LTO auf allen Kernen, Zwischenspeicher auf Linux.
+
+**FMA.** Der CI-Rechner unter Linux (Ubuntu amd64v3, GCC 15.2) übersetzt für neuere Prozessoren und fasst `a*b+c` zu einem Befehl mit
+anderer Rundung zusammen. Die neuen Vergleiche „vier gleichzeitig gegen einzeln“ schlugen dort fehl (299 von 20000). Nachgestellt in
+Ubuntu 26.04 mit `-march=x86-64-v3` (dieselbe Zahl); `-ffp-contract=off` steht jetzt in `CMakeLists.txt`. Mit beidem zusammen sind alle
+283 Programme wie im Bau für x86-64. Windows (MSVC, SSE2) war nicht betroffen. Dass auch der alte Stand auf diesem CI-Rechner mit FMA
+übersetzt wurde, ist aus dem Nachbau geschlossen, nicht am alten Stand gemessen.
+
+## 4. Ergebnis
+
+**Zeit je Block**, in Prozent der erlaubten Zeit, Minimum über 25 Läufe, Basis und neuer Stand abwechselnd, allein auf der Maschine. Der Ton jeder Zeile ist gleich (Prüfsumme).
+
+| Fall | schwerster Block vorher | nachher | Faktor | Mittel vorher | nachher | Faktor |
+|---|---|---|---|---|---|---|
+| cpu16 | 27,79 | 13,77 | 2,02 | 21,21 | 9,94 | 2,13 |
+| cpu16-tog | 23,63 | 13,77 | 1,72 | 21,19 | 9,93 | 2,13 |
+| fx136-3 | 44,54 | 24,08 | 1,85 | 31,18 | 17,26 | 1,81 |
+| fx219-1 | 50,29 | 30,93 | 1,63 | 39,21 | 24,19 | 1,62 |
+| fx219-1-tog | 45,16 | 28,47 | 1,59 | 39,14 | 23,97 | 1,63 |
+| fx219-4 | 37,00 | 25,23 | 1,47 | 29,36 | 18,68 | 1,57 |
+| dry136 | 26,06 | 14,49 | 1,80 | 17,41 | 8,61 | 2,02 |
+| dry219 | 30,79 | 19,92 | 1,55 | 23,79 | 13,71 | 1,74 |
+| steal | 37,08 | 23,29 | 1,59 | 23,77 | 13,68 | 1,74 |
+| one-voice | 3,18 | 3,39 | 0,94 | 2,08 | 2,00 | 1,04 |
+| one-uni7 | 3,82 | 3,68 | 1,04 | 2,73 | 2,20 | 1,24 |
+| uni1-16 | 18,78 | 10,43 | 1,80 | 14,54 | 7,37 | 1,97 |
+| uni2-16 | 13,37 | 8,71 | 1,54 | 8,67 | 5,50 | 1,58 |
+| cpu16-96k | 54,89 | 27,39 | 2,00 | 42,28 | 19,71 | 2,15 |
+| cpu16-b17 | 44,15 | 24,03 | 1,84 | 22,15 | 11,00 | 2,01 |
+| cpu16-b1 | 212,39 | 221,57 | 0,96 | 45,23 | 22,86 | 1,98 |
+| fx219-1-b1 | 1022,52 | 815,16 | 1,25 | 47,78 | 28,01 | 1,71 |
+| idle | 1,28 | 1,26 | 1,02 | 1,25 | 1,24 | 1,01 |
+
+Langsamer im schwersten Block: eine einzelne Stimme (rund 3 µs am Notenstart) und Blockgröße 1 (4 %, im Bereich des Rauschens). Im Mittel ist kein Fall langsamer.
+
+**Alle 283 Programme** (5 Läufe je Stand). Die acht schwersten:
+
+| Preset (16 Noten, mit den Effekten des Presets) | schwerster Block vorher | nachher | Mittel vorher | nachher |
+|---|---|---|---|---|
+| SPC Ether Halo | 77,56 | 37,15 | 63,61 | 26,62 |
+| LED Brandung | 66,08 | 32,74 | 50,37 | 22,55 |
+| PAD Weitblick | 61,81 | 32,40 | 47,73 | 22,66 |
+| PAD Gegenlicht | 59,03 | 25,32 | 36,62 | 17,89 |
+| LED Sturmfront | 54,95 | 35,36 | 36,27 | 18,60 |
+| PAD Nebelhorizont | 54,67 | 27,66 | 41,36 | 21,37 |
+| BEL Turmuhr | 54,53 | 28,83 | 39,56 | 19,57 |
+| PAD Akkorddom | 54,37 | 29,10 | 41,53 | 20,47 |
+
+Blöcke über 50 % der erlaubten Zeit hatten vorher 18 Programme, jetzt keines; über 30 % vorher 77, jetzt 8. Bei den 99 Programmen, deren schwerster Block vorher über 20 % lag, ist der Median des Gewinns 1,78 (schwerster Block) und 1,94 (Mittel).
+
+Am wenigsten gewinnen PLK Kaffeehaus (37,27 auf 36,75, Faktor 1,01), ARP Akkordregen (1,13) und PLK Tropfstein (1,24). In diesem Durchgang mit nur 5 Läufen erschienen einige leichte Presets langsamer, am stärksten BAS Schlagschatten. Nachgemessen (Programme 2, 10 und 267 bis 274, zweimal 15 Läufe, abwechselnd) bestätigte sich das nicht: Beim Mittel lag der neue Stand gleichauf oder darunter, der schwerste Block schwankte in beide Richtungen.
+
+**Oberfläche**, Prozessorzeit des offenen Fensters in Prozent eines Kerns (Linux, Software-Zeichnen):
+
+| Seite | vorher (Ruhe / Note) | nachher |
+|---|---|---|
+| Klavier | 19,9 / 22,0 | 1,8 / 1,7 |
+| Melodie | 27,3 / 27,2 | 1,6 / 1,5 |
+| Klang | 33,3 / 33,3 | 1,5 / 1,4 |
+| Details | 30,6 / 31,5 | 1,6 / 1,9 |
+| Aufnahme | 39,0 / 41,4 | 1,7 / 2,3 |
+| Effekte | 34,3 / 38,7 | 1,7 / 1,6 |
+| Melodie läuft | 28,1 | 7,4 |
+
+## 5. Probiert, lohnt nicht (unter 3 % am Ganzen, nicht eingebaut)
+
+| Versuch | gemessen |
+|---|---|
+| Stumme Teiltongruppen in `bankOf` überspringen | −0,08 % Instruktionen (fx219-1) |
+| Zwischenspeicher für Rotor und `BodyReverb`, `FxSplit` links/rechts gemeinsam | zusammen −2,1 % (fx219-1), −0,8 % (fx136-3) |
+| MultiDrive-Weichen paarweise | 657 statt 666 Takte |
+| Halbbandfilter gepaart | kein Gewinn |
+| `Lr4` gepaart | Akkord-Effekt 12 bis 18 % langsamer |
+| `1/sqrt(g)` merken; weißes Rauschen zu viert | je unter 0,5 % (geschätzt) |
+| Oberfläche: Texte außerhalb des Ausschnitts früh überspringen | nicht vom Rauschen zu trennen |
+| Windows-CI mit Ninja und Zwischenspeicher | nicht eingebaut: hier nicht prüfbar, beträfe das ausgelieferte Plugin |
+
+**Würde Bits ändern, deshalb nur als Vorschlag:** eigene Näherung für `log1p`/`exp` in MultiDrive und Rotor. Geschätzt höchstens 2 bis 3 %
+bei fx219-1; die Abweichung in dB ist nicht gemessen.
