@@ -128,6 +128,102 @@ public:
 #endif
     }
 
+    // --- a stretch of samples of one oscillator at once -------------------------------------------------------------------------------
+    // Same results as readMorphMip sample by sample: `Places` = where the reads are (table index and fraction), `Frames` = which two frames they mix.
+    static constexpr int kRun = 16;                    // most samples per run; the readers work in fours and may fill up to the next multiple of four
+    struct Places { alignas (16) int at[kRun]; alignas (16) float f[kRun]; };
+    struct Frames { alignas (16) int off[kRun]; alignas (16) float mix[kRun]; };
+
+    static void placeOf (double phase, Places& p, int i) noexcept { const double x = phase * kFrameSize; const int k = (int) x; p.at[i] = k & kMask; p.f[i] = (float) (x - (double) k); }
+
+    void framesOf (const float* pos, int n, Frames& out) const noexcept
+    {
+#if WTS_SSE2
+        const __m128 top = _mm_set1_ps ((float) (numFrames - 1)); const __m128i last = _mm_set1_epi32 (numFrames - 2), size = _mm_set1_epi32 (kNumLevels * kStride / 16);
+        static_assert (kNumLevels * kStride % 16 == 0 && kNumLevels * kStride / 16 < 32768);
+        for (int i = 0; i < n; i += 4)
+        {
+            const __m128 fp = _mm_mul_ps (_mm_min_ps (_mm_max_ps (_mm_loadu_ps (pos + i), _mm_setzero_ps()), _mm_set1_ps (1.0f)), top);      // NaN -> 0
+            __m128i f0 = _mm_cvttps_epi32 (fp); f0 = _mm_add_epi32 (f0, _mm_cmpgt_epi32 (f0, last));
+            _mm_store_ps (out.mix + i, _mm_sub_ps (fp, _mm_cvtepi32_ps (f0)));
+            _mm_store_si128 (reinterpret_cast<__m128i*> (out.off + i), _mm_slli_epi32 (_mm_madd_epi16 (f0, size), 4));
+        }
+#else
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = pos[i] > 0.0f ? (pos[i] < 1.0f ? pos[i] : 1.0f) : 0.0f, fp = x * (float) (numFrames - 1); const int f0 = std::min ((int) fp, numFrames - 2);
+            out.mix[i] = fp - (float) f0; out.off[i] = f0 * kNumLevels * kStride;
+        }
+#endif
+    }
+
+    // `at` has to hold valid places up to the next multiple of four
+    void readRun (const Places& p, const Frames& fr, int n, Mip m, bool nf, float* out) const noexcept
+    {
+        const float* const base = table (0, m.level, nf) - 1; constexpr int next = kNumLevels * kStride;
+#if WTS_SSE2
+        const bool one = m.w >= 1.0f; const __m128 w = _mm_set1_ps (m.w);
+        for (int i = 0; i < n; i += 4)
+        {
+            alignas (16) int o[4]; _mm_store_si128 (reinterpret_cast<__m128i*> (o), _mm_add_epi32 (_mm_load_si128 (reinterpret_cast<const __m128i*> (p.at + i)), _mm_load_si128 (reinterpret_cast<const __m128i*> (fr.off + i))));
+            const float *a = base + o[0], *b = base + o[1], *c = base + o[2], *d = base + o[3]; const __m128 f = _mm_load_ps (p.f + i), mix = _mm_load_ps (fr.mix + i);
+            auto level = [&] (int at) noexcept { const __m128 x = four (a + at, b + at, c + at, d + at, f), y = four (a + at + next, b + at + next, c + at + next, d + at + next, f); return _mm_add_ps (x, _mm_mul_ps (_mm_sub_ps (y, x), mix)); };
+            __m128 r = level (0);
+            if (! one) { const __m128 r2 = level (kStride); r = _mm_add_ps (r2, _mm_mul_ps (_mm_sub_ps (r, r2), w)); }
+            _mm_storeu_ps (out + i, r);
+        }
+#else
+        for (int i = 0; i < n; ++i)
+        {
+            const float* t = base + p.at[i] + fr.off[i];
+            auto level = [&] (const float* q) noexcept { const float x = curve (q, p.f[i]), y = curve (q + next, p.f[i]); return x + (y - x) * fr.mix[i]; };
+            out[i] = level (t); if (m.w < 1.0f) { const float r2 = level (t + kStride); out[i] = r2 + (out[i] - r2) * m.w; }
+        }
+#endif
+    }
+
+    // Phases of `count` oscillators over n samples: ph += inc[i] * ratio * drift, wrapped to [0, 1). Writes where each one reads; with `back` (timbre drift) that is
+    // back[i] of a turn earlier, and `partner` gets the second read kRippleShift further on. at[] is filled up to the next multiple of four.
+    static void runPhases (double* const* ph, const double* ratio, const double* drift, int count, const double* inc, int n, Places* out, const double* back, Places* partner) noexcept
+    {
+        bool plain = back == nullptr;                  // every phase below one and every step below one: the wrap is a comparison
+        for (int u = 0; u < count; ++u) plain = plain && *ph[u] < 1.0 && inc[0] * ratio[u] * drift[u] < 0.99 && inc[n - 1] * ratio[u] * drift[u] < 0.99;
+        for (int u = 0; u < count; ++u) for (int i = n; (i & 3) != 0; ++i) { out[u].at[i] = 0; out[u].f[i] = 0.0f; if (partner != nullptr) { partner[u].at[i] = 0; partner[u].f[i] = 0.0f; } }
+#if WTS_SSE2
+        if (plain)
+        {
+            constexpr int kMost = 8; __m128d p[kMost / 2], r[kMost / 2], d[kMost / 2]; const int pairs = (count + 1) / 2; const __m128d one = _mm_set1_pd (1.0), size = _mm_set1_pd ((double) kFrameSize);
+            for (int k = 0; k < pairs; ++k) { const int u = 2 * k, w = std::min (u + 1, count - 1); p[k] = _mm_set_pd (*ph[w], *ph[u]); r[k] = _mm_set_pd (ratio[w], ratio[u]); d[k] = _mm_set_pd (drift[w], drift[u]); }
+            Places spare;
+            for (int i = 0; i < n; ++i)
+            {
+                const __m128d in = _mm_set1_pd (inc[i]);
+                for (int k = 0; k < pairs; ++k)
+                {
+                    const __m128d x = _mm_mul_pd (p[k], size); const __m128i at = _mm_cvttpd_epi32 (x); const __m128 f = _mm_cvtpd_ps (_mm_sub_pd (x, _mm_cvtepi32_pd (at)));
+                    Places &a = out[2 * k], &b = 2 * k + 1 < count ? out[2 * k + 1] : spare;
+                    a.at[i] = _mm_cvtsi128_si32 (at); b.at[i] = _mm_cvtsi128_si32 (_mm_shuffle_epi32 (at, 1)); _mm_store_ss (a.f + i, f); _mm_store_ss (b.f + i, _mm_shuffle_ps (f, f, 1));
+                    const __m128d q = _mm_add_pd (p[k], _mm_mul_pd (_mm_mul_pd (in, r[k]), d[k])); p[k] = _mm_sub_pd (q, _mm_and_pd (_mm_cmpge_pd (q, one), one));
+                }
+            }
+            for (int k = 0; k < pairs; ++k) { _mm_store_sd (ph[2 * k], p[k]); if (2 * k + 1 < count) _mm_storeh_pd (ph[2 * k + 1], p[k]); }
+            return;
+        }
+#endif
+        for (int u = 0; u < count; ++u)
+        {
+            double p = *ph[u];
+            for (int i = 0; i < n; ++i)
+            {
+                double q = p; if (back != nullptr) { q -= back[i]; q -= std::floor (q); }
+                placeOf (q, out[u], i);
+                if (partner != nullptr) { q += kRippleShift; if (q >= 1.0) q -= 1.0; placeOf (q, partner[u], i); }
+                p += inc[i] * ratio[u] * drift[u]; p -= std::floor (p);
+            }
+            *ph[u] = p;
+        }
+    }
+
     std::array<int, kNumLevels> maxHarmonics {};
 
     // For the timbre drift: how much the levels of the audible partials 1..12 move around morph position `pos`, in dB rms per unit of position,
@@ -166,6 +262,18 @@ private:
         const __m128 c2 = _mm_sub_ps (_mm_add_ps (_mm_sub_ps (p0, _mm_mul_ps (_mm_set1_ps (2.5f), p1)), _mm_add_ps (p2, p2)), _mm_mul_ps (half, p3));
         const __m128 c3 = _mm_add_ps (_mm_mul_ps (half, _mm_sub_ps (p3, p0)), _mm_mul_ps (_mm_set1_ps (1.5f), _mm_sub_ps (p1, p2)));
         return _mm_add_ps (_mm_mul_ps (_mm_add_ps (_mm_mul_ps (_mm_add_ps (_mm_mul_ps (c3, f), c2), f), c1), f), p1);
+    }
+    static inline __m128 four (const float* a, const float* b, const float* c, const float* d, __m128 f) noexcept      // four reads, each from the four points at its pointer
+    {
+        const __m128 r0 = _mm_loadu_ps (a), r1 = _mm_loadu_ps (b), r2 = _mm_loadu_ps (c), r3 = _mm_loadu_ps (d);
+        const __m128 x = _mm_unpacklo_ps (r0, r1), y = _mm_unpacklo_ps (r2, r3), z = _mm_unpackhi_ps (r0, r1), w = _mm_unpackhi_ps (r2, r3);
+        return curve (_mm_movelh_ps (x, y), _mm_movehl_ps (y, x), _mm_movelh_ps (z, w), _mm_movehl_ps (w, z), f);
+    }
+#else
+    static inline float curve (const float* p, float f) noexcept
+    {
+        const float c1 = 0.5f * (p[2] - p[0]), c2 = p[0] - 2.5f * p[1] + 2.0f * p[2] - 0.5f * p[3], c3 = 0.5f * (p[3] - p[0]) + 1.5f * (p[1] - p[2]);
+        return ((c3 * f + c2) * f + c1) * f + p[1];
     }
 #endif
     void allocate (int nFrames);

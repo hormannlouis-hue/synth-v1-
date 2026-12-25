@@ -1774,6 +1774,8 @@ private:
         // oscillator 1 with its unison
         const bool extras = tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1;   // osOn (2x oversampling) is only ever true while extras is
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
+        if (! extras) runOscillators (v, tick, inc + a, wtM + a, oscL + a, oscR + a, b - a, tickPos + a, uniGain);
+        else
         {
             static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };
             const double pmRatioV = pmRatio(), ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
@@ -1944,6 +1946,30 @@ private:
                 v.subPhase += inc[i] * subRatio; v.subPhase -= std::floor (v.subPhase);
             }
         }
+    }
+    // Oscillator 1 and its unison, nothing but tables: one oscillator after the other over the whole stretch, the sum grows in the order of the oscillators
+    void runOscillators (Voice& v, const Tick& tick, const double* inc, const float* wtM, float* l, float* r, int n, int k0, float uniGain) noexcept
+    {
+        constexpr int N = kControlPeriod; static_assert (N <= WavetableSet::kRun);
+        const int U = unisonCur; const WavetableSet& set = *pinned1; const bool nf = target.fundRemove, stereo = tick.stereo; double* ph[kMaxUnison] { &v.phase }; for (int u = 1; u < U; ++u) ph[u] = &v.uphase[u - 1];
+        WavetableSet::Places at[kMaxUnison], partner[kMaxUnison]; double back[N]; float rip[N], ripG[N];
+        if (tick.ripOn) for (int i = 0; i < n; ++i) { const float k = (float) (k0 + i); rip[i] = tick.rip1.a + tick.rip1.s * k; ripG[i] = tick.rip1.g + tick.rip1.gs * k; back[i] = tick.rip1.ph + tick.rip1.phS * (double) (k0 + i); }
+        WavetableSet::runPhases (ph, tick.uRat, tick.driftMul, U, inc, n, at, tick.ripOn ? back : nullptr, tick.ripOn ? partner : nullptr);
+        for (int i = 0; i < n; ++i) l[i] = r[i] = 0.0f;
+        if (tick.o1Off) return;
+        float wt[N], pos[N] {}; for (int i = 0; i < n; ++i) wt[i] = wtBase + wtStep * (float) (k0 + i);      // chunk-independent
+        WavetableSet::Frames frames; alignas (16) float o[N], o2[N];
+        for (int u = 0; u < U; ++u)
+        {
+            if (tick.mute[u]) continue;
+            if (u == 0 || tick.wtOff[u] != tick.wtOff[u - 1] || tick.mute[u - 1]) { for (int i = 0; i < n; ++i) pos[i] = wt[i] + tick.wtOff[u] + wtM[i]; set.framesOf (pos, n, frames); }
+            set.readRun (at[u], frames, n, tick.mip[u], nf, o);
+            if (tick.ripOn) { set.readRun (partner[u], frames, n, tick.mip[u], nf, o2); for (int i = 0; i < n; ++i) o[i] = ripG[i] * o[i] + rip[i] * o2[i]; }
+            const float w = uW[u], gl = gL[u], gr = gR[u];
+            if (stereo) for (int i = 0; i < n; ++i) { const float x = o[i] * w; l[i] += x * gl; r[i] += x * gr; }
+            else for (int i = 0; i < n; ++i) l[i] += o[i] * w;
+        }
+        if (U > 1) for (int i = 0; i < n; ++i) { l[i] *= uniGain; r[i] *= uniGain; }
     }
     static void stepMaster (double& ph, double d, bool twoSteps) noexcept      // the phase of an oscillator 1 one sample on, exactly as in sourceVoice
     {
