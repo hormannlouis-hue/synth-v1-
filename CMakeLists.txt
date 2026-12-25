@@ -25,6 +25,13 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# No fused multiply-add: the engine computes some things four at a time and some one by one, and both have to give the same bits. A compiler that
+# targets a newer processor by default (Ubuntu's amd64v3 images, as on the CI runner) would otherwise fuse them in different places.
+if(NOT MSVC)
+    add_compile_options(-ffp-contract=off)
+    add_link_options(-ffp-contract=off)
+endif()
+
 # GCC: JUCE links with plain -flto, which compiles the pieces of the program one after the other. "auto" does the same work on all cores.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     add_link_options(-flto=auto)
