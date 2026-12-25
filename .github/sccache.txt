@@ -1,0 +1,5 @@
+# Compiler cache of the CI (Mozilla, Apache-2.0), a build tool only: nothing of it gets into the plug-in.
+# Pinned to one version and to the checksums of its files on PyPI (Linux x64, Windows x64); pip refuses anything else.
+sccache==0.16.0 \
+    --hash=sha256:0bc1d09991eec9f266f495920e669715906cf610a759d2685156e69f9fcde995 \
+    --hash=sha256:2a9a0d1522b81fffe2ab0355f22e4f34c61615f6138c065a333c08018c74b687

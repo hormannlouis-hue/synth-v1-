@@ -18,6 +18,18 @@ concurrency:
   group: build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: true
 
+# Zwischenspeicher für übersetzte Dateien (sccache). Er liefert eine Datei nur, wenn der vorverarbeitete Quelltext samt allen Headern, die Schalter und der
+# Compiler gleich sind; gebunden (LTO) wird immer neu. Zur Sicherheit gilt ein gespeicherter Stand zusätzlich nur für genau denselben Compiler (Prüfsumme
+# seiner Programme) und dieselbe CMakeLists.txt (dort steht auch die JUCE-Version). Neu anfangen: die Zahl hinter "objekte-" erhöhen.
+# Fehlt das Werkzeug oder der Speicher, wird ohne gebaut, nur langsamer.
+# Nur Linux: Der Visual-Studio-Generator auf Windows lässt keinen Zwischenspeicher zu.
+env:
+  SCCACHE_DIR: ${{ github.workspace }}/.sccache
+  SCCACHE_CACHE_SIZE: 600M
+  SCCACHE_DIRECT: 'false'             # always hash the preprocessed source, never trust a list of header files
+  SCCACHE_IDLE_TIMEOUT: '0'
+  SCCACHE_IGNORE_SERVER_IO_ERROR: '1' # the server does not answer: compile without it
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -74,7 +86,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+      - name: sccache holen
+        id: sccache
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet --no-deps --only-binary :all: --require-hashes --target "$RUNNER_TEMP/sccache" -r .github/sccache.txt
+          "$RUNNER_TEMP/sccache/bin/sccache" --version
+          compiler=$(cat "$(gcc -print-prog-name=cc1)" "$(g++ -print-prog-name=cc1plus)" "$(command -v "$(g++ -print-prog-name=as)")" | sha256sum | cut -c1-16)
+          echo "compiler=$compiler" >> "$GITHUB_OUTPUT"
+          echo "exe=$RUNNER_TEMP/sccache/bin/sccache" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        if: steps.sccache.outputs.exe != ''
+        with:
+          path: .sccache
+          key: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-
+      - name: Bauen
+        env:
+          SCCACHE: ${{ steps.sccache.outputs.exe }}
+        run: |
+          launcher=()
+          if [ -n "$SCCACHE" ]; then launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$SCCACHE" "-DCMAKE_CXX_COMPILER_LAUNCHER=$SCCACHE"); fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${launcher[@]}"
+          cmake --build build --parallel
+      - name: Treffer im Zwischenspeicher
+        if: ${{ !cancelled() && steps.sccache.outputs.exe != '' }}
+        continue-on-error: true
+        run: |
+          "${{ steps.sccache.outputs.exe }}" --show-stats
+          "${{ steps.sccache.outputs.exe }}" --stop-server > /dev/null
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.sccache.outputs.exe != '' }}
+        continue-on-error: true
+        with:
+          path: .sccache
+          key: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
       - run: test -s build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib
       - run: ctest --test-dir build --output-on-failure --parallel "$(nproc)"
