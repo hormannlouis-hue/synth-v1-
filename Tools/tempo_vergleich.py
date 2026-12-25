@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-CASES = "cpu16,fx136-3,fx219-1,fx219-4,cpu16-tog,steal,one-voice,one-uni7,uni1-16,uni2-16,cpu16-96k,cpu16-b17"
+CASES = "cpu16,fx136-3,fx219-1,fx219-4,cpu16-tog,steal,one-voice,one-uni7,uni1-16,uni2-16,cpu16-96k,cpu16-b17,cpu16-b1"
 LINE = re.compile(r"^tempo;([^;]+);runs \d+;heaviest ([\d.]+);p99 ([\d.]+);mean ([\d.]+);block (\d+);([0-9a-f]{16})(;RUNS DIFFER)?", re.M)
 
 
