@@ -1,5 +1,22 @@
 name: build
-on: [push, pull_request, workflow_dispatch]
+# Ein Lauf je Commit statt zweier:
+# - Branch mit offenem Pull Request: "pull_request". Gebaut wird der Merge-Stand, also der Branch zusammengeführt mit seinem Ziel (main), nicht der nackte
+#   Branch. Beides ist dasselbe, solange main nichts hat, was dem Branch fehlt. Lässt sich der PR nicht zusammenführen (Konflikt), startet kein Lauf.
+# - main und Tags: "push".
+# - Branch OHNE Pull Request: Es läuft nichts, er ist also ungeprüft. Entweder einen PR öffnen (Entwurf genügt) oder von Hand starten:
+#   Actions, build, "Run workflow", oder: gh workflow run build.yml --ref <branch>
+# [skip ci] in der Nachricht des letzten Commits überspringt push und pull_request wie bisher.
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# Ein neuer Commit im selben PR bricht den Lauf des vorigen ab. Alle anderen Läufe (main, Tags, von Hand) stehen für sich und laufen zu Ende.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   windows:
