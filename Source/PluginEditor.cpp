@@ -1208,7 +1208,7 @@ struct DrawnValues
     ~DrawnValues() { done(); }
 };
 
-struct CurveEditor final : Component, MultiParam
+struct CurveEditor final : Component, MultiParam, Live
 {
     CurveEditor (WTSynthProcessor& p, const Assets& a, int index) : proc (p), assets (a), c (index)
     {
@@ -1234,9 +1234,15 @@ struct CurveEditor final : Component, MultiParam
     float Y (float y) const { return (float) getHeight() * 0.5f - y * ((float) getHeight() * 0.5f - 16.0f); }
     float toX (float px) const { return jlimit (0.0f, 1.0f, (px - 16.0f) / ((float) getWidth() - 32.0f)); }
     float toY (float py) const { return jlimit (-1.0f, 1.0f, ((float) getHeight() * 0.5f - py) / ((float) getHeight() * 0.5f - 16.0f)); }
+    std::vector<float> values() const                                  // every parameter that paint() reads
+    {
+        std::vector<float> now; for (int i = 0; i <= kN; ++i) now.push_back (data.get (i));
+        const String id ("curve" + String (c + 1)); for (const char* end : { "_loop", "_mode" }) now.push_back (proc.apvts.getRawParameterValue (id + end)->load()); return now;
+    }
+    void look() override { if (shown.due (values())) repaint(); }
     void paint (Graphics& g) override
     {
-        const float w = (float) getWidth(), h = (float) getHeight(); const auto s = shape();
+        shown.painted (values()); const float w = (float) getWidth(), h = (float) getHeight(); const auto s = shape();
         g.setColour (Colours::black.withAlpha (0.18f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
         pencilLine (g, { { 4, 4 }, { w - 4, 4 }, { w - 4, h - 4 }, { 4, h - 4 }, { 4, 4 } }, kPaper.withAlpha (0.45f), 1.1f, 5.0f);
         for (int q = 1; q < 4; ++q) pencilLine (g, { { X (0.25f * (float) q), 12.0f }, { X (0.25f * (float) q), h - 12.0f } }, kPaper.withAlpha (q == 2 ? 0.3f : 0.16f), 0.8f, 2.0f + (float) q);
@@ -1292,10 +1298,10 @@ struct CurveEditor final : Component, MultiParam
         else return;
         store (s); data.done(); held = -1; repaint();
     }
-    WTSynthProcessor& proc; const Assets& assets; int c; DrawnValues data; int held = -1, piece = -1; float bend0 = 0.0f;
+    WTSynthProcessor& proc; const Assets& assets; int c; DrawnValues data; int held = -1, piece = -1; float bend0 = 0.0f; Drawn<std::vector<float>> shown;
 };
 
-struct StepEditor final : Component, MultiParam
+struct StepEditor final : Component, MultiParam, Live
 {
     StepEditor (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a)
     { for (int i = 0; i < wts::kMaxSteps; ++i) data.prm.push_back (p.apvts.getParameter (WTSynthProcessor::moveDataId (2 * WTSynthProcessor::kCurveData + i))); }
@@ -1303,9 +1309,11 @@ struct StepEditor final : Component, MultiParam
     float cell() const { return ((float) getWidth() - 24.0f) / (float) proc.stepsLength(); }
     float mid() const { return (float) getHeight() * 0.5f - 6.0f; }
     float span() const { return (float) getHeight() * 0.5f - 18.0f; }
+    std::vector<float> values() const { std::vector<float> now { proc.followMelodyLength() > 0 ? 1.0f : 0.0f }; const int n = proc.stepsLength(); for (int i = 0; i < n; ++i) now.push_back (proc.stepsValue (i)); return now; }      // all that paint() reads
+    void look() override { if (shown.due (values())) repaint(); }
     void paint (Graphics& g) override
     {
-        const float w = (float) getWidth(), h = (float) getHeight(), c = cell(); const int n = proc.stepsLength(); const bool follows = proc.followMelodyLength() > 0;
+        shown.painted (values()); const float w = (float) getWidth(), h = (float) getHeight(), c = cell(); const int n = proc.stepsLength(); const bool follows = proc.followMelodyLength() > 0;
         g.setColour (Colours::black.withAlpha (0.18f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
         pencilLine (g, { { 4, 4 }, { w - 4, 4 }, { w - 4, h - 4 }, { 4, h - 4 }, { 4, 4 } }, kPaper.withAlpha (0.45f), 1.1f, 5.0f);
         pencilLine (g, { { 12, mid() }, { w - 12, mid() } }, kPaper.withAlpha (0.35f), 0.9f, 7.0f);
@@ -1334,7 +1342,7 @@ struct StepEditor final : Component, MultiParam
     void mouseDrag (const MouseEvent& e) override { draw (last, e.position, e.mods.isRightButtonDown()); last = e.position; }
     void mouseUp (const MouseEvent&) override { data.done(); }
     void fill (const float* v, int n) { for (int i = 0; i < n; ++i) data.set (i, v[i]); data.done(); repaint(); }
-    WTSynthProcessor& proc; const Assets& assets; DrawnValues data; Point<float> last;
+    WTSynthProcessor& proc; const Assets& assets; DrawnValues data; Point<float> last; Drawn<std::vector<float>> shown;
 };
 
 // ---------------------------------------------------------------- page "Aufnahme": the second engine (a recording or a library sound as an instrument)
@@ -1549,7 +1557,7 @@ struct SoundTab final : Component
 
 #include "PluginEditorFx.h"
 
-struct DetailPage final : Component
+struct DetailPage final : Component, Live
 {
     DetailPage (WTSynthProcessor& p, const Assets& as, std::function<void (int)> go) : proc (p), assets (as), goPage (std::move (go))
     {
@@ -1644,10 +1652,11 @@ struct DetailPage final : Component
         steps->fill (v, n);
         told = seq == wts::sqEuclid ? "Euklid: " + String (used) + " in " + String (n) : seq == wts::sqFibonacci ? "Fibonacci modulo " + String (used) : seq == wts::sqCollatz ? "Collatz ab " + String (used) : "Pi ab Stelle " + String (used + 1);
     }
-    void paint (Graphics& g) override
+    void look() override { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
+    void paint (Graphics& g) override { Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list); }
+    void write (Pen& pen) const
     {
-        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
-        { pageText (g, assets, t, r, h, c, j, true); };
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
         if (tab == kSoundTab || tab == kFxTab) return;
         if (tab == kOsc2Tab)
@@ -1678,8 +1687,7 @@ struct DetailPage final : Component
                 text (String (k + 1), { 14, y, 20, 32 }, 18.0f, c, Justification::centred);
                 text (shortValue (*slotAmt[(size_t) k]), { 576, y, 54, 32 }, 14.0f, c, Justification::centredRight);
             }
-            g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
-            pageNote (g, assets, u8 ("Eine Quelle von unten auf einen Regler ziehen, auch auf anderen Seiten; rechte Maustaste am Regler = Tiefe. Tiefe: Mitte = aus. Via = eine zweite Quelle regelt die Strecke. Verzerrung, Echo, Raum und LFO-1-Tempo folgen allen Stimmen zusammen."), { 36, 480, 596, 62 }, 17.0f, 3);
+            pen.note (u8 ("Eine Quelle von unten auf einen Regler ziehen, auch auf anderen Seiten; rechte Maustaste am Regler = Tiefe. Tiefe: Mitte = aus. Via = eine zweite Quelle regelt die Strecke. Verzerrung, Echo, Raum und LFO-1-Tempo folgen allen Stimmen zusammen."), { 36, 480, 596, 62 }, 17.0f, 3);
         }
         else if (tab == kMoveTab)
         {
@@ -1693,7 +1701,7 @@ struct DetailPage final : Component
                 const int m = proc.followMelodyLength(); const String s = m > 0 ? String (proc.stepsLength()) + " Schritte gegen " + String (m) + " der Melodie: das Muster wandert" : told;
                 text (s, { 430, 424, 490, 38 }, 18.0f, kInk);
             }
-            pageNote (g, assets, u8 (hints[moveView]), { 36, 486, 880, 48 }, 17.0f, 2);
+            pen.note (u8 (hints[moveView]), { 36, 486, 880, 48 }, 17.0f, 2);
         }
         else
         {
@@ -1705,8 +1713,7 @@ struct DetailPage final : Component
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
                 "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
-            g.setFont (handFont (assets, 16.0f)); g.setColour (kInk);
-            if (tab != 0) pageNote (g, assets, u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
+            if (tab != 0) pen.note (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; };
@@ -1714,7 +1721,7 @@ struct DetailPage final : Component
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
     static constexpr int kTabs = 10, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
-    int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told;
+    int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
 };
 
@@ -1927,7 +1934,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void refresh()
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
-        if (page >= 3 && page < 11) detail->repaint();
         if (page == 11) detail->sound->repaint();
         if (page == 12) detail->fx->tick();
         for (auto& l : lives) if (shown (l.first)) l.second->look();
