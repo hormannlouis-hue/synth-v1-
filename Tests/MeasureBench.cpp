@@ -21,6 +21,8 @@
 #include <vector>
 #include <complex>
 #include <chrono>
+#include <ctime>
+#include <cstring>
 #include <algorithm>
 
 static constexpr double kSr = 48000.0;
@@ -471,6 +473,95 @@ static void fxLoadReport()
         p->setPlayHead (nullptr); std::sort (t.begin(), t.end()); const double full = 100.0 * kSr / 64.0;
         std::printf ("fxload: program %d, 16 notes, %s: mean %.1f %%, 99.9 %% of the blocks below %.1f %%, longest %.1f %% of the time of a 64 block\n", program, c < 0 ? "no effects" : chains[c].name, full * sum / (double) t.size(), full * t[(size_t) (0.999 * (double) t.size())], full * t.back());
     }
+}
+
+// tempo [runs] [case]: the time of every single block as the minimum over many identical runs, so that disturbances of the machine drop out and the block that is
+// really the heaviest one stays. Prints the heaviest block, the 99 % one and the mean as a share of the time the block may take, plus a checksum of the sound
+// (two versions may only be compared while it is the same). The cases are those of "cpu" and "fxload" in 64 sample blocks and the ones that could get slower.
+struct TempoCase { const char* name; int program, notes, block; double rate; int chain; const char* set; bool together = false; };      // together: all notes at the same sample, as from a piano roll; otherwise one sample apart, as in fxload
+static const TempoCase kTempoCases[] = {
+    { "cpu16",      0,   16, 64, 48000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7" },
+    { "fx136-3",    136, 16, 64, 48000.0, 2, "" },
+    { "fx219-1",    219, 16, 64, 48000.0, 0, "" },
+    { "fx219-4",    219, 16, 64, 48000.0, 3, "" },
+    { "dry136",     136, 16, 64, 48000.0, -2, "" },
+    { "dry219",     219, 16, 64, 48000.0, -2, "" },
+    { "cpu16-tog",  0,   16, 64, 48000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7", true },
+    { "fx219-1-tog", 219, 16, 64, 48000.0, 0, "", true },
+    { "steal",      219, 16, 64, 48000.0, -2, "amp_r=2", true },
+    { "one-voice",  0,   1,  64, 48000.0, -1, "unison=0,voice_mode=0,amp_s=1" },
+    { "one-uni7",   0,   1,  64, 48000.0, -1, "unison=6,voice_mode=0,amp_s=1,spread=0.7" },
+    { "uni1-16",    0,   16, 64, 48000.0, -1, "unison=0,voice_mode=0,amp_s=1,f2_type=4,f2_cutoff=2500" },
+    { "uni2-16",    0,   16, 64, 48000.0, -1, "unison=1,voice_mode=0,amp_s=1,spread=0.7" },
+    { "cpu16-96k",  0,   16, 64, 96000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7" },
+    { "cpu16-b17",  0,   16, 17, 48000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7" },
+    { "cpu16-b1",   0,   16, 1,  48000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7" },
+    { "fx219-1-b1", 219, 16, 1,  48000.0, 0, "" },
+    { "idle",       0,   0,  64, 48000.0, -1, "" },
+};
+static void setList (WTSynthProcessor& p, const char* list)
+{
+    for (auto& kv : juce::StringArray::fromTokens (juce::String (list), ",", ""))
+        setParam (p, kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+}
+static void tempoReport (int runs, const std::string& only)
+{
+    static const int chains[4][6] = { { wts::fxMelody, wts::fxBody, wts::fxChord, wts::fxMultiDrive, wts::fxRotor, wts::fxHall }, { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxShifter, wts::fxPress, wts::fxHall },
+                                      { wts::fxMelody, wts::fxSpectral, wts::fxRoom, wts::fxMultiDrive, wts::fxRotor, wts::fxHall }, { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxSpectral, wts::fxRoom, wts::fxHall } };      // as in fxload
+    static const char* fxSet = "rev_engine=1,rev2_char=5,rev2_shim=0.5,reverb_mix=0.4,body_mix=0.4,chord_mix=0.4,mecho_mix=0.5,mecho_fb=0.6,rotor_mix=0.8,mbd_on=1,mbd_mix=0.5,drive_ext=1,drive=0.3,echo_engine=1,echo_mix=0.3,phaser_mix=0.5,fshift_mix=0.4,fshift_fine=2,mbc_depth=0.5,specfx_mix=0.5,specfx_mode=1,conv_mix=0.4,conv_len=6";
+    for (const auto& c : kTempoCases)
+    {
+        if (! only.empty() && ("," + only + ",").find (std::string (",") + c.name + ",") == std::string::npos) continue;
+        const int warm = (int) (0.25 * c.rate / c.block), again = (int) (1.0 * c.rate / c.block), blocks = c.block == 1 ? again / 3 : 2 * again + warm;      // the chord again after one second: note starts and stolen voices are part of it
+        std::vector<double> best ((size_t) blocks, 1.0e9); uint64_t h = 0; bool same = true;
+        for (int run = 0; run < runs; ++run)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, c.rate, c.block); p->prepareToPlay (c.rate, c.block); p->setCurrentProgram (c.program);
+            setList (*p, c.set);
+            if (c.chain != -1)
+            {
+                setParam (*p, "voice_mode", 0); setParam (*p, "amp_s", 1);
+                for (int k = 0; k < 6; ++k) setParam (*p, wts::kFxParams[wts::pSlot0 + k].id, (float) (c.chain < 0 ? 0 : chains[c.chain][k]));
+                setList (*p, fxSet); p->chooseRoomSound (WTSynthProcessor::kRoomStartSound);
+            }
+            p->syncWavetable(); p->prepareToPlay (c.rate, c.block);
+            FakeHead head; p->setPlayHead (&head); juce::AudioBuffer<float> b (2, c.block); juce::MidiBuffer m; uint64_t x = 1469598103934665603ull;
+            for (int i = 0; i < blocks; ++i)
+            {
+                m.clear();
+                if (c.notes > 0 && (i == warm / 2 || i == warm / 2 + again)) for (int k = 0; k < c.notes; ++k) { const bool later = i > warm / 2; const int old = 36 + 3 * k, note = old + (later && std::string (c.name) == "steal" ? 1 : 0); if (later) m.addEvent (juce::MidiMessage::noteOff (1, old), 0); m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), c.together ? 0 : std::min (c.block - 1, 1 + k)); }
+                const auto t0 = std::chrono::steady_clock::now(); p->processBlock (b, m); const double d = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+                best[(size_t) i] = std::min (best[(size_t) i], d);
+                for (int ch = 0; ch < 2; ++ch) for (int k = 0; k < c.block; ++k) { uint32_t u; const float v = b.getSample (ch, k); std::memcpy (&u, &v, 4); x = (x ^ u) * 1099511628211ull; }
+            }
+            p->setPlayHead (nullptr); if (run > 0 && x != h) same = false; h = x;
+        }
+        size_t at = (size_t) (std::max_element (best.begin() + warm / 2, best.end()) - best.begin()); double sum = 0; std::vector<double> t (best.begin() + warm / 2, best.end()); for (double d : t) sum += d; std::sort (t.begin(), t.end());
+        const double full = 100.0 * c.rate / c.block;
+        std::printf ("tempo;%s;runs %d;heaviest %.2f;p99 %.2f;mean %.2f;block %d;%016llx%s\n", c.name, runs, full * best[at], full * t[(size_t) (0.99 * (double) t.size())], full * sum / (double) t.size(), (int) at, (unsigned long long) h, same ? "" : ";RUNS DIFFER"); std::fflush (stdout);
+    }
+}
+
+// ui <uiPage> <0|1: a note is held> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
+static void uiReport (int page, bool sound, double seconds)
+{
+    struct Feeder : juce::Timer      // the audio of a held note on the message thread; its time is measured and taken out
+    {
+        WTSynthProcessor& p; juce::AudioBuffer<float> b { 2, 1600 }; juce::MidiBuffer m; double spent = 0; const bool sound;
+        Feeder (WTSynthProcessor& pr, bool s) : p (pr), sound (s) { if (s) m.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0); startTimerHz (30); }
+        void timerCallback() override { if (! sound) return; const auto t0 = std::clock(); p.processBlock (b, m); m.clear(); spent += (double) (std::clock() - t0) / CLOCKS_PER_SEC; }
+    };
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1600); p->prepareToPlay (kSr, 1600); p->setCurrentProgram (219); p->uiPage.store (page);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditorIfNeeded()); ed->addToDesktop (0); ed->setVisible (true);
+    Feeder feed (*p, sound); std::clock_t c0 = 0; double t0 = 0;
+    juce::Timer::callAfterDelay (700, [&] { feed.spent = 0; c0 = std::clock(); t0 = juce::Time::getMillisecondCounterHiRes(); });
+    juce::Timer::callAfterDelay (700 + (int) (1000.0 * seconds), [&]
+    {
+        const double cpu = (double) (std::clock() - c0) / CLOCKS_PER_SEC - feed.spent, wall = 0.001 * (juce::Time::getMillisecondCounterHiRes() - t0);
+        std::printf ("ui;page %d;%s;%.1f %% of one core\n", page, sound ? "note held" : "at rest", 100.0 * cpu / wall); juce::MessageManager::getInstance()->stopDispatchLoop();
+    });
+    juce::MessageManager::getInstance()->runDispatchLoop();      // the loop runs only once per process: one page per call
+    feed.stopTimer(); ed->removeFromDesktop(); p->editorBeingDeleted (ed.get()); ed.reset();
 }
 
 // Neon-Review Teil A.2: Pegel am Eingang des Verzerrers. Verzerrung aus (drive 0, bias 0, comp 0), Master 0 dB, kein Limiter:
@@ -1166,7 +1257,7 @@ static void holdPeakReport()
 }
 
 // ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
-static void hashReport (int from, int to, bool noDrift)       // programs from..to-1 (parallel runs); noDrift: timbre_drift forced to 0
+static void hashReport (int from, int to, bool noDrift, int blk = 512, double rate = kSr)       // programs from..to-1 (parallel runs); noDrift: timbre_drift forced to 0; blk, rate: other block sizes and sample rates ("hashat")
 {
     for (int prog = from, nProg = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms()); prog < nProg; ++prog)
     {
@@ -1174,20 +1265,20 @@ static void hashReport (int from, int to, bool noDrift)       // programs from..
         uint64_t h = 1469598103934665603ull;
         for (int pass = 0; pass < 2; ++pass)
         {
-            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); if (noDrift) setParam (*p, "timbre_drift", 0.0f); p->syncWavetable(); settle (*p);
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, rate, blk); p->prepareToPlay (rate, blk); p->setCurrentProgram (prog); if (noDrift) setParam (*p, "timbre_drift", 0.0f); p->syncWavetable(); settle (*p);
             if (pass == 1) { setParam (*p, "macro_grit", 1.0f); setParam (*p, "macro_motion", 1.0f); settle (*p); }
             struct E { int at; uint8_t b[3]; };
-            const int s = (int) kSr;
+            const int s = (int) rate;
             const E ev[] = { { 0, { 0x90, 48, 100 } }, { s / 4, { 0x90, 55, 127 } }, { s / 3, { 0xB0, 1, 90 } }, { s / 2, { 0xA0, 55, 100 } }, { s * 6 / 10, { 0x80, 48, 0 } }, { s * 7 / 10, { 0x90, 60, 60 } },
                              { s * 8 / 10, { 0xE0, 0, 96 } }, { s * 9 / 10, { 0xD0, 80, 0 } }, { s, { 0x80, 55, 0 } }, { s * 11 / 10, { 0x80, 60, 0 } }, { s * 12 / 10, { 0x90, 36, 120 } }, { s * 12 / 10, { 0x90, 36 + 12, 110 } },
                              { s * 13 / 10, { 0x90, 52, 110 } }, { s * 13 / 10, { 0x90, 59, 110 } }, { s * 18 / 10, { 0x80, 36, 0 } }, { s * 18 / 10, { 0x80, 48, 0 } }, { s * 18 / 10, { 0x80, 52, 0 } }, { s * 18 / 10, { 0x80, 59, 0 } } };
-            juce::AudioBuffer<float> b (2, 512);
-            for (int pos = 0; pos < s * 5 / 2; pos += 512)
+            juce::AudioBuffer<float> b (2, blk);
+            for (int pos = 0; pos < s * 5 / 2; pos += blk)
             {
                 b.clear(); juce::MidiBuffer m;
-                for (const auto& e : ev) if (e.at >= pos && e.at < pos + 512) m.addEvent (e.b, (e.b[0] & 0xF0) == 0xD0 ? 2 : 3, e.at - pos);
+                for (const auto& e : ev) if (e.at >= pos && e.at < pos + blk) m.addEvent (e.b, (e.b[0] & 0xF0) == 0xD0 ? 2 : 3, e.at - pos);
                 p->processBlock (b, m);
-                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
+                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < blk; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
             }
         }
         std::printf ("%d,%s,%016llx\n", prog, nm.c_str(), (unsigned long long) h); std::fflush (stdout);
@@ -1540,6 +1631,9 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
+    if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
+    if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 && std::atoi (argv[4]) != 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }
     if (argc > 4 && std::string (argv[2]) == "hall2mix") { hall2MixReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
