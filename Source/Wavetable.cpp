@@ -37,8 +37,7 @@ WavetableSet::WavetableSet (bool buildClassicNow)
 void WavetableSet::buildClassic()
 {
     numFrames = kNumFrames;
-    data.assign ((size_t) kNumFrames * kNumLevels * kFrameSize, 0.0f);
-    dataNF.assign (data.size(), 0.0f);
+    allocate (kNumFrames);
 
     // One sine cycle, indexed by (h * n) & mask: exact, no per-sample trig in the inner loop.
     std::vector<double> sine ((size_t) kFrameSize);
@@ -50,7 +49,7 @@ void WavetableSet::buildClassic()
         double norm = 1.0;
         for (int l = 0; l < kNumLevels; ++l)
         {
-            float* t = data.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
+            float* t = data.data() + (size_t) ((f * kNumLevels + l) * kStride + kEdge);
             std::vector<double> acc ((size_t) kFrameSize, 0.0), accNF ((size_t) kFrameSize, 0.0);
             const int Hl = maxHarmonics[(size_t) l];
             for (int h = 1; h <= Hl; ++h)
@@ -78,7 +77,7 @@ void WavetableSet::buildClassic()
                 for (double v : raw) peak = std::max (peak, std::abs (v));
                 norm = peak > 0.0 ? 1.0 / peak : 1.0;
             }
-            float* tn = dataNF.data() + (size_t) ((f * kNumLevels + l) * kFrameSize);
+            float* tn = dataNF.data() + (size_t) ((f * kNumLevels + l) * kStride + kEdge);
             for (int n = 0; n < kFrameSize; ++n)
             {
                 t[n] = (float) (acc[(size_t) n] * norm);
@@ -86,7 +85,25 @@ void WavetableSet::buildClassic()
             }
         }
     }
+    closeEdges();
     measureMotion();
+}
+
+void WavetableSet::allocate (int nFrames)
+{
+    data.assign ((size_t) nFrames * kNumLevels * kStride, 0.0f);
+    dataNF.assign (data.size(), 0.0f);
+}
+
+// Copies the neighbours to both ends of every table (see kEdge).
+void WavetableSet::closeEdges()
+{
+    for (auto* d : { &data, &dataNF })
+        for (size_t at = 0; at < d->size(); at += (size_t) kStride)
+        {
+            float* t = d->data() + at + kEdge;
+            for (int k = 0; k < kEdge; ++k) { t[k - kEdge] = t[kFrameSize - kEdge + k]; t[kFrameSize + k] = t[k]; }
+        }
 }
 }
 
@@ -96,8 +113,7 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
 {
     nFrames = std::max (2, std::min (nFrames, kMaxFrames));
     const double pi = 3.14159265358979323846;
-    data.assign ((size_t) nFrames * kNumLevels * kFrameSize, 0.0f);
-    dataNF.assign (data.size(), 0.0f);
+    allocate (nFrames);
     std::vector<std::complex<double>> spec ((size_t) kFrameSize), tmp ((size_t) kFrameSize);
     for (int f = 0; f < nFrames; ++f)
     {
@@ -117,7 +133,7 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
                     tmp[(size_t) (kFrameSize - h)] = std::conj (tmp[(size_t) h]);
                 }
                 fft (tmp, true);
-                float* t = (nf ? dataNF.data() : data.data()) + (size_t) ((f * kNumLevels + l) * kFrameSize);
+                float* t = (nf ? dataNF.data() : data.data()) + (size_t) ((f * kNumLevels + l) * kStride + kEdge);
                 for (int n = 0; n < kFrameSize; ++n) t[n] = (float) (tmp[(size_t) n].real() / (double) kFrameSize);
             }
         }
@@ -142,9 +158,12 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
     g = std::min (2.0, std::max (0.5, g));
     tableGain = keepLevels ? 1.0f : (float) g;
     measureMotion();
-    if (keepLevels) return;
-    for (auto& v : data)   v *= tableGain;
-    for (auto& v : dataNF) v *= tableGain;
+    if (! keepLevels)
+    {
+        for (auto& v : data)   v *= tableGain;
+        for (auto& v : dataNF) v *= tableGain;
+    }
+    closeEdges();
 }
 }
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "Simd.h"
 
 namespace wts
 {
@@ -21,6 +22,8 @@ public:
     static constexpr int kNumFrames = 4;               // classic set: sine, triangle, saw, square
     static constexpr int kMaxFrames = 64;              // generated sets: up to 64 frames
     static constexpr int kNumLevels = 19;              // 1024 harmonics ... 1
+    // In memory every table carries the neighbours of its ends (8 samples on each side), so the four points of a read always lie side by side.
+    static constexpr int kEdge = 8, kStride = kFrameSize + 2 * kEdge;
 
     explicit WavetableSet (bool buildClassicNow = true);     // false: empty (numFrames 0) until buildFromFrames
     void buildClassic();
@@ -64,7 +67,7 @@ public:
     // noFund: second copy of every table with partial 1 (the fundamental) removed (Reese-style "fundamental removal"; the sub supplies it)
     const float* table (int frame, int level, bool noFund = false) const noexcept
     {
-        return (noFund ? dataNF.data() : data.data()) + (size_t) ((frame * kNumLevels + level) * kFrameSize);
+        return (noFund ? dataNF.data() : data.data()) + (size_t) ((frame * kNumLevels + level) * kStride + kEdge);
     }
 
     // 4-point Catmull-Rom read, phase in [0,1).
@@ -97,10 +100,32 @@ public:
     // Same as readMorph, with a smooth crossfade between the two mip levels `m.level` and `m.level + 1`.
     inline float readMorphMip (double phase, float pos, Mip m, bool nf = false) const noexcept
     {
+#if WTS_SSE2
+        // The four tables (two frames, two levels) at once: one lane per table, every lane does exactly what read() does.
+        pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
+        const float fp = pos * (float) (numFrames - 1);
+        int f0 = (int) fp;
+        if (f0 > numFrames - 2) f0 = numFrames - 2;
+        const float fr = fp - (float) f0;
+        const double p = phase * kFrameSize;
+        const int i = (int) p;
+        const __m128 f = _mm_set1_ps ((float) (p - (double) i));
+        const float* t = table (f0, m.level, nf) + (i & kMask) - 1;
+        const float* t2 = m.w >= 1.0f ? t : t + kStride;                      // the last level has no lower one
+        const __m128 a0 = _mm_loadu_ps (t), a1 = _mm_loadu_ps (t2), b0 = _mm_loadu_ps (t + kNumLevels * kStride), b1 = _mm_loadu_ps (t2 + kNumLevels * kStride);
+        const __m128 x = _mm_unpacklo_ps (a0, a1), y = _mm_unpacklo_ps (b0, b1), z = _mm_unpackhi_ps (a0, a1), w = _mm_unpackhi_ps (b0, b1);
+        const __m128 r = curve (_mm_movelh_ps (x, y), _mm_movehl_ps (y, x), _mm_movelh_ps (z, w), _mm_movehl_ps (w, z), f);      // lanes: frame / level 0 0, 0 1, 1 0, 1 1
+        const __m128 mix = _mm_add_ps (r, _mm_mul_ps (_mm_sub_ps (_mm_movehl_ps (r, r), r), _mm_set1_ps (fr)));
+        const float a = _mm_cvtss_f32 (mix);
+        if (m.w >= 1.0f) return a;
+        const float b = _mm_cvtss_f32 (_mm_shuffle_ps (mix, mix, 1));
+        return b + (a - b) * m.w;
+#else
         const float a = readMorph (phase, pos, m.level, nf);
         if (m.w >= 1.0f) return a;
         const float b = readMorph (phase, pos, m.level + 1, nf);
         return b + (a - b) * m.w;
+#endif
     }
 
     std::array<int, kNumLevels> maxHarmonics {};
@@ -132,6 +157,19 @@ public:
     }
 
 private:
+#if WTS_SSE2
+    // The curve of read() for four reads side by side, in the same order of operations.
+    static inline __m128 curve (__m128 p0, __m128 p1, __m128 p2, __m128 p3, __m128 f) noexcept
+    {
+        const __m128 half = _mm_set1_ps (0.5f);
+        const __m128 c1 = _mm_mul_ps (half, _mm_sub_ps (p2, p0));
+        const __m128 c2 = _mm_sub_ps (_mm_add_ps (_mm_sub_ps (p0, _mm_mul_ps (_mm_set1_ps (2.5f), p1)), _mm_add_ps (p2, p2)), _mm_mul_ps (half, p3));
+        const __m128 c3 = _mm_add_ps (_mm_mul_ps (half, _mm_sub_ps (p3, p0)), _mm_mul_ps (_mm_set1_ps (1.5f), _mm_sub_ps (p1, p2)));
+        return _mm_add_ps (_mm_mul_ps (_mm_add_ps (_mm_mul_ps (_mm_add_ps (_mm_mul_ps (c3, f), c2), f), c1), f), p1);
+    }
+#endif
+    void allocate (int nFrames);
+    void closeEdges();
     void measureMotion();
     std::array<float, kMaxFrames> moveDb {}, moveAvg {}, rippleOf {}, corrOf {}, powerOf {}, crossOf {}, fundOf {};
     std::vector<float> data, dataNF;
