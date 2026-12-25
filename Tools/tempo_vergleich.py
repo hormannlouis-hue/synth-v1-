@@ -10,6 +10,7 @@ The sound library (WT-Synth-Klaenge.wtlib) has to lie next to both programs.
 """
 import argparse
 import concurrent.futures
+import itertools
 import os
 import re
 import statistics
@@ -37,11 +38,12 @@ def processor_seconds(proc):
 
 class Bench:
     def __init__(self, out):
+        self.number = itertools.count()      # names the temporary files: the clock of Windows is too coarse for calls that start together
         self.out, self.raw = out, open(os.path.join(out, "roh.txt"), "w", encoding="utf-8")
 
     def call(self, exe, *args, timeout=1800):
         """Output and processor time of one call; raises if it fails."""
-        with open(os.path.join(self.out, "stdout-%s.tmp" % time.monotonic_ns()), "w+", encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(self.out, "stdout-%d.tmp" % next(self.number)), "w+", encoding="utf-8", errors="replace") as f:
             proc = subprocess.Popen([exe, self.out, *map(str, args)], stdout=f, stderr=subprocess.DEVNULL)
             if os.name == "nt":
                 try:
@@ -168,6 +170,7 @@ def main():
     a.add_argument("--programme", type=int, default=283); a.add_argument("--kerne", type=int, default=os.cpu_count() or 1)
     a.add_argument("--ohne-ui", action="store_true"); a.add_argument("--nur-summen", metavar="TITEL", help="only the checksums")
     o = a.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = os.path.abspath(o.ordner)
     os.makedirs(out, exist_ok=True)
     builds = {"basis": os.path.abspath(o.basis), "neu": os.path.abspath(o.neu)}
@@ -188,6 +191,7 @@ def main():
     finally:
         with open(os.path.join(out, "bericht.md"), "w", encoding="utf-8") as f:
             f.write("\n".join(report) + "\n")
+        print("\n" + "\n".join(report), flush=True)      # also in the log of the run
     return 0 if ok else 1
 
 
