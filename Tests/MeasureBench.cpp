@@ -477,7 +477,8 @@ static void fxLoadReport()
 
 // tempo [runs] [case]: the time of every single block as the minimum over many identical runs, so that disturbances of the machine drop out and the block that is
 // really the heaviest one stays. Prints the heaviest block, the 99 % one and the mean as a share of the time the block may take, plus a checksum of the sound
-// (two versions may only be compared while it is the same). The cases are those of "cpu" and "fxload" in 64 sample blocks and the ones that could get slower.
+// (two versions may only be compared while it is the same). The cases are those of "cpu" and "fxload" in 64 sample blocks and the ones that could get slower;
+// "p<from>-<to>" instead of case names takes the programs with these numbers as they are, with 16 notes.
 struct TempoCase { const char* name; int program, notes, block; double rate; int chain; const char* set; bool together = false; };      // together: all notes at the same sample, as from a piano roll; otherwise one sample apart, as in fxload
 static const TempoCase kTempoCases[] = {
     { "cpu16",      0,   16, 64, 48000.0, -1, "unison=6,f2_type=1,f2_cutoff=2500,f2_res=0.3,drive=0.4,echo_mix=0.3,echo_sync=3,chorus_mode=1,chorus_mix=0.5,disp_amt=0.5,sub_level=0.4,amp_s=1,amp_r=2,voice_mode=0,spread=0.7" },
@@ -509,9 +510,11 @@ static void tempoReport (int runs, const std::string& only)
     static const int chains[4][6] = { { wts::fxMelody, wts::fxBody, wts::fxChord, wts::fxMultiDrive, wts::fxRotor, wts::fxHall }, { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxShifter, wts::fxPress, wts::fxHall },
                                       { wts::fxMelody, wts::fxSpectral, wts::fxRoom, wts::fxMultiDrive, wts::fxRotor, wts::fxHall }, { wts::fxDrive, wts::fxEcho, wts::fxPhaser, wts::fxSpectral, wts::fxRoom, wts::fxHall } };      // as in fxload
     static const char* fxSet = "rev_engine=1,rev2_char=5,rev2_shim=0.5,reverb_mix=0.4,body_mix=0.4,chord_mix=0.4,mecho_mix=0.5,mecho_fb=0.6,rotor_mix=0.8,mbd_on=1,mbd_mix=0.5,drive_ext=1,drive=0.3,echo_engine=1,echo_mix=0.3,phaser_mix=0.5,fshift_mix=0.4,fshift_fine=2,mbc_depth=0.5,specfx_mix=0.5,specfx_mode=1,conv_mix=0.4,conv_len=6";
-    for (const auto& c : kTempoCases)
+    std::vector<TempoCase> cases (std::begin (kTempoCases), std::end (kTempoCases)); std::vector<std::string> names; int from = 0, to = -1;
+    if (std::sscanf (only.c_str(), "p%d-%d", &from, &to) == 2) { cases.clear(); names.reserve ((size_t) std::max (0, to - from + 1)); for (int k = from; k <= to; ++k) { names.push_back ("p" + std::to_string (k)); cases.push_back ({ names.back().c_str(), k, 16, 64, 48000.0, -1, "" }); } }
+    for (const auto& c : cases)
     {
-        if (! only.empty() && ("," + only + ",").find (std::string (",") + c.name + ",") == std::string::npos) continue;
+        if (to < from && ! only.empty() && ("," + only + ",").find (std::string (",") + c.name + ",") == std::string::npos) continue;
         const int warm = (int) (0.25 * c.rate / c.block), again = (int) (1.0 * c.rate / c.block), blocks = c.block == 1 ? again / 3 : 2 * again + warm;      // the chord again after one second: note starts and stolen voices are part of it
         std::vector<double> best ((size_t) blocks, 1.0e9); uint64_t h = 0; bool same = true;
         for (int run = 0; run < runs; ++run)
