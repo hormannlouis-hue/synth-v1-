@@ -25,6 +25,8 @@ public:
         a3 = g * a2;
     }
 
+    void copyCoefficients (const Svf& o) noexcept { a1 = o.a1; a2 = o.a2; a3 = o.a3; kk = o.kk; }
+
     // Soft saturation of the band-pass state (the resonant feedback path): identity below 1.5 (the unity band-pass scale), soft knee above, bounded for large ones
     // (at most 3/kk), so a resonating filter distorts gracefully instead of growing until the output clipper hits.
     // Stage 1b, unheard. Revert: kStateSat = false.

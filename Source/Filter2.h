@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 namespace wts
 {
@@ -57,6 +58,11 @@ public:
         dcR = 1.0 - 2.0 * 3.14159265358979323846 * 10.0 / sr;
     }
 
+    void copyCoefficients (const Filter2& o) noexcept
+    {
+        G = o.G; r = o.r; kLadder = o.kLadder; inGain = o.inGain; kSk = o.kSk; pre = o.pre; preNorm = o.preNorm; kLadderV2 = o.kLadderV2; ladderOut = o.ladderOut; clipC = o.clipC; clipInv = o.clipInv; dcR = o.dcR;
+    }
+
     float process (Type t, float xin) noexcept
     {
         if (t == Off) return xin;
@@ -99,9 +105,9 @@ private:
     // V * (tanh (pre x / V + bias) - tanh (bias)) * level match, averaged over the step from the last sample (first-order ADAA)
     double driveV2 (double x, double bias) noexcept
     {
-        const double p = pre * x / kSatV, z = p + bias, z1 = satP + bias, dz = z - z1;
-        const double y = std::abs (dz) < 1.0e-4 ? fastTanh (0.5 * (z + z1)) : (fastTanhInt (z) - fastTanhInt (z1)) / dz;
-        satP = p;
+        const double p = pre * x / kSatV, z = p + bias, z1 = satP + bias, dz = z - z1, F = fastTanhInt (z), F1 = z1 == satZ ? satF : fastTanhInt (z1);      // z1 is the z of the last sample unless the bias has moved
+        const double y = std::abs (dz) < 1.0e-4 ? fastTanh (0.5 * (z + z1)) : (F - F1) / dz;
+        satP = p; satZ = z; satF = F;
         return kSatV * (y - fastTanh (bias)) * preNorm;
     }
 
@@ -155,6 +161,7 @@ private:
     static constexpr double kClipF0 = kClipU * (27.0 + kClipU * kClipU) / (27.0 + 9.0 * kClipU * kClipU);
     static constexpr double kClipS0 = (9.0 - kClipU * kClipU) * (9.0 - kClipU * kClipU) / (9.0 * (3.0 + kClipU * kClipU) * (3.0 + kClipU * kClipU));
 
+    double satZ = std::numeric_limits<double>::quiet_NaN(), satF = 0.0;      // last argument and value of the antiderivative (a pure function, so it never goes stale)
     double satP = 0.0, dcX = 0.0, dcY = 0.0, dcR = 0.9987, preNorm = 1.0;
     double s[4] {}, hp = 0.0, G = 0.1, r = 0.0, kLadder = 0.0, kSk = 0.0, pre = 1.0, inGain = 1.0, kLadderV2 = 0.0, ladderOut = 2.0, clipC = 1.0, clipInv = 1.0;
 };

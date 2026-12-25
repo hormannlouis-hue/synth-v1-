@@ -391,7 +391,7 @@ private:
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false;
         float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
-        float menv = 0.0f; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
+        float dampFor = -1.0f, menv = 0.0f; double damp = 0.0; bool menvDecay = false; float lfoPh = 0.0f, lfoSm = 0.0f, rnd = 0.0f, keyVal = 0.0f, resEff = 0.0f, accMem = 0.0f;
         Svf    filter, filterR;                          // filterR only runs while the voice is in the stereo-unison path
     };
 
@@ -765,8 +765,8 @@ private:
         const double oct = (double) cutoffLog2Cur + (double) lfoCutOct + (double) (v.accentCur * target.accentAmt * 3.0f) + (double) envOctCur * (double) v.fltEnv.value() + (double) v.varOct + (double) v.mod.cut;
         const double octT = oct + timbreCutoff (v, oct);
         v.resEff = std::min (1.0f, std::max (0.0f, resCur + v.mod.res));
-        v.filter.setCoefficients (std::exp2 (octT), resonanceToDamping (v.resEff), sr);
-        v.filterR.setCoefficients (std::exp2 (octT), resonanceToDamping (v.resEff), sr);
+        if (v.resEff != v.dampFor) { v.dampFor = v.resEff; v.damp = resonanceToDamping (v.resEff); }
+        v.filter.setCoefficients (std::exp2 (octT), v.damp, sr); v.filterR.copyCoefficients (v.filter);
         if (target.f2Type != v.f2Type) { v.f2.reset(); v.f2R.reset(); v.f2Type = target.f2Type; }
         if (v.f2Type != 0)
         {
@@ -775,7 +775,7 @@ private:
             o2 += timbreCutoff (v, o2);
             const float f2d = std::min (1.0f, std::max (0.0f, target.f2Drive + v.mod.pre));
             const float f2r = std::min (1.0f, std::max (0.0f, target.f2Res + v.mod.f2res));
-            v.f2.setCoefficients (std::exp2 (o2), f2r, f2d, sr, target.f2Comp); v.f2R.setCoefficients (std::exp2 (o2), f2r, f2d, sr, target.f2Comp);
+            v.f2.setCoefficients (std::exp2 (o2), f2r, f2d, sr, target.f2Comp); v.f2R.copyCoefficients (v.f2);
         }
     }
 
@@ -1437,7 +1437,7 @@ private:
         tick.clickV = isEcho (v) ? 0.0f : std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));      // an answer starts softly, without the note-on burst
         const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
         tick.subOn = subL > 1.0e-5f; tick.subLvl = subL * kVoiceGain * 0.9f;
-        tick.resGain = (resCompCur > 0.0f && target.filterMode != 2) ? (float) std::pow (resonanceToDamping (v.resEff) / 1.41421356, 0.5 * (double) resCompCur) : 1.0f;   // constant within a tick
+        tick.resGain = (resCompCur > 0.0f && target.filterMode != 2) ? (float) std::pow ((v.resEff == v.dampFor ? v.damp : resonanceToDamping (v.resEff)) / 1.41421356, 0.5 * (double) resCompCur) : 1.0f;   // constant within a tick
         const bool pmEnvOn = pmAmtPrev > 0.0f || pmAmtCur > 0.0f || v.mod.pmAll != 0.0f || v.modPrev.pmAll != 0.0f;
         const float pmF0 = pmEnvOn ? (1.0f - pmAmtPrev * (1.0f - v.pmEnvPrev)) * depthOf (v.modPrev.pmAll) : 1.0f, pmF1 = pmEnvOn ? (1.0f - pmAmtCur * (1.0f - v.pmEnv)) * depthOf (v.mod.pmAll) : 1.0f;      // all PM depths follow their envelope
         const float pmB0 = std::min (1.0f, tick.pmE * pmF0), pmB1 = std::min (1.0f, tick.pmE * pmF1), pmTop = pmEnvOn ? std::max (pmB0, pmB1) : tick.pmE;
