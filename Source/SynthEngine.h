@@ -1646,8 +1646,9 @@ private:
             Voice& v = vs[k]; if (! v.active) continue;
             const Tick& tick = tickOf (v, hasRight); Stretch& s = stretches[indexOf (v)]; float amp[kControlPeriod], wtM[kControlPeriod];
             s.hasNoise = s.hasSpec = s.hasClick = s.hasSub = false;
-            if (v.pending) { renderSplit (v, s, m, tickPos, hasRight); continue; }      // may start its note inside the stretch
-            for (int i = 0; i < m; ++i) { amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i); }
+            const bool queued = v.pending; int i = 0; bool starts = false;
+            for (; i < m && ! starts; ++i) { amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i); starts = queued && amp[i] < 1.0e-4f; }
+            if (starts) { renderSplit (v, s, amp, wtM, i - 1, m, tickPos, hasRight); continue; }
             sourceVoice (v, tick, s, amp, wtM, 0, m, tickPos);
             list[n++] = &v;
         }
@@ -1656,22 +1657,17 @@ private:
         for (int k = 0; k < count; ++k) if (vs[k].active) { vs[k].filter.sanitize(); if (vs[k].stereoOn) vs[k].filterR.sanitize(); }
     }
 
-    // A stolen voice: the queued note starts at the sample at which the old one has become silent
-    void renderSplit (Voice& v, Stretch& s, int m, int tickPos, bool hasRight) noexcept
+    // A stolen voice whose queued note starts at sample `at` of the stretch, where the old one has become silent. amp and wtM are filled up to there.
+    void renderSplit (Voice& v, Stretch& s, float* amp, float* wtM, int at, int m, int tickPos, bool hasRight) noexcept
     {
-        Tick& tick = ticks[indexOf (v)]; float amp[kControlPeriod], wtM[kControlPeriod]; Voice* const one[1] { &v }; int from = 0, envFrom = 0;
-        for (int i = 0; i < m; ++i)
-        {
-            amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i);
-            if (! v.pending || amp[i] >= 1.0e-4f) continue;
-            sourceVoice (v, tick, s, amp, wtM, from, i, tickPos); filterVoices (one, 1, from, i, envFrom, tickPos); gainVoice (tick, s, from, i, tickPos, hasRight);
-            clockAt = sampleClock + (uint64_t) i;
-            beginPending (v);
-            clockAt = sampleClock;
-            setupTick (v, tick);                                      // `serial` stays 0: the routes are looked at again with the next stretch
-            from = i; envFrom = i + 1;                                // the envelopes of the new note move from the next sample on
-        }
-        sourceVoice (v, tick, s, amp, wtM, from, m, tickPos); filterVoices (one, 1, from, m, envFrom, tickPos); gainVoice (tick, s, from, m, tickPos, hasRight);
+        Tick& tick = ticks[indexOf (v)]; Voice* const one[1] { &v };
+        sourceVoice (v, tick, s, amp, wtM, 0, at, tickPos); filterVoices (one, 1, 0, at, 0, tickPos); gainVoice (tick, s, 0, at, tickPos, hasRight);
+        clockAt = sampleClock + (uint64_t) at;
+        beginPending (v);
+        clockAt = sampleClock;
+        setupTick (v, tick);                                          // `serial` stays 0: the routes are looked at again with the next stretch
+        for (int i = at + 1; i < m; ++i) { amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i); }
+        sourceVoice (v, tick, s, amp, wtM, at, m, tickPos); filterVoices (one, 1, at, m, at + 1, tickPos); gainVoice (tick, s, at, m, tickPos, hasRight);      // the envelopes of the new note move from the next sample on
     }
 
     // Filters: envelope and coefficients (every fltEnvStep samples), then filter 1 and 2 of all voices in `list`. envFrom: first sample at which the envelopes move.
