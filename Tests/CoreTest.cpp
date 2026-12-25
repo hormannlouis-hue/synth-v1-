@@ -6,6 +6,7 @@
 #include "WtGen.h"
 #include "Fft.h"
 #include "ArtSignals.h"
+#include "Reverb2.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <chrono>
@@ -950,6 +951,34 @@ static void measureSpectralCpu()
     auto p = plain(); row ("Osz. 1 allein (Motor aus)", p, 36); auto q = p; q.osc1Level = 0; row ("Osz. 1 auf 0", q, 36); q.spc.v[S::level] = 1; row ("Aufnahme allein, C2..", q, 36); row ("Aufnahme allein, C4..", q, 60); q.spc.saving = true; row ("  Sparmodus, C2..", q, 36); q.spc.saving = false; q.spc.v[S::width] = 0.7f; row ("  mit Breite, C2..", q, 36); q.spc.v[S::morph] = 0.5f; q.spc.v[S::tilt] = 2; q.spc.v[S::stretch] = 1.05f; row ("  A und B halb, verbogen, C2..", q, 36);
 }
 
+// Shared arithmetic of the recording voice and the effects: four floats or two doubles at a time have to give the bits of the plain form, for every block size and after a restart
+static void testSameBits()
+{
+    std::puts ("side by side arithmetic: same bits as the plain form, every block size, restart"); std::mt19937 rnd (11); auto any = [&] (float a, float b) { return a + (b - a) * (float) (rnd() / 4294967296.0); }; constexpr int N = 24000;
+    {
+        wts::Tpt2Pair pair; wts::Tpt2 l, r; wts::Lr4 k; bool same = true; for (int i = 0; i < N; ++i) { if (i % 160 == 0) k.setFreq (any (60, 8000), kFs); const double x = any (-1, 1), y = any (-1, 1); double a[2], b[2], lp[2], hp[2]; wts::D2 p, q; pair.process (wts::D2::of (x, y), wts::D2::all (k.a1), wts::D2::all (k.a2), wts::D2::all (k.a3), p, q); p.store (a); q.store (b); l.process (x, k.a1, k.a2, k.a3, lp[0], hp[0]); r.process (y, k.a1, k.a2, k.a3, lp[1], hp[1]); same = same && a[0] == lp[0] && a[1] == lp[1] && b[0] == hp[0] && b[1] == hp[1]; } check (same, "filter section, left and right together");
+    }
+    Vec noise ((size_t) N * 2); for (size_t i = 0; i < noise.size(); ++i) noise[i] = i < noise.size() / 2 ? any (-0.5f, 0.5f) : 0.0f;
+    // one render per block size; `use` gets the block and its place, `again` puts the module back to the start
+    auto blocks = [&] (const std::string& name, const std::function<void (float*, float*, int, int)>& use, const std::function<void()>& again)
+    {
+        Vec first; bool same = true, sounds = false;
+        for (int size : { 512, 1, 17, 64, 512 })
+        {
+            again(); Vec x (noise.begin(), noise.end()); for (int at = 0; at < N;) { int m = std::min (size, N - at); if (at < N / 2) m = std::min (m, N / 2 - at); use (x.data() + at, x.data() + N + at, m, at); at += m; }
+            if (first.empty()) first = x; else same = same && x == first; for (float q : x) sounds = sounds || q != 0.0f;
+        }
+        check (same && sounds, name + ": blocks of 1, 17, 64 and 512 and a new start are the same");
+    };
+    const auto sung = modelOf ({ art::artVoice (2.0, hzOf (48)), art::artVoice (2.0, hzOf (60)) }), glass = modelOf ({ art::artGlass (2.0) }); static wts::spec::NoiseBank bank; bank.prepare (kFs); auto voice = std::make_unique<wts::spec::Voice>();
+    blocks ("recording", [&] (float* l, float* r, int n, int at)
+    {
+        wts::spec::Settings q; q.hz = 150.0f; q.partials = at < N / 2 ? 192 : 6; q.width = at < N / 2 ? 0.0f : 0.7f; q.balance = 0.65f; q.tilt = -2.0f; std::fill (l, l + n, 0.0f); std::fill (r, r + n, 0.0f); voice->process (&sung, &glass, q, bank, kFs, l, r, n);      // most partials go silent half way
+    }, [&] { voice->start (7); });
+    auto hall = std::make_unique<wts::Reverb2>();
+    blocks ("hall with octave", [&] (float* l, float* r, int n, int at) { wts::Reverb2Params q; q.mix = 0.6f; q.character = 5; q.shim = 0.6f; q.time = at < N / 2 ? 2.0f : 5.0f; hall->process (l, r, n, q); }, [&] { hall->prepare (kFs); });
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
@@ -978,6 +1007,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "osc3") testOsc3();
     if (only.empty() || only == "motion") testMotion();
     if (only.empty() || only == "spectral") testSpectral();
+    if (only.empty() || only == "bits") testSameBits();
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

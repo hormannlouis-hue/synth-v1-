@@ -5,6 +5,7 @@
 // dry bass band that bypasses the distortion. State in double; coefficients change only on the 16-sample grid (block-size independent).
 #include <cmath>
 #include <algorithm>
+#include "Simd.h"
 
 namespace wts
 {
@@ -37,6 +38,17 @@ struct Lr4
         s[0].process ((double) x, a1, a2, a3, l1, dump);  s[1].process (l1, a1, a2, a3, l2, dump);
         s[2].process ((double) x, a1, a2, a3, dump, h1);  s[3].process (h1, a1, a2, a3, dump, h2);
         lo = (float) l2; hi = (float) h2;
+    }
+};
+
+// Left and right through the same Tpt2, both at a time (the same bits)
+struct Tpt2Pair
+{
+    double ic1[2] {}, ic2[2] {};
+    void process (D2 x, D2 a1, D2 a2, D2 a3, D2& lp, D2& hp) noexcept
+    {
+        const D2 i1 = D2::load (ic1), i2 = D2::load (ic2), v3 = x - i2, v1 = a1 * i1 + a2 * v3, v2 = i2 + a2 * i1 + a3 * v3;
+        (v1 + v1 - i1).store (ic1); (v2 + v2 - i2).store (ic2); lp = v2; hp = x - D2::all (1.41421356237) * v1 - v2;
     }
 };
 }

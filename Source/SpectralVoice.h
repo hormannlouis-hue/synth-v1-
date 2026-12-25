@@ -3,51 +3,13 @@
 // Audio thread: no allocation, no lock, no latency. Copyable, fixed size. Works in chunks of 64 samples on its own counter; process() may be called with any block size.
 // With the default settings it plays the recording as it was; everything else bends it.
 #include "SpectralModel.h"
+#include "Simd.h"
 #include <algorithm>
 #include <cstring>
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
- #include <emmintrin.h>
- #define WTS_SPEC_SSE 1
-#endif
 
 namespace wts::spec
 {
-// four floats at a time; plain arrays where SSE2 is missing
-#if WTS_SPEC_SSE
-struct F4
-{
-    __m128 v;
-    static F4 load (const float* p) noexcept { return { _mm_loadu_ps (p) }; }
-    static F4 all (float x) noexcept { return { _mm_set1_ps (x) }; }
-    static F4 zero() noexcept { return { _mm_setzero_ps() }; }
-    void store (float* p) const noexcept { _mm_storeu_ps (p, v); }
-    F4 operator+ (F4 o) const noexcept { return { _mm_add_ps (v, o.v) }; }
-    F4 operator- (F4 o) const noexcept { return { _mm_sub_ps (v, o.v) }; }
-    F4 operator* (F4 o) const noexcept { return { _mm_mul_ps (v, o.v) }; }
-    F4 abs() const noexcept { return { _mm_andnot_ps (_mm_set1_ps (-0.0f), v) }; }
-    F4 withSignOf (F4 s) const noexcept { const auto m = _mm_set1_ps (-0.0f); return { _mm_or_ps (_mm_andnot_ps (m, v), _mm_and_ps (m, s.v)) }; }
-    float sum() const noexcept { const auto a = _mm_add_ps (v, _mm_movehl_ps (v, v)); return _mm_cvtss_f32 (_mm_add_ss (a, _mm_shuffle_ps (a, a, 1))); }
-    static F4 turns (const uint32_t* p, uint32_t add) noexcept { return { _mm_mul_ps (_mm_cvtepi32_ps (_mm_add_epi32 (_mm_loadu_si128 (reinterpret_cast<const __m128i*> (p)), _mm_set1_epi32 ((int) add))), _mm_set1_ps (1.0f / 4294967296.0f)) }; }
-};
-#else
-struct F4
-{
-    float v[4];
-    template <typename Fn> static F4 make (Fn f) noexcept { F4 r; for (int i = 0; i < 4; ++i) r.v[i] = f (i); return r; }
-    static F4 load (const float* p) noexcept { return make ([&] (int i) { return p[i]; }); }
-    static F4 all (float x) noexcept { return make ([&] (int) { return x; }); }
-    static F4 zero() noexcept { return all (0.0f); }
-    void store (float* p) const noexcept { for (int i = 0; i < 4; ++i) p[i] = v[i]; }
-    F4 operator+ (F4 o) const noexcept { return make ([&] (int i) { return v[i] + o.v[i]; }); }
-    F4 operator- (F4 o) const noexcept { return make ([&] (int i) { return v[i] - o.v[i]; }); }
-    F4 operator* (F4 o) const noexcept { return make ([&] (int i) { return v[i] * o.v[i]; }); }
-    F4 abs() const noexcept { return make ([&] (int i) { return std::abs (v[i]); }); }
-    F4 withSignOf (F4 s) const noexcept { return make ([&] (int i) { return std::copysign (v[i], s.v[i]); }); }
-    float sum() const noexcept { return v[0] + v[1] + v[2] + v[3]; }
-    static F4 turns (const uint32_t* p, uint32_t add) noexcept { return make ([&] (int i) { return (float) (int32_t) (p[i] + add) * (1.0f / 4294967296.0f); }); }
-};
-#endif
-
+using wts::F4;
 // sin (2 pi x) for x = -0.5 .. 0.5 turns, error about 1e-7
 inline F4 sinTurns (F4 x) noexcept
 {

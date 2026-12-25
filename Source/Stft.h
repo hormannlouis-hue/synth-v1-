@@ -16,7 +16,7 @@
 namespace wts
 {
 using spec::F4;
-#if WTS_SPEC_SSE
+#if WTS_SSE2
 inline F4 fMax (F4 a, F4 b) noexcept { return { _mm_max_ps (a.v, b.v) }; }
 inline F4 fMin (F4 a, F4 b) noexcept { return { _mm_min_ps (a.v, b.v) }; }
 inline F4 fSqrt (F4 a) noexcept { return { _mm_sqrt_ps (a.v) }; }
