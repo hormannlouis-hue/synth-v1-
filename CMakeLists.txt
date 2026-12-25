@@ -25,6 +25,11 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# GCC: JUCE links with plain -flto, which compiles the pieces of the program one after the other. "auto" does the same work on all cores.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_link_options(-flto=auto)
+endif()
+
 set(WTSYNTH_VST3_COPY_ARGS "")
 if(WIN32)
     set(WTSYNTH_VST3_COPY_ARGS VST3_COPY_DIR "C:/Program Files/Common Files/VST3")
