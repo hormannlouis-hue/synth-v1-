@@ -545,23 +545,23 @@ static void tempoReport (int runs, const std::string& only)
     }
 }
 
-// ui <uiPage> <0|1: a note is held> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
-static void uiReport (int page, bool sound, double seconds)
+// ui <uiPage> <0 at rest, 1 a note is held, 2 the melody runs> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
+static void uiReport (int page, int what, double seconds)
 {
-    struct Feeder : juce::Timer      // the audio of a held note on the message thread; its time is measured and taken out
+    struct Feeder : juce::Timer      // the audio of the note or the melody on the message thread; its time is measured and taken out
     {
         WTSynthProcessor& p; juce::AudioBuffer<float> b { 2, 1600 }; juce::MidiBuffer m; double spent = 0; const bool sound;
-        Feeder (WTSynthProcessor& pr, bool s) : p (pr), sound (s) { if (s) m.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0); startTimerHz (30); }
+        Feeder (WTSynthProcessor& pr, int s) : p (pr), sound (s != 0) { if (s == 1) m.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0); startTimerHz (30); }
         void timerCallback() override { if (! sound) return; const auto t0 = std::clock(); p.processBlock (b, m); m.clear(); spent += (double) (std::clock() - t0) / CLOCKS_PER_SEC; }
     };
-    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1600); p->prepareToPlay (kSr, 1600); p->setCurrentProgram (219); p->uiPage.store (page);
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 1600); p->prepareToPlay (kSr, 1600); p->setCurrentProgram (219); p->uiPage.store (page); if (what == 2) for (const char* id : { "gen_on", "gen_build" }) p->apvts.getParameter (id)->setValueNotifyingHost (1.0f);
     std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditorIfNeeded()); ed->addToDesktop (0); ed->setVisible (true);
-    Feeder feed (*p, sound); std::clock_t c0 = 0; double t0 = 0;
+    Feeder feed (*p, what); std::clock_t c0 = 0; double t0 = 0;
     juce::Timer::callAfterDelay (700, [&] { feed.spent = 0; c0 = std::clock(); t0 = juce::Time::getMillisecondCounterHiRes(); });
     juce::Timer::callAfterDelay (700 + (int) (1000.0 * seconds), [&]
     {
         const double cpu = (double) (std::clock() - c0) / CLOCKS_PER_SEC - feed.spent, wall = 0.001 * (juce::Time::getMillisecondCounterHiRes() - t0);
-        std::printf ("ui;page %d;%s;%.1f %% of one core\n", page, sound ? "note held" : "at rest", 100.0 * cpu / wall); juce::MessageManager::getInstance()->stopDispatchLoop();
+        std::printf ("ui;page %d;%s;%.1f %% of one core\n", page, what == 2 ? "melody runs" : what == 1 ? "note held" : "at rest", 100.0 * cpu / wall); juce::MessageManager::getInstance()->stopDispatchLoop();
     });
     juce::MessageManager::getInstance()->runDispatchLoop();      // the loop runs only once per process: one page per call
     feed.stopTimer(); ed->removeFromDesktop(); p->editorBeingDeleted (ed.get()); ed.reset();
@@ -1636,7 +1636,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
-    if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 && std::atoi (argv[4]) != 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }
     if (argc > 4 && std::string (argv[2]) == "hall2mix") { hall2MixReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }
     if (argc > 2 && std::string (argv[2]) == "noise") { noiseReport(); return 0; }
