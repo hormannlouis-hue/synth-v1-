@@ -1,0 +1,1 @@
+25.12.: erster Vergleich Basis d16c490 gegen den Stand mit allen Tempo-Commits
