@@ -667,10 +667,27 @@ struct SeedBox final : ParamWidget
 };
 
 // The melody as birds on the sea: band (time on x, pitch on y) or ring (steps on a circle, pitch = radius). Click switches the view.
-struct MelodyPlot final : Component
+struct MelodyPlot final : Component, Live
 {
     MelodyPlot (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a) {}
     struct Ring { float x, y, r, gr, life, t; };
+    // One stroke of the picture. look() lays them out, always in the same places of the list for the same melody and view; a stroke that differs from the last one repaints its old and its new place.
+    struct Stroke
+    {
+        enum Kind { none, line, circle, arc, sheen, flap, number, wave } kind = none;
+        float x = 0, y = 0, a = 0, b = 0, w = 0, al = 0; int n = 0;          // line: to (a, b). circle, wave: radius a. arc: radius a, from b to w. sheen: radius a. flap: picture n, width w. number: size a
+        bool operator== (const Stroke&) const = default;
+        Rectangle<int> reach (const Assets& as) const
+        {
+            Rectangle<float> r;
+            if (kind == none) return {};
+            if (kind == line) r = Rectangle<float> ({ x, y }, { a, b }).expanded (w);
+            else if (kind == flap) { const auto& im = as.bird[n]; const float h = im.isValid() ? w * (float) im.getHeight() / (float) im.getWidth() : 0.0f; r = { x - w * 0.5f, y - h * 0.5f, w, h }; }
+            else if (kind == number) r = { x - a * 0.4f, y - a * 0.3f, a * 0.8f, a * 0.6f };
+            else { const float k = kind == wave ? a * 1.12f + 2.0f : a + 2.0f; r = { x - k, y - k, 2.0f * k, 2.0f * k }; }
+            return r.expanded (2.0f).getSmallestIntegerContainer();
+        }
+    };
     static Colour paperA (float a) { return Colour::fromFloatRGBA (0.98f, 0.965f, 0.90f, jlimit (0.0f, 1.0f, a)); }
 
     void bird (Graphics& g, int f, float cx, float cy, float w, float al) const
@@ -692,14 +709,21 @@ struct MelodyPlot final : Component
     }
     void mouseDown (const MouseEvent&) override { proc.uiView.store (1 - proc.uiView.load()); repaint(); }
 
-    void paint (Graphics& g) override
+    void look() override
     {
-        const auto& pat = proc.displayPatternRef();
+        const auto now = layOut();
+        if (now.size() != strokes.size()) repaint();
+        else for (size_t i = 0; i < now.size(); ++i) if (! (now[i] == strokes[i])) { repaint (strokes[i].reach (assets)); repaint (now[i].reach (assets)); }
+        strokes = now; laidOut = true;
+    }
+    std::vector<Stroke> layOut()
+    {
+        std::vector<Stroke> v; const auto& pat = proc.displayPatternRef();
         const double nowS = Time::getMillisecondCounterHiRes() * 0.001; const float dt = (float) jlimit (0.0, 0.05, nowS - lastTime); lastTime = nowS;
         const float W = (float) getWidth(), H = (float) getHeight();
         const bool ring = proc.uiView.load() != 0, running = proc.uiRunning.load();
         const double ppq = proc.uiPpq.load();
-        if (! pat.valid) return;
+        if (! pat.valid) return v;
         const int LEN = pat.len; const double beats = LEN * 0.25;
         const double ph = running ? std::fmod (ppq, beats) : -1.0;          // position in the loop (beats)
         // kick: one hand-drawn ring pulse per beat (picture only; the plugin has no drums), from build-up 0.2 on
@@ -713,8 +737,15 @@ struct MelodyPlot final : Component
         for (int s = 0; s < LEN; ++s) if (pat.steps[s].on) { lo = jmin (lo, pat.steps[s].pitch); hi = jmax (hi, pat.steps[s].pitch); }
         if (lo > hi) { lo = 48; hi = 60; }
         lo -= 2; hi += 2;
-        g.setColour (paperA (0.0f));
-        int cur = -1;
+        auto line = [&] (float x0, float y0, float x1, float y1, float w, float al) { v.push_back ({ Stroke::line, x0, y0, x1, y1, w, al, 0 }); };
+        auto skip = [&] (bool drawn) { if (! drawn) v.push_back ({}); };          // keeps the places in the list
+        auto birdAt = [&] (int s, float bx, float by, float bw, bool big)
+        {
+            const auto& e = pat.steps[s]; const int f = running ? (int) std::floor (nowS * 6.0 + s * 0.37) % 3 : 1;
+            v.push_back (big ? Stroke { Stroke::sheen, bx, by, bw * 1.6f, 0, 0, 0, 0 } : Stroke {});
+            v.push_back ({ Stroke::flap, bx, by, 0, 0, (e.acc ? bw * 1.18f : bw) * (big ? 1.35f : 1.0f), e.acc ? 0.96f : 0.8f, f });
+        };
+        int cur = -1; for (int s = 0; s < LEN; ++s) if (pat.steps[s].on && ph >= 0 && s * 0.25 <= ph) cur = s;
         if (! ring)
         {
             const float pad = W * 0.04f, top = H * 0.10f, bot = H * 0.90f, bw = W * 0.034f;
@@ -723,58 +754,39 @@ struct MelodyPlot final : Component
             for (int s = 0; s < LEN; ++s)
             {
                 const auto& e = pat.steps[s]; if (! e.on) continue;
-                if (ph >= 0 && s * 0.25 <= ph) cur = s;
                 const float x = X (s * 0.25), y = Y (e.pitch);
                 const float len = jmax (0.0f, X (e.lenSteps * 0.25) - X (0) - bw * 0.4f);
-                if (len > 1.0f) { g.setColour (paperA (0.30f)); g.drawLine (x + bw * 0.4f, y, x + bw * 0.4f + len, y, 2.2f); }
+                if (len > 1.0f) line (x + bw * 0.4f, y, x + bw * 0.4f + len, y, 2.2f, 0.30f);
                 const auto& nx = pat.steps[(s + 1) % LEN];
-                if (e.slide && nx.on) { g.setColour (paperA (0.16f)); g.drawLine (x + bw * 0.4f, y, X ((s + 1) * 0.25), Y (nx.pitch), 1.0f); }
+                if (e.slide && nx.on) line (x + bw * 0.4f, y, X ((s + 1) * 0.25), Y (nx.pitch), 1.0f, 0.16f);
             }
-            if (ph >= 0) { g.setColour (paperA (0.16f)); g.drawLine (X (ph), top - 6, X (ph), bot + 6, 1.2f); }
-            for (int s = 0; s < LEN; ++s)
-            {
-                const auto& e = pat.steps[s]; if (! e.on) continue;
-                const float bx = X (s * 0.25) + bw * 0.4f, by = Y (e.pitch); const bool big = (s == cur);
-                const int f = running ? (int) std::floor (nowS * 6.0 + s * 0.37) % 3 : 1;
-                if (big) glow (g, bx, by, bw * 1.6f);
-                bird (g, f, bx, by, (e.acc ? bw * 1.18f : bw) * (big ? 1.35f : 1.0f), e.acc ? 0.96f : 0.8f);
-            }
+            if (ph >= 0) line (X (ph), top - 6, X (ph), bot + 6, 1.2f, 0.16f);
+            skip (ph >= 0);
+            for (int s = 0; s < LEN; ++s) if (pat.steps[s].on) birdAt (s, X (s * 0.25) + bw * 0.4f, Y (pat.steps[s].pitch), bw, s == cur);
         }
         else
         {
             const float cx = W * 0.5f, cy = H * 0.52f, R = jmin (W * 0.46f, H * 0.46f), r0 = R * 0.42f, bw = jmax (22.0f, H * 0.075f);
             auto A = [&] (double st) { return -MathConstants<float>::halfPi + MathConstants<float>::twoPi * (float) (st / LEN); };
             auto Rr = [&] (int p) { return r0 + (R - r0) * (float) (p - lo) / (float) (hi - lo); };
-            g.setColour (paperA (0.14f)); g.drawEllipse (cx - r0, cy - r0, 2 * r0, 2 * r0, 1.0f); g.drawEllipse (cx - R, cy - R, 2 * R, 2 * R, 1.0f);
-            for (int b = 0; b < pat.bars; ++b) { const float a = A (b * 16); g.drawLine (cx + std::cos (a) * r0, cy + std::sin (a) * r0, cx + std::cos (a) * (R + 6), cy + std::sin (a) * (R + 6), 1.0f); }
+            v.push_back ({ Stroke::circle, cx, cy, r0, 0, 0, 0.14f, 0 }); v.push_back ({ Stroke::circle, cx, cy, R, 0, 0, 0.14f, 0 });
+            for (int b = 0; b < pat.bars; ++b) { const float a = A (b * 16); line (cx + std::cos (a) * r0, cy + std::sin (a) * r0, cx + std::cos (a) * (R + 6), cy + std::sin (a) * (R + 6), 1.0f, 0.14f); }
             for (int s = 0; s < LEN; ++s)
             {
                 const auto& e = pat.steps[s]; if (! e.on) continue;
-                if (ph >= 0 && s * 0.25 <= ph) cur = s;
                 const float rr = Rr (e.pitch);
-                if (e.lenSteps > 0.3)
-                {
-                    Path arc; arc.addCentredArc (cx, cy, rr, rr, 0.0f, A (s) + MathConstants<float>::halfPi, A (s + e.lenSteps) + MathConstants<float>::halfPi, true);
-                    g.setColour (paperA (0.30f)); g.strokePath (arc, PathStrokeType (2.2f));
-                }
+                if (e.lenSteps > 0.3) v.push_back ({ Stroke::arc, cx, cy, rr, A (s) + MathConstants<float>::halfPi, A (s + e.lenSteps) + MathConstants<float>::halfPi, 0.30f, 0 });
                 const auto& nx = pat.steps[(s + 1) % LEN];
-                if (e.slide && nx.on) { g.setColour (paperA (0.16f)); g.drawLine (cx + std::cos (A (s)) * rr, cy + std::sin (A (s)) * rr, cx + std::cos (A (s + 1)) * Rr (nx.pitch), cy + std::sin (A (s + 1)) * Rr (nx.pitch), 1.0f); }
+                if (e.slide && nx.on) line (cx + std::cos (A (s)) * rr, cy + std::sin (A (s)) * rr, cx + std::cos (A (s + 1)) * Rr (nx.pitch), cy + std::sin (A (s + 1)) * Rr (nx.pitch), 1.0f, 0.16f);
             }
             if (ph >= 0)
             {
                 const float ap = A (ph * 4.0);
-                g.setColour (paperA (0.2f)); g.drawLine (cx + std::cos (ap) * r0 * 0.6f, cy + std::sin (ap) * r0 * 0.6f, cx + std::cos (ap) * (R + 8), cy + std::sin (ap) * (R + 8), 1.2f);
-                g.setColour (paperA (0.5f)); g.setFont (handFont (assets, R * 0.5f));
-                g.drawText (String (1 + (int) (std::floor (ph / 4.0)) % jmax (1, pat.bars)), Rectangle<float> (cx - R * 0.4f, cy - R * 0.3f, R * 0.8f, R * 0.6f), Justification::centred, false);
+                line (cx + std::cos (ap) * r0 * 0.6f, cy + std::sin (ap) * r0 * 0.6f, cx + std::cos (ap) * (R + 8), cy + std::sin (ap) * (R + 8), 1.2f, 0.2f);
+                v.push_back ({ Stroke::number, cx, cy, R, 0, 0, 0.5f, 1 + (int) (std::floor (ph / 4.0)) % jmax (1, pat.bars) });
             }
-            for (int s = 0; s < LEN; ++s)
-            {
-                const auto& e = pat.steps[s]; if (! e.on) continue;
-                const float a2 = A (s), rr2 = Rr (e.pitch), bx = cx + std::cos (a2) * rr2, by = cy + std::sin (a2) * rr2; const bool big = (s == cur);
-                const int f = running ? (int) std::floor (nowS * 6.0 + s * 0.37) % 3 : 1;
-                if (big) glow (g, bx, by, bw * 1.6f);
-                bird (g, f, bx, by, (e.acc ? bw * 1.18f : bw) * (big ? 1.35f : 1.0f), e.acc ? 0.96f : 0.8f);
-            }
+            skip (ph >= 0); skip (ph >= 0);
+            for (int s = 0; s < LEN; ++s) if (pat.steps[s].on) { const float a2 = A (s), rr2 = Rr (pat.steps[s].pitch); birdAt (s, cx + std::cos (a2) * rr2, cy + std::sin (a2) * rr2, bw, s == cur); }
         }
         // kick rings
         for (int i = (int) rings.size() - 1; i >= 0; --i)
@@ -783,8 +795,28 @@ struct MelodyPlot final : Component
             if (q.t >= 1.0f) { rings.erase (rings.begin() + i); continue; }
             const float k = q.t, al = k < 0.12f ? k / 0.12f : (k > 0.6f ? (1.0f - k) / 0.4f : 1.0f);
             q.r += q.gr * dt * (1.0f - k * 0.6f);
-            g.setColour (paperA (al * 0.5f)); g.strokePath (wobble (q.x, q.y, q.r, q.x), PathStrokeType (1.6f));
-            g.setColour (paperA (al * 0.22f)); g.strokePath (wobble (q.x + 1.5f, q.y - 1.0f, q.r * 0.93f, q.x + 2.0f), PathStrokeType (1.0f));
+            v.push_back ({ Stroke::wave, q.x, q.y, q.r, 0, 0, al, 0 });
+        }
+        for (size_t i = rings.size(); i < kMaxRings; ++i) v.push_back ({});
+        return v;
+    }
+    void paint (Graphics& g) override                                   // draws what look() has laid out, never newer values: outside the repainted places those would be missing
+    {
+        if (! laidOut) { strokes = layOut(); laidOut = true; }
+        for (const auto& s : strokes)
+        {
+            if (s.kind == Stroke::none || ! g.clipRegionIntersects (s.reach (assets))) continue;
+            if (s.kind == Stroke::line) { g.setColour (paperA (s.al)); g.drawLine (s.x, s.y, s.a, s.b, s.w); }
+            else if (s.kind == Stroke::circle) { g.setColour (paperA (s.al)); g.drawEllipse (s.x - s.a, s.y - s.a, 2 * s.a, 2 * s.a, 1.0f); }
+            else if (s.kind == Stroke::arc) { Path arc; arc.addCentredArc (s.x, s.y, s.a, s.a, 0.0f, s.b, s.w, true); g.setColour (paperA (s.al)); g.strokePath (arc, PathStrokeType (2.2f)); }
+            else if (s.kind == Stroke::sheen) glow (g, s.x, s.y, s.a);
+            else if (s.kind == Stroke::flap) bird (g, s.n, s.x, s.y, s.w, s.al);
+            else if (s.kind == Stroke::number) { g.setColour (paperA (s.al)); g.setFont (handFont (assets, s.a * 0.5f)); g.drawText (String (s.n), Rectangle<float> (s.x - s.a * 0.4f, s.y - s.a * 0.3f, s.a * 0.8f, s.a * 0.6f), Justification::centred, false); }
+            else if (s.kind == Stroke::wave)
+            {
+                g.setColour (paperA (s.al * 0.5f)); g.strokePath (wobble (s.x, s.y, s.a, s.x), PathStrokeType (1.6f));
+                g.setColour (paperA (s.al * 0.22f)); g.strokePath (wobble (s.x + 1.5f, s.y - 1.0f, s.a * 0.93f, s.x + 2.0f), PathStrokeType (1.0f));
+            }
         }
     }
     static void glow (Graphics& g, float x, float y, float r)
@@ -797,9 +829,10 @@ struct MelodyPlot final : Component
         lastRingTime = Time::getMillisecondCounterHiRes() * 0.001;
         if (ring) rings.push_back ({ W * 0.5f, H * 0.52f, Rb, 45.0f, 1.1f, 0.0f });
         else      rings.push_back ({ W * (0.12f + 0.76f * rng.nextFloat()), H * (0.9f + 0.1f * rng.nextFloat()), 6.0f, 90.0f, 1.1f, 0.0f });
-        if (rings.size() > 24) rings.erase (rings.begin());
+        if (rings.size() > kMaxRings) rings.erase (rings.begin());
     }
-    WTSynthProcessor& proc; const Assets& assets;
+    static constexpr size_t kMaxRings = 24;
+    WTSynthProcessor& proc; const Assets& assets; std::vector<Stroke> strokes; bool laidOut = false;
     std::vector<Ring> rings; long long lastBeat = -1; double lastTime = 0.0, lastRingTime = 0.0; Random rng;
 };
 
@@ -815,7 +848,7 @@ struct MidiDragButton final : Component
         g.setFont (handFont (assets, 20.0f)); g.setColour (kPaper);
         g.drawText (failed ? u8 ("MIDI: Fehler") : u8 ("MIDI ziehen \xe2\x86\x97"), getLocalBounds().reduced (6, 0), Justification::centred, true);
     }
-    void mouseDown (const MouseEvent&) override { dragged = false; failed = false; }
+    void mouseDown (const MouseEvent&) override { dragged = false; if (failed) repaint(); failed = false; }
     void mouseDrag (const MouseEvent& e) override
     {
         if (dragged || e.getDistanceFromDragStart() < 8) return;
@@ -828,7 +861,7 @@ struct MidiDragButton final : Component
     WTSynthProcessor& proc; const Assets& assets; bool dragged = false, failed = false;
 };
 
-struct MelodyPage final : Component
+struct MelodyPage final : Component, Live
 {
     MelodyPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
     {
@@ -863,16 +896,17 @@ struct MelodyPage final : Component
         if (proc.currentGenSettings().source > 0) setIntParam (*s.getParameter ("gen_offset"), (float) rng.nextInt (300));     // number mode: another stretch of the number
         else { setIntParam (*s.getParameter ("gen_rs"), (float) (1 + rng.nextInt (9999))); setIntParam (*s.getParameter ("gen_ts"), (float) (1 + rng.nextInt (9999))); }
     }
-    void tick()
+    void look() override
     {
         const auto gs = proc.currentGenSettings();
         if (! shownOnce || ! (gs == lastShown)) { shownOnce = true; lastShown = gs; number = String (wts::generatorNumber (gs)); }
-        repaint();
+        Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list));
     }
-    void paint (Graphics& g) override
+    void visibilityChanged() override { if (isVisible()) { look(); plot->look(); } }        // the first picture is up to date
+    void paint (Graphics& g) override { Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list); }
+    void write (Pen& pen) const
     {
-        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
-        { pageText (g, assets, t, r, h, c, j, false); };
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, false); };
         text ("Melodie", { 36, 4, 300, 50 }, 46.0f, kPaper);
         text (u8 ("Eine Formel macht die Melodie. Start spielt auch ohne FL-Play."), { 300, 14, 420, 26 }, 16.0f, kPaper, Justification::centredRight);
         const auto lab = [&] (const char* t, int x, int y, int w) { text (u8 (t), { x, y, w, 20 }, 15.0f, kInk); };
@@ -901,7 +935,7 @@ struct MelodyPage final : Component
     std::unique_ptr<MelodyPlot> plot; std::unique_ptr<PlayButton> playBtn; std::unique_ptr<ProfileButton> profile, root, scale, source, reading;
     std::unique_ptr<DiceButton> dice; std::unique_ptr<SeedBox> seedA, seedB; std::unique_ptr<PebbleSlider> offset, len, build; std::unique_ptr<BudToggle> autoBud;
     std::unique_ptr<PencilButton> viewBtn, back; std::unique_ptr<MidiDragButton> midiBtn;
-    wts::GenSettings lastShown; String number; Random rng; bool shownOnce = false;
+    wts::GenSettings lastShown; PageList list; String number; Random rng; bool shownOnce = false;
 };
 
 // ---------------------------------------------------------------- sound page: factory presets by category, dice, locks, undo
@@ -1890,7 +1924,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void refresh()
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
-        if (page == 1) melody->tick();
         if (page == 2) sound->repaint();
         if (page >= 3 && page < 11) detail->repaint();
         if (page == 11) detail->sound->repaint();
