@@ -956,6 +956,7 @@ static void testSameBits()
 {
     std::puts ("side by side arithmetic: same bits as the plain form, every block size, restart"); std::mt19937 rnd (11); auto any = [&] (float a, float b) { return a + (b - a) * (float) (rnd() / 4294967296.0); }; constexpr int N = 24000;
     {
+        { bool same = true; for (int k = 0; k < 20000; ++k) { float x[4], y[4]; for (float& q : x) q = any (-140.0f, 140.0f); wts::spec::fastExp2 (wts::F4::load (x)).store (y); for (int j = 0; j < 4; ++j) same = same && y[j] == wts::spec::fastExp2 (x[j]); } check (same, "2 to the x"); }
         wts::Tpt2Pair pair; wts::Tpt2 l, r; wts::Lr4 k; bool same = true; for (int i = 0; i < N; ++i) { if (i % 160 == 0) k.setFreq (any (60, 8000), kFs); const double x = any (-1, 1), y = any (-1, 1); double a[2], b[2], lp[2], hp[2]; wts::D2 p, q; pair.process (wts::D2::of (x, y), wts::D2::all (k.a1), wts::D2::all (k.a2), wts::D2::all (k.a3), p, q); p.store (a); q.store (b); l.process (x, k.a1, k.a2, k.a3, lp[0], hp[0]); r.process (y, k.a1, k.a2, k.a3, lp[1], hp[1]); same = same && a[0] == lp[0] && a[1] == lp[1] && b[0] == hp[0] && b[1] == hp[1]; } check (same, "filter section, left and right together");
     }
     Vec noise ((size_t) N * 2); for (size_t i = 0; i < noise.size(); ++i) noise[i] = i < noise.size() / 2 ? any (-0.5f, 0.5f) : 0.0f;

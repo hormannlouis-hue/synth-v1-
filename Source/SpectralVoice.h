@@ -25,6 +25,13 @@ inline float fastExp2 (float x) noexcept       // relative error below 1e-4 (0.0
     return s * (1.0f + f * (0.695976f + f * (0.224940f + f * 0.0790844f)));
 }
 inline float dbToLin (float db) noexcept { return fastExp2 (db * 0.16609640474f); }
+inline F4 fastExp2 (F4 x) noexcept             // the same to the bit
+{
+    x = x.atMost (F4::all (120.0f)).atLeast (F4::all (-120.0f));
+    const F4 i = (x + F4::all (256.0f)).whole() - F4::all (256.0f), f = x - i;
+    return F4::powerOf2 (i) * (F4::all (1.0f) + f * (F4::all (0.695976f) + f * (F4::all (0.224940f) + f * F4::all (0.0790844f))));
+}
+inline F4 dbToLin (F4 db) noexcept { return fastExp2 (db * F4::all (0.16609640474f)); }
 inline uint32_t hash32 (uint32_t x) noexcept { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
 
 // 16 band filters (fourth-order Butterworth band passes) for the noise, scaled so that white noise of the voice comes out with rms 1 in every band
@@ -138,20 +145,33 @@ private:
         const float w = std::max (0.0f, std::min (1.0f, s.width)), wNorm = 1.0f / std::sqrt (1.0f + 0.4f * w * w); wide = w > 0.0f;
         const float even = std::sin (1.5707963f * std::max (0.0f, std::min (1.0f, 1.0f - s.evenOdd))), odd = std::sin (1.5707963f * std::max (0.0f, std::min (1.0f, 1.0f + s.evenOdd)));
         const bool shaped = s.tilt != 0.0f || s.evenOdd != 0.0f;
-        float leanSum = 0.0f, leanAll = 0.0f, before = 0.0f, after = 0.0f;                     // power without and with tilt / even-odd: the shaping changes the colour, not the level
-        auto place = [&] (int slot, float f, float lin, bool isOdd)
+        F4 sums = F4::zero();                                  // added up partial by partial: side * power, power, power without and with tilt / even-odd (the shaping changes the colour, not the level)
+        const float turnOE[4] { odd, even, odd, even }; const F4 one = F4::all (1.0f), zero = F4::zero(), oddEven = F4::load (turnOE);
+        // up to four partials from an even slot on: their pitch and level
+        auto place = [&] (int slot, int n, F4 f, F4 lin)
         {
-            lin *= std::max (0.0f, std::min (1.0f, (0.95f * nyq - f) / (0.1f * nyq)));
-            if (shaped) { before += lin * lin; lin *= (isOdd ? odd : even) * (s.tilt != 0.0f ? fastExp2 (0.16609640474f * s.tilt * std::log2 (std::max (f, 20.0f) * 0.001f)) : 1.0f); after += lin * lin; }
-            float side = 0.0f;
-            if (wide && f > 120.0f)                            // every partial leans slowly to one side; left + right stays what it was
+            if (n < 4) { float in[4] {}; for (int j = 0; j < n; ++j) in[j] = 1.0f; lin = lin * F4::load (in); }
+            lin = lin * ((F4::all (0.95f * nyq) - f) / F4::all (0.1f * nyq)).atMost (one).atLeast (zero);
+            F4 side = zero, tilted = zero, plain = zero, lean4 = zero, all4 = zero;
+            if (shaped)
             {
-                const float turn = (float) ((double) (hash32 ((uint32_t) slot + 5u) & 0xffffu) / 65536.0 + sideClock * (0.6 + 0.8 * (double) (hash32 ((uint32_t) slot + 9u) & 0xffu) / 256.0));
-                const float x = turn - std::floor (turn), tri = std::max (-1.0f, std::min (1.0f, 6.0f * std::abs (x - 0.5f) - 1.5f));
-                side = w * 0.95f * tri * std::min (1.0f, (f - 120.0f) / 130.0f);
+                plain = lin * lin;
+                if (s.tilt != 0.0f) { float x[4]; f.store (x); for (float& q : x) q = std::log2 (std::max (q, 20.0f) * 0.001f); lin = lin * (oddEven * fastExp2 (F4::all (0.16609640474f * s.tilt) * F4::load (x))); } else lin = lin * oddEven;
+                tilted = lin * lin;
             }
-            if (breath > 0.0f) { const float o = std::log2 (std::max (f, 60.0f) / (float) kBandLo) * (kNoiseBands / 8.3808217f); moved[std::max (0, std::min (kNoiseBands - 1, (int) o))] += 0.5f * lin * lin * breath; }
-            tL[slot] = lin; lean[slot] = side; if (wide) { leanSum += side * lin * lin; leanAll += lin * lin; }
+            if (wide)                                          // every partial leans slowly to one side; left + right stays what it was
+            {
+                const F4 turn = F4::leaning (kLean.from + slot, kLean.speed + slot, sideClock), x = turn - turn.whole(), tri = (F4::all (6.0f) * (x - F4::all (0.5f)).abs() - F4::all (1.5f)).atMost (one).atLeast (F4::all (-1.0f));
+                side = (F4::all (w * 0.95f) * tri * ((f - F4::all (120.0f)) / F4::all (130.0f)).atMost (one)).keep (f.above (F4::all (120.0f)));
+                lean4 = side * lin * lin; all4 = lin * lin;
+            }
+            if (breath > 0.0f)
+            {
+                float power[4], hz[4]; int32_t band[4]; const uint32_t sure = noiseBand (f, band); (F4::all (0.5f) * lin * lin * F4::all (breath)).store (power); f.store (hz);
+                for (int j = 0; j < n; ++j) moved[(sure >> j) & 1u ? band[j] : std::max (0, std::min (kNoiseBands - 1, (int) (std::log2 (std::max (hz[j], 60.0f) / (float) kBandLo) * (kNoiseBands / 8.3808217f))))] += power[j];
+            }
+            lin.store (tL + slot); side.store (lean + slot);
+            if (wide || shaped) { F4::turned (lean4, all4, plain, tilted); sums = sums + lean4 + all4 + plain + tilted; }
         };
         const float tone = dbToLin (toneDb);
         // --- partials of the harmonic models: one set of partials, the colour is read from all of them
@@ -160,43 +180,55 @@ private:
         {
             const float top = std::min (20000.0f, 0.95f * nyq); const float few = std::min (64.0f, top / f1), many = 12000.0f / f1;       // up to 12 kHz; high notes need few partials and get the whole range
             const float want = std::max (1.0f, std::min ((float) s.partials, std::max (few, many)));
-            nH = std::min (kMaxPartials, (int) want + 1); float idx[4], base[4]; int m = 0; const Part* hp[4];
+            nH = std::min (kMaxPartials, (int) want + 1);
+            struct Colour { const uint8_t *a, *b; float idx, base, share, fr, n; uint8_t only[2][2]; } hp[4]; int m = 0;       // a, b: the two frames around the place
             for (int i = 0; i < np; ++i) if (! part[i].free)
             {
-                const auto& p = part[i]; const float x = p.m->dev[(size_t) p.f0], y = p.m->frames > 1 ? p.m->dev[(size_t) p.f0 + 1] : x, ratio = s.hz / p.m->rootHz;
-                hp[m] = &p; idx[m] = std::exp2 (-(x + (y - x) * p.fr) - s.formant / 12.0f) / (p.m->rootHz * std::pow (ratio, s.track));
-                base[m] = 20.0f * std::log10 (std::max (1.0e-6f, p.m->gain)) + 10.0f * (1.0f - s.track) * std::log10 (ratio); ++m;        // higher notes have fewer partials under the same colour: equal energy
+                const auto& p = part[i]; const float x = p.m->dev[(size_t) p.f0], y = p.m->frames > 1 ? p.m->dev[(size_t) p.f0 + 1] : x, ratio = s.hz / p.m->rootHz; Colour& c = hp[m++]; const int nk = p.m->nHarm;
+                c.idx = std::exp2 (-(x + (y - x) * p.fr) - s.formant / 12.0f) / (p.m->rootHz * std::pow (ratio, s.track));
+                c.base = 20.0f * std::log10 (std::max (1.0e-6f, p.m->gain)) + 10.0f * (1.0f - s.track) * std::log10 (ratio);        // higher notes have fewer partials under the same colour: equal energy
+                c.share = p.w / wHarm; c.fr = p.fr; c.n = (float) nk; c.a = p.m->harm.data() + (size_t) p.f0 * (size_t) nk; c.b = p.m->frames > 1 ? c.a + nk : c.a;
+                if (nk < 2) { c.only[0][0] = c.only[0][1] = *c.a; c.only[1][0] = c.only[1][1] = *c.b; c.a = c.only[0]; c.b = c.only[1]; }
             }
-            const float all = std::sqrt (wHarm);
-            for (int k = 0; k < nH; ++k)
+            const float all = std::sqrt (wHarm), first[4] { 0, 1, 2, 3 }; const F4 low = F4::all (kFloorDb), unit = F4::all (kDbStep);
+            for (int k = 0; k < nH; k += 4)
             {
-                const float f = s.stretch == 1.0f ? f1 * (float) (k + 1) : f1 * fastExp2 (s.stretch * logK (k)); float db = 0.0f; bool any = false;
+                const F4 k4 = F4::load (first) + F4::all ((float) k), f = s.stretch == 1.0f ? F4::all (f1) * (k4 + one) : F4::all (f1) * fastExp2 (F4::all (s.stretch) * F4::load (kLogTable.v + k)); F4 db = zero, any = zero;
                 for (int i = 0; i < m; ++i)
                 {
-                    const auto& p = *hp[i]; const int nk = p.m->nHarm; float u = f * idx[i] - 1.0f; float d = kFloorDb;
-                    if (u < (float) nk) { u = std::max (0.0f, std::min (u, (float) nk - 1.001f)); const int j = std::max (0, (int) u); const float x = readDb (p.m->harm.data(), nk, p, j), y = nk > 1 ? readDb (p.m->harm.data(), nk, p, j + 1) : x; d = x + (y - x) * (u - (float) j); any = any || d > kFloorDb + 1.0f; }
-                    db += p.w / wHarm * (d + base[i]);
+                    const Colour& c = hp[i]; const F4 nk = F4::all (c.n), raw = f * F4::all (c.idx) - one, u = raw.atMost (F4::all (c.n - 1.001f)).atLeast (zero), fr = F4::all (c.fr);
+                    int32_t j[4]; u.storeInt (j); F4 a0, a1, b0, b1; F4::bytePairs (c.a, j, a0, a1); F4::bytePairs (c.b, j, b0, b1);
+                    const F4 x = low + unit * (a0 + (b0 - a0) * fr), y = low + unit * (a1 + (b1 - a1) * fr), d = (x + (y - x) * (u - u.whole())).orElse (nk.above (raw), low);
+                    any = any.either (d.above (F4::all (kFloorDb + 1.0f))); db = db + F4::all (c.share) * (d + F4::all (c.base));
                 }
-                place (k, f, any ? all * dbToLin (db) * std::max (0.0f, std::min (1.0f, want - (float) k)) : 0.0f, (k & 1) == 0);
-                inc[k] = s.stretch == 1.0f ? (uint32_t) (k + 1) * step (f1, sr) : step (f, sr);
+                place (k, std::min (4, nH - k), f, (F4::all (all) * dbToLin (db) * (F4::all (want) - k4).atMost (one).atLeast (zero)).keep (any));
+                if (s.stretch != 1.0f) { float x[4]; f.store (x); for (int j = 0; j < 4 && k + j < nH; ++j) inc[k + j] = step (x[j], sr); }
             }
+            if (s.stretch == 1.0f) { const uint32_t one1 = step (f1, sr); for (int k = 0; k < nH; ++k) inc[k] = (uint32_t) (k + 1) * one1; }
         }
         // --- free models: their own partials, moved with the key
         int layer = 0, nF[kFreeLayers] {};
         for (int i = 0; i < np; ++i) if (part[i].free)
         {
             const auto& p = part[i]; const float ratio = s.hz / p.m->rootHz, all = std::sqrt (p.w) * p.m->gain; const int n = std::min (p.m->nFree, kFreeMax), s0 = kMaxPartials + layer * kFreeMax; const int cap = std::min (n, s.partials);
-            for (int k = 0; k < n; ++k)
+            const F4 fr = F4::all (p.fr);
+            for (int k = 0; k < n; k += 4)
             {
-                float f = p.m->freeHz[(size_t) k] * ratio; if (s.stretch != 1.0f) f = p.m->freeHz[0] * ratio * std::pow (p.m->freeHz[(size_t) k] / p.m->freeHz[0], s.stretch);
-                const float d = readDb (p.m->freeAmp.data(), p.m->nFree, p, k) + (s.formant != 0.0f ? colourShift (*p.m, p.m->freeHz[(size_t) k], s.formant) : 0.0f);
-                place (s0 + k, f, k < cap ? all * dbToLin (d) : 0.0f, (k & 1) == 0); inc[s0 + k] = step (std::min (f, nyq), sr);
+                const int m = std::min (4, n - k); float hz[4] {}, at[4] {}, shift[4] {}; uint8_t now[4] {}, then[4] {}; const uint8_t* row = p.m->freeAmp.data() + (size_t) p.f0 * (size_t) p.m->nFree + k;
+                for (int j = 0; j < m; ++j)
+                {
+                    const float own = p.m->freeHz[(size_t) (k + j)]; hz[j] = s.stretch != 1.0f ? p.m->freeHz[0] * ratio * std::pow (own / p.m->freeHz[0], s.stretch) : own * ratio;
+                    now[j] = row[j]; then[j] = p.m->frames > 1 ? row[p.m->nFree + j] : row[j]; if (s.formant != 0.0f) shift[j] = colourShift (*p.m, own, s.formant); at[j] = k + j < cap ? 1.0f : 0.0f;
+                }
+                const F4 x = F4::bytes (now), y = F4::bytes (then), d = F4::all (kFloorDb) + F4::all (kDbStep) * (x + (y - x) * fr) + F4::load (shift);
+                place (s0 + k, m, F4::load (hz), F4::all (all) * dbToLin (d) * F4::load (at)); for (int j = 0; j < m; ++j) inc[s0 + k + j] = step (std::min (hz[j], nyq), sr);
             }
             nF[layer++] = n;
         }
+        float sum[4]; sums.store (sum); const float leanSum = sum[0], leanAll = sum[1], before = sum[2], after = sum[3];
         const float level = tone * (shaped && after > 1.0e-12f ? std::min (4.0f, std::sqrt (before / after)) : 1.0f);
         const float middle = leanAll > 1.0e-12f ? leanSum / leanAll : 0.0f;      // both sides equally loud, whatever the strongest partials do
-        auto spread = [&] (int s0, int n) { if (wide) for (int k = s0; k < s0 + n; ++k) { const float lin = tL[k] * wNorm, x = lean[k] - middle; tL[k] = lin * (1.0f + x); tR[k] = lin * (1.0f - x); } bankOf (s0, n, level); };
+        auto spread = [&] (int s0, int n) { if (wide) for (int k = s0; k < s0 + n; k += 4) { const F4 lin = F4::load (tL + k) * F4::all (wNorm), x = F4::load (lean + k) - F4::all (middle); (lin * (one + x)).store (tL + k); (lin * (one - x)).store (tR + k); } bankOf (s0, n, level); };
         spread (0, nH); for (int j = 0; j < kFreeLayers; ++j) spread (kMaxPartials + j * kFreeMax, nF[j]);
         noise (part, np, bank, noiseGain, moved, w, wNorm);
         attack (part, np, noiseGain, sr);
@@ -206,8 +238,16 @@ private:
         fresh = false;
     }
 
+    // Noise band of four pitches. The logarithm is only estimated (off by less than 0.004 bands); where that could change the answer the bit stays 0 and the caller has to ask std::log2
+    static uint32_t noiseBand (F4 f, int32_t* band) noexcept
+    {
+        F4 e, m; (f.atLeast (F4::all (60.0f)) / F4::all ((float) kBandLo)).split (e, m);
+        const F4 o = (e + (((F4::all (kLog3) * m + F4::all (kLog2)) * m + F4::all (kLog1)) * m + F4::all (kLog0))) * F4::all (kNoiseBands / 8.3808217f), i = o.whole(), part = o - i; float x[4]; part.store (x);
+        i.atMost (F4::all ((float) (kNoiseBands - 1))).storeInt (band); uint32_t sure = 0; for (int j = 0; j < 4; ++j) if (x[j] > 0.01f && x[j] < 0.99f) sure |= 1u << j;
+        return sure;
+    }
+    static constexpr float kLog0 = -2.1449406f, kLog1 = 3.0294782f, kLog2 = -1.0392582f, kLog3 = 0.15544586f;      // log2 of 1 .. 2, off by less than 0.0008
     static uint32_t step (float f, double sr) noexcept { return (uint32_t) (int64_t) ((double) f / sr * 4294967296.0); }
-    static float logK (int k) noexcept { return kLogTable.v[k]; }
     static float colourShift (const Model& m, float hz, float semis) noexcept      // free partials: how much louder the (averaged) colour is where the shift reads it
     {
         auto at = [&m] (float f) { const float o = std::max (0.0f, std::min ((float) Model::kColour - 1.001f, std::log2 (std::max (f, 30.0f) / 60.0f) * 3.0f)); const int i = (int) o; return m.colour[i] + (m.colour[i + 1] - m.colour[i]) * (o - (float) i); };
@@ -310,6 +350,8 @@ private:
         atk += kChunk * stepS; if (atk > 0.2 * kRate) { atk = 0.2 * kRate; atkOn = 0.0f; }
     }
 
+    struct Lean { double from[kSlots], speed[kSlots]; Lean() noexcept { for (int k = 0; k < kSlots; ++k) { from[k] = (double) (hash32 ((uint32_t) k + 5u) & 0xffffu) / 65536.0; speed[k] = 0.6 + 0.8 * (double) (hash32 ((uint32_t) k + 9u) & 0xffu) / 256.0; } } };
+    inline static const Lean kLean;                                          // where and how fast every partial leans to one side; built when the plugin is loaded
     uint32_t ph[kSlots] {}, inc[kSlots] {}, rng = 1;
     float aL[kSlots] {}, aR[kSlots] {}, tL[kSlots] {}, tR[kSlots] {}, lean[kSlots] {};          // amplitudes now and at the end of the chunk
     int used[kSlots / kFreeMax + 1] {};
