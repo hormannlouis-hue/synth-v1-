@@ -8,6 +8,7 @@
 #include "Crossover.h"
 #include "DynSmooth.h"
 #include "Filter2.h"
+#include "VoiceFilter.h"
 #include "Motion.h"
 #include "SpectralVoice.h"
 #include "MelodyEcho.h"
@@ -1568,15 +1569,15 @@ private:
 
     double pmRatio() const noexcept { return target.pmRatio == 1 ? 2.0 : (target.pmRatio == 2 ? 1.5 : 1.0); }
 
-    // One stretch of a voice, up to 16 samples inside one tick. The stages run one after the other over the whole stretch: oscillators (sourceVoice), filters
-    // (filterVoices), output (gainVoice, mixVoice). What is added to the output is kept apart, because the order of the sums is part of the sound (rounding).
+    // One stretch of a voice, up to 16 samples inside one tick. The stages run one after the other over the whole stretch: oscillators (sourceVoice), filters of all
+    // voices together (filterVoices), output (gainVoice, mixVoice). What is added to the output is kept apart, because the order of the sums is part of the sound (rounding).
     struct Stretch
     {
         alignas (16) float io[2][kControlPeriod], vg[kControlPeriod];                    // in front of, later behind the filters (left or mono, right); voice gain
         alignas (16) float noise[2][kControlPeriod], spec[2][kControlPeriod], click[kControlPeriod], sub[kControlPeriod];
         bool hasNoise, hasSpec, hasClick, hasSub;
     };
-    Stretch stretches[kAllVoices];
+    Stretch stretches[kAllVoices]; VoiceFilterBank filterBank;
 
     void renderVoices (Voice* vs, int count, int m, int tickPos, bool hasRight) noexcept
     {
@@ -1640,18 +1641,14 @@ private:
     }
     void runFilters (Voice* const* list, int n, int from, int to) noexcept
     {
+        if (to <= from) return;
+        filterBank.clear();
         for (int k = 0; k < n; ++k)
         {
             Voice& v = *list[k]; const int at = indexOf (v); float (*io)[kControlPeriod] = stretches[at].io;
-            filterChannel (v.filter, v.f2, v.f2Type, io[0], from, to); if (ticks[at].stereo) filterChannel (v.filterR, v.f2R, v.f2Type, io[1], from, to);
+            filterBank.add (v.filter, v.f2, v.f2Type, io[0]); if (ticks[at].stereo) filterBank.add (v.filterR, v.f2R, v.f2Type, io[1]);
         }
-    }
-    void filterChannel (Svf& a, Filter2& b, int type, float* io, int from, int to) const noexcept
-    {
-        if (target.filterMode == 1) for (int i = from; i < to; ++i) io[i] = a.process<Svf::Highpass> (io[i]);
-        else if (target.filterMode == 2) for (int i = from; i < to; ++i) io[i] = a.process<Svf::Bandpass> (io[i]);
-        else for (int i = from; i < to; ++i) io[i] = a.process<Svf::Lowpass> (io[i]);
-        if (type != Filter2::Off) for (int i = from; i < to; ++i) io[i] = b.process ((Filter2::Type) type, io[i]);
+        filterBank.process (target.filterMode == 1 ? Svf::Highpass : (target.filterMode == 2 ? Svf::Bandpass : Svf::Lowpass), from, to);
     }
 
     // Behind the filters: voice gain, what joins there, panorama

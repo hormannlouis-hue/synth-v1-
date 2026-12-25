@@ -98,6 +98,7 @@ public:
     }
 
 private:
+    friend class VoiceFilterBank;                  // the same filter for two channels at once (VoiceFilter.h)
     static constexpr double kHeadroom = 0.5;       // v2: level inside the loop
     static constexpr double kSatV = 2.0;           // v2: knee of the input saturation
     static constexpr double kStageV = 2.0;         // v2 ladder: knee of the four stages

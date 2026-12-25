@@ -64,6 +64,7 @@ public:
     }
 
 private:
+    friend class VoiceFilterBank;                  // the same filter for two channels at once (VoiceFilter.h)
     double ic1 = 0.0, ic2 = 0.0;
     double a1 = 1.0, a2 = 0.0, a3 = 0.0, kk = 1.4142;
 };
