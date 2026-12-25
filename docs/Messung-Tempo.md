@@ -133,9 +133,19 @@ Langsamer im schwersten Block: eine einzelne Stimme (rund 3 µs am Notenstart) u
 | BEL Turmuhr | 54,53 | 28,83 | 39,56 | 19,57 |
 | PAD Akkorddom | 54,37 | 29,10 | 41,53 | 20,47 |
 
-Blöcke über 50 % der erlaubten Zeit hatten vorher 18 Programme, jetzt keines; über 30 % vorher 77, jetzt 8. Bei den 99 Programmen, deren schwerster Block vorher über 20 % lag, ist der Median des Gewinns 1,78 (schwerster Block) und 1,94 (Mittel).
+Blöcke über 50 % der erlaubten Zeit hatten vorher 18 Programme, jetzt keines; über 30 % vorher 77, jetzt 6. Bei den 99 Programmen, deren schwerster Block vorher über 20 % lag, ist der Median des Gewinns 1,78 (schwerster Block) und 1,94 (Mittel).
 
-Am wenigsten gewinnen PLK Kaffeehaus (37,27 auf 36,75, Faktor 1,01), ARP Akkordregen (1,13) und PLK Tropfstein (1,24). In diesem Durchgang mit nur 5 Läufen erschienen einige leichte Presets langsamer, am stärksten BAS Schlagschatten. Nachgemessen (Programme 2, 10 und 267 bis 274, zweimal 15 Läufe, abwechselnd) bestätigte sich das nicht: Beim Mittel lag der neue Stand gleichauf oder darunter, der schwerste Block schwankte in beide Richtungen.
+**Nachgemessen.** In diesem Durchgang mit nur 5 Läufen je Stand fielen einige Presets heraus. Auf ruhiger Maschine wiederholt (4 Durchgänge zu 15 Läufen, abwechselnd) war das eine Störung der Messung:
+
+| Preset | schwerster Block vorher | nachher | Faktor | Mittel vorher | nachher | Faktor | Faktor im ersten Durchgang |
+|---|---|---|---|---|---|---|---|
+| PLK Kaffeehaus | 35,76 | 24,15 | 1,48 | 28,06 | 17,27 | 1,62 | 1,01 |
+| PLK Tropfstein | 39,26 | 26,03 | 1,51 | 31,66 | 19,71 | 1,61 | 1,24 |
+| ARP Akkordregen | 21,79 | 13,17 | 1,65 | 14,38 | 8,53 | 1,69 | 1,13 |
+
+Die Zahlen im Absatz darüber rechnen mit den neuen Werten. Ebenso erschienen einige leichte Presets langsamer, am stärksten BAS Schlagschatten. Nachgemessen (Programme 2, 10 und 267 bis 274, zweimal 15 Läufe) bestätigte sich auch das nicht: Der schwerste Block schwankte in beide Richtungen.
+
+**Zweite Maschine** (Messung von Louis, `03078a3` gegen `d16c490`, je zwei Durchgänge im Wechsel): PLK Kaffeehaus schwerster Block 48,2 auf 30,9, Mittel 38,2 auf 23,1 (Faktor 1,6). Prüfsummen gleich: alle 283 Programme bei Block 512 und Block 17 (48 kHz), Programme 0 bis 59 bei Block 64 und 44,1 kHz. Langsamer im schwersten Block: eine einzelne Stimme 3,67 auf 4,06, Blockgröße 1 228 auf 247.
 
 **Oberfläche**, Prozessorzeit des offenen Fensters in Prozent eines Kerns (Linux, Software-Zeichnen):
 
