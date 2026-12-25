@@ -20,10 +20,12 @@ Messwerte, Begründungen und der Stand eines Auftrags gehören ans Ende von docs
 Pakete wie im Linux-Teil von `.github/workflows/build.yml`. JUCE lädt CMake selbst.
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
-    ctest --test-dir build --output-on-failure
+    ctest --test-dir build --output-on-failure --parallel 4
 
-Gemessen auf 4 Kernen (Cloud-Container): Bauen 10 min, alle Tests in Teilen parallel 9 min. Host-Block 38 (alle Presets)
-braucht davon allein gut 6 min, also im Hintergrund starten. Teile einzeln aufrufen:
+Gemessen auf 4 Kernen (Cloud-Container): Bauen 10 min, alle Tests in Teilen parallel 9 min, also im Hintergrund starten.
+ctest führt die Blöcke einzeln (`host_12`, `core_osc2`), Block 38 (alle Presets) in fünf Teilen. Ein neuer Block läuft ohne
+Eintrag in `host_rest`, ein neuer Motorteil in `core_rest`. Misst er gegen die Uhr, mit `block (true)` kennzeichnen
+(Effekte: `judgesTimes` in `Tests/Fx*Test.cpp`), dann läuft er allein in `host_clock`. Teile einzeln aufrufen:
 
     build/WTSynthHostTests blocks         # Anzahl der Blöcke
     build/WTSynthHostTests block 12       # nur Block 12 (zählt ab 0)

@@ -1,5 +1,7 @@
 // Core rebuild (filter v2, second oscillator, Core wavetables, attack, timbre drift): engine-level tests.
-//   WTSynthCoreTests            all checks (ctest "core_engine")
+//   WTSynthCoreTests            all checks
+//   WTSynthCoreTests part X     one part of them, side by side in ctest ("core_X"); X is a name from main()
+//   WTSynthCoreTests except X,Y all parts but these (ctest "core_rest": a new part runs there without being entered anywhere)
 //   WTSynthCoreTests measure X  tables for docs/Messung-Kern.md (X = filter, osc2, tables, attack, drift, cpu)
 // Every new control is checked 0 against 1 with a minimum difference: a control that cannot be measured is not there.
 #include "SynthEngine.h"
@@ -1109,7 +1111,14 @@ int main (int argc, char** argv)
         if (w == "spectral") measureSpectralCpu();
         return 0;
     }
-    const std::string only = argc > 2 && std::string (argv[1]) == "part" ? argv[2] : "";        // one part alone, to run them side by side
+    struct Choice      // "part <name>" or "except <names>"; without either every part runs
+    {
+        std::string mode, names; mutable int hits = 0;
+        bool empty() const { return mode.empty(); }
+        bool operator== (const char* part) const { const bool named = ("," + names + ",").find (std::string (",") + part + ",") != std::string::npos; hits += named; return named == (mode == "part"); }
+    };
+    const Choice only { argc > 2 ? argv[1] : "", argc > 2 ? argv[2] : "" };
+    if (argc > 1 && (argc < 3 || (only.mode != "part" && only.mode != "except"))) { std::printf ("FAILED: unknown call \"%s\"\n", argv[1]); return 1; }
     if (only.empty() || only == "filter") testFilter();
     if (only.empty() || only == "osc2") testOsc2();
     if (only.empty() || only == "tables") testTables();
@@ -1121,6 +1130,7 @@ int main (int argc, char** argv)
     if (only.empty() || only == "spectral") testSpectral();
     if (only.empty() || only == "bits") testSameBits();
     if (only.empty() || only == "tempo") testTempo();
+    if (only.mode == "part" && only.hits != 1) { std::printf ("FAILED: no part \"%s\"\n", only.names.c_str()); return 1; }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

@@ -380,9 +380,26 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI gui;
     const double sr = 44100.0;
     std::printf ("sizeof(WTSynthProcessor) = %zu bytes\n", sizeof (WTSynthProcessor));
-    // "block <n>": only the n-th block below (all of them can run side by side); "blocks": how many there are. Without arguments everything runs, as in the CI.
-    const int only = argc > 2 && std::string (argv[1]) == "block" ? std::atoi (argv[2]) : -1; int blocks = 0;
-    auto block = [&] { const int k = blocks++; return argc > 1 ? k == only : true; };
+    // Without arguments everything runs, one block after the other. In pieces (ctest calls it like this, see CMakeLists.txt):
+    //   blocks                    how many blocks there are
+    //   block <n> [<k> <parts>]   only the n-th block below (from 0); of a block with sections only part k (from 0) of so many parts
+    //   shared <n> [<k> <parts>]  the same for a machine that is busy with other tests: a block that judges times is left to "clock"
+    //   shared <n>+               all blocks from the n-th on, so that a block added later runs without being entered anywhere
+    //   clock                     the blocks that judge times: needs the machine for itself
+    const std::string mode = argc > 1 ? argv[1] : "", which = argc > 2 ? argv[2] : "";
+    const bool shared = mode == "shared", onward = shared && ! which.empty() && which.back() == '+';
+    auto number = [] (const std::string& t) { return ! t.empty() && t.size() < 6 && t.find_first_not_of ("0123456789") == std::string::npos ? std::atoi (t.c_str()) : -1; };      // anything else must not pass for block 0
+    const int only = shared || mode == "block" ? number (onward ? which.substr (0, which.size() - 1) : which) : -1, partNo = argc > 3 ? number (argv[3]) : 0, partCount = argc > 3 ? (argc > 4 ? number (argv[4]) : 0) : 1;
+    int blocks = 0, sections = 0;
+    auto block = [&] (bool judgesTimes = false)
+    {
+        const int k = blocks++; if (argc < 2) return true;
+        if (mode == "clock") return judgesTimes;
+        if (k != only && ! (onward && k > only)) return false;
+        if (shared && judgesTimes) std::printf ("block %d judges times, it runs in \"clock\"\n", k);
+        return ! (shared && judgesTimes);
+    };
+    auto section = [&] { return std::min (sections++, partCount - 1) == partNo; };       // the last part takes every section beyond the number of parts: none is left out
 
     std::puts ("host contract");
     if (block())
@@ -708,11 +725,11 @@ int main (int argc, char** argv)
         const auto a = renderNote (p, 36, 100, 0.5, 0.8, 512), b = renderNote (plain, 36, 100, 0.5, 0.8, 512);
         check (raw ("osc2_level") == 0 && rmsOf (a.l, 0, 24000) > 0.001 && a.l == b.l && a.r == b.r, "an old project without the new parameters, loaded into a fresh instance: bit-identical to before");
     }
-    if (block()) testTableThreads();
+    if (block (true)) testTableThreads();
     if (block()) testWave1();
     if (block()) testWave2();
     if (block()) testArpLevels();
-    if (block()) soundtest::run();
+    if (block (true)) soundtest::run();
     if (block()) testMovement();
     if (block()) testLibraryPresets();
     std::puts ("start presets as host programs");
@@ -1588,7 +1605,8 @@ int main (int argc, char** argv)
         bool finite = true, rulesA = true, rulesB = true, rulesC = true, rulesE = true, rulesF = true, namesOk = true, nobrand = true;
         std::set<std::string> seenNames;
         int perCat[wts::kNumPresetCategories] {}; std::vector<double> peakAll;
-        for (int k = 0; k < wts::kNumFactoryPresets; ++k)
+        const bool measured = section();          // five sections, side by side in the CI (this block is by far the longest). Nothing below may stand outside of one: it would run in every part
+        if (measured) for (int k = 0; k < wts::kNumFactoryPresets; ++k)
         {
             const auto& fp = wts::kFactoryPresets[k];
             ++perCat[fp.category];
@@ -1618,6 +1636,8 @@ int main (int argc, char** argv)
                 std::printf ("    [info] %s: rms %.1f dB, peak %.1f dB, mono ratio %.2f\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio);
             std::printf ("    %-22s rms %6.1f dB  peak %6.1f dB  mono %.2f (with hall %.2f)   (C1/C2/C3 level %.1f / %.1f / %.1f)\n", fp.name, r.rmsDb, r.peakDb, r.monoRatio, r.monoHall, r.lvlC[0], r.lvlC[1], r.lvlC[2]);
         }
+        if (measured)
+        {
         std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24), Welle 3 %d (32), Welle 4 %d (16)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14], perCat[15], perCat[16]);
         check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
                && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24 && perCat[15] == 32 && perCat[16] == 16, m);
@@ -1640,6 +1660,8 @@ int main (int argc, char** argv)
         check (namesOk && nobrand, "preset names unique, with the category prefix (INIT, 808/SUB, SAW, RES, ACD, ECH, SEQ, PLK), no brand names");
         check (finite, "all factory presets render finite audio (C1, C2, C3, dry)");
         std::snprintf (m, sizeof m, "peak of every preset at C1/C2/C3 <= -5 dBFS (worst %.1f dBFS)", worstPeak); check (worstPeak <= -5.0, m);
+        }
+        if (section())
         {   // level matching (Louis, decision a): every factory preset at master in the middle (-6 dB) inside +-3 LU of the reference, the preset level sits in out_trim
             constexpr double kRefLu = wts::loud::kRefLu;   // allow-list: presets whose short stab cannot reach the reference inside the -5 dBFS peak corridor (documented in docs/Messung-Paket4.md); a seventh one fails
             static const char* const kPeakLimited[] = { "SEQ Rolling Offbeat" };
@@ -1675,10 +1697,14 @@ int main (int argc, char** argv)
                           wts::kNumFactoryPresets - nOutside, wts::kNumFactoryPresets, kRefLu, nPeakLimited, worstLimDeficit, listLimited.c_str(), nCeiling, worstCeilDeficit, worstDevLu, worstLu.c_str(), maxAbove);
             check (worstDevLu == 0.0 && maxAbove <= 3.0, m);
         }
+        if (measured)
+        {
         std::snprintf (m, sizeof m, "mono sum >= 85 %% of the channel RMS for every preset at C1/C2/C3, hall off like the other stereo effects (worst %.2f)", worstMono); check (worstMono >= 0.85, m);
         std::snprintf (m, sizeof m, "with the hall the mono sum stays >= 70 %% (a decorrelated hall alone gives 0.71; worst %.2f %s)", worstMonoHall, worstHallName.c_str()); check (worstMonoHall >= 0.70, m);
         std::snprintf (m, sizeof m, "every preset audible with the mod wheel at 0 (quietest mean RMS %.1f dBFS)", -minLevel); check (-minLevel > -40.0, m);
         check (rulesA && rulesB && rulesC && rulesE && rulesF, "rules (a) fundamental, (b) decay or sustain, (c) cutoff + envelope >= 250 Hz, (e) 808/Reese/Acid mono or legato, (f) limiter on hold for all presets");
+        }
+        if (section())
         {   // determinism and block-size invariance of the processor for a sample of presets
             bool inv = true;
             for (int k = 0; k < wts::kNumFactoryPresets; k += 5)
@@ -1689,6 +1715,8 @@ int main (int argc, char** argv)
             }
             check (inv, "every 5th factory preset: bit-identical at block sizes 512 and 64");
         }
+        const bool rolls = section();
+        if (rolls)
         {   // applying a preset resets everything that it does not set (no leftovers from the previous preset), generator parameters untouched
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
             setParam (p, "gen_profile", 3.0f); setParam (p, "gen_on", 1.0f);
@@ -1699,6 +1727,7 @@ int main (int argc, char** argv)
         }
         // ---- dice, pure logic
         using namespace wts::dice;
+        if (rolls)
         {
             Values base; for (int i = 0; i < kNumSpecs; ++i) base[(size_t) i] = 0.5f * (kSpecs[i].lo + kSpecs[i].hi);
             bool inRange = true, lockOk = true, stepOk = true; Rng rng (42);
@@ -1779,6 +1808,7 @@ int main (int argc, char** argv)
             }
         }
         // ---- dice through the processor: undo, locks, audio sanity
+        if (rolls)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512);
             p.setCurrentProgram (3 + 20); p.diceSeed (5);
@@ -1870,6 +1900,7 @@ int main (int argc, char** argv)
             std::snprintf (m, sizeof m, "40 dice rolls (alternating smart and mutate) from factory presets: finite, audible, limiter on, peak %.2f", worst);
             check (fin && audible && limiterOn && worst <= 1.0f, m);
         }
+        if (section())
         {   // dice re-level (Louis, 22.12.): the dice sets only out_trim, to the factory reference, measured here through the real processBlock after the roll
             using namespace wts::dice;
             auto a = std::make_unique<WTSynthProcessor>(), b = std::make_unique<WTSynthProcessor>();
@@ -1943,7 +1974,7 @@ int main (int argc, char** argv)
         }
     }
     std::puts ("round 4, step 2: the level after a dice roll is measured off the calling thread");
-    if (block())
+    if (block (true))
     {
         char m[260];
         auto make = [] (bool background)
@@ -2311,9 +2342,10 @@ int main (int argc, char** argv)
         }
     }
 
-    for (int k = 0; k < fxtest::count(); ++k) if (block()) fxtest::run (k, check);
+    for (int k = 0; k < fxtest::count(); ++k) if (block (fxtest::judgesTimes (k))) fxtest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
+    if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }
     std::printf (failures ? "FAILED (%d)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

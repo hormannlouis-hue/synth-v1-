@@ -38,7 +38,7 @@ jobs:
         run: |
           if (-not (Test-Path "build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib")) { Write-Error "sound library missing next to the .vst3 bundle"; exit 1 }
       - name: DSP tests (block-size invariance, aliasing, filter, voices)
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
       - name: Loading recordings, with output (shows whether Windows decodes M4A and MP3)
         shell: pwsh
         run: |
@@ -77,7 +77,7 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
       - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
       - run: test -s build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build --output-on-failure --parallel "$(nproc)"
       - run: |
           curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pv.zip && chmod +x pluginval

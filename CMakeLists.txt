@@ -136,12 +136,46 @@ if(WTSYNTH_BUILD_TESTS)
         target_link_options(WTSynthSpectralTests PRIVATE /STACK:33554432)
     endif()
     enable_testing()
-    add_test(NAME sequencer COMMAND WTSynthSeqTests)
-    add_test(NAME melody_golden COMMAND WTSynthMelodyTests)
-    add_test(NAME host_contract COMMAND WTSynthHostTests)
-    add_test(NAME offline_render COMMAND WTSynthTests)
-    add_test(NAME core_engine COMMAND WTSynthCoreTests)
-    add_test(NAME spectral_core COMMAND WTSynthSpectralTests)
+    # ctest --parallel <cores> runs these side by side, so every test gets a folder of its own for temporary files. The two big programs run in pieces.
+    # New tests need no entry here: host_rest runs every block from WTSYNTH_HOST_BLOCKS on, core_rest every part that is not in WTSYNTH_CORE_PARTS.
+    # Entering them only makes the run shorter. A number or name that does not exist (any more) fails.
+    function(wtsynth_test name seconds)      # seconds: rough duration, the long ones start first (cost); it does not limit anything
+        add_test(NAME ${name} COMMAND ${ARGN})
+        set(dir "${CMAKE_BINARY_DIR}/test-temp/${name}")
+        file(MAKE_DIRECTORY "${dir}")
+        set_tests_properties(${name} PROPERTIES COST ${seconds} ENVIRONMENT "TMPDIR=${dir};TMP=${dir};TEMP=${dir}")
+    endfunction()
+    wtsynth_test(sequencer 1 WTSynthSeqTests)
+    wtsynth_test(melody_golden 1 WTSynthMelodyTests)
+    wtsynth_test(offline_render 90 WTSynthTests)
+    wtsynth_test(spectral_core 10 WTSynthSpectralTests)
+
+    set(WTSYNTH_CORE_PARTS filter osc2 tables attack drift image osc3 motion spectral bits tempo)
+    foreach(part IN LISTS WTSYNTH_CORE_PARTS)
+        wtsynth_test(core_${part} 20 WTSynthCoreTests part ${part})
+    endforeach()
+    list(JOIN WTSYNTH_CORE_PARTS "," parts)
+    wtsynth_test(core_rest 1 WTSynthCoreTests except ${parts})
+
+    set(WTSYNTH_HOST_BLOCKS 98)
+    math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
+    foreach(n RANGE ${last})
+        if(n EQUAL 38)      # all presets: by far the longest block, in five sections
+            wtsynth_test(host_38_0 270 WTSynthHostTests shared 38 0 5)
+            foreach(k RANGE 1 4)
+                wtsynth_test(host_38_${k} 100 WTSynthHostTests shared 38 ${k} 5)
+            endforeach()
+        elseif(n MATCHES "^(14|15|16|19|20|27|44|52|54|56|57)$")
+            wtsynth_test(host_${n} 60 WTSynthHostTests shared ${n})
+        else()
+            wtsynth_test(host_${n} 10 WTSynthHostTests shared ${n})
+        endif()
+    endforeach()
+    wtsynth_test(host_rest 50 WTSynthHostTests shared ${WTSYNTH_HOST_BLOCKS}+)
+    # The blocks that hold a limit against the clock (marked in the code) must not share the machine, nor may
+    # the spectral test, which measures itself against real time.
+    wtsynth_test(host_clock 70 WTSynthHostTests clock)
+    set_tests_properties(host_clock spectral_core PROPERTIES RUN_SERIAL ON)
 endif()
 
 # The library of factory sounds is a file of its own and belongs next to the .vst3 bundle (the plugin looks there first, then in Documents/WT Synth).

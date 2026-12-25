@@ -355,5 +355,6 @@ static void roomMoves()
 using Part = void (*)();
 static const Part parts4[] = { stftBack, still, smearAndEcho, spectralMoves, grainSound, grainTime, pitchTones, pitchChords, pitchTime, roomExact, roomClap, roomLevel, roomMoves };
 int secondCount() { return (int) std::size (parts4); }
+bool secondJudgesTimes (int part) { for (Part p : { spectralMoves, grainTime, pitchTime, roomMoves }) if (parts4[part] == p) return true; return false; }
 void runSecond (int part, Check c) { check2 = c; parts4[part](); }
 }

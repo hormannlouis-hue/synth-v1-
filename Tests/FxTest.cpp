@@ -703,5 +703,6 @@ static void roomDice()
 }
 static const Part parts[] = { libraryKeyboard, oldRecording, oldProject, firstRound, orders, replug, chainBlocks, rules, hall2Switch, songSync, templates, effectPage, newPresets, templatesLive, rides, plucked, secondPlayed, stillFollowsArp, roomPlugin, wave4Presets, pictureEveryBar, changesStaySilent, roomCare, roomDice };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])) + moduleCount() + melodyCount() + secondCount(); }
+bool judgesTimes (int part) { const int own = (int) (sizeof (parts) / sizeof (parts[0])), second = own + moduleCount() + melodyCount(); return part < own ? parts[part] == roomCare : part >= second ? secondJudgesTimes (part - second) : part < own + moduleCount() && moduleJudgesTimes (part - own); }
 void run (int part, Check c) { const int own = (int) (sizeof (parts) / sizeof (parts[0])); check = c; if (part < own) parts[part](); else if (part < own + moduleCount()) runModule (part - own, c); else if (part < own + moduleCount() + melodyCount()) runMelody (part - own - moduleCount(), c); else runSecond (part - own - moduleCount() - melodyCount(), c); }
 }

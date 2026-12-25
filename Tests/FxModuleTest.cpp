@@ -415,5 +415,6 @@ static void motionMoves()
 using Part = void (*)();
 static const Part parts2[] = { storm, hall2, hall2Shimmer, echo2, echo2Moves, modeReverbs, modeMoves, pressure, dirt, motion, motionMoves };
 int moduleCount() { return (int) std::size (parts2); }
+bool moduleJudgesTimes (int part) { return parts2[part] == hall2Shimmer; }
 void runModule (int part, Check c) { check2 = c; parts2[part](); }
 }
