@@ -1377,8 +1377,29 @@ struct SoundPicture final : ParamWidget
     static constexpr float kPad = 14.0f;
     float X (float n) const { return kPad + n * ((float) getWidth() - 2.0f * kPad); }
     void show (int s) { slot = s; repaint(); }
+    // All that paint() reads apart from the knob value itself (its attachment repaints) and the moving line. The sound is held, so its address cannot come back as another one.
+    struct State { bool drop = false, loading = false, old = false; float progress = 0.0f; String key, name; wts::SoundPtr sound; Way way; bool operator== (const State&) const = default; };
+    State state() const
+    {
+        State s; s.drop = dropHere; s.loading = proc.loadingSound(); s.way = movement(); if (s.loading) { s.progress = proc.loadingProgress(); return s; }
+        const auto q = proc.soundSlot (slot); s.key = q.key; s.name = q.name; s.sound = q.sound; s.old = q.oldAttack; return s;
+    }
+    static double lengthOf (const wts::spec::Sound& s) { return s.zones[s.zones.size() / 2].seconds(); }
+    float lineAt (const State& s) const                                // where the newest note is, -1 = no line
+    {
+        const float sec = proc.uiSoundSec.load (std::memory_order_relaxed); if (sec < 0.0f || s.sound == nullptr || lengthOf (*s.sound) <= 0.0) return -1.0f;
+        return X (jlimit (0.0f, 1.0f, (float) (sec / lengthOf (*s.sound))));
+    }
+    void look() override
+    {
+        const auto now = state(); const float wasLine = line; line = lineAt (now); const float h = (float) getHeight();
+        State was = shown.last; const float wasAt = was.way.at; was.way.at = now.way.at; const bool only = shown.sure && now.way.on && was == now;
+        if (shown.due (now)) { if (! only) { repaint(); return; } for (float n : { wasAt, now.way.at }) repaint (around (X (n), h - 22.5f, 5.0f)); }      // the small circle of the movement
+        if (line != wasLine) for (float x : { wasLine, line }) if (x >= 0.0f) repaint (Rectangle<float> (x - 5.0f, 4.0f, 10.0f, h - 22.0f).getSmallestIntegerContainer());
+    }
     void paint (Graphics& g) override
     {
+        shown.painted (state());
         const float w = (float) getWidth(), h = (float) getHeight(); g.setColour (Colours::black.withAlpha (0.24f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
         pencilLine (g, { { 4, 4 }, { w - 4, 4 }, { w - 4, h - 4 }, { 4, h - 4 }, { 4, 4 } }, (dropHere ? kAmber : kPaper).withAlpha (dropHere ? 0.95f : 0.45f), dropHere ? 2.4f : 1.1f, 5.0f);
         auto big = [&] (const String& t, float y, float size) { g.setColour (kPaper); g.setFont (handFont (assets, size)); g.drawText (t, Rectangle<float> (20.0f, y, w - 40.0f, size + 6.0f), Justification::centred, true); };
@@ -1394,11 +1415,11 @@ struct SoundPicture final : ParamWidget
             else { big (u8 ("Aufnahme hierher ziehen"), h * 0.24f, 27.0f); big (u8 ("ein einzelner gesungener oder gespielter Ton, h\xc3\xb6" "chstens 10 Sekunden"), h * 0.52f, 18.0f); }
             return;
         }
-        if (s.sound != drawn) { drawn = s.sound; const auto& z = drawn->zones; picture = draw (z[z.size() / 2], getWidth() - 28, getHeight() - 30); seconds = z[z.size() / 2].seconds(); }
+        if (s.sound != drawn) { drawn = s.sound; const auto& z = drawn->zones; picture = draw (z[z.size() / 2], getWidth() - 28, getHeight() - 30); seconds = lengthOf (*drawn); }
         g.drawImage (picture, Rectangle<float> (kPad, 8.0f, w - 2.0f * kPad, h - 30.0f));
         if (isMoved()) { float a, b, at; moveNorms (a, b, at); g.setColour (kAmber.withAlpha (0.22f)); g.fillRect (X (jmin (a, b)), 8.0f, X (jmax (a, b)) - X (jmin (a, b)), h - 30.0f); g.setColour (kPaper); g.fillEllipse (X (at) - 3.5f, h - 26.0f, 7.0f, 7.0f); }
         if (s.oldAttack) { g.setFont (handFont (assets, 16.0f)); g.setColour (kAmber); g.drawText (u8 ("Neu laden f\xc3\xbcr saubereren Anschlag"), Rectangle<float> (w - 300.0f, 8.0f, 284.0f, 20.0f), Justification::centredRight, false); }
-        const float sec = proc.uiSoundSec.load (std::memory_order_relaxed); if (sec >= 0.0f && seconds > 0.0) { const float x = X (jlimit (0.0f, 1.0f, (float) (sec / seconds))); g.setColour (kAmber.withAlpha (0.25f)); g.drawLine (x, 8.0f, x, h - 22.0f, 5.0f); g.setColour (kAmber); g.drawLine (x, 8.0f, x, h - 22.0f, 1.6f); }
+        if (const float x = line; x >= 0.0f) { g.setColour (kAmber.withAlpha (0.25f)); g.drawLine (x, 8.0f, x, h - 22.0f, 5.0f); g.setColour (kAmber); g.drawLine (x, 8.0f, x, h - 22.0f, 1.6f); }
         const float x = X (norm); pencilLine (g, { { x, 8.0f }, { x, h * 0.5f }, { x, h - 22.0f } }, kPaper, 1.6f, 9.0f); g.drawImage (assets.pebble, Rectangle<float> (x - 11.0f, h - 25.0f, 22.0f, 22.0f), RectanglePlacement::stretchToFit);
         g.setFont (handFont (assets, 14.0f)); g.setColour (kPaper.withAlpha (0.85f)); g.drawText (String (norm * (float) seconds, 2) + " s", Rectangle<float> (x > w - 80.0f ? x - 66.0f : x + 14.0f, h - 24.0f, 52.0f, 18.0f), x > w - 80.0f ? Justification::centredRight : Justification::centredLeft, false);
     }
@@ -1407,11 +1428,12 @@ struct SoundPicture final : ParamWidget
     void mouseDrag (const MouseEvent& e) override { if (depthDrag (e) || ! held) return; setFromX (e.position.x); }
     void mouseUp (const MouseEvent&) override { if (depthUp() || ! held) return; held = false; attachment->endGesture(); }
     void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
-    WTSynthProcessor& proc; int slot = 0; bool dropHere = false, held = false; wts::SoundPtr drawn; Image picture; double seconds = 0.0;
+    WTSynthProcessor& proc; int slot = 0; bool dropHere = false, held = false; wts::SoundPtr drawn; Image picture; double seconds = 0.0; Drawn<State> shown;
+    float line = -1.0f;                                                // set by look() only: paint() must not draw it outside the repainted places
 };
 
 // Choosing a sound: categories, search, favourites. A click puts it into the chosen slot at once, so that it can be tried with the keys held.
-struct SoundBrowser final : Component
+struct SoundBrowser final : Component, Live
 {
     SoundBrowser (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a)
     {
@@ -1436,8 +1458,15 @@ struct SoundBrowser final : Component
     Rectangle<int> catRect (int i) const { const int w = jmin (96, 680 / jmax (1, cats.size())); return { i * w, 2, w - 4, 30 }; }
     static Rectangle<int> cell (int k) { return { (k % kCols) * 222, 42 + (k / kCols) * 32, 216, 29 }; }
     int pages() const { return jmax (1, ((int) shown().size() + kCols * kRows - 1) / (kCols * kRows)); }
+    StringArray outside() const                                        // what paint() reads from the processor and the search box; the rest changes with refresh() or the mouse, which repaint
+    {
+        StringArray s; if (chosenKey) s.add (chosenKey()); else for (int i = 0; i < 2; ++i) s.add (proc.soundSlot (i).key);
+        if (withOwn) for (auto& r : proc.recordings()) { s.add (r.key); s.add (r.name); } s.add (search.getText()); return s;
+    }
+    void look() override { if (seen.due (outside())) repaint(); }
     void paint (Graphics& g) override
     {
+        seen.painted (outside());
         g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (getLocalBounds().withTrimmedTop (36).toFloat(), 10.0f);
         for (int i = 0; i < cats.size(); ++i)
         {
@@ -1481,10 +1510,10 @@ struct SoundBrowser final : Component
     }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { const int p = jlimit (0, pages() - 1, page + (w.deltaY < 0 ? 1 : -1)); if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); } }
     WTSynthProcessor& proc; const Assets& assets; TextEditor search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
-    bool withOwn = true; std::function<String()> chosenKey;      // "Eigener Raum" shows the library only and marks its own choice
+    Drawn<StringArray> seen; bool withOwn = true; std::function<String()> chosenKey;      // "Eigener Raum" shows the library only and marks its own choice
 };
 
-struct SoundTab final : Component
+struct SoundTab final : Component, Live
 {
     SoundTab (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), browser (p, as)
     {
@@ -1518,7 +1547,7 @@ struct SoundTab final : Component
     void browse (bool on)
     {
         browsing = on; if (on) browser.refresh(); browser.setVisible (on); pair->setVisible (on); picture->setVisible (! on);
-        for (auto& t : tiles) t.w->setVisible (! on); for (auto& s : starts) s->setVisible (! on); repaint();
+        for (auto& t : tiles) t.w->setVisible (! on); for (auto& s : starts) s->setVisible (! on); picture->look(); repaint();
     }
     static const char* kinds() { return "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac"; }
     static bool wanted (const String& f) { return File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;m4a;aac;wma;mp4"); }
@@ -1528,12 +1557,15 @@ struct SoundTab final : Component
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems, [safe = SafePointer<SoundTab> (this)] (const FileChooser& c) { if (safe != nullptr && ! c.getResults().isEmpty()) safe->take (c.getResults()); });
     }
     void take (const Array<File>& files) { browse (false); proc.loadRecording (files, slot); repaint(); }
-    void paint (Graphics& g) override
+    void visibilityChanged() override { if (isVisible()) picture->look(); }           // the first picture has the line in its place
+    void look() override { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
+    void paint (Graphics& g) override { Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list); }
+    void write (Pen& pen) const
     {
-        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j) { pageText (g, assets, t, r, h, kInk, j, true); };
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j) { pen.text (t, r, h, kInk, j, true); };
         const auto a = proc.soundSlot (slot);
         const String msg = proc.soundMessage.isNotEmpty() ? proc.soundMessage : browsing ? u8 ("Ein Klick l\xc3\xa4" "dt den Klang in ") + String (slot == 0 ? "A" : "B") + u8 (", der Stern merkt ihn vor.") : slot == 1 && ! a.empty() ? u8 ("Klang B h\xc3\xb6rt man, wenn \"A wird B\" aufgedreht ist.") : u8 ("Kiesel = Anfang der Note, helle Linie = die Note jetzt. Rechte Maustaste an bewegten Reglern: Tiefe der Modulation.");
-        pageText (g, assets, msg, browsing ? Rectangle<int> (236, 514, 688, 30) : Rectangle<int> (36, 252, 888, 22), 17.0f, proc.soundTrouble ? kPaper : kInk, Justification::centredLeft, true);
+        pen.text (msg, browsing ? Rectangle<int> (236, 514, 688, 30) : Rectangle<int> (36, 252, 888, 22), 17.0f, proc.soundTrouble ? kPaper : kInk, Justification::centredLeft, true);
         if (browsing) return;
         for (auto& t : tiles)
         {
@@ -1552,7 +1584,7 @@ struct SoundTab final : Component
     }
     struct Tile { DetailTile t; Rectangle<int> r; ParamWidget* w; };
     WTSynthProcessor& proc; const Assets& assets; SoundBrowser browser; std::unique_ptr<SoundPicture> picture; std::vector<Tile> tiles; OwnedArray<Component> owned;
-    std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false;
+    std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false; PageList list;
 };
 
 #include "PluginEditorFx.h"
@@ -1934,7 +1966,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     void refresh()
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
-        if (page == 11) detail->sound->repaint();
         if (page == 12) detail->fx->tick();
         for (auto& l : lives) if (shown (l.first)) l.second->look();
     }
