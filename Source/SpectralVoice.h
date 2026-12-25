@@ -30,7 +30,7 @@ inline uint32_t hash32 (uint32_t x) noexcept { x ^= x >> 16; x *= 0x7feb352du; x
 // 16 band filters (fourth-order Butterworth band passes) for the noise, scaled so that white noise of the voice comes out with rms 1 in every band
 struct NoiseBank
 {
-    float b[2][kNoiseBands][3] {}, a[2][kNoiseBands][2] {}; double rate = 0.0;
+    float b[2][kNoiseBands][3] {}, a[2][kNoiseBands][2] {}; double rate = 0.0;      // band passes: b is always g, 0, -g (Voice::noise relies on it)
     void prepare (double sr);                        // not the audio thread's business in practice, but it does not allocate
 };
 
@@ -242,9 +242,10 @@ private:
     {
         float t[kNoiseBands], top = 0.0f; double fade = 1.0; const double sec = atk / kRate;
         if (atkOn > 0.0f) fade = 1.0 - (double) atkOn * attackShare (sec);
+        float gainDb[4] {}; for (int i = 0; i < np; ++i) gainDb[i] = 20.0f * std::log10 (std::max (1.0e-6f, part[i].m->gain));
         for (int b = 0; b < kNoiseBands; ++b)
         {
-            float db = 0.0f; for (int i = 0; i < np; ++i) db += part[i].w * (readDb ((part[i].free ? part[i].m->noiseF : part[i].m->noiseH).data(), kNoiseBands, part[i], b) + 20.0f * std::log10 (std::max (1.0e-6f, part[i].m->gain)));
+            float db = 0.0f; for (int i = 0; i < np; ++i) db += part[i].w * (readDb ((part[i].free ? part[i].m->noiseF : part[i].m->noiseH).data(), kNoiseBands, part[i], b) + gainDb[i]);
             float x = db > kFloorDb + 3.0f ? dbToLin (db) * gain * (float) fade : 0.0f; if (moved[b] > 0.0f) x = std::sqrt (x * x + moved[b]);
             t[b] = x; top = std::max (top, x);
         }
@@ -256,20 +257,30 @@ private:
         {
             float* cur = c == 0 ? nL : nR; float mono[kChunk], white[kChunk]; F4 sum[kChunk]; for (F4& x : sum) x = F4::zero();
             for (float& x : white) { rng = rng * 1664525u + 1013904223u; x = (float) (int32_t) rng * (1.7320508f / 2147483648.0f); }        // uniform, rms 1
-            for (int q = 0; q < kNoiseBands; q += 4)
+            // Two groups of four bands side by side: every section waits for its own last sample, so the second group costs hardly any time. With b = g, 0, -g the two states
+            // are kept with the sign turned: y = g x - n0, n0 = a1 y + n1, n1 = g x + a2 y gives the same bits as the usual form with half the multiplications
+            struct Section { F4 g, a1, a2, n0, n1; F4 run (F4 x) noexcept { const F4 in = g * x, y = in - n0; n0 = a1 * y + n1; n1 = in + a2 * y; return y; } };
+            for (int q = 0; q < kNoiseBands; q += 8)
             {
-                float co[2][5][4]; for (int st = 0; st < 2; ++st) for (int j = 0; j < 4; ++j) { for (int u = 0; u < 3; ++u) co[st][u][j] = bank.b[st][q + j][u]; for (int u = 0; u < 2; ++u) co[st][3 + u][j] = bank.a[st][q + j][u]; }
-                F4 a = F4::load (cur + q); const F4 e = F4::load (amp[c] + q), d = (e - a) * F4::all (1.0f / kChunk);
-                F4 z[4]; for (int u = 0; u < 4; ++u) z[u] = F4::load (nz[c][u] + q);
-                const F4 b0 = F4::load (co[0][0]), b1 = F4::load (co[0][1]), b2 = F4::load (co[0][2]), a1 = F4::load (co[0][3]), a2 = F4::load (co[0][4]);
-                const F4 e0 = F4::load (co[1][0]), e1 = F4::load (co[1][1]), e2 = F4::load (co[1][2]), g1 = F4::load (co[1][3]), g2 = F4::load (co[1][4]);
+                Section s[2][2]; F4 a[2], d[2];
+                for (int u = 0; u < 2; ++u)
+                {
+                    const int p = q + 4 * u;
+                    for (int st = 0; st < 2; ++st)
+                    {
+                        float co[3][4]; for (int j = 0; j < 4; ++j) { co[0][j] = bank.b[st][p + j][0]; co[1][j] = bank.a[st][p + j][0]; co[2][j] = bank.a[st][p + j][1]; }
+                        s[u][st] = { F4::load (co[0]), F4::load (co[1]), F4::load (co[2]), F4::load (nz[c][2 * st] + p), F4::load (nz[c][2 * st + 1] + p) };
+                    }
+                    a[u] = F4::load (cur + p); const F4 e = F4::load (amp[c] + p); d[u] = (e - a[u]) * F4::all (1.0f / kChunk); e.store (cur + p);
+                }
+                Section s00 = s[0][0], s01 = s[0][1], s10 = s[1][0], s11 = s[1][1]; F4 a0 = a[0], a1 = a[1]; const F4 d0 = d[0], d1 = d[1];
                 for (int i = 0; i < kChunk; ++i)
                 {
-                    const F4 x = F4::all (white[i]), y = b0 * x + z[0]; z[0] = b1 * x - a1 * y + z[1]; z[1] = b2 * x - a2 * y;
-                    const F4 v = e0 * y + z[2]; z[2] = e1 * y - g1 * v + z[3]; z[3] = e2 * y - g2 * v;
-                    a = a + d; sum[i] = sum[i] + v * a;
+                    const F4 x = F4::all (white[i]), v0 = s01.run (s00.run (x)), v1 = s11.run (s10.run (x));
+                    a0 = a0 + d0; a1 = a1 + d1; sum[i] = sum[i] + v0 * a0 + v1 * a1;
                 }
-                e.store (cur + q); for (int u = 0; u < 4; ++u) z[u].store (nz[c][u] + q);
+                s00.n0.store (nz[c][0] + q); s00.n1.store (nz[c][1] + q); s01.n0.store (nz[c][2] + q); s01.n1.store (nz[c][3] + q);
+                s10.n0.store (nz[c][0] + q + 4); s10.n1.store (nz[c][1] + q + 4); s11.n0.store (nz[c][2] + q + 4); s11.n1.store (nz[c][3] + q + 4);
             }
             for (int i = 0; i < kChunk; ++i) mono[i] = sum[i].sum();
             if (c == 0) for (int i = 0; i < kChunk; ++i) { outL[i] += mono[i]; outR[i] += mono[i]; }
