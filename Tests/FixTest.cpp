@@ -2,6 +2,7 @@
 // antialiasing and the reported tail. Linked into WTSynthHostTests: every part is one more block at the end ("WTSynthHostTests fix <n>" runs one of them).
 #include "FxRig.h"
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "FixTest.h"
 #include "Arpeggiator.h"
 #include "Effects.h"
@@ -269,8 +270,58 @@ static void reportedTail()
     }
 }
 
+// ------------------------------------------------ B1: the two pictures at the top of the main page show what sounds
+static bool differ (const juce::Image& a, const juce::Image& b)
+{
+    for (int y = 0; y < a.getHeight(); ++y) for (int x = 0; x < a.getWidth(); ++x) if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) return true;
+    return false;
+}
+struct Window
+{
+    std::unique_ptr<WTSynthProcessor> p = std::make_unique<WTSynthProcessor>(); std::unique_ptr<juce::AudioProcessorEditor> ed;
+    static constexpr int blk = 480; juce::AudioBuffer<float> b { 2, blk };
+    Window()
+    {
+        p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk);
+        for (int i = 0; i < p->getNumPrograms(); ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
+        p->uiPage.store (0); ed.reset (p->createEditor()); ed->setSize (960, 600);
+    }
+    void set (const char* id, float plain) { auto* q = p->apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (plain)); }
+    void run (int blocks, int note = 0) { juce::MidiBuffer m; if (note > 0) m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 127), 0); for (int i = 0; i < blocks; ++i) { b.clear(); p->processBlock (b, m); m.clear(); } }
+    juce::Image picture (juce::Rectangle<int> r)
+    {
+        ((juce::Timer&) *p).timerCallback(); static_cast<WTSynthEditor&> (*ed).updateNow();       // the processor builds the table, the window looks
+        return ed->createComponentSnapshot (r, true, 1.0f, juce::SoftwareImageType());
+    }
+};
+static const juce::Rectangle<int> kWave { 40, 62, 280, 84 }, kFilter { 340, 62, 280, 84 };
+static void topPictures()
+{
+    {
+        Window w; const auto classic = w.picture (kWave);
+        w.set ("wt_table", 7); report (differ (classic, w.picture (kWave)), "wave picture: another wavetable of oscillator 1 looks different");
+        w.set ("wt_table", 0); report (! differ (classic, w.picture (kWave)), "wave picture: back to the classic table, the first picture again");
+    }
+    {
+        Window w; w.set ("m1_src", 1); w.set ("m1_dst", 2); w.set ("m1_amt", -1.0f); const auto rest = w.picture (kWave);      // velocity moves the position
+        w.run (8, 48); const auto held = w.picture (kWave); report (differ (rest, held), "wave picture: a held note moves the position, the picture follows");
+        juce::MidiBuffer off; off.addEvent (juce::MidiMessage::allSoundOff (1), 0); w.b.clear(); w.p->processBlock (w.b, off); w.run (4);
+        report (! differ (rest, w.picture (kWave)), "wave picture: without a note the knob position is shown");
+    }
+    {
+        Window w; w.set ("m1_src", 3); w.set ("m1_dst", 2); w.set ("m1_amt", 1.0f); const auto rest = w.picture (kWave);      // an LFO runs without a note too
+        w.run (30); report (! differ (rest, w.picture (kWave)), "wave picture: without a note a running LFO does not move it");
+    }
+    {
+        Window w; w.set ("resonance", 0.8f); w.set ("svf_res_comp", 0); const auto full = w.picture (kFilter);
+        w.set ("svf_res_comp", 1); report (differ (full, w.picture (kFilter)), "filter picture: the resonance compensation lowers the drawn curve as it lowers the sound");
+        w.set ("m1_src", 1); w.set ("m1_dst", 7); w.set ("m1_amt", 0.6f); const auto rest = w.picture (kFilter); w.run (8, 48);
+        report (differ (rest, w.picture (kFilter)), "filter picture: a moved cutoff moves the curve");
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

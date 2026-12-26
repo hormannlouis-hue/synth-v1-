@@ -270,6 +270,7 @@ struct ParamWidget : Component, Live
     {
         attachment = std::make_unique<ParameterAttachment> (param, [this] (float v) { norm = param.convertTo0to1 (v); repaint(); }, nullptr);
         attachment->sendInitialUpdate();
+        if (auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&param)) setComponentID (q->paramID);
     }
     void setNorm (float n, bool part)
     {
@@ -462,7 +463,7 @@ struct Display : Component, Live
     Display (AudioProcessorValueTreeState& s, const Assets& a) : state (s), assets (a) {}
     float v (const char* id) const { return state.getRawParameterValue (id)->load(); }
     virtual std::vector<const char*> ids() const = 0;                 // every parameter that paint() reads
-    std::vector<float> values() const { std::vector<float> now; for (auto* id : ids()) now.push_back (v (id)); return now; }
+    virtual std::vector<float> values() const { std::vector<float> now; for (auto* id : ids()) now.push_back (v (id)); return now; }
     void look() override { if (shown.due (values())) repaint(); }
     AudioProcessorValueTreeState& state; const Assets& assets; Drawn<std::vector<float>> shown;
     void frame (Graphics& g)
@@ -475,43 +476,67 @@ struct Display : Component, Live
     }
 };
 
+// The wave of oscillator 1: the chosen table (from a copy of the processor's own) at the position that sounds now. Without a note: the knob.
+// Single voices and the spread of unison are not shown.
 struct WaveDisplay final : Display
 {
-    using Display::Display;
+    WaveDisplay (WTSynthProcessor& p, const Assets& a) : Display (p.apvts, a), proc (p) {}
     std::vector<const char*> ids() const override { return { "wt_pos" }; }
+    std::vector<float> values() const override
+    {
+        float pos = v ("wt_pos");
+        if (proc.uiSounding.load (std::memory_order_relaxed)) pos = jlimit (0.0f, 1.0f, MoveView::moved (2, pos, proc.uiMoves[2].load (std::memory_order_relaxed)));
+        return { std::round (pos * 1000.0f) / 1000.0f, (float) proc.displayTableVersion() };
+    }
     void paint (Graphics& g) override
     {
         frame (g);
-        static const wts::WavetableSet set;
-        const float w = (float) getWidth(), h = (float) getHeight(), pos = v ("wt_pos");
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(), pos = now[0];
+        if (now[1] != copied) { proc.copyDisplayTable (points, frames); copied = now[1]; }
+        constexpr int N = WTSynthProcessor::kDisplayPoints;
+        const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
         std::vector<Point<float>> pts;
-        for (int i = 0; i <= 160; ++i)
+        for (int i = 0; i < N && frames >= 2; ++i)
         {
-            const float y = set.readMorph ((double) i / 160.0 * 0.9999, pos, 0);
-            pts.push_back ({ 14.0f + (w - 28.0f) * (float) i / 160.0f, h * 0.5f - y * (h * 0.36f) });
+            const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)], y = a + (b - a) * fr;
+            pts.push_back ({ 14.0f + (w - 28.0f) * (float) i / (float) (N - 1), h * 0.5f - y * (h * 0.36f) });
         }
         std::vector<Point<float>> mid { { 14.0f, h * 0.5f }, { w - 14.0f, h * 0.5f } };
         pencilLine (g, mid, kPaper.withAlpha (0.25f), 0.9f, 2.0f);
         pencilLine (g, pts, kPaper, 2.0f, 11.0f);
     }
+    WTSynthProcessor& proc; std::vector<float> points; int frames = 0; float copied = -1.0f;
 };
 
+// The curve of filter 1 as it sounds: with its resonance compensation and, while a note sounds, where the matrix has moved cutoff and resonance.
+// Not in the picture: the filter envelope, key tracking and filter 2 (said in the picture when filter 2 is on).
 struct FilterDisplay final : Display
 {
-    using Display::Display;
-    std::vector<const char*> ids() const override { return { "cutoff", "resonance", "filter_mode" }; }
+    FilterDisplay (WTSynthProcessor& p, const Assets& a) : Display (p.apvts, a), proc (p) {}
+    std::vector<const char*> ids() const override { return { "cutoff", "resonance", "filter_mode", "svf_res_comp", "f2_type" }; }
+    std::vector<float> values() const override
+    {
+        float fc = v ("cutoff"), res = v ("resonance");
+        if (proc.uiSounding.load (std::memory_order_relaxed))
+        {
+            fc = jlimit (20.0f, 20000.0f, MoveView::moved (7, fc, proc.uiMoves[7].load (std::memory_order_relaxed)));
+            res = jlimit (0.0f, 1.0f, MoveView::moved (8, res, proc.uiMoves[8].load (std::memory_order_relaxed)));
+        }
+        return { std::round (fc), std::round (res * 1000.0f) / 1000.0f, v ("filter_mode"), v ("svf_res_comp"), v ("f2_type") };
+    }
     void paint (Graphics& g) override
     {
         frame (g);
-        const float w = (float) getWidth(), h = (float) getHeight();
-        const double fc = v ("cutoff"), k = wts::resonanceToDamping (v ("resonance"));
-        const int mode = roundToInt (v ("filter_mode"));
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight();
+        const double fc = now[0], k = wts::resonanceToDamping (now[1]);
+        const int mode = roundToInt (now[2]);
+        const double gain = mode == 2 ? 1.0 : std::pow (k / 1.41421356, 0.5 * (double) now[3]);      // as the engine lowers low and high pass
         std::vector<Point<float>> pts;
         for (int i = 0; i <= 160; ++i)
         {
             const double f = 20.0 * std::pow (1000.0, (double) i / 160.0);          // 20 Hz .. 20 kHz
             const double x = f / fc, den = std::sqrt ((1 - x * x) * (1 - x * x) + k * k * x * x);
-            const double mag = mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den;   // LP / HP / BP (unity at cutoff)
+            const double mag = gain * (mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den);   // LP / HP / BP (unity at cutoff)
             const double db = jlimit (-42.0, 26.0, 20.0 * std::log10 (mag + 1e-9));
             pts.push_back ({ 14.0f + (w - 28.0f) * (float) i / 160.0f, h - 16.0f - (float) ((db + 42.0) / 68.0) * (h - 34.0f) });
         }
@@ -520,7 +545,9 @@ struct FilterDisplay final : Display
         pencilLine (g, pts, kPaper, 2.0f, 13.0f);
         const float cx = 14.0f + (w - 28.0f) * (float) (std::log10 (fc / 20.0) / 3.0);
         pencilLine (g, { { cx, 10.0f }, { cx, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f);
+        if (now[4] > 0.5f) { g.setColour (kAmber); g.setFont (handFont (assets, 15.0f)); g.drawText ("ohne Filter 2", getLocalBounds().reduced (12, 8), Justification::topRight, false); }
     }
+    WTSynthProcessor& proc;
 };
 
 struct EnvDisplay final : Display
@@ -1906,8 +1933,8 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
             btn ("lfo_dest", 440, 90); btn ("lfo_shape", 540, 90); sld ("lfo_rate", 640, 100); btn ("lfo_sync", 750, 76); sld ("lfo_depth", 836, 84);
         }
         auto addDisp = [&] (Display* d, int x) { displays.add (d); addAndMakeVisible (d); d->setBounds (x, 62, 280, 84); };
-        addDisp (new WaveDisplay (s, assets), 40);
-        addDisp (new FilterDisplay (s, assets), 340);
+        addDisp (new WaveDisplay (p, assets), 40);
+        addDisp (new FilterDisplay (p, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
         about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430); about->setComponentID ("about");
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });

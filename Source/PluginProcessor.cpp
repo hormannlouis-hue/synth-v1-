@@ -592,6 +592,17 @@ void WTSynthProcessor::selectWavetable (int index)
     else buildTable (index, spare);
     engine.publishSpareWavetables();
     wtBuilt = index;
+    uiTableVersion.fetch_add (1, std::memory_order_release);
+}
+
+void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames) const
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex);      // no table is rebuilt meanwhile; the audio thread only reads
+    const auto& set = engine.activeWavetables();
+    frames = set.numFrames; points.resize ((size_t) (frames * kDisplayPoints));
+    for (int f = 0; f < frames; ++f)
+        for (int i = 0; i < kDisplayPoints; ++i)
+            points[(size_t) (f * kDisplayPoints + i)] = wts::WavetableSet::read (set.table (f, 0), (double) i / (double) (kDisplayPoints - 1) * 0.9999);
 }
 
 // Oscillator 2: 0 = pulse and 1 = classic both read the shared classic set (no memory of its own), 2.. = generated tables, built only while the oscillator is in use
@@ -833,6 +844,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (n <= 0) { cutKept = cut || fxm.offEvents > 0; return; }              // a block without samples: the effects hear of the stop with the next one
     cutKept = false;
     { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
+    uiSounding.store (engine.activeVoices() > 0, std::memory_order_relaxed);
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
         const int loads = fxLoads.load();
