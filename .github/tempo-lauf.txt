@@ -1,0 +1,3 @@
+25.12.: erster Vergleich Basis d16c490 gegen den Stand mit allen Tempo-Commits
+25.12.: zweiter Lauf, der erste brach an den Namen der Zwischendateien ab
+26.12.: Endstand mit der Korrektur für den Ratenwechsel

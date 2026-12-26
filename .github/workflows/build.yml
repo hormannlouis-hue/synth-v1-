@@ -1,0 +1,130 @@
+name: build
+# Ein Lauf je Commit statt zweier:
+# - Branch mit offenem Pull Request: "pull_request". Gebaut wird der Merge-Stand, also der Branch zusammengeführt mit seinem Ziel (main), nicht der nackte
+#   Branch. Beides ist dasselbe, solange main nichts hat, was dem Branch fehlt. Lässt sich der PR nicht zusammenführen (Konflikt), startet kein Lauf.
+# - main und Tags: "push".
+# - Branch OHNE Pull Request: Es läuft nichts, er ist also ungeprüft. Entweder einen PR öffnen (Entwurf genügt) oder von Hand starten:
+#   Actions, build, "Run workflow", oder: gh workflow run build.yml --ref <branch>
+# [skip ci] in der Nachricht des letzten Commits überspringt push und pull_request wie bisher.
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# Ein neuer Commit im selben PR bricht den Lauf des vorigen ab. Alle anderen Läufe (main, Tags, von Hand) stehen für sich und laufen zu Ende.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+# Zwischenspeicher für übersetzte Dateien (sccache). Er liefert eine Datei nur, wenn der vorverarbeitete Quelltext samt allen Headern, die Schalter und der
+# Compiler gleich sind; gebunden (LTO) wird immer neu. Zur Sicherheit gilt ein gespeicherter Stand zusätzlich nur für genau denselben Compiler (Prüfsumme
+# seiner Programme) und dieselbe CMakeLists.txt (dort steht auch die JUCE-Version). Neu anfangen: die Zahl hinter "objekte-" erhöhen.
+# Fehlt das Werkzeug oder der Speicher, wird ohne gebaut, nur langsamer.
+# Nur Linux: Der Visual-Studio-Generator auf Windows lässt keinen Zwischenspeicher zu.
+env:
+  SCCACHE_DIR: ${{ github.workspace }}/.sccache
+  SCCACHE_CACHE_SIZE: 600M
+  SCCACHE_DIRECT: 'false'             # always hash the preprocessed source, never trust a list of header files
+  SCCACHE_IDLE_TIMEOUT: '0'
+  SCCACHE_IGNORE_SERVER_IO_ERROR: '1' # the server does not answer: compile without it
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (MSVC, Release)
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: VST3 bundle contains moduleinfo.json
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3" -Recurse -Filter moduleinfo.json
+          if (-not $f) { Write-Error "moduleinfo.json missing in the .vst3 bundle"; exit 1 }
+          $f | ForEach-Object { $_.FullName }
+      - name: Sound library lies next to the plugin (both go into the download)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib")) { Write-Error "sound library missing next to the .vst3 bundle"; exit 1 }
+      - name: DSP tests (block-size invariance, aliasing, filter, voices)
+        run: ctest --test-dir build -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
+      - name: Loading recordings, with output (shows whether Windows decodes M4A and MP3)
+        shell: pwsh
+        run: |
+          $t = Get-ChildItem build -Recurse -Filter WTSynthHostTests.exe | Select-Object -First 1
+          & $t.FullName sounds
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: pluginval (strictness 10)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
+          # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
+          $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
+          $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
+                 -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
+                 -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
+          Get-Content pv_out.txt, pv_err.txt
+          Write-Host "pluginval exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          # Guard against truncated output: the run must have reached the end.
+          if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
+          if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WT-Synth-VST3-windows
+          # parent folder, so the zip contains the "WT Synth.vst3" bundle folder itself and the sound library next to it
+          path: build/WTSynth_artefacts/Release/VST3
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libxcomposite-dev libxrender-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb ninja-build
+      - name: sccache holen
+        id: sccache
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet --no-deps --only-binary :all: --require-hashes --target "$RUNNER_TEMP/sccache" -r .github/sccache.txt
+          "$RUNNER_TEMP/sccache/bin/sccache" --version
+          compiler=$(cat "$(gcc -print-prog-name=cc1)" "$(g++ -print-prog-name=cc1plus)" "$(command -v "$(g++ -print-prog-name=as)")" | sha256sum | cut -c1-16)
+          echo "compiler=$compiler" >> "$GITHUB_OUTPUT"
+          echo "exe=$RUNNER_TEMP/sccache/bin/sccache" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        if: steps.sccache.outputs.exe != ''
+        with:
+          path: .sccache
+          key: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-
+      - name: Bauen
+        env:
+          SCCACHE: ${{ steps.sccache.outputs.exe }}
+        run: |
+          launcher=()
+          if [ -n "$SCCACHE" ]; then launcher=("-DCMAKE_C_COMPILER_LAUNCHER=$SCCACHE" "-DCMAKE_CXX_COMPILER_LAUNCHER=$SCCACHE"); fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${launcher[@]}"
+          cmake --build build --parallel
+      - name: Treffer im Zwischenspeicher
+        if: ${{ !cancelled() && steps.sccache.outputs.exe != '' }}
+        continue-on-error: true
+        run: |
+          "${{ steps.sccache.outputs.exe }}" --show-stats
+          "${{ steps.sccache.outputs.exe }}" --stop-server > /dev/null
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.sccache.outputs.exe != '' }}
+        continue-on-error: true
+        with:
+          path: .sccache
+          key: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
+      - run: test -s build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib
+      - run: ctest --test-dir build --output-on-failure --parallel "$(nproc)"
+      - run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pv.zip && chmod +x pluginval
+          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"

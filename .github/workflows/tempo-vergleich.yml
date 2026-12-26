@@ -1,0 +1,87 @@
+# Tempo auf Windows: Basis gegen den aktuellen Stand, auf derselben Maschine abwechselnd gemessen (Tools/tempo_vergleich.py).
+# Schlägt fehl, wenn die beiden Stände nicht denselben Ton rechnen. Ergebnis: Zusammenfassung des Laufs und Artefakt "tempo-vergleich".
+#
+# Starten: .github/tempo-lauf.txt anlegen oder ändern (zum Beispiel eine Zeile mit Datum und Grund anhängen) und auf den Branch unten pushen.
+# Andere Commits starten nichts. Steht in der Nachricht des letzten Commits [skip ci], startet auch dieser Lauf nicht.
+# Der Knopf "Run workflow" (workflow_dispatch) erscheint erst, wenn diese Datei auf main liegt.
+name: tempo-vergleich
+on:
+  workflow_dispatch:
+    inputs:
+      basis:
+        description: Commit, gegen den verglichen wird (ganze Kennung)
+        default: d16c490a4562138f2566787ee2f8a38a6055d3e5
+  push:
+    branches: [claude/wt-synth-mvp-1765790000]
+    paths: [.github/tempo-lauf.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tempo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      # Beide Stände mit denselben Schaltern, ohne Zwischenspeicher.
+      BASIS: ${{ inputs.basis || 'd16c490a4562138f2566787ee2f8a38a6055d3e5' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: neu
+      - uses: actions/checkout@v4
+        with:
+          path: basis
+          ref: ${{ env.BASIS }}
+      - name: Messbank des neuen Standes in die Basis kopieren
+        shell: pwsh
+        run: Copy-Item neu/Tests/MeasureBench.cpp basis/Tests/MeasureBench.cpp -Force
+      - name: Basis einrichten
+        run: cmake -S basis -B basis/build -A x64
+      - name: Basis bauen
+        run: cmake --build basis/build --config Release --parallel --target WTSynthMeasure
+      - name: Neuen Stand einrichten
+        run: cmake -S neu -B neu/build -A x64
+      - name: Neuen Stand bauen
+        run: cmake --build neu/build --config Release --parallel --target WTSynthMeasure
+      # Die Klangbibliothek gehört neben das Programm. Das Ziel WTSynthLibrary täte dasselbe, bindet dafür aber erst Plugin und Standalone (je Stand rund 3 min).
+      - name: Klangbibliothek neben die Programme legen
+        shell: pwsh
+        run: foreach ($s in "basis", "neu") { Copy-Item "$s/Klaenge/WT-Synth-Klaenge.wtlib" "$s/build/Release/" -ErrorAction Stop }
+      - name: Messen und Prüfsummen vergleichen
+        run: python -I neu/Tools/tempo_vergleich.py basis/build/Release/WTSynthMeasure.exe neu/build/Release/WTSynthMeasure.exe ergebnis
+      # build.yml baut das Plugin mit Ninja, hier baut der Visual-Studio-Generator. Beide müssen denselben Ton rechnen; ein Unterschied steht als Warnung im Bericht.
+      - name: Neuen Stand mit Ninja bauen
+        id: ninja
+        if: always() && hashFiles('neu/build/Release/WTSynthMeasure.exe') != ''
+        continue-on-error: true
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set CC=cl
+          set CXX=cl
+          cmake -S neu -B neu/ninja -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
+          cmake --build neu/ninja --parallel --target WTSynthMeasure || exit /b 1
+          copy /y neu\Klaenge\WT-Synth-Klaenge.wtlib neu\ninja\ || exit /b 1
+      - name: Prüfsummen Visual Studio gegen Ninja
+        if: always() && steps.ninja.outcome == 'success'
+        continue-on-error: true
+        run: python -I neu/Tools/tempo_vergleich.py neu/build/Release/WTSynthMeasure.exe neu/ninja/WTSynthMeasure.exe ergebnis/ninja --nur-summen "Visual Studio gegen Ninja (derselbe Stand)"
+      - name: Zusammenfassung
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_STEP_SUMMARY "Basis $env:BASIS gegen $env:GITHUB_SHA, $env:NUMBER_OF_PROCESSORS Kerne, $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)`n" -Encoding utf8
+          if (Test-Path ergebnis/bericht.md) { Get-Content ergebnis/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Kein Bericht: Der Lauf ist vor dem Messen gescheitert." }
+          if (Test-Path ergebnis/ninja/bericht.md) { Get-Content ergebnis/ninja/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Visual Studio gegen Ninja: nicht verglichen." }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tempo-vergleich
+          path: ergebnis
+          if-no-files-found: warn

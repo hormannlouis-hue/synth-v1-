@@ -1,0 +1,289 @@
+// Page "Effekte" (included by PluginEditor.cpp inside its namespace, after the widgets it uses).
+// Six places as tiles on top (drag a tile onto another = swap, click = choose), the send way below them, then the chosen module: at most four large knobs, everything else under "Mehr".
+struct FxPanel { int module; const char* engine; int engineMin, engineMax; const char* head[4]; const char* big[4]; const char* more[12]; const char* note; };
+static const FxPanel kFxPanels[] = {
+    { wts::fxDrive, "drive_ext", 0, 0, { "drive_ext", "drive_mode", "dist_aa" }, { "drive", "tone", "dist_bias", "dist_fb" }, { "dist_comp", "xover_dry", "xover_hz" }, "Bringt immer 38 Samples Laufzeit mit, auch wenn sie nicht in der Kette steckt: so verschiebt sich beim Umstecken nichts." },
+    { wts::fxDrive, "drive_ext", 1, 99, { "drive_ext" }, { "drive", "tone", "dist_bias", "dist_comp" }, { "xover_dry", "xover_hz" }, "R\xc3\xb6hre: warm und unsymmetrisch. Band: weich und tr\xc3\xa4ge. Diode: kratzig." },
+    { wts::fxEcho, "echo_engine", 0, 0, { "echo_engine", "echo_sync", "echo_mode" }, { "echo_mix", "echo_time", "echo_fb", "echo_lp" }, { "echo_hp", "echo_duck", "echo_offset" }, "Zeit wirkt nur, wenn der Takt auf Frei steht. Ducking: das Echo tritt zur\xc3\xbc" "ck, solange eine Taste gehalten wird." },
+    { wts::fxEcho, "echo_engine", 7, 7, { "echo_engine", "echo_sync", "echo_mode" }, { "echo_mix", "echo_fb", "echo2_pitch", "echo_time" }, { "echo_lp", "echo_hp", "echo_duck", "echo_offset" }, "Jede Wiederholung klettert um die Tonh\xc3\xb6he weiter: +12 = immer eine Oktave h\xc3\xb6her. Klar bei T\xc3\xb6nen und Akkorden, am sch\xc3\xb6nsten ab etwa 1/4 Sekunde Zeit." },
+    { wts::fxEcho, "echo_engine", 1, 99, { "echo_engine", "echo_sync", "echo_mode", "echo2_heads" }, { "echo_mix", "echo_fb", "echo2_age", "echo2_diff" }, { "echo_time", "echo_lp", "echo_hp", "echo2_sat", "echo_duck", "echo_offset" }, "Alter: Gleichlauf, H\xc3\xb6hen und Rauschen eines gebrauchten Ger\xc3\xa4ts." },
+    { wts::fxSpace, "chorus_ext", 0, 0, { "chorus_ext", "chorus_mode" }, { "chorus_mix", "disp_amt", nullptr, nullptr }, { "xover_hz" }, "Chorus und Disperser arbeiten nur \xc3\xbc" "ber der Weiche, der Bass bleibt mittig." },
+    { wts::fxSpace, "chorus_ext", 1, 99, { "chorus_ext" }, { "chorus_mix", "chorus2_rate", "chorus2_depth", "chorus2_tone" }, { "disp_amt" }, "" },
+    { wts::fxHall, "rev_engine", 0, 0, { "rev_engine" }, { "reverb_mix", "reverb_time", "reverb_damp", "reverb_pre" }, { "reverb_low" }, "Der bisherige Hall. Hall 2 klingt dichter und hat Raum, Platte, Halle, Wolke, Feder, Shimmer und Freeze." },
+    { wts::fxHall, "rev_engine", 1, 99, { "rev_engine", "rev2_char", "rev2_freeze" }, { "reverb_mix", "reverb_time", "rev2_size", "rev2_shim" }, { "reverb_pre", "reverb_low", "rev2_er", "rev2_mod", "rev2_lo_rt", "rev2_hi_hz" }, "Freeze friert den Raum ein: er klingt weiter, bis man ihn wieder ausschaltet." },
+    { wts::fxMultiDrive, nullptr, 0, 99, { "mbd_on" }, { "mbd_mix", "mbd_lo_drv", "mbd_mid_drv", "mbd_hi_drv" }, { "mbd_f2" }, "Drei B\xc3\xa4nder, jedes mit eigener Zerre: der Bass kann sauber bleiben." },
+    { wts::fxCrush, nullptr, 0, 99, { "crush_bass_clean" }, { "crush_mix", "crush_bits", "crush_rate", "crush_dither" }, {}, "Weniger Bits und weniger Abtastrate. Bass sauber l\xc3\xa4sst die Tiefen heil." },
+    { wts::fxPhaser, nullptr, 0, 99, { "phaser_stages", "phaser_sync" }, { "phaser_mix", "phaser_rate", "phaser_depth", "phaser_fb" }, { "phaser_freq" }, "" },
+    { wts::fxFlanger, nullptr, 0, 99, { "flang_tzf" }, { "flang_mix", "flang_rate", "flang_depth", "flang_fb" }, { "flang_manual" }, "Durch Null: die Bewegung l\xc3\xa4uft durch den Punkt, an dem beide Kopien gleich sp\xc3\xa4t sind." },
+    { wts::fxRotor, nullptr, 0, 99, { "rotor_speed" }, { "rotor_mix", "rotor_drive", "rotor_bal", "rotor_spread" }, {}, "Horn und Trommel drehen sich verschieden schnell und brauchen Zeit zum Anlaufen." },
+    { wts::fxShifter, nullptr, 0, 99, { "fshift_stereo" }, { "fshift_mix", "fshift_hz", "fshift_fine", "fshift_fb" }, {}, "Verschiebt jeden Teilton um gleich viele Hertz: klein = Schweben, gro\xc3\x9f = Metall." },
+    { wts::fxTremolo, nullptr, 0, 99, { "trem_mode", "trem_sync" }, { "trem_depth", "trem_rate", "trem_shape", nullptr }, {}, "" },
+    { wts::fxComp, nullptr, 0, 99, {}, { "comp_mix", "comp_thresh", "comp_ratio", "comp_makeup" }, { "comp_att", "comp_rel", "comp_sc_hp" }, "" },
+    { wts::fxPress, nullptr, 0, 99, {}, { "mbc_depth", "mbc_time", "mbc_up", "mbc_dn" }, { "mbc_lo_gain", "mbc_mid_gain", "mbc_hi_gain" }, "Hebt Leises und dr\xc3\xbc" "ckt Lautes, in drei B\xc3\xa4ndern. Stille bleibt still." },
+    { wts::fxTransient, nullptr, 0, 99, { "trans_on" }, { "trans_att", "trans_sus", "trans_speed", nullptr }, {}, "Mehr oder weniger Anschlag, mehr oder weniger Ausklang." },
+    { wts::fxEq, nullptr, 0, 99, { "eq_on" }, { "eq_b1_db", "eq_b2_db", "eq_b3_db", "eq_b4_db" }, { "eq_b1_hz", "eq_b2_hz", "eq_b3_hz", "eq_b4_hz", "eq_b2_q", "eq_b3_q" }, "" },
+    { wts::fxBody, nullptr, 0, 99, {}, { "body_mix", "body_decay", "body_morph", "body_auto_morph" }, { "body_tune", "body_diffuse" }, "Der Ton regt den geladenen Klang A an wie einen Raum und wandert im Ausklang zu Klang B. Ohne geladenen Klang klingt ein Holzk\xc3\xb6rper." },
+    { wts::fxChord, nullptr, 0, 99, { "chord_hold" }, { "chord_mix", "chord_decay", "chord_symp", "chord_stiff" }, {}, "Der Hall singt die Akkorde nach, die du spielst." },
+    { wts::fxSpectral, "specfx_mode", 0, 0, { "specfx_mode", "specfx_freeze", "specfx_when" }, { "specfx_mix", "specfx_amt", "specfx_time", nullptr }, {}, "Friert ein, was gerade klingt, und h\xc3\xa4lt es als Fl\xc3\xa4" "che. Hand: solange Einfrieren an ist. Jeder Anschlag / Jeder Takt: von selbst ein neues Bild." },
+    { wts::fxSpectral, "specfx_mode", 1, 1, { "specfx_mode" }, { "specfx_mix", "specfx_time", "specfx_tilt", "specfx_amt" }, {}, "Der Klang zerflie\xc3\x9ft. Rauschen / T\xc3\xb6ne: links bleibt der Hauch stehen, rechts bleiben die T\xc3\xb6ne stehen." },
+    { wts::fxSpectral, "specfx_mode", 2, 2, { "specfx_mode", "specfx_sync", "specfx_pattern" }, { "specfx_mix", "specfx_fb", "specfx_steps", nullptr }, {}, "Tiefe und hohe Anteile kommen zu verschiedenen Zeiten wieder, immer auf dem Raster. Schritte: wie weit sie auseinanderliegen." },
+    { wts::fxSpectral, "specfx_mode", 3, 99, { "specfx_mode", "specfx_freeze", "specfx_when" }, { "specfx_mix", "specfx_amt", "specfx_time", nullptr }, {}, "Friert ein, was gerade klingt, und h\xc3\xa4lt es als Fl\xc3\xa4" "che. Hand: solange Einfrieren an ist. Jeder Anschlag / Jeder Takt: von selbst ein neues Bild." },
+    { wts::fxRoom, nullptr, 0, 99, { "conv_rev", "conv_sync" }, { "conv_mix", "conv_len", "conv_pre", "conv_tone" }, { "conv_tune" }, "Im Raum einmal klatschen, aufnehmen, hier laden." },
+    { wts::fxGranular, nullptr, 0, 99, { "gran_sync" }, { "gran_mix", "gran_size", "gran_dens", "gran_pitch" }, { "gran_spray", "gran_rev", "gran_oct", "gran_fb" }, "Streut kurze St\xc3\xbc" "cke des Klangs. Dichte wirkt nur, wenn der Takt auf Frei steht. Mit Takt beginnt jedes Korn auf dem Raster." },
+    { wts::fxMelody, nullptr, 0, 99, { "mecho_mode", "mecho_sync", "mecho_oct" }, { "mecho_mix", "mecho_fb", "mecho_spread", nullptr }, {}, "Echte zus\xc3\xa4tzliche T\xc3\xb6ne in der Tonart der Melodie-Seite. Jede gespielte Note bekommt vier Antworten." } };
+struct FxLabel { const char* id; const char* text; };
+static const FxLabel kFxLabels[] = {
+    { "drive_ext", "Bauart" }, { "drive_mode", "Kennlinie" }, { "dist_aa", "Gl\xc3\xa4ttung" }, { "drive", "Verzerrung" }, { "tone", "Ton davor (Hz)" }, { "dist_bias", "Asymmetrie" }, { "dist_fb", "R\xc3\xbc" "ckkopplung" }, { "dist_comp", "Pegel halten" },
+    { "xover_dry", "Bass trocken" }, { "xover_hz", "Weiche (Hz)" }, { "echo_engine", "Bauart" }, { "echo_sync", "Takt" }, { "echo_mode", "Echo-Art" }, { "echo2_heads", "K\xc3\xb6pfe" }, { "echo_mix", "Anteil" }, { "echo_time", "Zeit (ms)" }, { "echo_fb", "R\xc3\xbc" "ckkopplung" },
+    { "echo_lp", "H\xc3\xb6hen bis (Hz)" }, { "echo_hp", "Tiefen ab (Hz)" }, { "echo_duck", "Ducking (dB)" }, { "echo_offset", "Versatz L/R" }, { "echo2_age", "Alter" }, { "echo2_diff", "Verwischen" }, { "echo2_sat", "S\xc3\xa4ttigung" },
+    { "chorus_ext", "Bauart" }, { "chorus_mode", "Chorus" }, { "chorus_mix", "Chorus-Anteil" }, { "disp_amt", "Disperser" }, { "chorus2_rate", "Tempo (Hz)" }, { "chorus2_depth", "Tiefe" }, { "chorus2_tone", "Ton (Hz)" },
+    { "rev_engine", "Bauart" }, { "rev2_char", "Charakter" }, { "rev2_freeze", "Freeze" }, { "reverb_mix", "Anteil" }, { "reverb_time", "Nachhall (s)" }, { "reverb_damp", "D\xc3\xa4mpfung" }, { "reverb_pre", "Vorlauf (ms)" }, { "reverb_low", "Tiefschnitt (Hz)" },
+    { "rev2_size", "Gr\xc3\xb6\xc3\x9f" "e" }, { "rev2_shim", "Shimmer" }, { "rev2_er", "Fr\xc3\xbch" "e W\xc3\xa4nde" }, { "rev2_mod", "Bewegung" }, { "rev2_lo_rt", "Bass-Nachhall" }, { "rev2_hi_hz", "H\xc3\xb6hen bis (Hz)" },
+    { "mbd_on", "An" }, { "mbd_mix", "Anteil" }, { "mbd_lo_drv", "Tief" }, { "mbd_mid_drv", "Mitte" }, { "mbd_hi_drv", "Hoch" }, { "mbd_f2", "Trennung (Hz)" }, { "crush_bass_clean", "Bass sauber" }, { "crush_mix", "Anteil" }, { "crush_bits", "Bits" }, { "crush_rate", "Rate (Hz)" }, { "crush_dither", "Rauschen" },
+    { "phaser_stages", "Stufen" }, { "phaser_sync", "Takt" }, { "phaser_mix", "Anteil" }, { "phaser_rate", "Tempo (Hz)" }, { "phaser_depth", "Tiefe" }, { "phaser_fb", "R\xc3\xbc" "ckkopplung" }, { "phaser_freq", "Mitte (Hz)" },
+    { "flang_tzf", "Durch Null" }, { "flang_mix", "Anteil" }, { "flang_rate", "Tempo (Hz)" }, { "flang_depth", "Tiefe" }, { "flang_fb", "R\xc3\xbc" "ckkopplung" }, { "flang_manual", "Abstand (ms)" },
+    { "rotor_speed", "Tempo" }, { "rotor_mix", "Anteil" }, { "rotor_drive", "Zerre" }, { "rotor_bal", "Trommel / Horn" }, { "rotor_spread", "Breite" }, { "fshift_stereo", "Gegenl\xc3\xa4ufig" }, { "fshift_mix", "Anteil" }, { "fshift_hz", "Versatz (Hz)" }, { "fshift_fine", "Fein (Hz)" }, { "fshift_fb", "R\xc3\xbc" "ckkopplung" },
+    { "trem_mode", "Art" }, { "trem_sync", "Takt" }, { "trem_depth", "Tiefe" }, { "trem_rate", "Tempo (Hz)" }, { "trem_shape", "Weich / hart" }, { "comp_mix", "Anteil" }, { "comp_thresh", "Schwelle (dB)" }, { "comp_ratio", "Verh\xc3\xa4ltnis" }, { "comp_makeup", "Aufholen (dB)" }, { "comp_att", "Anstieg (ms)" }, { "comp_rel", "Abfall (ms)" }, { "comp_sc_hp", "Bass \xc3\xbc" "bergehen (Hz)" },
+    { "mbc_depth", "St\xc3\xa4rke" }, { "mbc_time", "Zeit" }, { "mbc_up", "Leises hoch" }, { "mbc_dn", "Lautes runter" }, { "mbc_lo_gain", "Tief (dB)" }, { "mbc_mid_gain", "Mitte (dB)" }, { "mbc_hi_gain", "Hoch (dB)" }, { "trans_on", "An" }, { "trans_att", "Anschlag (%)" }, { "trans_sus", "Ausklang (%)" }, { "trans_speed", "Tempo" },
+    { "eq_on", "An" }, { "eq_b1_db", "Tief (dB)" }, { "eq_b2_db", "Mitte 1 (dB)" }, { "eq_b3_db", "Mitte 2 (dB)" }, { "eq_b4_db", "Hoch (dB)" }, { "eq_b1_hz", "Tief (Hz)" }, { "eq_b2_hz", "Mitte 1 (Hz)" }, { "eq_b3_hz", "Mitte 2 (Hz)" }, { "eq_b4_hz", "Hoch (Hz)" }, { "eq_b2_q", "Mitte 1 G\xc3\xbcte" }, { "eq_b3_q", "Mitte 2 G\xc3\xbcte" },
+    { "body_mix", "Anteil" }, { "body_decay", "Ausklang (s)" }, { "body_morph", "A wird B" }, { "body_auto_morph", "Wandern" }, { "body_tune", "Stimmung (HT)" }, { "body_diffuse", "Verwischen" }, { "chord_hold", "Halten" }, { "chord_mix", "Anteil" }, { "chord_decay", "Ausklang (s)" }, { "chord_symp", "Saiten" }, { "chord_stiff", "Steife" },
+    { "mecho_mode", "Art" }, { "mecho_sync", "Takt" }, { "mecho_oct", "Oktaven" }, { "mecho_mix", "Anteil" }, { "mecho_fb", "Wiederholen" }, { "mecho_spread", "Breite" },
+    { "echo2_pitch", "Tonh\xc3\xb6he (HT)" }, { "specfx_mode", "Art" }, { "specfx_freeze", "Einfrieren" }, { "specfx_when", "Neues Bild" }, { "specfx_mix", "Anteil" }, { "specfx_amt", "Leben" }, { "specfx_time", "Ausklang (s)" }, { "specfx_tilt", "Rauschen / T\xc3\xb6ne" },
+    { "specfx_sync", "Raster" }, { "specfx_pattern", "Muster" }, { "specfx_fb", "R\xc3\xbc" "ckkopplung" }, { "specfx_steps", "Schritte" }, { "gran_sync", "Takt" }, { "gran_mix", "Anteil" }, { "gran_size", "Korngr\xc3\xb6\xc3\x9f" "e (ms)" }, { "gran_dens", "K\xc3\xb6rner je s" }, { "gran_pitch", "Tonh\xc3\xb6he (HT)" },
+    { "gran_spray", "Streuung" }, { "gran_rev", "R\xc3\xbc" "ckw\xc3\xa4rts" }, { "gran_oct", "Oktave dazu" }, { "gran_fb", "R\xc3\xbc" "ckkopplung" },
+    { "conv_mix", "Anteil" }, { "conv_len", "L\xc3\xa4nge (s)" }, { "conv_pre", "Vorlauf (ms)" }, { "conv_tone", "Klangfarbe" }, { "conv_tune", "Stimmung (HT)" }, { "conv_rev", "R\xc3\xbc" "ckw\xc3\xa4rts" }, { "conv_sync", "L\xc3\xa4nge im Takt" } };
+static String fxLabel (const String& id) { for (auto& l : kFxLabels) if (id == l.id) return u8 (l.text); return id; }
+
+struct FxTile final : Component, MultiParam, Live
+{
+    FxTile (WTSynthProcessor& p, const Assets& a, int k, std::function<void (int)> choose, std::function<void (int, Point<int>, bool)> move) : proc (p), assets (a), place (k), onChoose (std::move (choose)), onMove (std::move (move)) {}
+    StringArray paramIds() const override { return { "fx_slot" + String (place) }; }
+    int module() const { return (int) proc.apvts.getRawParameterValue ("fx_slot" + String (place))->load(); }
+    bool counts() const                                              // false: the same module stands further left or in the send way, this place is silent
+    {
+        int want[wts::kFxSlots]; for (int k = 0; k < wts::kFxSlots; ++k) want[k] = (int) proc.apvts.getRawParameterValue ("fx_slot" + String (k))->load();
+        return wts::FxRouting::from (want, (int) proc.apvts.getRawParameterValue ("fx_send_src")->load(), (int) proc.apvts.getRawParameterValue ("fx_send_slot")->load()).slot[place] != wts::fxOff;
+    }
+    struct State { int module = 0; bool counts = false, on = false, missing = false, own = false; bool operator== (const State&) const = default; };
+    State state() const { State s; s.module = module(); s.counts = counts(); s.on = proc.apvts.getRawParameterValue ("fx_on" + String (place))->load() > 0.5f; if (s.module == wts::fxRoom) { const auto r = proc.room(); s.missing = r.missing(); s.own = r.key == "own"; } return s; }      // all that paint() reads; chosen and target come with a repaint
+    void look() override { if (shown.due (state())) repaint(); }
+    void paint (Graphics& g) override
+    {
+        shown.painted (state()); const int m = module(); const bool real = wts::fxModuleExists (m), on = real && counts() && proc.apvts.getRawParameterValue ("fx_on" + String (place))->load() > 0.5f;
+        const auto r = getLocalBounds().toFloat().reduced (3.0f); g.setColour (kInk.withAlpha (chosen ? 0.72f : 0.5f)); g.fillRoundedRectangle (r, 9.0f);
+        pencilLine (g, { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() }, chosen || target ? kAmber : kPaper.withAlpha (on ? 0.8f : 0.35f), target ? 2.6f : chosen ? 2.0f : 1.2f, 3.0f + (float) place);
+        g.setColour (kPaper.withAlpha (on ? 0.75f : 0.5f)); g.setFont (handFont (assets, 15.0f)); g.drawText (String (place + 1), getLocalBounds().reduced (10, 5), Justification::topLeft, false);
+        g.setColour (real ? kPaper.withAlpha (on ? 1.0f : 0.5f) : kPaper.withAlpha (0.55f)); g.setFont (handFont (assets, 20.0f));
+        g.drawFittedText (real ? u8 (wts::kFxModuleNames[m]) : String ("+"), getLocalBounds().reduced (8, 4).withTrimmedTop (12), Justification::centred, 2, 0.8f);
+        if (m == wts::fxRoom && counts() && proc.room().missing()) { g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText (proc.room().key == "own" ? "Aufnahme fehlt" : "Klang fehlt", getLocalBounds().reduced (8, 5), Justification::centredBottom, false); }
+        if (real && ! counts()) { g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText ("schon gesteckt", getLocalBounds().reduced (8, 5), Justification::centredBottom, false); }
+    }
+    void mouseDown (const MouseEvent&) override { dragging = false; }
+    void mouseDrag (const MouseEvent& e) override { if (dragging || e.getDistanceFromDragStart() > 6) { dragging = true; onMove (place, e.getPosition() + getPosition(), false); } }
+    void mouseUp (const MouseEvent& e) override { if (dragging) onMove (place, e.getPosition() + getPosition(), true); else onChoose (place); dragging = false; }
+    WTSynthProcessor& proc; const Assets& assets; int place; bool chosen = false, target = false, dragging = false; Drawn<State> shown; std::function<void (int)> onChoose; std::function<void (int, Point<int>, bool)> onMove;
+};
+
+// Menu "Vorlagen": our own templates in five columns, the user's in the sixth. A click loads the effects, the sound stays. Right mouse button on an own one: delete, asks first.
+struct FxTemplateMenu final : Component
+{
+    FxTemplateMenu (WTSynthProcessor& p, const Assets& a, std::function<void()> changed) : proc (p), assets (a), onLoad (std::move (changed))
+    {
+        addAndMakeVisible (name); name.setBounds (376, 244, 200, 30); name.setFont (handFont (a, 19.0f)); name.setInputRestrictions (40); name.setSelectAllWhenFocused (true); name.setComponentID ("fxName");
+        name.setTextToShowWhenEmpty (u8 ("Name f\xc3\xbcr eigene Vorlage"), kPaper.withAlpha (0.6f)); name.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); name.setColour (TextEditor::textColourId, kPaper);
+        name.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); name.setColour (TextEditor::focusedOutlineColourId, kAmber); name.setColour (CaretComponent::caretColourId, kAmber);
+        name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
+        save = std::make_unique<PencilButton> (a, [] { return String ("Speichern"); }, [this] { store(); }); save->row = true; addAndMakeVisible (*save); save->setBounds (582, 242, 110, 34); save->setComponentID ("fxSave");
+        undo = std::make_unique<PencilButton> (a, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { if (proc.diceUndo()) { said = u8 ("Der letzte Schritt ist zur\xc3\xbc" "ckgenommen."); last = {}; } onLoad(); repaint(); }); undo->row = true; addAndMakeVisible (*undo); undo->setBounds (6, 242, 110, 34); undo->setComponentID ("fxUndo");
+    }
+    void refresh() { own = wts::FxStore::list(); page = jlimit (0, pages() - 1, page); ask = -1; said = {}; repaint(); }
+    static constexpr int kRows = 8;
+    static Rectangle<int> cell (int col, int row) { return { 2 + col * 148, 28 + row * 26, 143, 24 }; }
+    int ownRows() const { return (int) own.size() > kRows ? kRows - 1 : kRows; }
+    int pages() const { return jmax (1, ((int) own.size() + ownRows() - 1) / ownRows()); }
+    static int templateAt (int group, int row) { for (int k = 0; k < wts::kNumFxTemplates; ++k) if (wts::kFxTemplates[k].group == group && row-- == 0) return k; return -1; }
+    void store()
+    {
+        if (wts::FxStore::cleanName (name.getText()).isEmpty()) { said = u8 ("Erst einen Namen eintragen."); repaint(); return; }
+        const bool ok = wts::FxStore::save (name.getText(), proc.currentEffects()); const auto n = wts::FxStore::cleanName (name.getText()); refresh(); said = ok ? "Gespeichert: " + n : u8 ("Speichern ging nicht: ") + wts::FxStore::folder().getFullPathName();
+        if (ok) { last = n; name.clear(); } giveAwayKeyboardFocus(); repaint();
+    }
+    void load (const wts::FxSet& s, const String& n) { proc.loadEffects (s); last = n; said = {}; onLoad(); repaint(); }
+    void paint (Graphics& g) override
+    {
+        g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
+        auto row = [&] (Rectangle<int> r, const String& t, bool on, bool warn) { g.setColour (warn ? kAmber.withAlpha (0.35f) : on ? kPaper.withAlpha (0.24f) : kPaper.withAlpha (0.07f)); g.fillRoundedRectangle (r.toFloat(), 5.0f); g.setColour (kPaper); g.setFont (handFont (assets, 18.0f)); g.drawFittedText (t, r.reduced (7, 0), Justification::centredLeft, 1, 0.75f); };
+        for (int c = 0; c <= wts::kNumFxGroups; ++c)
+        {
+            g.setColour (kAmber); g.setFont (handFont (assets, 19.0f)); g.drawText (c < wts::kNumFxGroups ? u8 (wts::kFxGroupNames[c]) : String ("Eigene"), cell (c, 0).translated (6, -26), Justification::centredLeft, false);
+            for (int r = 0; r < kRows && c < wts::kNumFxGroups; ++r) if (const int k = templateAt (c, r); k >= 0) row (cell (c, r), u8 (wts::kFxTemplates[k].name), last == u8 (wts::kFxTemplates[k].name), false);
+        }
+        for (int r = 0; r < ownRows(); ++r) if (const int k = page * ownRows() + r; k < (int) own.size()) row (cell (5, r), k == ask ? u8 ("L\xc3\xb6schen? Klick = ja") : own[(size_t) k].name, last == own[(size_t) k].name, k == ask);
+        g.setFont (handFont (assets, 16.0f)); g.setColour (kPaper);
+        if (own.empty()) g.drawFittedText (u8 ("Noch keine. Unten einen Namen eintragen und speichern."), cell (5, 0).withHeight (76).reduced (6, 2), Justification::topLeft, 4);
+        if (pages() > 1) g.drawText (String (page + 1) + " / " + String (pages()) + u8 ("  weiter"), cell (5, kRows - 1).reduced (6, 0), Justification::centredLeft, false);
+        g.drawFittedText (said.isNotEmpty() ? said : u8 ("L\xc3\xa4" "dt nur die Effekte, der Klang bleibt."), { 124, 242, 246, 34 }, Justification::centredLeft, 2, 0.8f);
+        g.drawFittedText (u8 ("Eigene l\xc3\xb6schen: rechte Maustaste"), { 700, 242, 184, 34 }, Justification::centredLeft, 2, 0.8f);
+    }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const int asked = ask; ask = -1; repaint(); if (name.hasKeyboardFocus (true)) giveAwayKeyboardFocus();
+        for (int c = 0; c < wts::kNumFxGroups; ++c) for (int r = 0; r < kRows; ++r) if (const int k = templateAt (c, r); k >= 0 && cell (c, r).contains (e.getPosition()) && ! e.mods.isRightButtonDown()) { load (wts::fxSetOf (wts::kFxTemplates[k]), u8 (wts::kFxTemplates[k].name)); return; }
+        for (int r = 0; r < ownRows(); ++r)
+        {
+            const int k = page * ownRows() + r; if (k >= (int) own.size() || ! cell (5, r).contains (e.getPosition())) continue;
+            if (e.mods.isRightButtonDown()) { ask = k; return; }
+            if (k == asked) { const auto n = own[(size_t) k].name; const bool gone = own[(size_t) k].file.moveToTrash() || own[(size_t) k].file.deleteFile(); refresh(); said = gone ? u8 ("Gel\xc3\xb6scht: ") + n : u8 ("L\xc3\xb6schen ging nicht."); return; }
+            wts::FxSet s; if (wts::FxStore::load (own[(size_t) k].file, s)) load (s, own[(size_t) k].name); else said = u8 ("Diese Vorlage l\xc3\xa4sst sich nicht lesen."); return;
+        }
+        if (pages() > 1 && cell (5, kRows - 1).contains (e.getPosition())) page = (page + 1) % pages();
+    }
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1;
+};
+
+struct FxTab final : Component, Live
+{
+    struct Ctl { String id, label; Component* c; bool more, head; int kind; };          // kind 0 knob / slider, 1 choice, 2 on/off
+    struct Panel { const FxPanel* def; std::vector<Ctl> ctl; bool anyMore = false; };
+    FxTab (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), browser (p, as)
+    {
+        auto prm = [&] (const String& id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
+        for (int k = 0; k < wts::kFxSlots; ++k)
+        {
+            tiles[k] = std::make_unique<FxTile> (p, as, k, [this] (int i) { clickTile (i); }, [this] (int i, Point<int> at, bool done) { dragTile (i, at, done); });
+            addAndMakeVisible (*tiles[k]); tiles[k]->setBounds (36 + k * 149, 58, 145, 62); tiles[k]->setComponentID ("fxTile" + String (k));
+            auto* on = new BudToggle (prm ("fx_on" + String (k)), as); owned.add (on); addAndMakeVisible (on); on->setBounds (36 + k * 149 + 112, 60, 30, 30);
+        }
+        auto put = [&] (Component* c, Rectangle<int> r) { owned.add (c); addAndMakeVisible (c); c->setBounds (r); };
+        put (new ProfileButton (prm ("fx_send_src"), as), { 96, 128, 120, 28 }); put (new ProfileButton (prm ("fx_send_slot"), as), { 222, 128, 112, 28 });
+        put (new PebbleSlider (prm ("fx_send_lvl"), as, false), { 400, 130, 100, 24 }); put (new PebbleSlider (prm ("fx_send_hp"), as, false), { 588, 130, 100, 24 }); put (new PebbleSlider (prm ("fx_bass_hz"), as, false), { 792, 130, 100, 24 });
+        for (auto& d : kFxPanels)
+        {
+            Panel q; q.def = &d; int x = 330;
+            auto add = [&] (const char* id, bool more, bool head, Rectangle<int> r)
+            {
+                auto& a = prm (id); Component* c = nullptr; int kind = 0;
+                if (dynamic_cast<AudioParameterChoice*> (&a) != nullptr) { auto* pb = new ProfileButton (a, as); pb->onDark = more; c = pb; kind = 1; if (! head) r = r.withTrimmedTop (18).withHeight (30); }
+                else if (dynamic_cast<AudioParameterBool*> (&a) != nullptr) { c = new BudToggle (a, as); kind = 2; r = head ? r.withWidth (30) : r.withTrimmedTop (18).withSize (34, 34); }
+                else if (more) { c = new PebbleSlider (a, as, false); r = r.withTrimmedTop (20).withHeight (26); }
+                else c = new Knob (a, as);
+                owned.add (c); addChildComponent (c); c->setBounds (r); q.ctl.push_back ({ id, fxLabel (id), c, more, head, kind }); q.anyMore |= more;
+            };
+            for (auto* id : d.head) if (id != nullptr) { add (id, false, true, { x, 184, 138, 30 }); x += 150; }
+            int i = 0; for (auto* id : d.big) { if (id != nullptr) add (id, false, false, { 90 + i * 215, 246, 108, 108 }); ++i; }
+            i = 0; for (auto* id : d.more) if (id != nullptr) { add (id, true, false, { 60 + (i % 4) * 220, 246 + (i / 4) * 62, 150, 50 }); ++i; }
+            panels.push_back (std::move (q));
+        }
+        moreBtn = std::make_unique<PencilButton> (as, [this] { return String (more ? "Weniger" : "Mehr"); }, [this] { more = ! more; show(); }, kPaper); addChildComponent (*moreBtn); moreBtn->setBounds (802, 408, 122, 36); moreBtn->setComponentID ("fxMore");
+        swapBtn = std::make_unique<PencilButton> (as, [] { return String ("Effekt tauschen"); }, [this] { openList(); }, kPaper); addAndMakeVisible (*swapBtn); swapBtn->setBounds (36, 408, 170, 36); swapBtn->setComponentID ("fxSwap");
+        menuBtn = std::make_unique<PencilButton> (as, [this] { return u8 (menuOpen ? "Vorlagen schlie\xc3\x9f" "en" : "Vorlagen"); }, [this] { menuOpen = ! menuOpen; listOpen = false; if (menuOpen) menu->refresh(); show(); }, kPaper); addAndMakeVisible (*menuBtn); menuBtn->setComponentID ("fxTemplates");
+        menu = std::make_unique<FxTemplateMenu> (p, as, [this] { show(); }); addChildComponent (*menu); menu->setBounds (36, 212, 888, 282); menu->setComponentID ("fxMenu");
+        put (new BudToggle (prm ("fx_hall2_presets"), as), { 36, 506, 32, 32 });
+        for (int m = 0; m < wts::kNumFxModules; ++m)
+            if (m == wts::fxOff || wts::fxModuleExists (m))
+            {
+                auto* b = list.add (new PencilButton (as, [m] { return m == wts::fxOff ? String ("Leer") : u8 (wts::kFxModuleNames[m]); }, [this, m] { proc.pickEffect (chosen, m); listOpen = false; show(); }, kPaper));
+                b->row = true; const int i = list.size() - 1; addChildComponent (b); b->setBounds (60 + (i % 5) * 170, 222 + (i / 5) * 46, 164, 40); b->setComponentID ("fxPick" + String (m));
+            }
+        // "Eigener Raum": where the room comes from
+        roomPick = std::make_unique<PencilButton> (as, [] { return u8 ("Klang w\xc3\xa4hlen"); }, [this] { browsing = true; browser.refresh(); show(); }, kPaper); addChildComponent (*roomPick); roomPick->setBounds (380, 408, 140, 36); roomPick->setComponentID ("roomPick");
+        for (int side = 0; side < 2; ++side)
+        {
+            roomLoad[side] = std::make_unique<PencilButton> (as, [side] { return String (side == 0 ? "Klatscher laden" : "Rechts dazu"); }, [this, side] { askRoom (side); }, kPaper);
+            addChildComponent (*roomLoad[side]); roomLoad[side]->setBounds (side == 0 ? 526 : 672, 408, side == 0 ? 140 : 122, 36); roomLoad[side]->setComponentID ("roomLoad" + String (side));
+        }
+        roomClose = std::make_unique<PencilButton> (as, [] { return u8 ("Schlie\xc3\x9f" "en"); }, [this] { browsing = false; show(); }, kPaper); addChildComponent (*roomClose); roomClose->setBounds (786, 506, 138, 34);
+        browser.withOwn = false; browser.chosenKey = [this] { return proc.room().key; }; browser.onPick = [this] (const String& key) { proc.chooseRoomSound (key); browsing = false; show(); };
+        addChildComponent (browser); browser.setBounds (36, 92, 888, 414); browser.setComponentID ("roomBrowser");
+        setInterceptsMouseClicks (false, true); show();
+    }
+    bool roomShown() const { return shownPanel != nullptr && shownPanel->def->module == wts::fxRoom; }
+    int tileAt (Point<int> at) const { for (int k = 0; k < wts::kFxSlots; ++k) if (tiles[k]->getBounds().contains (at)) return k; return -1; }
+    bool takesDrop (Point<int> at) const { const int k = tileAt (at); return k >= 0 ? tiles[k]->module() == wts::fxRoom : roomShown(); }
+    void drop (const File& f, Point<int> at)
+    {
+        const int k = tileAt (at); if (k >= 0) { chosen = k; listOpen = menuOpen = false; } browsing = false; show();
+        proc.loadRoomFile (f, roomLoad[1]->getBounds().contains (at) ? 1 : 0); repaint();
+    }
+    void askRoom (int side)
+    {
+        chooser = std::make_unique<FileChooser> (u8 (side == 0 ? "Aufnahme eines Klatschers laden" : "Aufnahme f\xc3\xbcr die rechte Seite laden"), File::getSpecialLocation (File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = SafePointer<FxTab> (this), side] (const FileChooser& c) { if (safe != nullptr && ! c.getResults().isEmpty()) { safe->proc.loadRoomFile (c.getResult(), side); safe->repaint(); } });
+    }
+    String roomLine() const
+    {
+        if (proc.roomTrouble) return proc.roomMessage;
+        if (proc.loadingRoom()) return u8 ("Wird gelesen \xe2\x80\xa6");
+        const auto r = proc.room();
+        if (r.missing() && r.key == "own") return u8 ("Die Aufnahme fehlt in diesem Projekt oder ist besch\xc3\xa4" "digt. Der Raum bleibt stumm, bis ein Klatscher geladen oder ein Klang gew\xc3\xa4hlt ist.");
+        if (r.missing()) return u8 ("Die Klangbibliothek fehlt: Dieser Klang ist nicht da, der Raum bleibt stumm. Alles andere l\xc3\xa4uft.");
+        if (r.key.isEmpty()) return u8 ("Noch kein Raum: einen Klang w\xc3\xa4hlen oder einen Klatscher laden.");
+        if (proc.roomBusy()) return u8 ("Der Raum wird berechnet \xe2\x80\xa6");
+        String from; wts::LibraryEntry e;
+        if (r.key == "own") from = r.take[0] != nullptr && r.take[1] != nullptr ? u8 ("links ") + r.takeName[0] + ", rechts " + r.takeName[1] : u8 ("der Aufnahme ") + r.takeName[r.take[0] != nullptr ? 0 : 1];
+        else from = u8 ("dem Klang ") + (proc.library().find (r.key, e) ? e.name : r.key);
+        return "Raum aus " + from + u8 ("  \xc2\xb7  klingt ") + String (proc.roomSeconds(), 1) + " s";
+    }
+    void clickTile (int i) { const bool same = i == chosen && ! menuOpen; chosen = i; menuOpen = false; browsing = false; listOpen = ! wts::fxModuleExists (tiles[i]->module()) || (same && ! listOpen); show(); }
+    void openList() { listOpen = ! listOpen; menuOpen = false; browsing = false; show(); }
+    void dragTile (int from, Point<int> at, bool done)
+    {
+        int to = -1; for (int k = 0; k < wts::kFxSlots; ++k) { const bool in = k != from && tiles[k]->getBounds().contains (at); if (in) to = k; if (tiles[k]->target != (in && ! done)) { tiles[k]->target = in && ! done; tiles[k]->repaint(); } }
+        if (! done) { flying = from; flyAt = at; repaint(); return; }
+        flying = -1; if (to >= 0) { proc.swapEffects (from, to); chosen = to; } listOpen = menuOpen = false; show();
+    }
+    const Panel* panel() const
+    {
+        const int m = tiles[chosen]->module();
+        for (auto& p : panels) if (p.def->module == m) { const int e = p.def->engine == nullptr ? 0 : (int) proc.apvts.getRawParameterValue (p.def->engine)->load(); if (e >= p.def->engineMin && e <= p.def->engineMax) return &p; }
+        return nullptr;
+    }
+    void show()
+    {
+        const Panel* now = listOpen || menuOpen ? nullptr : panel(); shownPanel = now; if (now != nullptr && ! now->anyMore) more = false;
+        for (auto& p : panels) for (auto& c : p.ctl) c.c->setVisible (&p == now && (c.head || c.more == more));
+        moreBtn->setVisible (now != nullptr && now->anyMore); for (auto* b : list) b->setVisible (listOpen);
+        menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen); menuBtn->setBounds (menuOpen ? Rectangle<int> (740, 172, 184, 36) : Rectangle<int> (214, 408, 150, 36));
+        for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); }
+        if (! roomShown()) browsing = false;
+        roomPick->setVisible (roomShown()); for (auto& b : roomLoad) b->setVisible (roomShown()); roomClose->setVisible (browsing); browser.setVisible (browsing); if (browsing) { browser.toFront (false); roomClose->toFront (false); }
+        repaint();
+    }
+    void look() override
+    {
+        if (! listOpen && ! menuOpen && panel() != shownPanel) show();      // a preset, undo or the host may have changed the chain
+        Pen pen { nullptr, assets, {} }; write (pen); written.look (*this, std::move (pen.list));
+    }
+    void paint (Graphics& g) override
+    {
+        Pen pen { &g, assets, {} }; write (pen); written.painted (pen.list);
+        if (flying >= 0) { const auto r = Rectangle<int> (145, 62).withCentre (flyAt).toFloat(); g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (r, 9.0f); }
+    }
+    void write (Pen& pen) const
+    {
+        auto text = [&] (const String& t, Rectangle<int> r, float h, Justification j = Justification::centredLeft) { pen.text (t, r, h, kPaper, j, true); };
+        auto value = [&] (const char* id) { return shortValue (*proc.apvts.getParameter (id)); };
+        text ("Send", { 40, 128, 54, 28 }, 20.0f); text ("Pegel", { 346, 128, 54, 28 }, 16.0f); text (value ("fx_send_lvl"), { 502, 128, 40, 28 }, 14.0f); text ("ab Hz", { 544, 128, 44, 28 }, 16.0f); text (value ("fx_send_hp"), { 690, 128, 34, 28 }, 14.0f);
+        text (u8 ("Bass mono"), { 726, 128, 66, 28 }, 16.0f); text (value ("fx_bass_hz"), { 894, 128, 40, 28 }, 14.0f);
+        const int m = tiles[chosen]->module();
+        text (menuOpen ? String ("Effekt-Vorlagen") : listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
+        if (shownPanel != nullptr && ! listOpen)
+        {
+            if (more) { int low = 0; for (auto& c : shownPanel->ctl) if (c.c->isVisible() && ! c.head) low = jmax (low, c.c->getBottom()); pen.box ({ 36, 230, 888, low + 14 - 230 }, kInk.withAlpha (0.5f), 10.0f); }      // the horizon runs right through the small values: light on dark everywhere
+            for (auto& c : shownPanel->ctl)
+            {
+                if (! c.c->isVisible()) continue; const auto b = c.c->getBounds();
+                if (c.head) { text (c.label, { b.getX() + (c.kind == 2 ? 34 : 4), c.kind == 2 ? b.getY() : b.getY() - 19, 134, c.kind == 2 ? 30 : 20 }, c.kind == 2 ? 18.0f : 15.0f); continue; }
+                const bool knob = ! c.more && c.kind == 0;
+                if (knob) { text (c.label, { b.getX() - 40, b.getBottom(), b.getWidth() + 80, 24 }, 20.0f, Justification::centred); text (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getX() - 20, b.getBottom() + 22, b.getWidth() + 40, 20 }, 16.0f, Justification::centred); }
+                else { pen.plain (c.label, { b.getX(), c.kind == 0 ? b.getY() - 20 : b.getY() - 18, 200, 20 }, 16.0f, kPaper, Justification::centredLeft); if (c.kind == 0) pen.plain (shortValue (static_cast<ParamWidget*> (c.c)->param), { b.getRight() + 4, b.getY(), 50, 26 }, 15.0f, kPaper, Justification::centredLeft); }
+            }
+            const String note = u8 (shownPanel->def->note);
+            if (roomShown()) { pen.note (roomLine(), { 36, 450, 888, 24 }, 17.0f, 1); pen.note (note, { 36, 476, 888, 24 }, 17.0f, 1); }
+            else if (note.isNotEmpty()) pen.note (note, { 36, 452, 888, 44 }, 17.0f, 2);
+        }
+        text ("Werk-Presets mit Hall 2", { 72, 508, 220, 28 }, 18.0f); if (! browsing) text (u8 ("wirkt beim Laden eines Werk-Presets, gespeicherte Projekte bleiben, wie sie sind"), { 262, 508, 660, 28 }, 16.0f);
+    }
+    WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
+    std::unique_ptr<PencilButton> moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], roomClose; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
+};

@@ -1,0 +1,970 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" width="1400" height="214" onload="init(evt)" viewBox="0 0 1400 214" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<!-- Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples. -->
+<!-- NOTES:  -->
+<defs>
+	<linearGradient id="background" y1="0" y2="1" x1="0" x2="0" >
+		<stop stop-color="#eeeeee" offset="5%" />
+		<stop stop-color="#eeeeb0" offset="95%" />
+	</linearGradient>
+</defs>
+<style type="text/css">
+	text { font-family:Verdana; font-size:12px; fill:rgb(0,0,0); }
+	#search, #ignorecase { opacity:0.1; cursor:pointer; }
+	#search:hover, #search.show, #ignorecase:hover, #ignorecase.show { opacity:1; }
+	#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+	#title { text-anchor:middle; font-size:17px}
+	#unzoom { cursor:pointer; }
+	#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+	.hide { display:none; }
+	.parent { opacity:0.5; }
+</style>
+<script type="text/ecmascript">
+<![CDATA[
+	"use strict";
+	var details, searchbtn, unzoombtn, matchedtxt, svg, searching, currentSearchTerm, ignorecase, ignorecaseBtn;
+	function init(evt) {
+		details = document.getElementById("details").firstChild;
+		searchbtn = document.getElementById("search");
+		ignorecaseBtn = document.getElementById("ignorecase");
+		unzoombtn = document.getElementById("unzoom");
+		matchedtxt = document.getElementById("matched");
+		svg = document.getElementsByTagName("svg")[0];
+		searching = 0;
+		currentSearchTerm = null;
+
+		// use GET parameters to restore a flamegraphs state.
+		var params = get_params();
+		if (params.x && params.y)
+			zoom(find_group(document.querySelector('[x="' + params.x + '"][y="' + params.y + '"]')));
+                if (params.s) search(params.s);
+	}
+
+	// event listeners
+	window.addEventListener("click", function(e) {
+		var target = find_group(e.target);
+		if (target) {
+			if (target.nodeName == "a") {
+				if (e.ctrlKey === false) return;
+				e.preventDefault();
+			}
+			if (target.classList.contains("parent")) unzoom(true);
+			zoom(target);
+			if (!document.querySelector('.parent')) {
+				// we have basically done a clearzoom so clear the url
+				var params = get_params();
+				if (params.x) delete params.x;
+				if (params.y) delete params.y;
+				history.replaceState(null, null, parse_params(params));
+				unzoombtn.classList.add("hide");
+				return;
+			}
+
+			// set parameters for zoom state
+			var el = target.querySelector("rect");
+			if (el && el.attributes && el.attributes.y && el.attributes._orig_x) {
+				var params = get_params()
+				params.x = el.attributes._orig_x.value;
+				params.y = el.attributes.y.value;
+				history.replaceState(null, null, parse_params(params));
+			}
+		}
+		else if (e.target.id == "unzoom") clearzoom();
+		else if (e.target.id == "search") search_prompt();
+		else if (e.target.id == "ignorecase") toggle_ignorecase();
+	}, false)
+
+	// mouse-over for info
+	// show
+	window.addEventListener("mouseover", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = "Function: " + g_to_text(target);
+	}, false)
+
+	// clear
+	window.addEventListener("mouseout", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = ' ';
+	}, false)
+
+	// ctrl-F for search
+	// ctrl-I to toggle case-sensitive search
+	window.addEventListener("keydown",function (e) {
+		if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+			e.preventDefault();
+			search_prompt();
+		}
+		else if (e.ctrlKey && e.keyCode === 73) {
+			e.preventDefault();
+			toggle_ignorecase();
+		}
+	}, false)
+
+	// functions
+	function get_params() {
+		var params = {};
+		var paramsarr = window.location.search.substr(1).split('&');
+		for (var i = 0; i < paramsarr.length; ++i) {
+			var tmp = paramsarr[i].split("=");
+			if (!tmp[0] || !tmp[1]) continue;
+			params[tmp[0]]  = decodeURIComponent(tmp[1]);
+		}
+		return params;
+	}
+	function parse_params(params) {
+		var uri = "?";
+		for (var key in params) {
+			uri += key + '=' + encodeURIComponent(params[key]) + '&';
+		}
+		if (uri.slice(-1) == "&")
+			uri = uri.substring(0, uri.length - 1);
+		if (uri == '?')
+			uri = window.location.href.split('?')[0];
+		return uri;
+	}
+	function find_child(node, selector) {
+		var children = node.querySelectorAll(selector);
+		if (children.length) return children[0];
+	}
+	function find_group(node) {
+		var parent = node.parentElement;
+		if (!parent) return;
+		if (parent.id == "frames") return node;
+		return find_group(parent);
+	}
+	function orig_save(e, attr, val) {
+		if (e.attributes["_orig_" + attr] != undefined) return;
+		if (e.attributes[attr] == undefined) return;
+		if (val == undefined) val = e.attributes[attr].value;
+		e.setAttribute("_orig_" + attr, val);
+	}
+	function orig_load(e, attr) {
+		if (e.attributes["_orig_"+attr] == undefined) return;
+		e.attributes[attr].value = e.attributes["_orig_" + attr].value;
+		e.removeAttribute("_orig_"+attr);
+	}
+	function g_to_text(e) {
+		var text = find_child(e, "title").firstChild.nodeValue;
+		return (text)
+	}
+	function g_to_func(e) {
+		var func = g_to_text(e);
+		// if there's any manipulation we want to do to the function
+		// name before it's searched, do it here before returning.
+		return (func);
+	}
+	function update_text(e) {
+		var r = find_child(e, "rect");
+		var t = find_child(e, "text");
+		var w = parseFloat(r.attributes.width.value) -3;
+		var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+		t.attributes.x.value = parseFloat(r.attributes.x.value) + 3;
+
+		// Smaller than this size won't fit anything
+		if (w < 2 * 12 * 0.59) {
+			t.textContent = "";
+			return;
+		}
+
+		t.textContent = txt;
+		var sl = t.getSubStringLength(0, txt.length);
+		// check if only whitespace or if we can fit the entire string into width w
+		if (/^ *$/.test(txt) || sl < w)
+			return;
+
+		// this isn't perfect, but gives a good starting point
+		// and avoids calling getSubStringLength too often
+		var start = Math.floor((w/sl) * txt.length);
+		for (var x = start; x > 0; x = x-2) {
+			if (t.getSubStringLength(0, x + 2) <= w) {
+				t.textContent = txt.substring(0, x) + "..";
+				return;
+			}
+		}
+		t.textContent = "";
+	}
+
+	// zoom
+	function zoom_reset(e) {
+		if (e.attributes != undefined) {
+			orig_load(e, "x");
+			orig_load(e, "width");
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_reset(c[i]);
+		}
+	}
+	function zoom_child(e, x, ratio) {
+		if (e.attributes != undefined) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = (parseFloat(e.attributes.x.value) - x - 10) * ratio + 10;
+				if (e.tagName == "text")
+					e.attributes.x.value = find_child(e.parentNode, "rect[x]").attributes.x.value + 3;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseFloat(e.attributes.width.value) * ratio;
+			}
+		}
+
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_child(c[i], x - 10, ratio);
+		}
+	}
+	function zoom_parent(e) {
+		if (e.attributes) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = 10;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseInt(svg.width.baseVal.value) - (10 * 2);
+			}
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_parent(c[i]);
+		}
+	}
+	function zoom(node) {
+		var attr = find_child(node, "rect").attributes;
+		var width = parseFloat(attr.width.value);
+		var xmin = parseFloat(attr.x.value);
+		var xmax = parseFloat(xmin + width);
+		var ymin = parseFloat(attr.y.value);
+		var ratio = (svg.width.baseVal.value - 2 * 10) / width;
+
+		// XXX: Workaround for JavaScript float issues (fix me)
+		var fudge = 0.0001;
+
+		unzoombtn.classList.remove("hide");
+
+		var el = document.getElementById("frames").children;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var a = find_child(e, "rect").attributes;
+			var ex = parseFloat(a.x.value);
+			var ew = parseFloat(a.width.value);
+			var upstack;
+			// Is it an ancestor
+			if (0 == 0) {
+				upstack = parseFloat(a.y.value) > ymin;
+			} else {
+				upstack = parseFloat(a.y.value) < ymin;
+			}
+			if (upstack) {
+				// Direct ancestor
+				if (ex <= xmin && (ex+ew+fudge) >= xmax) {
+					e.classList.add("parent");
+					zoom_parent(e);
+					update_text(e);
+				}
+				// not in current path
+				else
+					e.classList.add("hide");
+			}
+			// Children maybe
+			else {
+				// no common path
+				if (ex < xmin || ex + fudge >= xmax) {
+					e.classList.add("hide");
+				}
+				else {
+					zoom_child(e, xmin, ratio);
+					update_text(e);
+				}
+			}
+		}
+		search();
+	}
+	function unzoom(dont_update_text) {
+		unzoombtn.classList.add("hide");
+		var el = document.getElementById("frames").children;
+		for(var i = 0; i < el.length; i++) {
+			el[i].classList.remove("parent");
+			el[i].classList.remove("hide");
+			zoom_reset(el[i]);
+			if(!dont_update_text) update_text(el[i]);
+		}
+		search();
+	}
+	function clearzoom() {
+		unzoom();
+
+		// remove zoom state
+		var params = get_params();
+		if (params.x) delete params.x;
+		if (params.y) delete params.y;
+		history.replaceState(null, null, parse_params(params));
+	}
+
+	// search
+	function toggle_ignorecase() {
+		ignorecase = !ignorecase;
+		if (ignorecase) {
+			ignorecaseBtn.classList.add("show");
+		} else {
+			ignorecaseBtn.classList.remove("show");
+		}
+		reset_search();
+		search();
+	}
+	function reset_search() {
+		var el = document.querySelectorAll("#frames rect");
+		for (var i = 0; i < el.length; i++) {
+			orig_load(el[i], "fill")
+		}
+		var params = get_params();
+		delete params.s;
+		history.replaceState(null, null, parse_params(params));
+	}
+	function search_prompt() {
+		if (!searching) {
+			var term = prompt("Enter a search term (regexp " +
+			    "allowed, eg: ^ext4_)"
+			    + (ignorecase ? ", ignoring case" : "")
+			    + "\nPress Ctrl-i to toggle case sensitivity", "");
+			if (term != null) search(term);
+		} else {
+			reset_search();
+			searching = 0;
+			currentSearchTerm = null;
+			searchbtn.classList.remove("show");
+			searchbtn.firstChild.nodeValue = "Search"
+			matchedtxt.classList.add("hide");
+			matchedtxt.firstChild.nodeValue = ""
+		}
+	}
+	function search(term) {
+		if (term) currentSearchTerm = term;
+		if (currentSearchTerm === null) return;
+
+		var re = new RegExp(currentSearchTerm, ignorecase ? 'i' : '');
+		var el = document.getElementById("frames").children;
+		var matches = new Object();
+		var maxwidth = 0;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var func = g_to_func(e);
+			var rect = find_child(e, "rect");
+			if (func == null || rect == null)
+				continue;
+
+			// Save max width. Only works as we have a root frame
+			var w = parseFloat(rect.attributes.width.value);
+			if (w > maxwidth)
+				maxwidth = w;
+
+			if (func.match(re)) {
+				// highlight
+				var x = parseFloat(rect.attributes.x.value);
+				orig_save(rect, "fill");
+				rect.attributes.fill.value = "rgb(230,0,230)";
+
+				// remember matches
+				if (matches[x] == undefined) {
+					matches[x] = w;
+				} else {
+					if (w > matches[x]) {
+						// overwrite with parent
+						matches[x] = w;
+					}
+				}
+				searching = 1;
+			}
+		}
+		if (!searching)
+			return;
+		var params = get_params();
+		params.s = currentSearchTerm;
+		history.replaceState(null, null, parse_params(params));
+
+		searchbtn.classList.add("show");
+		searchbtn.firstChild.nodeValue = "Reset Search";
+
+		// calculate percent matched, excluding vertical overlap
+		var count = 0;
+		var lastx = -1;
+		var lastw = 0;
+		var keys = Array();
+		for (k in matches) {
+			if (matches.hasOwnProperty(k))
+				keys.push(k);
+		}
+		// sort the matched frames by their x location
+		// ascending, then width descending
+		keys.sort(function(a, b){
+			return a - b;
+		});
+		// Step through frames saving only the biggest bottom-up frames
+		// thanks to the sort order. This relies on the tree property
+		// where children are always smaller than their parents.
+		var fudge = 0.0001;	// JavaScript floating point
+		for (var k in keys) {
+			var x = parseFloat(keys[k]);
+			var w = matches[keys[k]];
+			if (x >= lastx + lastw - fudge) {
+				count += w;
+				lastx = x;
+				lastw = w;
+			}
+		}
+		// display matched percent
+		matchedtxt.classList.remove("hide");
+		var pct = 100 * count / maxwidth;
+		if (pct != 100) pct = pct.toFixed(1)
+		matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+	}
+]]>
+</script>
+<rect x="0.0" y="0" width="1400.0" height="214.0" fill="url(#background)"  />
+<text id="title" x="700.00" y="24" >fxload, 8c59a37, nur processBlock</text>
+<text id="details" x="10.00" y="197" > </text>
+<text id="unzoom" x="10.00" y="24" class="hide">Reset Zoom</text>
+<text id="search" x="1290.00" y="24" >Search</text>
+<text id="ignorecase" x="1374.00" y="24" >ic</text>
+<text id="matched" x="1290.00" y="197" > </text>
+<g id="frames">
+<g >
+<title>wts::FxChain::run (3,801,603,176 samples, 24.84%)</title><rect x="23.9" y="101" width="342.8" height="15.0" fill="rgb(253,223,53)" rx="2" ry="2" />
+<text  x="26.91" y="111.5" >wts::FxChain::run</text>
+</g>
+<g >
+<title>wts::Echo2::step (288,577,152 samples, 1.89%)</title><rect x="45.2" y="85" width="26.0" height="15.0" fill="rgb(238,154,36)" rx="2" ry="2" />
+<text  x="48.23" y="95.5" >w..</text>
+</g>
+<g >
+<title>wts::SmallRoom::next (18,036,072 samples, 0.12%)</title><rect x="338.6" y="85" width="1.7" height="15.0" fill="rgb(236,143,34)" rx="2" ry="2" />
+<text  x="341.65" y="95.5" ></text>
+</g>
+<g >
+<title>__tanhf (284,569,136 samples, 1.86%)</title><rect x="1311.8" y="85" width="25.6" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="1314.77" y="95.5" >_..</text>
+</g>
+<g >
+<title>__atan_fma (78,156,312 samples, 0.51%)</title><rect x="58.8" y="69" width="7.0" height="15.0" fill="rgb(219,67,16)" rx="2" ry="2" />
+<text  x="61.78" y="79.5" ></text>
+</g>
+<g >
+<title>exp2@@GLIBC_2.29 (20,040,080 samples, 0.13%)</title><rect x="143.5" y="69" width="1.8" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="146.52" y="79.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::noise (120,240,480 samples, 0.79%)</title><rect x="487.2" y="53" width="10.8" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="490.16" y="63.5" ></text>
+</g>
+<g >
+<title>wts::Phaser::process (126,252,504 samples, 0.82%)</title><rect x="125.3" y="85" width="11.4" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="128.27" y="95.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::filterVoices (2,098,196,376 samples, 13.71%)</title><rect x="553.3" y="85" width="189.2" height="15.0" fill="rgb(232,126,30)" rx="2" ry="2" />
+<text  x="556.29" y="95.5" >wts::SynthEngine::filter..</text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;4&gt; (172,344,688 samples, 1.13%)</title><rect x="411.3" y="53" width="15.5" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="414.28" y="63.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::noise (539,078,152 samples, 3.52%)</title><rect x="1067.7" y="53" width="48.6" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="1070.67" y="63.5" >wts:..</text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;4&gt; (1,406,813,616 samples, 9.19%)</title><rect x="1170.3" y="69" width="126.8" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="1173.30" y="79.5" >wts::D2 wts::Vo..</text>
+</g>
+<g >
+<title>wts::OctaveUp::pass (132,264,528 samples, 0.86%)</title><rect x="226.4" y="69" width="12.0" height="15.0" fill="rgb(254,229,54)" rx="2" ry="2" />
+<text  x="229.45" y="79.5" ></text>
+</g>
+<g >
+<title>__sincosf_fma (12,024,048 samples, 0.08%)</title><rect x="803.5" y="53" width="1.1" height="15.0" fill="rgb(242,173,41)" rx="2" ry="2" />
+<text  x="806.53" y="63.5" ></text>
+</g>
+<g >
+<title>wts::Lr4::process (120,240,480 samples, 0.79%)</title><rect x="215.6" y="69" width="10.8" height="15.0" fill="rgb(235,141,33)" rx="2" ry="2" />
+<text  x="218.61" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::startTick (52,104,208 samples, 0.34%)</title><rect x="1384.2" y="85" width="4.7" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="1387.22" y="95.5" ></text>
+</g>
+<g >
+<title>__memmove_avx512_unaligned_erms (12,024,048 samples, 0.08%)</title><rect x="857.4" y="53" width="1.1" height="15.0" fill="rgb(223,84,20)" rx="2" ry="2" />
+<text  x="860.37" y="63.5" ></text>
+</g>
+<g >
+<title>__ieee754_atan2_fma (82,164,328 samples, 0.54%)</title><rect x="794.0" y="37" width="7.4" height="15.0" fill="rgb(213,40,9)" rx="2" ry="2" />
+<text  x="796.95" y="47.5" ></text>
+</g>
+<g >
+<title>exp2@@GLIBC_2.29 (16,032,064 samples, 0.10%)</title><rect x="1382.4" y="69" width="1.5" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="1385.41" y="79.5" ></text>
+</g>
+<g >
+<title>WTSynthProcessor::processBlock (15,306,613,104 samples, 100.00%)</title><rect x="10.0" y="149" width="1380.0" height="15.0" fill="rgb(231,123,29)" rx="2" ry="2" />
+<text  x="13.00" y="159.5" >WTSynthProcessor::processBlock</text>
+</g>
+<g >
+<title>wts::SynthEngine::advanceVoiceMod (82,164,328 samples, 0.54%)</title><rect x="1351.9" y="85" width="7.4" height="15.0" fill="rgb(223,87,20)" rx="2" ry="2" />
+<text  x="1354.88" y="95.5" ></text>
+</g>
+<g >
+<title>__sin_fma (36,072,144 samples, 0.24%)</title><rect x="242.7" y="69" width="3.3" height="15.0" fill="rgb(251,211,50)" rx="2" ry="2" />
+<text  x="245.71" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::startTick (1,018,036,064 samples, 6.65%)</title><rect x="1297.1" y="101" width="91.8" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="1300.13" y="111.5" >wts::Synth..</text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;3&gt; (76,152,304 samples, 0.50%)</title><rect x="500.0" y="69" width="6.9" height="15.0" fill="rgb(206,6,1)" rx="2" ry="2" />
+<text  x="502.99" y="79.5" ></text>
+</g>
+<g >
+<title>__ieee754_log_fma (46,092,184 samples, 0.30%)</title><rect x="659.5" y="37" width="4.2" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="662.53" y="47.5" ></text>
+</g>
+<g >
+<title>wts::WavetableSet::readRun (404,809,616 samples, 2.64%)</title><rect x="863.5" y="53" width="36.5" height="15.0" fill="rgb(245,188,44)" rx="2" ry="2" />
+<text  x="866.51" y="63.5" >wts..</text>
+</g>
+<g >
+<title>__ieee754_log_fma (74,148,296 samples, 0.48%)</title><rect x="1287.2" y="53" width="6.7" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="1290.20" y="63.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::bankOf (1,172,344,680 samples, 7.66%)</title><rect x="926.7" y="53" width="105.7" height="15.0" fill="rgb(222,80,19)" rx="2" ry="2" />
+<text  x="929.75" y="63.5" >wts::spec::V..</text>
+</g>
+<g >
+<title>__ieee754_log_fma (20,040,080 samples, 0.13%)</title><rect x="808.0" y="53" width="1.9" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="811.04" y="63.5" ></text>
+</g>
+<g >
+<title>wts::WavetableSet::readRun (70,140,280 samples, 0.46%)</title><rect x="450.1" y="53" width="6.3" height="15.0" fill="rgb(245,188,44)" rx="2" ry="2" />
+<text  x="453.13" y="63.5" ></text>
+</g>
+<g >
+<title>__tanh (18,036,072 samples, 0.12%)</title><rect x="337.0" y="69" width="1.6" height="15.0" fill="rgb(227,104,25)" rx="2" ry="2" />
+<text  x="340.02" y="79.5" ></text>
+</g>
+<g >
+<title>wts::FftRounds::pass (46,092,184 samples, 0.30%)</title><rect x="295.8" y="53" width="4.2" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="298.83" y="63.5" ></text>
+</g>
+<g >
+<title>void wts::MelodyEcho::tick&lt;wts::SynthEngine::tickEchoes (30,060,120 samples, 0.20%)</title><rect x="1338.1" y="85" width="2.8" height="15.0" fill="rgb(231,120,28)" rx="2" ry="2" />
+<text  x="1341.15" y="95.5" ></text>
+</g>
+<g >
+<title>__powf_fma (14,028,056 samples, 0.09%)</title><rect x="241.4" y="69" width="1.3" height="15.0" fill="rgb(214,44,10)" rx="2" ry="2" />
+<text  x="244.45" y="79.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::chunk (376,753,504 samples, 2.46%)</title><rect x="1033.7" y="53" width="34.0" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="1036.71" y="63.5" >wt..</text>
+</g>
+<g >
+<title>wts::SynthEngine::runOscillator2 (130,260,520 samples, 0.85%)</title><rect x="444.7" y="69" width="11.7" height="15.0" fill="rgb(219,67,16)" rx="2" ry="2" />
+<text  x="447.71" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::renderChunk (11,318,637,184 samples, 73.95%)</title><rect x="368.5" y="117" width="1020.4" height="15.0" fill="rgb(244,182,43)" rx="2" ry="2" />
+<text  x="371.46" y="127.5" >wts::SynthEngine::renderChunk</text>
+</g>
+<g >
+<title>wts::RoomStage::run (118,236,472 samples, 0.77%)</title><rect x="289.3" y="69" width="10.7" height="15.0" fill="rgb(253,221,53)" rx="2" ry="2" />
+<text  x="292.32" y="79.5" ></text>
+</g>
+<g >
+<title>wts::Adsr::next (18,036,072 samples, 0.12%)</title><rect x="387.3" y="85" width="1.6" height="15.0" fill="rgb(221,74,17)" rx="2" ry="2" />
+<text  x="390.25" y="95.5" ></text>
+</g>
+<g >
+<title>__atan2 (18,036,072 samples, 0.12%)</title><rect x="438.0" y="53" width="1.6" height="15.0" fill="rgb(250,207,49)" rx="2" ry="2" />
+<text  x="441.02" y="63.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::evalVoiceMod (152,304,608 samples, 1.00%)</title><rect x="1359.3" y="85" width="13.7" height="15.0" fill="rgb(248,202,48)" rx="2" ry="2" />
+<text  x="1362.29" y="95.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::setFilter (68,136,272 samples, 0.45%)</title><rect x="391.6" y="69" width="6.1" height="15.0" fill="rgb(230,116,27)" rx="2" ry="2" />
+<text  x="394.59" y="79.5" ></text>
+</g>
+<g >
+<title>all (15,306,613,104 samples, 100%)</title><rect x="10.0" y="165" width="1380.0" height="15.0" fill="rgb(213,39,9)" rx="2" ry="2" />
+<text  x="13.00" y="175.5" ></text>
+</g>
+<g >
+<title>wts::RoomReverb::process (567,134,264 samples, 3.71%)</title><rect x="248.9" y="85" width="51.1" height="15.0" fill="rgb(214,45,10)" rx="2" ry="2" />
+<text  x="251.85" y="95.5" >wts::..</text>
+</g>
+<g >
+<title>__expm1f (26,052,104 samples, 0.17%)</title><rect x="68.5" y="53" width="2.4" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="71.54" y="63.5" ></text>
+</g>
+<g >
+<title>wts::ModeLevel::next (30,060,120 samples, 0.20%)</title><rect x="75.2" y="85" width="2.7" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="78.22" y="95.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::setFilter (124,248,496 samples, 0.81%)</title><rect x="1373.0" y="85" width="11.2" height="15.0" fill="rgb(230,116,27)" rx="2" ry="2" />
+<text  x="1376.02" y="95.5" ></text>
+</g>
+<g >
+<title>__sincosf_fma (28,056,112 samples, 0.18%)</title><rect x="246.0" y="69" width="2.5" height="15.0" fill="rgb(242,173,41)" rx="2" ry="2" />
+<text  x="248.96" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::sourceVoice (3,394,789,552 samples, 22.18%)</title><rect x="810.2" y="85" width="306.1" height="15.0" fill="rgb(254,226,54)" rx="2" ry="2" />
+<text  x="813.21" y="95.5" >wts::SynthEngine::sourceVoice</text>
+</g>
+<g >
+<title>__ieee754_log_fma (40,080,160 samples, 0.26%)</title><rect x="737.4" y="37" width="3.6" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="740.40" y="47.5" ></text>
+</g>
+<g >
+<title>wts::VoiceFilterBank::process (350,701,400 samples, 2.29%)</title><rect x="498.0" y="85" width="31.6" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="501.00" y="95.5" >wt..</text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;4&gt; (857,715,424 samples, 5.60%)</title><rect x="665.1" y="53" width="77.4" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="668.13" y="63.5" >wts::D2 ..</text>
+</g>
+<g >
+<title>wts::SynthEngine::accumulate (108,216,432 samples, 0.71%)</title><rect x="1363.3" y="69" width="9.7" height="15.0" fill="rgb(243,178,42)" rx="2" ry="2" />
+<text  x="1366.26" y="79.5" ></text>
+</g>
+<g >
+<title>wts::FxChain::process (3,871,743,456 samples, 25.29%)</title><rect x="17.9" y="133" width="349.1" height="15.0" fill="rgb(251,214,51)" rx="2" ry="2" />
+<text  x="20.95" y="143.5" >wts::FxChain::process</text>
+</g>
+<g >
+<title>__ieee754_log_fma (22,044,088 samples, 0.14%)</title><rect x="526.9" y="53" width="2.0" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="529.91" y="63.5" ></text>
+</g>
+<g >
+<title>__expm1_fma (30,060,120 samples, 0.20%)</title><rect x="133.4" y="53" width="2.7" height="15.0" fill="rgb(211,27,6)" rx="2" ry="2" />
+<text  x="136.40" y="63.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::chunk (70,140,280 samples, 0.46%)</title><rect x="480.8" y="53" width="6.4" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="483.84" y="63.5" ></text>
+</g>
+<g >
+<title>__ieee754_atan2_fma (16,032,064 samples, 0.10%)</title><rect x="438.2" y="37" width="1.4" height="15.0" fill="rgb(213,40,9)" rx="2" ry="2" />
+<text  x="441.20" y="47.5" ></text>
+</g>
+<g >
+<title>wts::WavetableSet::mipFor (54,108,216 samples, 0.35%)</title><rect x="805.3" y="69" width="4.9" height="15.0" fill="rgb(241,169,40)" rx="2" ry="2" />
+<text  x="808.33" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::setupTick (58,116,232 samples, 0.38%)</title><rect x="434.9" y="69" width="5.3" height="15.0" fill="rgb(215,48,11)" rx="2" ry="2" />
+<text  x="437.95" y="79.5" ></text>
+</g>
+<g >
+<title>wts::FxChain::segment (3,859,719,408 samples, 25.22%)</title><rect x="19.0" y="117" width="348.0" height="15.0" fill="rgb(229,111,26)" rx="2" ry="2" />
+<text  x="22.03" y="127.5" >wts::FxChain::segment</text>
+</g>
+<g >
+<title>wts::Stft::join (24,048,096 samples, 0.16%)</title><rect x="364.5" y="69" width="2.2" height="15.0" fill="rgb(219,66,15)" rx="2" ry="2" />
+<text  x="367.49" y="79.5" ></text>
+</g>
+<g >
+<title>__expm1f (42,084,168 samples, 0.27%)</title><rect x="211.8" y="53" width="3.8" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="214.81" y="63.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::advanceVoiceMod (18,036,072 samples, 0.12%)</title><rect x="1384.8" y="69" width="1.6" height="15.0" fill="rgb(223,87,20)" rx="2" ry="2" />
+<text  x="1387.76" y="79.5" ></text>
+</g>
+<g >
+<title>__log1p_fma (92,184,368 samples, 0.60%)</title><rect x="315.7" y="69" width="8.3" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="318.70" y="79.5" ></text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;3&gt; (482,965,928 samples, 3.16%)</title><rect x="1126.8" y="69" width="43.5" height="15.0" fill="rgb(206,6,1)" rx="2" ry="2" />
+<text  x="1129.76" y="79.5" >wts:..</text>
+</g>
+<g >
+<title>__sincos_fma (20,040,080 samples, 0.13%)</title><rect x="324.2" y="69" width="1.8" height="15.0" fill="rgb(251,214,51)" rx="2" ry="2" />
+<text  x="327.19" y="79.5" ></text>
+</g>
+<g >
+<title>__ieee754_log_fma (14,028,056 samples, 0.09%)</title><rect x="432.8" y="69" width="1.2" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="435.78" y="79.5" ></text>
+</g>
+<g >
+<title>__expm1f (204,408,816 samples, 1.34%)</title><rect x="1319.0" y="69" width="18.4" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="1321.99" y="79.5" ></text>
+</g>
+<g >
+<title>WTSynthProcessor::readParams (28,056,112 samples, 0.18%)</title><rect x="13.8" y="133" width="2.5" height="15.0" fill="rgb(243,177,42)" rx="2" ry="2" />
+<text  x="16.79" y="143.5" ></text>
+</g>
+<g >
+<title>__ieee754_log_fma (72,144,288 samples, 0.47%)</title><rect x="765.9" y="69" width="6.6" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="768.95" y="79.5" ></text>
+</g>
+<g >
+<title>__ieee754_log_fma (36,072,144 samples, 0.24%)</title><rect x="1166.5" y="53" width="3.3" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="1169.50" y="63.5" ></text>
+</g>
+<g >
+<title>exp2@@GLIBC_2.29 (12,024,048 samples, 0.08%)</title><rect x="396.6" y="53" width="1.1" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="399.65" y="63.5" ></text>
+</g>
+<g >
+<title>wts::Reverb2::one (1,032,064,120 samples, 6.74%)</title><rect x="145.3" y="85" width="93.1" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="148.33" y="95.5" >wts::Reverb..</text>
+</g>
+<g >
+<title>wts::SynthEngine::sourceVoice (635,270,536 samples, 4.15%)</title><rect x="440.7" y="85" width="57.3" height="15.0" fill="rgb(254,226,54)" rx="2" ry="2" />
+<text  x="443.73" y="95.5" >wts::S..</text>
+</g>
+<g >
+<title>__atan2 (86,172,344 samples, 0.56%)</title><rect x="793.6" y="53" width="7.8" height="15.0" fill="rgb(250,207,49)" rx="2" ry="2" />
+<text  x="796.59" y="63.5" ></text>
+</g>
+<g >
+<title>log@plt (24,048,096 samples, 0.16%)</title><rect x="1295.0" y="53" width="2.1" height="15.0" fill="rgb(249,204,48)" rx="2" ry="2" />
+<text  x="1297.96" y="63.5" ></text>
+</g>
+<g >
+<title>exp2@@GLIBC_2.29 (28,056,112 samples, 0.18%)</title><rect x="597.7" y="53" width="2.6" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="600.74" y="63.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::evalVoiceMod (28,056,112 samples, 0.18%)</title><rect x="1386.4" y="69" width="2.5" height="15.0" fill="rgb(248,202,48)" rx="2" ry="2" />
+<text  x="1389.39" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::reportChord (12,024,048 samples, 0.08%)</title><rect x="1388.9" y="117" width="1.1" height="15.0" fill="rgb(221,78,18)" rx="2" ry="2" />
+<text  x="1391.92" y="127.5" ></text>
+</g>
+<g >
+<title>log2f@plt (20,040,080 samples, 0.13%)</title><rect x="1065.9" y="37" width="1.8" height="15.0" fill="rgb(217,57,13)" rx="2" ry="2" />
+<text  x="1068.87" y="47.5" ></text>
+</g>
+<g >
+<title>wts::VoiceFilterBank::process (322,645,288 samples, 2.11%)</title><rect x="397.7" y="69" width="29.1" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="400.73" y="79.5" >wt..</text>
+</g>
+<g >
+<title>wts::spec::Voice::choose (14,028,056 samples, 0.09%)</title><rect x="1032.4" y="53" width="1.3" height="15.0" fill="rgb(212,34,8)" rx="2" ry="2" />
+<text  x="1035.44" y="63.5" ></text>
+</g>
+<g >
+<title>wts::ChordReverb::process (118,236,472 samples, 0.77%)</title><rect x="34.6" y="85" width="10.6" height="15.0" fill="rgb(228,108,26)" rx="2" ry="2" />
+<text  x="37.57" y="95.5" ></text>
+</g>
+<g >
+<title>wts::Lr4::process (22,044,088 samples, 0.14%)</title><rect x="73.2" y="85" width="2.0" height="15.0" fill="rgb(235,141,33)" rx="2" ry="2" />
+<text  x="76.24" y="95.5" ></text>
+</g>
+<g >
+<title>wts::SpectralFx::process (292,585,168 samples, 1.91%)</title><rect x="340.3" y="85" width="26.4" height="15.0" fill="rgb(210,23,5)" rx="2" ry="2" />
+<text  x="343.27" y="95.5" >w..</text>
+</g>
+<g >
+<title>pow@@GLIBC_2.29 (34,068,136 samples, 0.22%)</title><rect x="329.3" y="69" width="3.0" height="15.0" fill="rgb(222,78,18)" rx="2" ry="2" />
+<text  x="332.25" y="79.5" ></text>
+</g>
+<g >
+<title>__expm1_fma (14,028,056 samples, 0.09%)</title><rect x="337.4" y="53" width="1.2" height="15.0" fill="rgb(211,27,6)" rx="2" ry="2" />
+<text  x="340.38" y="63.5" ></text>
+</g>
+<g >
+<title>__tanhf (46,092,184 samples, 0.30%)</title><rect x="66.7" y="69" width="4.2" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="69.73" y="79.5" ></text>
+</g>
+<g >
+<title>__ieee754_exp_fma (54,108,216 samples, 0.35%)</title><rect x="119.5" y="53" width="4.9" height="15.0" fill="rgb(248,201,48)" rx="2" ry="2" />
+<text  x="122.49" y="63.5" ></text>
+</g>
+<g >
+<title>wts::VoiceFilterBank::process (1,571,142,272 samples, 10.26%)</title><rect x="600.8" y="69" width="141.7" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="603.81" y="79.5" >wts::VoiceFilterBa..</text>
+</g>
+<g >
+<title>wts::FftRounds::pass (62,124,248 samples, 0.41%)</title><rect x="358.5" y="69" width="5.6" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="361.52" y="79.5" ></text>
+</g>
+<g >
+<title>wts::WavetableSet::placesOf (54,108,216 samples, 0.35%)</title><rect x="858.6" y="53" width="4.9" height="15.0" fill="rgb(251,214,51)" rx="2" ry="2" />
+<text  x="861.63" y="63.5" ></text>
+</g>
+<g >
+<title>__log2_fma (18,036,072 samples, 0.12%)</title><rect x="141.9" y="69" width="1.6" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="144.89" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::renderEchoes (1,707,414,816 samples, 11.15%)</title><rect x="375.7" y="101" width="153.9" height="15.0" fill="rgb(237,149,35)" rx="2" ry="2" />
+<text  x="378.69" y="111.5" >wts::SynthEngine::r..</text>
+</g>
+<g >
+<title>wts::SynthEngine::setFilter (302,605,208 samples, 1.98%)</title><rect x="573.5" y="69" width="27.3" height="15.0" fill="rgb(230,116,27)" rx="2" ry="2" />
+<text  x="576.53" y="79.5" >w..</text>
+</g>
+<g >
+<title>wts::SynthEngine::renderVoices (8,513,025,984 samples, 55.62%)</title><rect x="529.6" y="101" width="767.5" height="15.0" fill="rgb(221,74,17)" rx="2" ry="2" />
+<text  x="532.62" y="111.5" >wts::SynthEngine::renderVoices</text>
+</g>
+<g >
+<title>exp@@GLIBC_2.29 (24,048,096 samples, 0.16%)</title><rect x="326.7" y="69" width="2.2" height="15.0" fill="rgb(230,115,27)" rx="2" ry="2" />
+<text  x="329.72" y="79.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::render (11,346,693,296 samples, 74.13%)</title><rect x="367.0" y="133" width="1023.0" height="15.0" fill="rgb(206,9,2)" rx="2" ry="2" />
+<text  x="370.01" y="143.5" >wts::SynthEngine::render</text>
+</g>
+<g >
+<title>wts::SynthEngine::accumulate (122,244,488 samples, 0.80%)</title><rect x="1340.9" y="85" width="11.0" height="15.0" fill="rgb(243,178,42)" rx="2" ry="2" />
+<text  x="1343.86" y="95.5" ></text>
+</g>
+<g >
+<title>wts::VoiceFilterBank::process (2,006,012,008 samples, 13.11%)</title><rect x="1116.3" y="85" width="180.8" height="15.0" fill="rgb(235,138,33)" rx="2" ry="2" />
+<text  x="1119.28" y="95.5" >wts::VoiceFilterBank::p..</text>
+</g>
+<g >
+<title>__tan_fma (12,024,048 samples, 0.08%)</title><rect x="395.6" y="53" width="1.0" height="15.0" fill="rgb(246,189,45)" rx="2" ry="2" />
+<text  x="398.56" y="63.5" ></text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;3&gt; (90,180,360 samples, 0.59%)</title><rect x="403.2" y="53" width="8.1" height="15.0" fill="rgb(206,6,1)" rx="2" ry="2" />
+<text  x="406.15" y="63.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::setupTick (148,296,592 samples, 0.97%)</title><rect x="427.4" y="85" width="13.3" height="15.0" fill="rgb(215,48,11)" rx="2" ry="2" />
+<text  x="430.36" y="95.5" ></text>
+</g>
+<g >
+<title>__ieee754_pow_fma (24,048,096 samples, 0.16%)</title><rect x="329.8" y="53" width="2.2" height="15.0" fill="rgb(240,163,39)" rx="2" ry="2" />
+<text  x="332.80" y="63.5" ></text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;4&gt; (252,505,008 samples, 1.65%)</title><rect x="506.9" y="69" width="22.7" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="509.86" y="79.5" >w..</text>
+</g>
+<g >
+<title>__tanh (42,084,168 samples, 0.27%)</title><rect x="132.3" y="69" width="3.8" height="15.0" fill="rgb(227,104,25)" rx="2" ry="2" />
+<text  x="135.32" y="79.5" ></text>
+</g>
+<g >
+<title>wts::BodyReverb::tick (78,156,312 samples, 0.51%)</title><rect x="27.5" y="85" width="7.1" height="15.0" fill="rgb(208,14,3)" rx="2" ry="2" />
+<text  x="30.53" y="95.5" ></text>
+</g>
+<g >
+<title>__tanhf (46,092,184 samples, 0.30%)</title><rect x="211.5" y="69" width="4.1" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="214.45" y="79.5" ></text>
+</g>
+<g >
+<title>exp@@GLIBC_2.29 (70,140,280 samples, 0.46%)</title><rect x="118.0" y="69" width="6.4" height="15.0" fill="rgb(230,115,27)" rx="2" ry="2" />
+<text  x="121.04" y="79.5" ></text>
+</g>
+<g >
+<title>wts::Rotor::process (362,725,448 samples, 2.37%)</title><rect x="300.0" y="85" width="32.7" height="15.0" fill="rgb(249,205,49)" rx="2" ry="2" />
+<text  x="302.98" y="95.5" >wt..</text>
+</g>
+<g >
+<title>wts::SynthEngine::accumulate (18,036,072 samples, 0.12%)</title><rect x="1387.3" y="53" width="1.6" height="15.0" fill="rgb(243,178,42)" rx="2" ry="2" />
+<text  x="1390.29" y="63.5" ></text>
+</g>
+<g >
+<title>__atanf (24,048,096 samples, 0.16%)</title><rect x="801.4" y="53" width="2.1" height="15.0" fill="rgb(214,41,10)" rx="2" ry="2" />
+<text  x="804.36" y="63.5" ></text>
+</g>
+<g >
+<title>__tan_fma (80,160,320 samples, 0.52%)</title><rect x="590.5" y="53" width="7.2" height="15.0" fill="rgb(246,189,45)" rx="2" ry="2" />
+<text  x="593.51" y="63.5" ></text>
+</g>
+<g >
+<title>wts::FftRounds::four (14,028,056 samples, 0.09%)</title><rect x="357.3" y="69" width="1.2" height="15.0" fill="rgb(223,83,20)" rx="2" ry="2" />
+<text  x="360.26" y="79.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::chunk (460,921,840 samples, 3.01%)</title><rect x="456.4" y="69" width="41.6" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="459.45" y="79.5" >wts..</text>
+</g>
+<g >
+<title>wts::SynthEngine::setupTick (342,685,368 samples, 2.24%)</title><rect x="774.4" y="69" width="30.9" height="15.0" fill="rgb(215,48,11)" rx="2" ry="2" />
+<text  x="777.44" y="79.5" >wt..</text>
+</g>
+<g >
+<title>__log1p_fma (122,244,488 samples, 0.80%)</title><rect x="106.8" y="69" width="11.1" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="109.84" y="79.5" ></text>
+</g>
+<g >
+<title>__tan_fma (24,048,096 samples, 0.16%)</title><rect x="1380.2" y="69" width="2.2" height="15.0" fill="rgb(246,189,45)" rx="2" ry="2" />
+<text  x="1383.24" y="79.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::chunk (2,394,789,560 samples, 15.65%)</title><rect x="900.4" y="69" width="215.9" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="903.37" y="79.5" >wts::spec::Voice::chunk</text>
+</g>
+<g >
+<title>__sinf_fma (36,072,144 samples, 0.24%)</title><rect x="1356.0" y="69" width="3.3" height="15.0" fill="rgb(242,170,40)" rx="2" ry="2" />
+<text  x="1359.03" y="79.5" ></text>
+</g>
+<g >
+<title>wts::D2 wts::VoiceFilterBank::stage&lt;3&gt; (458,917,832 samples, 3.00%)</title><rect x="623.8" y="53" width="41.3" height="15.0" fill="rgb(206,6,1)" rx="2" ry="2" />
+<text  x="626.75" y="63.5" >wts..</text>
+</g>
+<g >
+<title>wts::SynthEngine::setupTick (751,503,000 samples, 4.91%)</title><rect x="742.5" y="85" width="67.7" height="15.0" fill="rgb(215,48,11)" rx="2" ry="2" />
+<text  x="745.46" y="95.5" >wts::Sy..</text>
+</g>
+<g >
+<title>wts::MultiDrive::process (525,050,096 samples, 3.43%)</title><rect x="77.9" y="85" width="47.4" height="15.0" fill="rgb(251,215,51)" rx="2" ry="2" />
+<text  x="80.93" y="95.5" >wts:..</text>
+</g>
+<g >
+<title>wts::FftRounds::four (14,028,056 samples, 0.09%)</title><rect x="294.6" y="53" width="1.2" height="15.0" fill="rgb(223,83,20)" rx="2" ry="2" />
+<text  x="297.56" y="63.5" ></text>
+</g>
+<g >
+<title>wts::Press::process (96,192,384 samples, 0.63%)</title><rect x="136.7" y="85" width="8.6" height="15.0" fill="rgb(207,12,2)" rx="2" ry="2" />
+<text  x="139.65" y="95.5" ></text>
+</g>
+<g >
+<title>wts::Shifter::process (66,132,264 samples, 0.43%)</title><rect x="332.7" y="85" width="5.9" height="15.0" fill="rgb(215,49,11)" rx="2" ry="2" />
+<text  x="335.69" y="95.5" ></text>
+</g>
+<g >
+<title>wts::Echo2::tick (22,044,088 samples, 0.14%)</title><rect x="71.2" y="85" width="2.0" height="15.0" fill="rgb(248,199,47)" rx="2" ry="2" />
+<text  x="74.25" y="95.5" ></text>
+</g>
+<g >
+<title>wts::Lr4::process (20,040,080 samples, 0.13%)</title><rect x="287.5" y="69" width="1.8" height="15.0" fill="rgb(235,141,33)" rx="2" ry="2" />
+<text  x="290.52" y="79.5" ></text>
+</g>
+<g >
+<title>wts::Reverb2::tick (116,232,464 samples, 0.76%)</title><rect x="238.4" y="85" width="10.5" height="15.0" fill="rgb(206,5,1)" rx="2" ry="2" />
+<text  x="241.37" y="95.5" ></text>
+</g>
+<g >
+<title>wts::spec::Voice::bankOf (214,428,856 samples, 1.40%)</title><rect x="461.3" y="53" width="19.4" height="15.0" fill="rgb(222,80,19)" rx="2" ry="2" />
+<text  x="464.33" y="63.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::filterVoices (420,841,680 samples, 2.75%)</title><rect x="388.9" y="85" width="37.9" height="15.0" fill="rgb(232,126,30)" rx="2" ry="2" />
+<text  x="391.88" y="95.5" >wts..</text>
+</g>
+<g >
+<title>__log2f_fma (52,104,208 samples, 0.34%)</title><rect x="1061.2" y="37" width="4.7" height="15.0" fill="rgb(220,72,17)" rx="2" ry="2" />
+<text  x="1064.17" y="47.5" ></text>
+</g>
+<g >
+<title>wts::SynthEngine::runOscillator2 (757,515,024 samples, 4.95%)</title><rect x="831.7" y="69" width="68.3" height="15.0" fill="rgb(219,67,16)" rx="2" ry="2" />
+<text  x="834.71" y="79.5" >wts::Sy..</text>
+</g>
+</g>
+</svg>

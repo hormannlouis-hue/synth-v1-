@@ -1,0 +1,281 @@
+# name out_trim_dB (Tools/calc_trims.py from a presets measurement at master -6 dB; reference -22.5 LU momentary max; caps: single -5.05, dry C1-C3 -5.15, chord -2.0 dBFS)
+INIT Saw 1.24
+INIT Sine -1.44
+INIT Square -2.95
+INIT Triangle 0.27
+INIT Table 1.34
+808 Classic -7.85
+808 Long -8.5
+808 Short Punch -2.9
+808 Dirty -7.83
+808 Glide -8.06
+808 Fold -7.59
+808 Click -6.86
+808 Boom -5.18
+SUB Pure -5.07
+SUB Round -5.42
+SUB Square -4.51
+SUB Deep -1.07
+SUB Warm -8.47
+SUB Pump -2.96
+SUB Hollow -2.4
+SAW Fat -1.51
+SAW Tight -0.86
+SAW Wide Stack -0.22
+SAW Dirty Hard -4.6
+SAW Fold Grit -6.52
+SAW Square Growl -3.11
+SAW Warp -0.88
+SAW Sync Bite -0.97
+SAW Ring Edge 0.14
+SAW Formant Talk -4.14
+SAW Neuro Bite 1.63
+SAW Mono Stab 8.23
+SAW Chorus Wide 0.06
+SAW Detune Beast -1.66
+SAW Rasp 2.39
+SAW Soft Round 1.88
+RES Classic -0.07
+RES Deep -0.82
+RES Phase -0.53
+RES Dark Drift -0.35
+RES Moving -0.59
+RES Wide Chorus 1.36
+RES Growl 0.75
+RES Sub Heavy -0.5
+RES Fold -6.2
+RES Hollow 3.5
+RES Neuro Formant -4.0
+RES Slow Swell 0.4
+ACD Classic 0.4
+ACD Squelch -5.73
+ACD Square -4.88
+ACD Slide -1.63
+ACD Ladder 1.39
+ACD Sallen 1.86
+ACD Dirty -3.09
+ACD Deep -2.24
+ACD Rubber 0.42
+ACD Bite 1.58
+ECH Dub Roller -0.12
+ECH Tape Slap -0.18
+ECH Dotted Dub -0.16
+ECH Wide Space -0.36
+ECH Short 3.18
+ECH Long Tail 0.09
+ECH Sub Dub -4.9
+ECH Skank 7.04
+ECH Dark Drift -1.0
+SEQ Peak Pulse 7.5
+SEQ Detroit Long 1.85
+SEQ Acid Run 1.69
+SEQ Hard Drone -2.67
+SEQ Louis Drone -0.85
+SEQ Melodic 6.68
+SEQ Free 4.46
+SEQ Rolling Offbeat 7.86
+SEQ Deep Offbeat 7.23
+SEQ Growl Drone 7.54
+SEQ Auto Build 3.33
+SEQ Dub Long 1.39
+PLK Short Saw 2.85
+PLK Square Pluck -2.14
+PLK PM Bell -4.21
+PLK Mallet -0.06
+PLK Perc Click -0.72
+PLK Rubber 2.37
+PLK Pizz 2.97
+PAD Warm Analog 8.98
+LED Stack Saw -0.12
+808 Tight Punch -7.96
+ARP Crisp Pluck 10.73
+PAD Vowel Choir 5.35
+SAW Tight Core -1.58
+SPC Ether Halo 4.29
+KEY Warm Tine -2.21
+ACD Ladder Pulse 2.93
+LED Mono Glide -0.75
+BEL Shimmer Chime 6.27
+RES Dark Drift Fold -1.58
+808 Classic Allround -8.29
+808 Long Tail -8.64
+SAW Wide Core -1.7
+SAW Split 250 -1.61
+LED Hollow Square -7.46
+LED Sync Fifth 2.77
+LED PM Brass -2.4
+PAD Crystal Glass 0.88
+PAD Bowed Strings 9.03
+PAD Tape Soft -4.05
+SPC Slow Evolution 9.09
+SPC Deep Drone 1.96
+SPC Glass Horizon 2.94
+ARP Glass Bell 6.51
+ARP Pulse Saw 10.96
+KEY Clav Snap 6.18
+BEL Pure FM -1.14
+FX Laser Drop -5.51
+FX Tension Riser 2.06
+ARP Tide Steps 14.06
+LED Vibrato alt -0.14
+LED Vibrato neu -0.14
+LED Glide alt -2.95
+LED Glide neu -2.95
+PAD Atem alt 11.92
+PAD Atem neu 7.14
+PAD Raum alt 7.63
+PAD Raum neu 5.35
+ARP Raum alt 7.68
+ARP Raum neu 7.8
+ACD Bass alt 8.12
+ACD Bass neu 1.02
+ACD Bass neu hell 0.91
+BAS Leiter Tief 5.97
+BAS Knurr 3.37
+BAS Holzrohr 8.69
+BAS Stahlseil 4.71
+LED Stimme 3.88
+LED Zungenschlag 0.53
+LED Rohrblatt 5.24
+LED Glasdraht 2.87
+PAD Streicher Nah 3.09
+PAD Dunst -0.45
+PLK Zupfdraht 13.37
+PLK Metallstab 7.21
+BAS Paar Ladder alt 7.65
+BAS Paar Ladder neu 5.35
+BAS Paar Sallen-Key alt 5.6
+BAS Paar Sallen-Key neu 4.29
+LED Paar Einzelton alt 4.2
+LED Paar Einzelton neu 4.09
+LED Paar Osz alt 4.17
+LED Paar Osz neu 2.94
+INIT Kern 2.22
+SUB Kellerholz 5.08
+PAD Morgenrot -2.52
+PAD Chorraum -4.24
+PAD Eisblume -4.61
+PAD Cellobogen 0.7
+PAD Moosgrund -0.49
+SPC Nordlicht -3.83
+SPC Tiefenrausch 3.32
+SPC Sternstaub -3.54
+ARP Regentropfen 9.39
+ARP Zahnrad 12.41
+SAW Blechkante 2.05
+ACD Quecksilber 2.03
+ACD Gummiband 9.39
+ECH Tiefseekabel 1.94
+PLK Daumenklavier 7.07
+PLK Nylon 10.96
+LED Nachtzug 0.23
+LED Kupferdraht 0.0
+LED Quinthorn 1.77
+LED Atemrohr 3.09
+LED Zwielicht -1.59
+LED Sturmfront 0.72
+LED Funkenflug 0.42
+LED Nordwind -0.31
+LED Glutfaden -0.33
+LED Scherenschnitt 0.97
+LED Zitterpappel -1.87
+LED Doppelhelix 1.44
+LED Stahlseil 0.9
+LED Waldhorn 2.12
+LED Leuchtspur -1.59
+LED Brandung 0.65
+LED Flackerlicht -0.26
+PAD Weitblick -4.54
+PAD Nebelbank -5.57
+PAD Samtpfote -2.51
+PAD Gezeiten -1.39
+PAD Kathedrale -10.42
+PAD Windharfe -7.45
+PAD Polarnacht -3.19
+PAD Herbstlaub -2.54
+SPC Raumfahrer -7.53
+SPC Zeitlupe 2.2
+SPC Quallentanz -5.57
+SPC Echolot -1.79
+SPC Kometenschweif -0.18
+KEY Mondklavier 4.51
+KEY Glasklavier 2.12
+KEY Holzorgel -0.41
+BEL Turmuhr -0.55
+BEL Schneekugel -0.34
+ARP Murmelbahn 6.65
+ARP Kolibri 9.4
+ARP Uhrwerk 3.95
+ARP Spiegelsaal 6.05
+PAD Klosterhof 5.32
+PAD Polarchor 1.35
+PAD Bogenlicht -2.47
+PAD Cellonebel -2.17
+PAD Strandstimme -3.63
+PAD Zinkhimmel -2.11
+PAD Beckenmeer 0.52
+PAD Atemzug -1.67
+LED Erhu Abend -0.25
+LED Holzwind 0.9
+LED Okarina 0.85
+LED Blechschatten 0.73
+LED Saxkehle -0.98
+LED Orgeldraht -1.25
+PLK Harfenbogen 0.39
+PLK Daumenglocke 3.06
+PLK Bordunlaute 3.59
+PLK Kammerton 3.53
+PLK Runenharfe 2.19
+BAS Darmsaite 3.4
+BAS Knurrhahn 2.6
+BAS Weichsaite 0.68
+BAS Erdhorn 4.63
+BAS Tiefstrich 2.24
+BAS Kettenhund -1.2
+BAS Grubenlampe 1.93
+BAS Torfstecher 6.58
+BAS Rollbahn 1.18
+BAS Knirschkies 3.78
+BAS Echolot 9.84
+BAS Schmiede -0.44
+BAS Zwiesprache 11.36
+LED Stadionfeuer -5.56
+LED Gletscherhorn -1.22
+LED Himmelsleiter -3.81
+LED Drehorgel -4.91
+LED Spiegelkanon 0.58
+LED Strahltriebwerk 0.07
+LED Glasatem 0.22
+LED Geisterfunk 0.34
+PAD Wolkenorgel 5.51
+PAD Glockengrund 0.73
+PAD Akkorddom 0.39
+PAD Zitterlicht 1.81
+PAD Gegenstrom 5.97
+PAD Nebelhorizont -5.09
+PAD Bandsalat 1.45
+PAD Gongtempel 1.64
+PLK Banjonebel 3.24
+PLK Tropfstein 4.82
+PLK Kettenglied 4.53
+PLK Kaffeehaus -4.35
+ARP Laufmasche 8.28
+ARP Akkordregen 11.97
+ARP Pixelpfad 11.91
+ARP Trommelreigen 6.05
+BAS Kiesgrube 2.17
+BAS Schlagschatten 6.04
+BAS Frostkante 5.95
+BAS Sandsturm 1.27
+LED Quintenecho 2.3
+LED Kristallbahn -1.32
+LED Treppenhaus 3.5
+LED Eisorgel -0.17
+PAD Standbild -1.29
+PAD Nebelmeer -0.59
+PAD Gegenlicht -0.75
+PAD Staubwolke 0.97
+PLK Frostperle 4.67
+PLK Trommelkeller 9.82
+ARP Korntakt 7.63
+ARP Teiltonleiter 8.66
