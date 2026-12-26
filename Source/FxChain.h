@@ -136,8 +136,7 @@ public:
         if (on (fxSpectral) && (v[pSpMix] > 0.0f || send == fxSpectral))
         {
             const int mode = (int) v[pSpMode]; const float fb = std::max (0.01f, v[pSpFb]);
-            t = std::max (t, mode == SpectralFx::echo ? 60.0f : mode == SpectralFx::smear ? v[pSpTime] + 0.3f : v[pSpFreeze] > 0.5f && (int) v[pSpWhen] == 0 ? 60.0f : v[pSpTime] + 0.6f);
-            if (mode == SpectralFx::echo) t = std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb)));
+            t = std::max (t, mode == SpectralFx::echo ? std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb))) : mode == SpectralFx::smear ? v[pSpTime] + 0.3f : v[pSpFreeze] > 0.5f && (int) v[pSpWhen] == 0 ? 60.0f : v[pSpTime] + 0.6f);
         }
         if (on (fxGranular) && (v[pGrMix] > 0.0f || send == fxGranular)) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
         if (on (fxRoom) && (v[pCvMix] > 0.0f || send == fxRoom)) t = std::max (t, (int) v[pCvSync] > 0 ? 6.5f : std::min (6.5f, 1.3f * v[pCvLen] + 0.001f * v[pCvPre] + 0.1f));
