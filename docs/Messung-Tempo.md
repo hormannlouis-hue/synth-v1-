@@ -186,9 +186,11 @@ Ebenso erschienen einige leichte Presets langsamer, am stärksten BAS Schlagscha
 
 Langsamer im schwersten Block sind wie unter Linux eine einzelne Stimme (2,43 auf 2,73, rund 4 µs) und Blockgröße 1 (182 auf 194; dort überschritt schon die Basis die erlaubte Zeit).
 
+**Endstand mit der Korrektur** (Lauf 51879467852, ein langsamerer Rechner): `cpu16` schwerster Block 46,00 auf 19,75 (Faktor 2,33), Mittel 36,46 auf 14,27; `fx136-3` 72,78 auf 35,47 (2,05); `fx219-1` 80,97 auf 46,53 (1,74), Mittel 64,62 auf 37,86. Eine Stimme 3,31 auf 3,41, Blockgröße 1 hier schneller (238 auf 212). Alle Prüfsummen wieder gleich.
+
 Oberfläche auf dem Windows-Rechner der CI: vorher 157 bis 259 % eines Kerns, nachher unter 1 %. Der Rechner hat vermutlich keine Grafikkarte und zeichnet alles mit dem Prozessor. Die hohen Zahlen vorher sind deshalb nicht auf einen normalen PC übertragbar.
 
-**CI**, gemessene Laufzeiten: Linux vorher 35 bis 47 min, Windows 29 bis 50 min, und das zweimal je Commit. Nachher einmal je Commit: Linux 17 min (mit gefülltem Zwischenspeicher, sonst 30 min), Windows 21 bis 32 min. 133 von 133 Tests und pluginval Stufe 10 auf beiden Systemen bestanden (Lauf 51851419477).
+**CI**, gemessene Laufzeiten: Linux vorher 35 bis 47 min, Windows 29 bis 50 min, und das zweimal je Commit. Nachher einmal je Commit: Linux 17 min (mit gefülltem Zwischenspeicher, sonst 30 min), Windows 21 bis 36 min. 133 von 133 Tests und pluginval Stufe 10 auf beiden Systemen bestanden (Lauf 51851419477).
 
 ## 5. Probiert, lohnt nicht (unter 3 % am Ganzen, nicht eingebaut)
 
