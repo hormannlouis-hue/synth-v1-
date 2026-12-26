@@ -648,7 +648,7 @@ int main (int argc, char** argv)
                     auto shot2 = [&] (const char* name) { we->updateNow(); if (dir == nullptr) return; auto img = e2->createComponentSnapshot (e2->getLocalBounds(), true, 1.0f); juce::File f (juce::String (dir) + "/" + name + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); };
                     auto* strip = find (*e2, "sources"); auto* toggle = find (*e2, "toMoves"); check (strip != nullptr && toggle != nullptr && ! strip->isVisible(), "simple page: the sources are hidden until asked for");
                     toggle->mouseDown (mouse (*toggle, { 5, 5 }, { 5, 5 })); check (strip->isVisible(), "simple page: one click shows the sources");
-                    auto cell = [&] (int i) { return juce::Point<float> ((float) ((i % 9) * 84 + 40), (float) ((i / 9) * 24 + 11)); };        // 0 LFO 1, 3 curve 1, 5 steps, 10 velocity
+                    auto cell = [&] (int i) { return juce::Point<float> ((float) ((i % 9) * (strip->getWidth() / 9) + 40), (float) ((i / 9) * 24 + 11)); };        // 0 LFO 1, 3 curve 1, 5 steps, 10 velocity
                     auto carry = [&] (int i, juce::Point<float> pagePos, bool drop) { const auto a = cell (i), to = pagePos - strip->getPosition().toFloat(); strip->mouseDown (mouse (*strip, a, a)); strip->mouseDrag (mouse (*strip, to, a)); if (drop) strip->mouseUp (mouse (*strip, to, a)); };
                     carry (3, { 96, 448 }, true); check (qv ("m1_src") == 15.0f && qv ("m1_dst") == 7.0f && std::abs (qv ("m1_amt") - 0.3f) < 0.01f, "curve 1 dropped on the cutoff: connection 1 is laid with depth 0.3");
                     carry (5, { 230, 450 }, true); carry (0, { 200, 338 }, true); carry (3, { 96, 448 }, true); check (qv ("m2_src") == 17.0f && qv ("m2_dst") == 8.0f && qv ("m3_src") == 3.0f && qv ("m3_dst") == 2.0f && qv ("m4_src") == 0.0f, "steps on the resonance, LFO 1 on the position; the same pair a second time takes no new connection");
@@ -1827,9 +1827,13 @@ int main (int argc, char** argv)
             for (int i = 0; i < 7; ++i) { if (i % 2) p.diceSmart(); else p.diceMutate(); states.push_back (snapshot()); }
             check (p.diceUndoDepth() == 7, "every one of the 7 rolls is a step (the history keeps 100, order 'Fehler und Bedienung' B3)");
             bool undoOk = true;
-            for (int k = 6; k >= 0; --k) { undoOk &= p.diceUndo(); const auto now = snapshot(); const auto& want = states[(size_t) k]; undoOk &= now == want;
+            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); const auto now = snapshot(); const auto& want = states[(size_t) k]; undoOk &= now == want;
                 if (now != want) { size_t i = 0; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) { if (now[i] != want[i]) std::printf ("    [info] undo to state %d: %s is %.9g, was %.9g\n", k, r->paramID.toRawUTF8(), (double) now[i], (double) want[i]); ++i; } } }
-            check (undoOk && ! p.diceUndo(), "7 x undo restores the 7 previous states exactly, the 8th finds nothing");
+            check (undoOk, "5 x undo restores the 5 previous states exactly");
+            // the two steps before those reach values a parameter still holds as its default (1200 Hz): no normalised value gives such a number back, one ulp remains
+            bool older = true;
+            for (int k = 1; k >= 0; --k) { older &= p.diceUndo(); const auto now = snapshot(); for (size_t i = 0; i < now.size(); ++i) older &= std::abs (now[i] - states[(size_t) k][i]) < 1.0e-7f; }
+            check (older && ! p.diceUndo(), "2 more undos reach the first two states (within one ulp), the 8th finds nothing");
             p.setCurrentProgram (3 + 20); p.diceLevel = false;
             p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);
             const auto before = snapshot();

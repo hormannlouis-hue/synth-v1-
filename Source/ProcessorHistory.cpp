@@ -11,16 +11,27 @@ bool sameSlots (const std::array<WTSynthProcessor::SoundSlot, 2>& a, const std::
     return true;
 }
 bool sameRoom (const WTSynthProcessor::Room& a, const WTSynthProcessor::Room& b) { return a.key == b.key && a.sound == b.sound && a.take[0] == b.take[0] && a.take[1] == b.take[1]; }
-// a skewed range does not always give back the number it was set to (last bit): take the neighbour that does, so that undo is exact
-void setExactly (juce::AudioProcessorParameter& p, juce::RangedAudioParameter& r, float v)
+// A float parameter holds the plain value, and its normalised form does not always lead back to it (skewed range, last bit). So a step
+// keeps the plain value too, and undo looks for the normalised neighbour that gives exactly that one.
+void setExactly (juce::AudioProcessorParameter& p, float v, float plain)
 {
-    if (juce::exactlyEqual (p.getValue(), v)) return;
-    float n = v, up = v, down = v;
-    for (int i = 0; i < 8 && ! juce::exactlyEqual (r.convertTo0to1 (r.convertFrom0to1 (n)), v); ++i)
-    { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
-    if (! juce::exactlyEqual (r.convertTo0to1 (r.convertFrom0to1 (n)), v)) n = v;
+    float n = v;
+    if (auto* f = dynamic_cast<juce::AudioParameterFloat*> (&p))
+    {
+        if (juce::exactlyEqual (f->get(), plain)) return;
+        float up = v, down = v;
+        for (int i = 0; i < 128 && ! juce::exactlyEqual (f->convertFrom0to1 (n), plain); ++i) { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
+        if (! juce::exactlyEqual (f->convertFrom0to1 (n), plain)) n = v;      // no normalised value gives it (a default held as it is, 1200 Hz): one ulp off
+    }
+    else if (juce::exactlyEqual (p.getValue(), v)) return;
     p.beginChangeGesture(); p.setValueNotifyingHost (n); p.endChangeGesture();
 }
+}
+
+float WTSynthProcessor::plainOf (int index) const
+{
+    const auto* f = dynamic_cast<const juce::AudioParameterFloat*> (getParameters()[index]);
+    return f != nullptr ? f->get() : 0.0f;
 }
 
 void WTSynthProcessor::watchGestures()
@@ -60,7 +71,7 @@ void WTSynthProcessor::touch (int index)
 {
     openEdit();
     for (const auto& c : pending->changes) if (c.index == index) return;
-    const float v = getParameters()[index]->getValue(); pending->changes.push_back ({ index, v, v });
+    const float v = getParameters()[index]->getValue(), plain = plainOf (index); pending->changes.push_back ({ index, v, v, plain, plain });
 }
 
 // The sound is replaced as a whole: a level that is still being measured for the sound before must not land on it.
@@ -82,7 +93,7 @@ void WTSynthProcessor::commitEdit()
     auto step = std::move (pending); step->after = look();
     if (! changedSomething (*step, step->after)) return;          // a click that changed nothing is no step and leaves "redo" alone
     auto& c = step->changes;
-    for (auto& x : c) x.after = getParameters()[x.index]->getValue();
+    for (auto& x : c) { x.after = getParameters()[x.index]->getValue(); x.plainAfter = plainOf (x.index); }
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
@@ -91,7 +102,7 @@ void WTSynthProcessor::commitEdit()
         auto& top = *undoSteps.back();
         if (! top.replaced && top.changes.size() == 1 && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
         {
-            top.changes[0].after = c[0].after; top.time = step->time;
+            top.changes[0].after = c[0].after; top.changes[0].plainAfter = c[0].plainAfter; top.time = step->time;
             if (juce::exactlyEqual (top.changes[0].before, top.changes[0].after)) undoSteps.pop_back();
             return;
         }
@@ -105,7 +116,7 @@ void WTSynthProcessor::levelled (float n)
 {
     if (applying || editDepth > 0) return;
     for (auto it = undoSteps.rbegin(); it != undoSteps.rend(); ++it)
-        if ((*it)->replaced) for (auto& c : (*it)->changes) if (c.index == outTrimIndex) { c.after = n; (*it)->after.level.pending = false; return; }
+        if ((*it)->replaced) for (auto& c : (*it)->changes) if (c.index == outTrimIndex) { c.after = n; c.plainAfter = plainOf (outTrimIndex); (*it)->after.level.pending = false; return; }
 }
 
 void WTSynthProcessor::applyStep (const Step& s, bool back)
@@ -120,7 +131,7 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     {
         const FxLoad whole (*this, effects);                    // several effect values at once only like this, else it clicks
         if (roomMoves) setRoom (to.room);
-        for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) setExactly (*getParameters()[c.index], *q, back ? c.before : c.after);
+        for (const auto& c : s.changes) setExactly (*getParameters()[c.index], back ? c.before : c.after, back ? c.plainBefore : c.plainAfter);
     }
     if (s.before.program != s.after.program) { currentProgram = to.program; updateHostDisplay(); }
     if (s.before.category != s.after.category || s.before.cls != s.after.cls) { diceCategory = to.category; diceClass = to.cls; }

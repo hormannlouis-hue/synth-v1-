@@ -174,7 +174,7 @@ private:
     int levelJobCategory = -1, levelJobClass = -1;
     DiceLevelInfo levelResult;                               // written by the worker before levelDone
     struct UndoLevel { bool pending = false; int category = -1, cls = -1; };      // a roll taken back or brought again while its level was still being measured is measured again
-    struct Change { int index; float before, after; };                  // a parameter (normalised values)
+    struct Change { int index; float before, after, plainBefore, plainAfter; };      // a parameter: normalised, and what a float parameter holds itself
     struct Side { std::array<SoundSlot, 2> slots; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
     struct Step { std::vector<Change> changes; Side before, after; bool replaced = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
     struct Gestures final : juce::AudioProcessorParameter::Listener
@@ -186,7 +186,7 @@ private:
     };
     struct Mute { WTSynthProcessor& p; explicit Mute (WTSynthProcessor& a) : p (a) { ++p.muted; } ~Mute() { --p.muted; } JUCE_DECLARE_NON_COPYABLE (Mute) };          // nothing in here is recorded
     struct Edit { WTSynthProcessor& p; explicit Edit (WTSynthProcessor&); ~Edit(); JUCE_DECLARE_NON_COPYABLE (Edit) };                                              // all of it is one step
-    void watchGestures(); void openEdit(); void touch (int index); void markReplaced(); void levelled (float outTrim);
+    float plainOf (int index) const; void watchGestures(); void openEdit(); void touch (int index); void markReplaced(); void levelled (float outTrim);
     Side look() const; void forgetIfReplaced(); bool changedSomething (const Step&, const Side&) const; void applyStep (const Step&, bool back);
     Gestures gestures { *this }; std::unique_ptr<Step> pending; std::deque<std::unique_ptr<Step>> undoSteps, redoSteps;
     int editDepth = 0, muted = 0, openGestures = 0, outTrimIndex = -1; bool applying = false;
