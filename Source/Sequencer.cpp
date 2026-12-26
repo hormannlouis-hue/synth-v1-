@@ -91,17 +91,19 @@ void Sequencer::allOff (long long smp, Pending* pend, int& np) noexcept
 
 static long long toSample (double q, double spq) noexcept { return (long long) std::ceil (q * spq - 1.0e-6); }
 
-// Collect events of `pat` whose absolute sample lies in [s0, s1). Everything is decided in the integer sample domain, so
-// the result cannot depend on how the host splits the stream into blocks.
-void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double spq, float buildup, bool autoBuild, Pending* pend, int& np) noexcept
+// Collect events of `pat` behind the place `fromQ` (quarters) whose sample lies in front of s1; s0 = first sample of the block.
+// Everything is decided in the integer sample domain, so the result cannot depend on how the host splits the stream into blocks.
+void Sequencer::scan (const GenPattern& pat, double fromQ, long long s0, long long s1, double spq, float buildup, bool autoBuild, Pending* pend, int& np) noexcept
 {
     const double loopQ = pat.len * 0.25, sw = std::max (50.0, std::min (pat.swingPct, 75.0)) / 100.0;
-    const double qa = (double) (s0 - 2) / spq, qb = (double) (s1 + 2) / spq;
-    const long k0 = (long) std::floor (qa / loopQ), k1 = (long) std::floor (qb / loopQ);
+    const double qb = (double) (s1 + 2) / spq;
+    const long k0 = (long) std::floor (fromQ / loopQ), k1 = (long) std::floor (qb / loopQ);
     auto addNote = [&] (long long S, double lenQ, int note, int vel)
     {
-        addPending (pend, np, S, 2, 0x90, note, vel);
-        if (nActive < kMaxActive) active[nActive++] = { note, toSample ((double) S / spq + lenQ, spq) };
+        const long long on = std::max (S, s0);        // S < s0: the tempo rose inside the last block, the step comes at once
+        addPending (pend, np, on, 2, 0x90, note, vel);
+        const double offQ = std::max ((double) S / spq + lenQ, (double) (on + 1) / spq);
+        if (nActive < kMaxActive) active[nActive++] = { note, std::max (on + 1, toSample (offQ, spq)), offQ };
     };
     for (long k = k0; k <= k1; ++k)
     {
@@ -111,12 +113,12 @@ void Sequencer::scan (const GenPattern& pat, long long s0, long long s1, double 
             const auto& e = pat.steps[s];
             const double pos = (s & 1) ? ((double) (s - 1) * 0.25 + 0.5 * sw) : (double) s * 0.25;
             const long long S = toSample (lq + pos, spq);
-            if (S < s0 || S >= s1) continue;
+            if (lq + pos <= fromQ || S >= s1) continue;
             const float bu = autoBuild ? autoBuildAt (lq + pos, pat.len) : buildup;           // decided per step from its absolute position
             const bool bassOn = bu >= 0.38f, melOn = bu >= 0.55f, stabOn = bu >= 0.75f;
             if (melOn && e.on)
             {
-                addPending (pend, np, S, 1, 0xB0, 74, e.acc ? 127 : 0);                         // accent (brightness) before the note
+                addPending (pend, np, std::max (S, s0), 1, 0xB0, 74, e.acc ? 127 : 0);                         // accent (brightness) before the note
                 // slide: hold until just after the next step starts, so the next note-on overlaps this one
                 addNote (S, e.slide ? ((double) e.gap * 0.25 + 0.03) : e.lenSteps * 0.25, e.pitch, e.acc ? 120 : 88);
             }
@@ -140,35 +142,36 @@ int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool ha
     Pending pend[kMaxPending]; int np = 0;
     const double spq = sr * 60.0 / std::max (1.0, bpm);
     const bool run = enabled && playing && havePpq && bpm > 1.0 && n > 0;
-    const long long s0 = (long long) std::llround (ppqStart * spq), s1 = s0 + n;
+    long long s0 = (long long) std::llround (ppqStart * spq), s1 = s0 + n;
 
     if (! run)
     {
         if (nActive > 0) allOff (s0, pend, np);
-        haveEnd = false;
+        clock.reset();
     }
     else
     {
         if (cur == nullptr || ! cur->valid) cur = ex.acquire();
-        if (haveEnd && s0 != lastEnd) allOff (s0, pend, np);          // transport jumped: release what is sounding
-        long long a = s0;
+        if (clock.begin (true, ppqStart, spq, n, false)) allOff (s0, pend, np);          // transport jumped: release what is sounding
+        for (int i = 0; i < nActive; ++i) active[i].offS = toSample (active[i].offQ, spq);      // a note ends at its place in the song, at whatever tempo it gets there
+        double from = clock.covered;
         if (cur != nullptr && cur->valid)
         {
             // a freshly published pattern starts at the next loop boundary, never in the middle of a loop
             if (ex.hasNew())
             {
                 const double loopQ = cur->len * 0.25;
-                const long long b = toSample ((std::floor ((double) s0 / spq / loopQ - 1.0e-9) + 1.0) * loopQ, spq);
-                if (b < s1) { if (b > a) { scan (*cur, a, b, spq, buildup, autoBuild, pend, np); a = b; } cur = ex.acquire(); }
+                const long long b = toSample ((std::floor (from / loopQ) + 1.0) * loopQ, spq);
+                if (b < s1) { scan (*cur, from, s0, b, spq, buildup, autoBuild, pend, np); from = std::max (from, StepClock::before (b, spq)); cur = ex.acquire(); }
             }
-            scan (*cur, a, s1, spq, buildup, autoBuild, pend, np);
+            scan (*cur, from, s0, s1, spq, buildup, autoBuild, pend, np);
         }
         for (int i = 0; i < nActive;)
         {
             if (active[i].offS < s1) { addPending (pend, np, std::max (active[i].offS, s0), 0, 0x80, active[i].note, 0); active[i] = active[--nActive]; }
             else ++i;
         }
-        lastEnd = s1; haveEnd = true;
+        clock.end (spq);
     }
 
     // order: time, then off < cc < on (stable insertion sort; arrays are tiny)

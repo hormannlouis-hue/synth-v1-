@@ -1,9 +1,10 @@
 #pragma once
-// Arpeggiator (roadmap step 3): own implementation, no JUCE types, no allocation. Held notes (insertion order) -> a step clock on absolute
-// integer sample positions (the principle of Sequencer.cpp: the host ppq is turned into samples, every step is decided as an integer sample,
-// so the result cannot depend on how the host splits the stream into blocks) -> note-on / note-off events with block-relative positions.
+// Arpeggiator (roadmap step 3): own implementation, no JUCE types, no allocation. Held notes (insertion order) -> a step clock that keeps its
+// place in quarter notes (StepClock.h: a tempo change is not a jump) and decides every step as an integer sample of the running block, so the
+// result cannot depend on how the host splits the stream into blocks -> note-on / note-off events with block-relative positions.
 // Modes: Up, Down, Up-Down, Random (deterministic xorshift), As Played. Octaves 1..4, gate 5..105 % (above 100 % the note overlaps the next step),
 // swing 50..75 % (same formula as the melody sequencer: odd steps start at `swing` of the step pair), latch, original velocity of each key.
+#include "StepClock.h"
 #include <algorithm>
 #include <cmath>
 
@@ -20,7 +21,7 @@ class Arpeggiator
 public:
     static constexpr int kMax = 16, kMaxActive = 32, kMaxSteps = 256;
 
-    void reset() noexcept { nHeld = nPhys = nActive = 0; latchArmed = false; idx = 0; haveEnd = false; wasOn = false; wasLatch = false; rng = 0x9E3779B9u; }
+    void reset() noexcept { nHeld = nPhys = nActive = 0; latchArmed = false; idx = 0; clock.reset(); wasOn = false; wasLatch = false; rng = 0x9E3779B9u; }
     bool isOn() const noexcept { return wasOn; }
 
     // in: input note-on/off and CC120/123 events of this block (sorted by sample). Returns events written to out (block-relative samples).
@@ -29,30 +30,32 @@ public:
     {
         no = 0; outp = out; maxO = maxOut;
         const double spq = sr * 60.0 / std::max (1.0, bpm);
-        const long long s0 = useHost ? (long long) std::llround (ppq * spq) : (haveEnd ? lastEnd : 0), s1 = s0 + std::max (0, n);
+        const bool jumped = clock.begin (useHost, ppq, spq, n, ! wasOn);
+        const long long s0 = clock.s0, s1 = clock.s1;
         base = s0; len = n;
+        for (int i = 0; i < nActive; ++i) active[i].offS = toSample (active[i].offQ, spq);      // a note ends at its place in the song, at whatever tempo it gets there
         if (! p.on)
         {
             if (wasOn) { releaseAll (s0); nHeld = nPhys = 0; latchArmed = false; wasOn = false; }
-            lastEnd = s1; haveEnd = true; return no;
+            clock.end (spq); return no;
         }
         if (! wasOn) { put (s0, 0xB0, 123, 0); nHeld = nPhys = nActive = 0; latchArmed = false; idx = 0; wasOn = true; wasLatch = p.latch; }
         if (wasLatch && ! p.latch) { releaseAll (s0); nHeld = nPhys; for (int i = 0; i < nPhys; ++i) held[i] = phys[i]; latchArmed = false; }
         wasLatch = p.latch;
-        if (useHost && haveEnd && std::llabs (s0 - lastEnd) > 2) { releaseAll (s0); idx = 0; }   // transport jumped
-        // steps in [s0, s1)
+        if (jumped) { releaseAll (s0); idx = 0; }   // transport jumped
+        // the steps behind what was covered so far and in front of the end of this block
         const float stepQ = kArpBeats[std::max (0, std::min (p.rate, kNumArpRates - 1))];
         const double sw = std::max (50.0f, std::min (p.swingPct, 75.0f)) / 100.0;
-        long long stepS[kMaxSteps]; long long stepOff[kMaxSteps]; int ns = 0;
+        long long stepS[kMaxSteps]; double stepOff[kMaxSteps]; int ns = 0;
         if (n > 0)
         {
-            const long k0 = (long) std::floor ((double) (s0 - 2) / spq / stepQ) - 1, k1 = (long) std::floor ((double) (s1 + 2) / spq / stepQ) + 1;
+            const long k0 = (long) std::floor (clock.covered / stepQ) - 1, k1 = (long) std::floor ((double) (s1 + 2) / spq / stepQ) + 1;
             for (long k = k0; k <= k1 && ns < kMaxSteps; ++k)
             {
                 const double pos = (k & 1) ? (double) (k - 1) * stepQ + 2.0 * stepQ * sw : (double) k * stepQ;
                 const long long S = toSample (pos, spq);
-                if (S < s0 || S >= s1) continue;
-                stepS[ns] = S; stepOff[ns] = std::max (S + 1, toSample (pos + (double) stepQ * std::max (0.05f, std::min (p.gate, 1.05f)), spq)); ++ns;
+                if (pos <= clock.covered || S >= s1) continue;
+                stepS[ns] = std::max (S, s0); stepOff[ns] = pos + (double) stepQ * std::max (0.05f, std::min (p.gate, 1.05f)); ++ns;      // S < s0: the tempo rose inside the last block, the step comes at once
             }
         }
         int ii = 0, jj = 0;
@@ -65,11 +68,11 @@ public:
             }
             else
             {
-                flushOffs (tj, true); doStep (p, tj, stepOff[jj]); ++jj;
+                flushOffs (tj, true); doStep (p, tj, stepOff[jj], std::max (tj + 1, toSample (stepOff[jj], spq))); ++jj;
             }
         }
         flushOffs (s1, false);
-        lastEnd = s1; haveEnd = true;
+        clock.end (spq);
         return no;
     }
 
@@ -116,7 +119,7 @@ private:
             else if (nPhys == 0) latchArmed = true;
         }
     }
-    void doStep (const ArpParams& p, long long S, long long offS) noexcept
+    void doStep (const ArpParams& p, long long S, double offQ, long long offS) noexcept
     {
         const int N = nHeld; if (N <= 0) return;
         const int O = std::max (1, std::min (p.octaves, 4)), M = N * O;
@@ -135,13 +138,13 @@ private:
         for (int i = 0; i < nActive; ++i) if (active[i].note == note) { put (S, 0x80, note, 0); active[i] = active[--nActive]; break; }   // same key again: release it first
         if (nActive >= kMaxActive) { put (S, 0x80, active[0].note, 0); active[0] = active[--nActive]; }
         put (S, 0x90, note, list[j % N].vel);
-        active[nActive++] = { note, offS };
+        active[nActive++] = { note, offS, offQ };
     }
 
-    struct Act { int note; long long offS; };
+    struct Act { int note; long long offS; double offQ; };   // offQ: the end in quarters, offS: the same as a sample of the running block
     Note phys[kMax] {}, held[kMax] {}; int nPhys = 0, nHeld = 0;
     Act active[kMaxActive] {}; int nActive = 0;
-    bool latchArmed = false, haveEnd = false, wasOn = false, wasLatch = false;
-    long long lastEnd = 0, base = 0; long idx = 0; int len = 0, no = 0, maxO = 0; ArpEvent* outp = nullptr; unsigned rng = 0x9E3779B9u;
+    bool latchArmed = false, wasOn = false, wasLatch = false;
+    StepClock clock; long long base = 0; long idx = 0; int len = 0, no = 0, maxO = 0; ArpEvent* outp = nullptr; unsigned rng = 0x9E3779B9u;
 };
 }

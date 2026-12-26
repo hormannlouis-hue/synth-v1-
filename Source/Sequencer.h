@@ -2,6 +2,7 @@
 // Internal step sequencer for the melody generator: turns a GenPattern into MIDI-like events in host tempo.
 // process() is real-time safe (fixed arrays, no allocation). Pattern generation (makePattern) allocates and
 // runs on the message thread; the audio thread gets patterns through a lock-free triple buffer.
+#include "StepClock.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -66,27 +67,26 @@ class Sequencer
 public:
     static constexpr int kMaxActive = 24, kMaxPending = 96;
 
-    void reset() noexcept { nActive = 0; haveEnd = false; cur = nullptr; }
+    void reset() noexcept { nActive = 0; clock.reset(); cur = nullptr; }
     // Returns the number of events written to out (sorted by sample). `playing`/`bpm`/`ppq` come from the host.
     // autoBuild: the build-up value is not `buildup` but a ramp over the position (0 -> 1 over 4 loops, then 2 loops at 1), see autoBuildAt.
     int process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sampleRate,
                  int numSamples, float buildup, SeqEvent* out, int maxOut, bool autoBuild = false) noexcept;
     static float autoBuildAt (double ppq, int len) noexcept;
     // the pattern that is played, or the newest one while the sequencer is off (audio thread)
-    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! haveEnd || cur == nullptr || ! cur->valid) cur = ex.acquire(); return cur; }
+    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! clock.running() || cur == nullptr || ! cur->valid) cur = ex.acquire(); return cur; }
     int currentLen() const noexcept { return cur != nullptr && cur->valid ? cur->len : 64; }
 
 private:
-    struct Active { int note; long long offS; };
+    struct Active { int note; long long offS; double offQ; };   // offQ: the end in quarters, offS: the same as a sample of the running block
     struct Pending { long long smp; int order; unsigned char d[3]; };
-    void scan (const GenPattern& pat, long long s0, long long s1, double spq, float buildup, bool autoBuild, Pending* pend, int& np) noexcept;
+    void scan (const GenPattern& pat, double fromQ, long long s0, long long s1, double spq, float buildup, bool autoBuild, Pending* pend, int& np) noexcept;
     void addPending (Pending* pend, int& np, long long smp, int order, int status, int d1, int d2) noexcept;
     void allOff (long long smp, Pending* pend, int& np) noexcept;
 
     const GenPattern* cur = nullptr;
     Active active[kMaxActive] {};
     int nActive = 0;
-    long long lastEnd = 0;
-    bool haveEnd = false;
+    StepClock clock;
 };
 }

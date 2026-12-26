@@ -8,6 +8,7 @@
 #include "PluginEditor.h"
 #include "ArpLevel.h"
 #include "FxTest.h"
+#include "FixTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -373,6 +374,8 @@ int main (int argc, char** argv)
     if (argc > 1 && std::string (argv[1]) == "sounds") { juce::ScopedJuceInitialiser_GUI gui; soundtest::run(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "fx")      // effects: one part, or all of them
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fxtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fxtest::run (k, check); std::printf ("fx parts %d, failures %d\n", fxtest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "fix")       // order "Fehler und Bedienung": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fixtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fixtest::run (k, check); std::printf ("fix parts %d, failures %d\n", fixtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -2345,6 +2348,7 @@ int main (int argc, char** argv)
 
     for (int k = 0; k < fxtest::count(); ++k) if (block (fxtest::judgesTimes (k))) fxtest::run (k, check);
     for (int k = 0; k < uitest::count(); ++k) if (block()) uitest::run (k);
+    for (int k = 0; k < fixtest::count(); ++k) if (block()) fixtest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

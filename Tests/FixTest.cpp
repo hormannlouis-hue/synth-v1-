@@ -1,0 +1,158 @@
+// Tests of the order "Fehler und Bedienung", part A (docs/Arbeitsprotokoll.md): tempo automation, sample rates, ducking on the send way, the switch of the
+// antialiasing and the reported tail. Linked into WTSynthHostTests: every part is one more block at the end ("WTSynthHostTests fix <n>" runs one of them).
+#include "FxRig.h"
+#include "FixTest.h"
+#include "Arpeggiator.h"
+#include "Sequencer.h"
+
+namespace fixtest
+{
+using namespace wts; using fxtest::report; using fxtest::Vec; using fxtest::Rig; using fxtest::db; using fxtest::kPi;
+
+// ------------------------------------------------ a host: every block has its own tempo, the position goes on exactly by what that tempo says
+struct Note { double on = 0, off = -1; int note = 0; };
+struct Host
+{
+    double sr = 48000.0; int block = 512;
+    std::function<double (double)> bpm = [] (double) { return 120.0; };          // tempo at a place (quarters)
+    std::function<double (double, int)> jump;                                     // where the block with this number starts instead (loop, jump)
+    std::function<double (int)> wobble;                                           // added to the reported place, in samples
+};
+struct Take
+{
+    std::vector<Note> notes; int hanging = 0, doubled = 0; std::vector<double> jumps; int openAfterJump = 0;
+    void event (double q, int st, int note)
+    {
+        if ((st & 0xF0) == 0x90) { for (auto& n : notes) if (n.note == note && n.off < 0) ++doubled; notes.push_back ({ q, -1.0, note }); }
+        else if ((st & 0xF0) == 0x80) for (auto& n : notes) if (n.note == note && n.off < 0) { n.off = q; break; }
+    }
+    void close() { for (auto& n : notes) if (n.off < 0) ++hanging; }
+    double meanMs (double bpm) const { double s = 0; int c = 0; for (auto& n : notes) if (n.off >= 0) { s += (n.off - n.on) * 60000.0 / bpm; ++c; } return c > 0 ? s / c : 0.0; }
+};
+// drive (ppq, bpm, n, events) runs one block; it calls `emit (sample, status, note)`
+template <typename F> Take play (const Host& h, double quarters, F&& drive)
+{
+    Take t; double q = 0.0; int block = 0;
+    while (q < quarters)
+    {
+        const double b = h.bpm (q), from = h.jump ? h.jump (q, block) : q;
+        const bool jumped = std::abs (from - q) > 1.0e-9; q = from;
+        const double spq = h.sr * 60.0 / b;
+        drive (q + (h.wobble ? h.wobble (block) / spq : 0.0), b, h.block, [&] (int at, int st, int note) { t.event (q + at / spq, st, note); });
+        if (jumped) { t.jumps.push_back (q); for (auto& n : t.notes) if (n.off < 0 && n.on < q - 1.0e-9) ++t.openAfterJump; }
+        q += h.block / spq; ++block;
+    }
+    return t;
+}
+static Take arpTake (const Host& h, const ArpParams& ap, double quarters)
+{
+    Arpeggiator a; a.reset(); bool first = true;
+    auto t = play (h, quarters, [&] (double ppq, double bpm, int n, auto&& emit)
+    {
+        ArpEvent in[3] = { { 1, { 0x90, 60, 100 } }, { 1, { 0x90, 64, 100 } }, { 1, { 0x90, 67, 100 } } }, out[256];
+        const int no = a.process (ap, true, ppq, bpm, h.sr, n, in, first ? 3 : 0, out, 256); first = false;
+        for (int i = 0; i < no; ++i) emit (out[i].sample, out[i].d[0], out[i].d[1]);
+    });
+    // the end: release, so that what still sounds is closed
+    ArpParams off = ap; off.on = false; ArpEvent out[256]; const int no = a.process (off, true, quarters, h.bpm (quarters), h.sr, h.block, nullptr, 0, out, 256);
+    for (int i = 0; i < no; ++i) t.event (quarters, out[i].d[0], out[i].d[1]);
+    t.close(); return t;
+}
+static Take seqTake (const Host& h, const GenPattern& pat, double quarters)
+{
+    PatternExchange ex; ex.writeSlot() = pat; ex.publish(); Sequencer s;
+    auto t = play (h, quarters, [&] (double ppq, double bpm, int n, auto&& emit)
+    {
+        SeqEvent out[256]; const int no = s.process (ex, true, true, true, ppq, bpm, h.sr, n, 1.0f, out, 256);
+        for (int i = 0; i < no; ++i) emit (out[i].sample, out[i].data[0], out[i].data[1]);
+    });
+    SeqEvent out[256]; const int no = s.process (ex, true, false, true, quarters, h.bpm (quarters), h.sr, h.block, 1.0f, out, 256);      // stop
+    for (int i = 0; i < no; ++i) t.event (quarters, out[i].data[0], out[i].data[1]);
+    t.close(); return t;
+}
+// the same notes at the same places (quarters) as at a fixed tempo; `end`: only what starts before it counts
+static bool same (const Take& a, const Take& b, double end, double tol, std::string& why)
+{
+    auto cut = [&] (const Take& t) { std::vector<Note> v; for (auto& n : t.notes) if (n.on < end) v.push_back (n); std::sort (v.begin(), v.end(), [] (const Note& x, const Note& y) { return std::llround (x.on * 64) != std::llround (y.on * 64) ? x.on < y.on : x.note < y.note; }); return v; };
+    const auto x = cut (a), y = cut (b); char m[200];
+    if (x.size() != y.size()) { std::snprintf (m, sizeof m, "%zu notes against %zu", x.size(), y.size()); why = m; return false; }
+    for (size_t i = 0; i < x.size(); ++i)
+        if (x[i].note != y[i].note || std::abs (x[i].on - y[i].on) > tol || (y[i].off < end && std::abs (x[i].off - y[i].off) > tol))
+        { std::snprintf (m, sizeof m, "note %zu: %d at %.4f..%.4f against %d at %.4f..%.4f", i, x[i].note, x[i].on, x[i].off, y[i].note, y[i].on, y[i].off); why = m; return false; }
+    return true;
+}
+static std::vector<std::pair<const char*, std::function<double (double)>>> tempos()
+{
+    return { { "120 > 121 at quarter 16", [] (double q) { return q < 16 ? 120.0 : 121.0; } },
+             { "ramp 120 > 130", [] (double q) { return 120.0 + std::min (10.0, std::max (0.0, (q - 4.0) * 0.5)); } },
+             { "ramp 130 > 120", [] (double q) { return 130.0 - std::min (10.0, std::max (0.0, (q - 4.0) * 0.5)); } },
+             { "step 120 > 174 > 90", [] (double q) { return q < 9.1 ? 120.0 : q < 21.3 ? 174.0 : 90.0; } } };
+}
+// a tempo change inside a block: the host's next place is off by what the old tempo would have said
+constexpr double kTempoTol = 0.02;
+
+static void arpTempo()
+{
+    for (float swing : { 50.0f, 66.0f }) for (float gate : { 0.5f, 1.05f })
+    {
+        ArpParams ap; ap.on = true; ap.rate = 2; ap.mode = 0; ap.gate = gate; ap.swingPct = swing;
+        const Take ref = arpTake (Host {}, ap, 32.0);
+        for (auto& [name, f] : tempos()) for (int block : { 64, 512, 4096 })
+        {
+            Host h; h.bpm = f; h.block = block; const Take t = arpTake (h, ap, 32.0); std::string why;
+            const bool ok = same (t, ref, 31.4, block > 512 ? 0.2 : kTempoTol, why) && t.hanging == 0 && t.doubled == 0;
+            if (! ok || (block == 512 && swing == 50.0f && gate == 0.5f)) report (ok, "arp, %s, blocks of %d, swing %.0f, gate %.0f %%: %zu notes (fixed tempo %zu), %d hanging, %d doubled %s", name, block, swing, 100 * gate, t.notes.size(), ref.notes.size(), t.hanging, t.doubled, why.c_str());
+            else report (true, "arp, %s, blocks of %d, swing %.0f, gate %.0f %%: as at a fixed tempo", name, block, swing, 100 * gate);
+        }
+    }
+}
+static void melodyTempo()
+{
+    for (int prof = 0; prof < numProfiles(); ++prof)
+    {
+        GenPattern pat = makePattern (prof, 7 + prof, 1234); if (prof % 2 == 0) pat.swingPct = 66.0;
+        const Take ref = seqTake (Host {}, pat, 48.0);
+        for (auto& [name, f] : tempos()) for (int block : { 64, 512 })
+        {
+            Host h; h.bpm = f; h.block = block; const Take t = seqTake (h, pat, 48.0); std::string why;
+            const bool ok = same (t, ref, 46.9, kTempoTol, why) && t.hanging == 0;
+            report (ok, "melody %d, %s, blocks of %d: %zu notes (fixed tempo %zu), mean %.0f ms (%.0f), %d hanging %s", prof, name, block, t.notes.size(), ref.notes.size(), t.meanMs (120), ref.meanMs (120), t.hanging, why.c_str());
+        }
+    }
+}
+static void wobble()
+{
+    ArpParams ap; ap.on = true; ap.gate = 0.6f; const GenPattern pat = makePattern (0, 7, 1234);
+    for (int block : { 64, 512 })
+    {
+        Host h; h.block = block; h.wobble = [] (int k) { return 0.7 * std::sin (1.7 * k); };
+        Host still; still.block = block; std::string why;
+        const Take a = arpTake (h, ap, 32.0), a0 = arpTake (still, ap, 32.0); const bool okA = same (a, a0, 31.4, 4.0 / 24000.0, why) && a.hanging == 0;
+        report (okA, "arp, place wobbles by 0.7 samples, blocks of %d: mean %.0f ms (%.0f), %zu notes (%zu) %s", block, a.meanMs (120), a0.meanMs (120), a.notes.size(), a0.notes.size(), why.c_str());
+        const Take s = seqTake (h, pat, 32.0), s0 = seqTake (still, pat, 32.0); const bool okS = same (s, s0, 31.4, 4.0 / 24000.0, why) && s.hanging == 0;
+        report (okS, "melody, place wobbles by 0.7 samples, blocks of %d: mean %.0f ms (%.0f), %zu notes (%zu) %s", block, s.meanMs (120), s0.meanMs (120), s.notes.size(), s0.notes.size(), why.c_str());
+    }
+}
+static void jumpsAndLoops()
+{
+    ArpParams ap; ap.on = true; ap.gate = 1.05f; const GenPattern pat = makePattern (0, 7, 1234);
+    struct Case { const char* name; std::function<double (double, int)> jump; };
+    const Case cases[] = { { "loop of 4 quarters", [] (double q, int) { return q >= 8.0 && q < 8.02 ? 4.0 : q; } },      // goes round once per passage: play() ends at 24
+                           { "jump forward", [] (double q, int k) { return k == 300 ? q + 7.3 : q; } },
+                           { "jump back by a 32nd", [] (double q, int k) { return k == 300 ? q - 0.125 : q; } },
+                           { "jump forward by a quarter", [] (double q, int k) { return k == 300 ? q + 1.0 : q; } } };
+    for (auto& c : cases) for (int block : { 64, 512 })
+    {
+        Host h; h.block = block; int rounds = 0; auto j = c.jump;
+        h.jump = [j, &rounds] (double q, int k) { const double to = j (q, k); if (to < q - 2.0 && ++rounds > 2) return q; return to; };
+        const Take a = arpTake (h, ap, 24.0); rounds = 0; const Take s = seqTake (h, pat, 24.0);
+        report (! a.jumps.empty() && a.openAfterJump == 0 && a.hanging == 0, "arp, %s, blocks of %d: %zu jumps, %d notes still open after one, %d hanging", c.name, block, a.jumps.size(), a.openAfterJump, a.hanging);
+        report (! s.jumps.empty() && s.openAfterJump == 0 && s.hanging == 0, "melody, %s, blocks of %d: %zu jumps, %d notes still open after one, %d hanging", c.name, block, s.jumps.size(), s.openAfterJump, s.hanging);
+    }
+}
+
+struct Part { void (*run)(); };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops } };
+int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
+void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
+}
