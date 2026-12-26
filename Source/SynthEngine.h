@@ -1395,13 +1395,13 @@ private:
     AdsrKept ampKept, echoKept, fltKept; Once<float> pmDecOf, menvDecOf, penvDecOf, glideOf; Inputs<2> spreadIn; Inputs<3> detuneIn; Inputs<4> spread2In;
     void forgetKept() noexcept      // the sample rate is part of these
     {
-        ampKept = echoKept = fltKept = {}; pmDecOf = menvDecOf = penvDecOf = glideOf = noiseHpOf = {};
+        ampKept = echoKept = fltKept = {}; pmDecOf = menvDecOf = penvDecOf = glideOf = noiseHpOf = {}; for (auto& i : imageKept) i = {};
     }
 public:
     void forgetAll() noexcept      // for the tests: an engine that keeps nothing from tick to tick has to sound the same
     {
         forgetTicks(); forgetKept(); f2OctOf = cutOctOf = timbreOf = {}; spreadIn = {}; detuneIn = {}; spread2In = {}; ++tableSerial; constexpr double none = std::numeric_limits<double>::quiet_NaN();
-        for (auto& p : pans) p = {}; for (auto& i : imageKept) i = {};
+        for (auto& p : pans) p = {};
         auto drop = [] (Voice& v) { v.dampFor = -1.0f; v.svfFor = v.f2For = none; v.f2In = {}; v.hzOf = {}; v.o2RatioOf = v.o3RatioOf = v.spcRatioOf = {}; v.varDecIn = {}; v.resGainIn = {}; };
         for (auto& v : voices) drop (v); for (auto& v : echoVoices) drop (v);
     }

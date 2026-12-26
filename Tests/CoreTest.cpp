@@ -1081,10 +1081,10 @@ static void testTempo()
             auto rate = [&, &base = base] (bool anew)      // another sample rate on an engine that has already played
             {
                 auto eng = std::make_unique<wts::SynthEngine>(); eng->setParams (base); juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi; std::vector<float> out;
-                for (double fs : { 48000.0, 96000.0, 44100.0 })
+                for (auto [fs, up] : { std::pair { 48000.0, 0 }, { 96000.0, 0 }, { 48000.0, 0 }, { 96000.0, 12 }, { 44100.0, 0 } })      // an octave up at twice the rate: the same phase step per sample at another pitch
                 {
                     eng->prepare (fs); if (anew) eng->forgetAll();
-                    for (int k = 0; k < 12; ++k) { buf.clear(); midi.clear(); if (k == 0) for (int n : { 43, 55, 60 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), n - 40); if (k == 7) midi.addEvent (juce::MidiMessage::noteOff (1, 55), 5); eng->render (buf, midi, 0, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }
+                    for (int k = 0; k < 12; ++k) { buf.clear(); midi.clear(); if (k == 0) for (int n : { 43, 55, 60 }) midi.addEvent (juce::MidiMessage::noteOn (1, n + up, (juce::uint8) 100), n - 40); if (k == 7) midi.addEvent (juce::MidiMessage::noteOff (1, 55 + up), 5); eng->render (buf, midi, 0, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }
                 }
                 return out;
             };
