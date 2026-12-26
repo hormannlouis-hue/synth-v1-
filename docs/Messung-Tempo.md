@@ -120,7 +120,7 @@ Ubuntu 26.04 mit `-march=x86-64-v3` (dieselbe Zahl); `-ffp-contract=off` steht j
 
 Langsamer im schwersten Block: eine einzelne Stimme (rund 3 µs am Notenstart) und Blockgröße 1 (4 %, im Bereich des Rauschens). Im Mittel ist kein Fall langsamer.
 
-**Alle 283 Programme** (5 Läufe je Stand). Die acht schwersten:
+**Alle 283 Programme** (5 Läufe je Stand, grobe Übersicht). Die acht schwersten dieses Durchgangs; PAD Gegenlicht lag beim Nachmessen vorher bei 45,0 statt 59,0:
 
 | Preset (16 Noten, mit den Effekten des Presets) | schwerster Block vorher | nachher | Mittel vorher | nachher |
 |---|---|---|---|---|
@@ -133,7 +133,14 @@ Langsamer im schwersten Block: eine einzelne Stimme (rund 3 µs am Notenstart) u
 | BEL Turmuhr | 54,53 | 28,83 | 39,56 | 19,57 |
 | PAD Akkorddom | 54,37 | 29,10 | 41,53 | 20,47 |
 
-Blöcke über 50 % der erlaubten Zeit hatten vorher 18 Programme, jetzt keines; über 30 % vorher 77, jetzt 6. Bei den 99 Programmen, deren schwerster Block vorher über 20 % lag, ist der Median des Gewinns 1,78 (schwerster Block) und 1,94 (Mittel).
+Diese Übersicht ist grob. Der erste Durchgang hatte nur 5 Läufe je Stand. Auf ruhiger Maschine mit 2 mal 15 Läufen nachgemessen sind im alten Stand die 18 Programme, die dort über 50 % lagen, und die 25 zwischen 30 und 35 %, im neuen Stand die 8 über 30 %. Gezählt wird der kleinste Wert aus allen Messungen, damit Störungen den alten Stand nicht schlechter machen, als er ist:
+
+| Programme mit schwerstem Block über | vorher | nachher |
+|---|---|---|
+| 50 % | 14 (zuerst 18 gezählt) | 0 |
+| 30 % | 77 | 4 (SPC Ether Halo, LED Sturmfront, LED Brandung, PAD Weitblick) |
+
+Unter 50 % rutschten vier: Programme 193 (49,6), 194 (49,6), 276 (42,0) und 277 (45,0). Die Werte für die Programme zwischen 35 und 50 % sind nur einmal gemessen. Bei den 99 Programmen, deren schwerster Block vorher über 20 % lag, ist der Median des Gewinns 1,78 (schwerster Block) und 1,92 (Mittel). Belastbarer als diese Übersicht sind die mehrfach gemessenen Fälle oben.
 
 **Nachgemessen.** In diesem Durchgang mit nur 5 Läufen je Stand fielen einige Presets heraus. Auf ruhiger Maschine wiederholt (4 Durchgänge zu 15 Läufen, abwechselnd) war das eine Störung der Messung:
 
@@ -143,7 +150,7 @@ Blöcke über 50 % der erlaubten Zeit hatten vorher 18 Programme, jetzt keines; 
 | PLK Tropfstein | 39,26 | 26,03 | 1,51 | 31,66 | 19,71 | 1,61 | 1,24 |
 | ARP Akkordregen | 21,79 | 13,17 | 1,65 | 14,38 | 8,53 | 1,69 | 1,13 |
 
-Die Zahlen im Absatz darüber rechnen mit den neuen Werten. Ebenso erschienen einige leichte Presets langsamer, am stärksten BAS Schlagschatten. Nachgemessen (Programme 2, 10 und 267 bis 274, zweimal 15 Läufe) bestätigte sich auch das nicht: Der schwerste Block schwankte in beide Richtungen.
+Ebenso erschienen einige leichte Presets langsamer, am stärksten BAS Schlagschatten. Nachgemessen (Programme 2, 10 und 267 bis 274, zweimal 15 Läufe) bestätigte sich auch das nicht: Der schwerste Block schwankte in beide Richtungen.
 
 **Zweite Maschine** (Messung von Louis, `03078a3` gegen `d16c490`, je zwei Durchgänge im Wechsel): PLK Kaffeehaus schwerster Block 48,2 auf 30,9, Mittel 38,2 auf 23,1 (Faktor 1,6). Prüfsummen gleich: alle 283 Programme bei Block 512 und Block 17 (48 kHz), Programme 0 bis 59 bei Block 64 und 44,1 kHz. Langsamer im schwersten Block: eine einzelne Stimme 3,67 auf 4,06, Blockgröße 1 228 auf 247.
 
@@ -202,7 +209,7 @@ bei fx219-1; die Abweichung in dB ist nicht gemessen.
 ## 6. Unabhängige Prüfung
 Ein Agent, der den Bau nicht kannte, hat `d16c490` und `03078a3` selbst gebaut und versucht, die Gewinne zu widerlegen.
 - **Gewinne bestätigt**, eigene Messung (2 mal 15 Läufe, abwechselnd), schwerster Block / Mittel: `cpu16` Faktor 2,01 / 2,18, `fx136-3` 1,86 / 1,78, `fx219-1` 1,63 / 1,65, `cpu16-96k` 1,99 / 2,14, PLK Kaffeehaus 1,47 / 1,62. Auch ohne Hilfe der gemerkten Werte bleibt der Gewinn: vier Regler in jedem Block neu 1,74 / 2,06, 16 Notenstarts in jedem Block 1,57 / 1,93.
-- **Fund, behoben:** Nach einem Wechsel der Abtastrate konnte ein gemerkter Wert der Breite stehen bleiben (`imageKept` fehlte in `forgetKept()`). Es brauchte einen eigenen Klang mit Breite und ohne Drift, dazu die doppelte Rate und genau eine Oktave höher; dann wich die Note um −18,8 dB vom richtigen Klang ab. Kein Werksprogramm war betroffen. Alle anderen gemerkten Werte sind daraufhin noch einmal auf die Abtastrate durchgesehen. Der Test „nothing stale after another sample rate“ spielt jetzt auch diesen Fall.
+- **Fund, behoben:** Nach einem Wechsel der Abtastrate konnte ein gemerkter Wert der Breite stehen bleiben (`imageKept` fehlte in `forgetKept()`). Es brauchte einen eigenen Klang mit Breite und ohne Drift, dazu die doppelte Rate und genau eine Oktave höher; dann wich die Note um −18,8 dB vom richtigen Klang ab. Kein Werksprogramm war betroffen. Alle anderen gemerkten Werte sind daraufhin noch einmal auf die Abtastrate durchgesehen. Der Kerntest „width alone: nothing stale after another sample rate“ deckt das ab: ohne die Korrektur schlägt er fehl, mit ihr besteht er.
 - **Bitgleich:** alle 283 Programme bei acht Kombinationen aus Blockgröße (1 bis 511) und Rate (22,05 bis 192 kHz), dazu 600 Zufallssitzungen durch den ganzen Prozessor ohne Unterschied.
 - **Langsamer, nur im schwersten Block (Notenstart), im Mittel nicht:** eine Stimme bei Block 64 3,24 auf 3,51, Block 16 6,59 auf 8,00, Block 17 6,29 auf 7,94, Block 1 69,9 auf 109,9; 16 Stimmen ohne Unisono bei Block 17 14,5 auf 16,4 und Block 1 130 auf 181; volle Last mit Automation bei Block 1 180 auf 201. Nicht behoben, auf Wunsch von Louis nur vermerkt.
 - **Tests:** 1409 Prüfungen vorher, 1462 nachher, keine fehlt, keine Grenze gelockert. ASan und UBSan ohne Befund. Stapelbedarf von `processBlock` unverändert (22,6 KB).
