@@ -8,6 +8,7 @@ class WTSynthEditor final : public juce::AudioProcessorEditor, private juce::Tim
 public:
     explicit WTSynthEditor (WTSynthProcessor&);
     ~WTSynthEditor() override;
+    void mouseUp (const juce::MouseEvent&) override;
 
     void paint (juce::Graphics&) override;
     void resized() override;

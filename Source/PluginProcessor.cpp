@@ -387,6 +387,7 @@ WTSynthProcessor::WTSynthProcessor()
     for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
     for (int k = 0; k < wts::kNumFxParams; ++k) pFx[k] = apvts.getRawParameterValue (wts::kFxParams[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
+    watchGestures();
     pMaster = apvts.getRawParameterValue ("master");
     pWtPos  = apvts.getRawParameterValue ("wt_pos");
     pMode   = apvts.getRawParameterValue ("filter_mode");
@@ -671,19 +672,21 @@ WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, 
 }
 void WTSynthProcessor::chooseSound (int slot, const juce::String& key)
 {
+    const Edit step (*this);
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
-    auto next = slots; next[(size_t) slot] = slotFor (key); setSlots (next); invalidateRelevel(); soundTrouble = next[(size_t) slot].missing();
+    auto next = slots; next[(size_t) slot] = slotFor (key); setSlots (next); markReplaced(); soundTrouble = next[(size_t) slot].missing();
     soundMessage = soundTrouble ? juce::String (juce::CharPointer_UTF8 ("Dieser Klang ist nicht da: Die Klangbibliothek fehlt oder ist besch\xc3\xa4" "digt.")) : juce::String();
 }
 void WTSynthProcessor::pickSound (int slot, const juce::String& key)
 {
-    if (pCore[cSpcLevel]->load() < 0.001f) applyStart (0); else pushUndo();
+    const Edit step (*this); markReplaced();
+    if (pCore[cSpcLevel]->load() < 0.001f) applyStart (0);
     chooseSound (slot, key);
 }
 void WTSynthProcessor::rollPair()
 {
     const auto all = lib->entries(); if (all.size() < 2) { soundTrouble = true; soundMessage = juce::String (juce::CharPointer_UTF8 ("Daf\xc3\xbcr braucht es die Klangbibliothek.")); return; }
-    juce::Random rng; const auto& a = all[(size_t) rng.nextInt ((int) all.size())]; const auto* b = &a;
+    const Edit step (*this); juce::Random rng; const auto& a = all[(size_t) rng.nextInt ((int) all.size())]; const auto* b = &a;
     for (int k = 0; k < 40 && (b->id == a.id || (k < 20 && b->category == a.category)); ++k) b = &all[(size_t) rng.nextInt ((int) all.size())];      // rather from two categories
     pickSound (0, a.id); chooseSound (1, b->id); const float m = pCore[cSpcMorph]->load();
     if (m < 0.2f || m > 0.8f) if (auto* prm = apvts.getParameter ("spc_morph")) { prm->beginChangeGesture(); prm->setValueNotifyingHost (0.5f); prm->endChangeGesture(); }
@@ -692,6 +695,7 @@ void WTSynthProcessor::rollPair()
 void WTSynthProcessor::addRecording (int slot, const juce::String& name, wts::SoundPtr s)
 {
     if (s == nullptr) return;
+    const Edit step (*this);
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
     Recording r; r.key = "own:" + juce::Uuid().toString().substring (0, 12); r.name = name; r.packed = wts::packSound (*s); r.sound = std::move (s);
     while ((int) own.size() >= kMaxRecordings)
@@ -708,6 +712,7 @@ void WTSynthProcessor::soundPoll()
     auto de = [] (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); };
     if (r.cancelled) { soundTrouble = false; soundMessage = "Abgebrochen."; return; }
     if (! r.ok) { soundTrouble = true; soundMessage = r.error; return; }
+    const Edit step (*this);          // the recording and, if nothing of it would be heard, the start around it
     addRecording (r.slot, r.name, r.sound);
     const bool silent = pCore[cSpcLevel]->load() < 0.001f; if (silent) applyStart (0);          // nothing of it would be heard yet: begin as close to the recording as possible
     soundTrouble = r.poorFit; soundMessage = r.note;
@@ -731,7 +736,7 @@ void WTSynthProcessor::applyStart (int which)
         { { "amp_a", 0.6f }, { "amp_r", 1.6f }, { "spc_tempo", 0.5f }, { "spc_width", 0.8f }, { "spc_nature", 0.7f }, { "spc_tilt", -0.8f }, { "lfo2_rate", 0.12f }, { "m1_src", 4 }, { "m1_dst", 36 }, { "m1_amt", 0.15f }, { "reverb_mix", 0.22f }, { "reverb_time", 3.2f } },
         { { "spc_stretch", 1.06f }, { "spc_evenodd", -0.35f }, { "spc_tilt", 1.0f }, { "spc_tone", 0.4f }, { "spc_width", 0.5f }, { "spc_tempo", 0.6f }, { "amp_d", 2.6f }, { "amp_s", 0.0f }, { "amp_r", 1.4f }, { "out_trim", 9.0f }, { "reverb_mix", 0.18f }, { "reverb_time", 2.8f } },
         { { "spc_tone", 0.85f }, { "spc_width", 0.6f }, { "spc_formant", 1.5f }, { "spc_tempo", 0.6f }, { "amp_a", 0.09f }, { "amp_r", 0.8f }, { "reverb_mix", 0.16f }, { "reverb_time", 2.4f } } };
-    pushUndo(); which = juce::jlimit (0, kNumStarts - 1, which);
+    const Edit step (*this); markReplaced(); which = juce::jlimit (0, kNumStarts - 1, which);
     for (auto* q : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (q))
         {
@@ -975,13 +980,13 @@ WTSynthProcessor::Room WTSynthProcessor::roomFor (const juce::String& key) const
 void WTSynthProcessor::setRoom (const Room& r) { const std::lock_guard<std::mutex> only (roomLock); rm = r; }
 void WTSynthProcessor::chooseRoomSound (const juce::String& key)
 {
-    pushUndo(); const auto r = roomFor (key); setRoom (r); roomTrouble = r.missing();
+    const Edit step (*this); markReplaced(); const auto r = roomFor (key); setRoom (r); roomTrouble = r.missing();
     roomMessage = roomTrouble ? juce::String (juce::CharPointer_UTF8 ("Dieser Klang ist nicht da: Die Klangbibliothek fehlt oder ist besch\xc3\xa4" "digt.")) : juce::String();
     serveEffects (wts::RoomBuilder::When::later);
 }
 void WTSynthProcessor::setRoomTake (int side, const juce::String& name, wts::RoomTakePtr take)
 {
-    side = juce::jlimit (0, 1, side); pushUndo(); auto r = room(); r.take[side] = take; r.takeName[side] = take != nullptr ? name : juce::String();
+    side = juce::jlimit (0, 1, side); const Edit step (*this); markReplaced(); auto r = room(); r.take[side] = take; r.takeName[side] = take != nullptr ? name : juce::String();
     const bool any = r.take[0] != nullptr || r.take[1] != nullptr;
     if (take != nullptr || r.key == "own") { r.key = any ? "own" : ""; r.sound = nullptr; }
     setRoom (r);
@@ -1036,6 +1041,7 @@ const juce::String WTSynthProcessor::getProgramName (int i)
 void WTSynthProcessor::setCurrentProgram (int i)
 {
     if (i < 0 || i >= getNumPrograms()) return;
+    std::unique_ptr<Mute> fromHost; if (editDepth == 0) fromHost = std::make_unique<Mute> (*this);      // the host's preset menu is no step of this window
     invalidateRelevel();
     currentProgram = i;
     diceCategory = programCategory (i);
@@ -1162,6 +1168,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     if (auto td = tree.getChildWithProperty ("id", "timbre_drift"); td.isValid() && ! tree.getChildWithProperty ("id", "timbre_rate").isValid())
         td.setProperty ("value", std::pow (0.235 * juce::jlimit (0.0, 1.0, (double) td.getProperty ("value", 0.0)), 1.0 / 0.7), nullptr);
     invalidateRelevel();
+    ++historyEpoch;                        // a loaded project: nothing of before can be taken back
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
     auto wanted = [&tree] (juce::RangedAudioParameter& q)
@@ -1256,13 +1263,14 @@ void WTSynthProcessor::applyFactory (int index)
 void WTSynthProcessor::plugEffect (int place, int module)
 {
     if (place < 0 || place >= wts::kFxSlots) return;
+    const Edit step (*this);
     for (int k = 0; k < wts::kFxSlots; ++k) if (k != place && module != wts::fxOff && (int) pFx[wts::pSlot0 + k]->load() == module) { swapEffects (k, place); return; }
     setPlain (wts::kFxParams[wts::pSlot0 + place].id, (float) module); if (module != wts::fxOff) setPlain (wts::kFxParams[wts::pOn0 + place].id, 1.0f);
 }
 // Picked by hand in the editor: an effect whose amount still stands at zero gets a starting value, so that it is heard at once. Nothing else changes, and one that is set stays as it is.
 void WTSynthProcessor::pickEffect (int place, int module)
 {
-    pushUndo(); const FxLoad whole (*this, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::pSlot0 + k]->load() == module; plugEffect (place, module); if (there) return;
+    const Edit step (*this); markReplaced(); const FxLoad whole (*this, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::pSlot0 + k]->load() == module; plugEffect (place, module); if (there) return;
     auto v = [&] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     auto start = [&] (const char* id, float x) { if (std::abs (v (id)) < 1.0e-4f) setPlain (id, x); };
     switch (module)
@@ -1310,6 +1318,7 @@ void WTSynthProcessor::pickEffect (int place, int module)
 void WTSynthProcessor::swapEffects (int a, int b)
 {
     if (a == b || a < 0 || b < 0 || a >= wts::kFxSlots || b >= wts::kFxSlots) return;
+    const Edit step (*this);
     for (int first : { (int) wts::pSlot0, (int) wts::pOn0 }) { const float x = pFx[first + a]->load(), y = pFx[first + b]->load(); setPlain (wts::kFxParams[first + a].id, y); setPlain (wts::kFxParams[first + b].id, x); }
 }
 void WTSynthProcessor::setPlain (const char* id, float plain)
@@ -1322,7 +1331,7 @@ void WTSynthProcessor::setPlain (const char* id, float plain)
 // level too. One step of undo. The sounds of a template (for the body) are taken only where no sound is loaded at all.
 void WTSynthProcessor::loadEffects (const wts::FxSet& s)
 {
-    pushUndo(); std::vector<std::pair<juce::RangedAudioParameter*, float>> set;
+    const Edit step (*this); markReplaced(); std::vector<std::pair<juce::RangedAudioParameter*, float>> set;
     for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (wts::isEffectParam (q->paramID)) set.push_back ({ q, q->getDefaultValue() });
     for (auto& [id, v] : s.values) for (auto& [q, n] : set) if (q->paramID == id) n = juce::jlimit (0.0f, 1.0f, q->convertTo0to1 (juce::jlimit (q->getNormalisableRange().start, q->getNormalisableRange().end, v)));
     if (s.soundA.isNotEmpty() && slots[0].empty() && slots[1].empty()) setSlots ({ slotFor (s.soundA), slotFor (s.soundB) });
@@ -1342,48 +1351,6 @@ wts::FxSet WTSynthProcessor::currentEffects() const
     bool space = wts::fxSendModule ((int) pFx[wts::pSendSlot]->load()) == wts::fxRoom; for (int k = 0; k < wts::kFxSlots; ++k) space |= (int) pFx[wts::pSlot0 + k]->load() == wts::fxRoom;
     if (space) { const auto r = room(); s.room = r.key; if (r.key == "own") for (int k = 0; k < 2; ++k) if (r.take[k] != nullptr) { s.roomTake[k] = wts::packRoomTake (*r.take[k]); s.roomName[k] = r.takeName[k]; } }
     return s;
-}
-
-void WTSynthProcessor::pushUndo()
-{
-    auto& snap = undoStack[(size_t) undoHead];
-    undoLevel[(size_t) undoHead] = { diceLevelPending(), levelJobCategory, levelJobClass };
-    snap.clear(); { const std::lock_guard<std::recursive_mutex> only (buildMutex); undoSlots[(size_t) undoHead] = slots; }
-    undoRooms[(size_t) undoHead] = room();
-    for (auto* base : getParameters())
-        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! staysOnPresetChange (prm->paramID)) snap.push_back (prm->getValue());
-    undoHead = (undoHead + 1) % kUndoDepth; undoCount = std::min (kUndoDepth, undoCount + 1);
-    invalidateRelevel();                                     // a roll follows: a result for the sound before it must not be applied
-}
-
-bool WTSynthProcessor::diceUndo()
-{
-    if (undoCount == 0) return false;
-    undoHead = (undoHead + kUndoDepth - 1) % kUndoDepth; --undoCount;
-    const auto& snap = undoStack[(size_t) undoHead];
-    setSlots (undoSlots[(size_t) undoHead]);
-    bool newer = false; { size_t j = 0; for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (! staysOnPresetChange (q->paramID) && j < snap.size()) if (const float v = snap[j++]; ! juce::exactlyEqual (q->getValue(), v)) for (const auto& f : wts::kFxParams) newer = newer || q->paramID == f.id; }
-    const FxLoad whole (*this, newer);
-    setRoom (undoRooms[(size_t) undoHead]);
-    size_t k = 0;
-    for (auto* base : getParameters())
-        if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
-            if (! staysOnPresetChange (prm->paramID) && k < snap.size())
-            {
-                const float v = snap[k++];
-                if (juce::exactlyEqual (prm->getValue(), v)) continue;
-                // a skewed range does not always give back the number it was set to (last bit): take the neighbour that does, so that undo is exact
-                float n = v, up = v, down = v;
-                for (int i = 0; i < 8 && ! juce::exactlyEqual (prm->convertTo0to1 (prm->convertFrom0to1 (n)), v); ++i)
-                { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
-                if (! juce::exactlyEqual (prm->convertTo0to1 (prm->convertFrom0to1 (n)), v)) n = v;
-                prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture();
-            }
-    invalidateRelevel();
-    const auto again = undoLevel[(size_t) undoHead];
-    if (again.pending && diceLevel) diceRelevel (again.category, again.cls);
-    return true;
 }
 
 void WTSynthProcessor::readDiceValues (wts::dice::Values& v) const
@@ -1410,7 +1377,7 @@ void WTSynthProcessor::writeDiceValues (const wts::dice::Values& v, const wts::d
 
 void WTSynthProcessor::diceMutate()
 {
-    pushUndo();
+    const Edit step (*this); markReplaced(); touch (outTrimIndex);      // the level belongs to the roll, also when it is set later
     wts::dice::Values v; readDiceValues (v);
     wts::dice::Rng rng (diceRngCounter++);
     const int cls = diceTargetCls.load() > 0 ? diceTargetCls.load() - 1 : diceClass;
@@ -1422,7 +1389,7 @@ void WTSynthProcessor::diceMutate()
 
 void WTSynthProcessor::diceSmart()
 {
-    pushUndo();
+    const Edit step (*this); markReplaced(); touch (outTrimIndex);
     wts::dice::Rng rng (diceRngCounter++);
     // archetype first: weighted choice of a sound class (Bass 30, Lead 20, Pad 18, Arp 12, Keys 10, Spacey 7, FX 3 per cent) unless the target is set,
     // then one of the factory presets of that class as the centre of the distributions (the listening pairs "alt"/"neu" are comparison copies, never a centre)
@@ -1598,7 +1565,8 @@ void WTSynthProcessor::applyLevel (const DiceLevelInfo& info)
     if (auto* prm = apvts.getParameter ("out_trim"))
     {
         const float n = prm->convertTo0to1 ((float) info.trim);
-        if (std::abs (prm->getValue() - n) > 1.0e-7f) { prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
+        if (std::abs (prm->getValue() - n) > 1.0e-7f) { const Mute quiet (*this); prm->beginChangeGesture(); prm->setValueNotifyingHost (n); prm->endChangeGesture(); }
+        levelled (prm->getValue());
     }
     diceLevelInfo = info;
 }

@@ -1819,11 +1819,11 @@ int main (int argc, char** argv)
             auto snapshot = [&] { std::vector<float> v; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) v.push_back (r->getValue()); return v; };
             std::vector<std::vector<float>> states { snapshot() };
             for (int i = 0; i < 7; ++i) { if (i % 2) p.diceSmart(); else p.diceMutate(); states.push_back (snapshot()); }
-            check (p.diceUndoDepth() == 5, "undo stack keeps the last 5 steps");
+            check (p.diceUndoDepth() == 7, "every one of the 7 rolls is a step (the history keeps 100, order 'Fehler und Bedienung' B3)");
             bool undoOk = true;
-            for (int k = 6; k >= 2; --k) { undoOk &= p.diceUndo(); const auto now = snapshot(); const auto& want = states[(size_t) k]; undoOk &= now == want;
+            for (int k = 6; k >= 0; --k) { undoOk &= p.diceUndo(); const auto now = snapshot(); const auto& want = states[(size_t) k]; undoOk &= now == want;
                 if (now != want) { size_t i = 0; for (auto* b : p.getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! r->paramID.startsWith ("gen_")) { if (now[i] != want[i]) std::printf ("    [info] undo to state %d: %s is %.9g, was %.9g\n", k, r->paramID.toRawUTF8(), (double) now[i], (double) want[i]); ++i; } } }
-            check (undoOk && ! p.diceUndo(), "5 x undo restores the 5 previous states exactly, the 6th finds nothing");
+            check (undoOk && ! p.diceUndo(), "7 x undo restores the 7 previous states exactly, the 8th finds nothing");
             p.setCurrentProgram (3 + 20); p.diceLevel = false;
             p.setDiceLocks (wts::dice::kLockSubMono | wts::dice::kLockEnv | wts::dice::kLockFx);
             const auto before = snapshot();

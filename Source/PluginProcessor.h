@@ -1,4 +1,5 @@
 #pragma once
+#include <deque>
 #include "Crossover.h"
 #include <mutex>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -121,12 +122,18 @@ public:
     int stepsLength() const noexcept { const int f = followN.load(); return f > 0 ? f : (int) pCore[cStepN]->load(); }        // what the step modulator plays now (editor)
     float stepsValue (int i) const noexcept { return followN.load() > 0 ? followV[i].load() : pMove[2 * kCurveData + i]->load(); }
     int followMelodyLength() const noexcept { return followN.load() > 0 ? followPattern.len : 0; }                              // message thread; 0 = own steps
-    static constexpr int kLegacyPrograms = 3, kUndoDepth = 5;
+    static constexpr int kLegacyPrograms = 3, kUndoDepth = 100;
     int programCategory (int program) const;                 // index into wts::kPresetCategories, -1 = none
     void diceMutate();                                       // small random steps (docs/Sound-Plan.md: weight 0.10 .. 0.25 of each range)
     void diceSmart();                                        // archetype first, then weighted distributions around it
-    bool diceUndo();                                         // false when there is nothing to undo
-    int  diceUndoDepth() const noexcept { return undoCount; }
+    // Undo and redo (Source/ProcessorHistory.cpp): everything changed by hand in the window, dice, sounds, effects, room, preset choice. Message thread.
+    bool undo(); bool redo();                                // false when there is nothing to take back / bring again
+    int  undoDepth() const noexcept; int redoDepth() const noexcept;
+    void commitEdit();                                       // closes the step in the making (mouse released, timer)
+    void endEdits();                                         // the window closes: whatever gesture was open ends here
+    void chooseProgram (int);                                // a preset chosen in the window: one step
+    double undoMergeMs = 450.0;                              // the same single control again within this time stays one step (tests: 0)
+    bool diceUndo() { return undo(); } int diceUndoDepth() const noexcept { return undoDepth(); }
     int  diceLocks() const noexcept { return diceLockMask.load(); }
     void setDiceLocks (int mask) noexcept { diceLockMask.store (mask & 31); }
     int  diceArchetype = -1;                                 // index into kFactoryPresets of the last Smart-Dice archetype (diagnostics, measurement)
@@ -151,9 +158,7 @@ private:
     SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
     juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
     std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
-    std::array<std::array<SoundSlot, 2>, kUndoDepth> undoSlots;
     void applyFactory (int index);
-    void pushUndo();
     void diceRelevel (int category, int cls);
     DiceLevelInfo measureLevel (bool high, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
     void applyLevel (const DiceLevelInfo&);                                  // message thread
@@ -168,17 +173,36 @@ private:
     bool levelJob = false;                                   // a background job was started and not yet collected
     int levelJobCategory = -1, levelJobClass = -1;
     DiceLevelInfo levelResult;                               // written by the worker before levelDone
-    struct UndoLevel { bool pending = false; int category = -1, cls = -1; };
-    std::array<UndoLevel, kUndoDepth> undoLevel;             // a snapshot taken while its level was still being measured is measured again after undo
+    struct UndoLevel { bool pending = false; int category = -1, cls = -1; };      // a roll taken back or brought again while its level was still being measured is measured again
+    struct Change { int index; float before, after; };                  // a parameter (normalised values)
+    struct Side { std::array<SoundSlot, 2> slots; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
+    struct Step { std::vector<Change> changes; Side before, after; bool replaced = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
+    struct Gestures final : juce::AudioProcessorParameter::Listener
+    {
+        explicit Gestures (WTSynthProcessor& a) : p (a) {}
+        void parameterValueChanged (int, float) override {}
+        void parameterGestureChanged (int index, bool starting) override;
+        WTSynthProcessor& p;
+    };
+    struct Mute { WTSynthProcessor& p; explicit Mute (WTSynthProcessor& a) : p (a) { ++p.muted; } ~Mute() { --p.muted; } JUCE_DECLARE_NON_COPYABLE (Mute) };          // nothing in here is recorded
+    struct Edit { WTSynthProcessor& p; explicit Edit (WTSynthProcessor&); ~Edit(); JUCE_DECLARE_NON_COPYABLE (Edit) };                                              // all of it is one step
+    void watchGestures(); void openEdit(); void touch (int index); void markReplaced(); void levelled (float outTrim);
+    Side look() const; void forgetIfReplaced(); bool changedSomething (const Step&, const Side&) const; void applyStep (const Step&, bool back);
+    Gestures gestures { *this }; std::unique_ptr<Step> pending; std::deque<std::unique_ptr<Step>> undoSteps, redoSteps;
+    int editDepth = 0, muted = 0, openGestures = 0, outTrimIndex = -1; bool applying = false;
+    std::atomic<std::uint32_t> historyEpoch { 0 }; std::uint32_t historySeen = 0;          // a loaded project empties the history
     void readDiceValues (wts::dice::Values&) const;
     void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
     std::atomic<int> diceLockMask { 0 }, diceTargetCls { 0 };
     int diceClass = -1;                                      // class of the sound being edited (set by presets and Smart Dice)
     int effectiveDiceLocks() const noexcept { return diceLockMask.load() | (pArpOn != nullptr && pArpOn->load() < 0.5f ? wts::dice::kLockArp : 0); }
-    int diceCategory = -1, undoCount = 0, undoHead = 0; uint32_t diceRngCounter = 0;
-    std::array<std::vector<float>, kUndoDepth> undoStack;
+    int diceCategory = -1; uint32_t diceRngCounter = 0;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void timerCallback() override { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later); }
+    void timerCallback() override
+    {
+        regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later);
+        if (openGestures == 0 && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) commitEdit();      // wheel, typed value
+    }
     void regenerateIfNeeded(); void setPlain (const char* id, float plain);
     wts::Params readParams() const noexcept;
 
@@ -192,7 +216,7 @@ private:
     bool wasPlaying = false, cutKept = false;
     std::mutex fxMemory; bool fxReady = false; void serveEffects (wts::RoomBuilder::When);                  // memory that only some effects need, and the response of the room; message thread
     Room roomFor (const juce::String& key) const; void setRoom (const Room&); wts::RoomRequest roomRequest (const float* v); float roomHz (bool noise);
-    Room rm; mutable std::mutex roomLock; wts::RoomLoader roomLoader; wts::RoomBuilder roomBuilder { fx.roomBox() }; std::array<Room, kUndoDepth> undoRooms;      // roomBuilder behind fx: it hands over to it
+    Room rm; mutable std::mutex roomLock; wts::RoomLoader roomLoader; wts::RoomBuilder roomBuilder { fx.roomBox() };      // roomBuilder behind fx: it hands over to it
     std::atomic<double> hostBar { 4.0 }; int roomBeatSamples = 0; wts::GenSettings roomRootFor; int roomRoot = -1;
     double nextPpq = -1.0e9; bool jumped (double ppq, double bpm, int n) const noexcept; void setMelodyEcho() noexcept;
     std::vector<float> melodyL, melodyR; wts::ChordEvent chordEvents[64]; int noteStarts[128], noteOffs[32]; wts::BodyTables bodyTables;

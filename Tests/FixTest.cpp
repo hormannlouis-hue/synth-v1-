@@ -3,6 +3,7 @@
 #include "FxRig.h"
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "FxTemplates.h"
 #include "FixTest.h"
 #include "Arpeggiator.h"
 #include "Effects.h"
@@ -417,8 +418,88 @@ static void fineAndTyped()
     else report (false, "no control for osc2_semi on page 9");
 }
 
+// ------------------------------------------------ B3: everything changed by hand can be taken back and brought again
+static std::vector<float> everything (WTSynthProcessor& p) { std::vector<float> v; for (auto* q : p.getParameters()) v.push_back (q->getValue()); return v; }
+static int differing (const std::vector<float>& a, const std::vector<float>& b) { int n = 0; for (size_t i = 0; i < a.size(); ++i) n += std::abs (a[i] - b[i]) > 1.0e-6f; return n; }
+static void history()
+{
+    constexpr int left = juce::ModifierKeys::leftButtonModifier;
+    Window w; auto& p = *w.p; w.picture (kWave); p.undoMergeMs = 0.0;
+    auto value = [&] (const char* id) { auto* q = p.apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+    auto commit = [&] { ((juce::Timer&) p).timerCallback(); };
+    auto drag = [&] (const char* id, float dy)
+    {
+        auto* c = showing (*w.ed, id); if (c == nullptr) return false; const juce::Point<float> at { 20, 20 };
+        c->mouseDown (mouseAt (*c, at, at, left)); c->mouseDrag (mouseAt (*c, at.translated (0, dy), at, left)); c->mouseUp (mouseAt (*c, at.translated (0, dy), at, left)); commit(); return true;
+    };
+    report (p.undoDepth() == 0 && p.redoDepth() == 0, "a fresh window has nothing to take back (%d / %d)", p.undoDepth(), p.redoDepth());
+    w.set ("cutoff", 900.0f); w.set ("resonance", 0.2f); commit();
+    report (p.undoDepth() == 0, "values that move without a gesture (host automation) are no steps (%d)", p.undoDepth());
+    drag ("cutoff", -40.0f); const float turned = value ("cutoff");
+    report (turned > 901.0f && p.undoDepth() == 1, "one drag on a knob is one step (%.0f Hz, %d step(s))", turned, p.undoDepth());
+    w.set ("resonance", 0.6f); commit();                                        // automation meanwhile
+    p.undo();
+    report (std::abs (value ("cutoff") - 900.0f) < 0.5f && std::abs (value ("resonance") - 0.6f) < 0.001f, "undo takes back the knob (%.0f Hz) and leaves the automation alone (%.2f)", value ("cutoff"), value ("resonance"));
+    w.set ("resonance", 0.4f); commit();
+    report (p.redoDepth() == 1 && p.redo() && std::abs (value ("cutoff") - turned) < 0.5f && std::abs (value ("resonance") - 0.4f) < 0.001f, "automation does not clear redo, redo brings the knob again (%.0f Hz)", value ("cutoff"));
+    // a click that changes nothing
+    p.undo(); if (auto* c = showing (*w.ed, "cutoff")) { c->mouseDown (mouseAt (*c, { 20, 20 }, { 20, 20 }, left)); c->mouseUp (mouseAt (*c, { 20, 20 }, { 20, 20 }, left)); commit(); }
+    report (p.redoDepth() == 1, "a click that changes nothing leaves redo alone (%d)", p.redoDepth());
+    drag ("resonance", -20.0f); report (p.redoDepth() == 0, "a new step clears redo (%d)", p.redoDepth());
+    // a preset chosen in the window: parameters and name in one step
+    const auto before = everything (p); const int program = p.getCurrentProgram();
+    p.chooseProgram (3 + 136); const auto chosen = everything (p);
+    report (p.getCurrentProgram() == 3 + 136 && differing (before, chosen) > 5, "a preset chosen (%d values)", differing (before, chosen));
+    p.undo(); report (p.getCurrentProgram() == program && differing (before, everything (p)) == 0, "undo: program %d again, %d value(s) differ", p.getCurrentProgram(), differing (before, everything (p)));
+    p.redo(); report (p.getCurrentProgram() == 3 + 136 && differing (chosen, everything (p)) == 0, "redo: exactly the preset again (%d differ)", differing (chosen, everything (p)));
+    const int depth = p.undoDepth(); p.setCurrentProgram (3 + 20); commit();
+    report (p.undoDepth() == depth, "a program change by the host is no step (%d -> %d)", depth, p.undoDepth());
+    // effects: several values, one step
+    const auto dry = everything (p); p.pickEffect (2, wts::fxCrush); const auto crushed = everything (p);
+    report (differing (dry, crushed) >= 2, "an effect picked (%d values)", differing (dry, crushed));
+    const int steps = p.undoDepth(); p.undo(); report (differing (dry, everything (p)) == 0 && p.undoDepth() == steps - 1, "one undo takes all of it back (%d differ)", differing (dry, everything (p)));
+    p.redo(); report (differing (crushed, everything (p)) == 0, "redo sets the effect again (%d differ)", differing (crushed, everything (p)));
+    // dice, a knob, effects: one order in time, there and back
+    std::vector<std::vector<float>> states { everything (p) };
+    p.diceLevel = false; p.diceSeed (7); p.diceSmart(); states.push_back (everything (p)); w.picture (kWave);
+    drag ("cutoff", -30.0f); states.push_back (everything (p));
+    p.loadEffects (wts::fxSetOf (wts::kFxTemplates[3])); states.push_back (everything (p));
+    p.diceMutate(); states.push_back (everything (p));
+    bool back = true; for (int k = 3; k >= 0; --k) { back = p.undo() && back; back = differing (states[(size_t) k], everything (p)) == 0 && back; }
+    report (back, "dice, knob, effect template, dice: four times undo, each state exactly");
+    bool fwd = true; for (int k = 1; k <= 4; ++k) { fwd = p.redo() && fwd; fwd = differing (states[(size_t) k], everything (p)) == 0 && fwd; }
+    report (fwd, "and four times redo");
+    // the level that the dice sets later is no step of its own and stays with its roll
+    p.diceLevel = true; p.diceLevelInBackground = true; drag ("resonance", -15.0f);
+    const float trim0 = value ("out_trim"); p.diceMutate(); const int rolled = p.undoDepth();
+    for (int i = 0; i < 2000 && p.diceLevelPending(); ++i) { juce::Thread::sleep (10); p.diceLevelPoll(); }
+    commit(); const float trim1 = value ("out_trim");
+    report (! p.diceLevelPending() && p.undoDepth() == rolled, "the level arrives later (%.2f -> %.2f dB) and makes no step (%d -> %d)", trim0, trim1, rolled, p.undoDepth());
+    p.undo(); report (std::abs (value ("out_trim") - trim0) < 0.01f, "undo of the roll takes its level back as well (%.2f dB)", value ("out_trim"));
+    p.redo(); report (std::abs (value ("out_trim") - trim1) < 0.01f && ! p.diceLevelPending(), "redo brings it without measuring again (%.2f dB)", value ("out_trim"));
+    p.diceLevelInBackground = false; p.diceLevel = false;
+    // sounds and room are no parameters
+    if (p.library().entries().size() >= 2)
+    {
+        const auto& all = p.library().entries(); const auto s0 = p.soundSlot (0).key; p.pickSound (0, all[0].id); p.pickSound (0, all[1].id);
+        p.undo(); report (p.soundSlot (0).key == juce::String (all[0].id), "undo: the sound before"); p.undo(); report (p.soundSlot (0).key == s0, "undo again: no sound, as at the start");
+        p.redo(); p.redo(); report (p.soundSlot (0).key == juce::String (all[1].id), "two times redo: the second sound");
+        const auto r0 = p.room().key; p.chooseRoomSound (all[0].id); p.undo(); report (p.room().key == r0, "a room chosen and taken back"); p.redo(); report (p.room().key == juce::String (all[0].id), "and brought again");
+    }
+    else std::printf ("  [info] no sound library here: sounds and room are not checked\n");
+    // at least 50 steps
+    for (int i = 0; i < 60; ++i) drag (i % 2 ? "cutoff" : "resonance", i % 4 < 2 ? -6.0f : 6.0f);
+    report (p.undoDepth() >= 60, "60 drags: %d steps", p.undoDepth());
+    // a loaded project empties it
+    juce::MemoryBlock state; p.getStateInformation (state); p.setStateInformation (state.getData(), (int) state.getSize()); commit();
+    report (p.undoDepth() == 0 && p.redoDepth() == 0 && ! p.undo(), "after loading a project there is nothing to take back (%d / %d)", p.undoDepth(), p.redoDepth());
+    // the window closes in the middle of a drag
+    if (auto* c = showing (*w.ed, "cutoff")) { c->mouseDown (mouseAt (*c, { 20, 20 }, { 20, 20 }, left)); c->mouseDrag (mouseAt (*c, { 20, -10 }, { 20, 20 }, left)); }
+    w.ed.reset(); report (p.undoDepth() == 1, "window closed in the middle of a drag: the step is there (%d)", p.undoDepth());
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

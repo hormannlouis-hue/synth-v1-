@@ -742,7 +742,7 @@ struct PencilButton final : Component, Live
         if (row) { g.setColour (Colours::black.withAlpha (0.28f)); g.fillRoundedRectangle (r, 4.0f); } else washBehind (g, q, r);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, ink, 1.4f, 5.0f);
-        g.setFont (handFont (assets, 20.0f)); g.setColour (ink);
+        g.setFont (handFont (assets, fontHeight)); g.setColour (ink);
         const auto t = text(); shown.painted (t); g.drawText (t, getLocalBounds().reduced (6, 0), Justification::centred, true);
     }
     void look() override { if (shown.due (text())) repaint(); }
@@ -750,6 +750,24 @@ struct PencilButton final : Component, Live
     const Assets& assets; std::function<String()> text; std::function<void()> onClick; Colour ink;
     Drawn<String> shown;
     bool row = false;            // one of several equal buttons: all in the same colours, whatever lies behind
+    float fontHeight = 20.0f;
+};
+
+// "Zurück" above "Wieder", on every page. Faint while there is nothing to take back or bring again.
+struct HistoryButtons final : Component, Live
+{
+    HistoryButtons (WTSynthProcessor& p, const Assets& a) : proc (p),
+        back (a, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { proc.undo(); proc.soundMessage = {}; }),
+        again (a, [] { return String ("Wieder"); }, [this] { proc.redo(); proc.soundMessage = {}; })
+    {
+        int y = 0;
+        for (auto* b : { &back, &again }) { b->row = true; b->fontHeight = 16.0f; addAndMakeVisible (*b); b->setBounds (0, y, kW, 24); y += 22; }
+        back.setComponentID ("undo"); again.setComponentID ("redo"); look();
+    }
+    static constexpr int kW = 80, kH = 46;
+    void look() override { back.setAlpha (proc.undoDepth() > 0 ? 1.0f : 0.45f); again.setAlpha (proc.redoDepth() > 0 ? 1.0f : 0.45f); }
+    void paint (Graphics&) override {}
+    WTSynthProcessor& proc; PencilButton back, again;
 };
 
 // Start/Stop of the generator (parameter gen_on): play / stop picture from the browser tool.
@@ -1106,7 +1124,7 @@ struct SoundPage final : Component, Live
         for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
         const auto progs = programsOf (cat);
         for (size_t k = 0; k < progs.size(); ++k)
-            if (cellRect ((int) k).contains (e.getPosition())) { proc.setCurrentProgram (progs[k]); proc.updateHostDisplay(); repaint(); return; }
+            if (cellRect ((int) k).contains (e.getPosition())) { proc.chooseProgram (progs[k]); repaint(); return; }
     }
     std::pair<int, int> state() const { return { proc.getCurrentProgram(), cat }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
     void look() override { if (shown.due (state())) repaint(); }
@@ -1135,7 +1153,7 @@ struct SoundPage final : Component, Live
         }
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
-        text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum; 5 Schritte zur\xc3\xbc" "ck. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
+        text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
     WTSynthProcessor& proc; const Assets& assets; int cat = 0; Drawn<std::pair<int, int>> shown;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
@@ -2047,6 +2065,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         toMoves = std::make_unique<PencilButton> (assets, [this] { return String (stripOpen ? "Fertig" : "Modulation"); }, [this] { stripOpen = ! stripOpen; setPage (0); }, kPaper); toMoves->setComponentID ("toMoves");
         addChildComponent (*toMoves);
         overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
+        history = std::make_unique<HistoryButtons> (p, assets); addAndMakeVisible (*history);
         entry = std::make_unique<ValueEntry> (assets); addChildComponent (*entry); entry->setComponentID ("valueEntry");
         std::function<void (Component&)> typing = [&] (Component& c)
         {
@@ -2091,13 +2110,14 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         if (entry != nullptr) entry->close();
         page = pg; proc.uiPage.store (pg);
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != history.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
         if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); toRecording->setVisible (false); accentSlider->setVisible (false); }
         toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 580, 552, open ? 124 : 128, 40);
-        strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 176, 550, 756, 46); overlay->setVisible (true);
+        strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 252, 550, open ? 668 : 684, 46); overlay->setVisible (true);
+        history->setBounds (pg == 0 ? 713 : 169, 550, HistoryButtons::kW, HistoryButtons::kH); history->toFront (false);
         if (pg == 2) sound->syncCategory();
         if (pg != 0) about->setVisible (false);
         repaint();
@@ -2186,7 +2206,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<HistoryButtons> history; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor
@@ -2201,10 +2221,13 @@ WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
     setResizable (true, true);
     setSize (kLogicalW, kLogicalH);
     setWantsKeyboardFocus (false);
+    addMouseListener (this, true);
     startTimerHz (30);
 }
 
-WTSynthEditor::~WTSynthEditor() { stopTimer(); }
+WTSynthEditor::~WTSynthEditor() { stopTimer(); removeMouseListener (this); static_cast<WTSynthProcessor&> (processor).endEdits(); }
+// after the control under the mouse has finished its gesture: what the mouse did is one step of undo
+void WTSynthEditor::mouseUp (const juce::MouseEvent&) { static_cast<WTSynthProcessor&> (processor).commitEdit(); }
 
 juce::StringArray WTSynthEditor::controlledParameterIds() const
 {

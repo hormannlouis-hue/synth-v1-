@@ -1,0 +1,159 @@
+// Undo and redo: one history for everything that is changed by hand in the window, dice, sounds, effects and room included.
+// A step keeps only what it changed: the parameters that had a gesture (host automation starts none, so it is never taken back),
+// the two sound slots, the room and the chosen program. Message thread only; nothing here is touched by the audio thread.
+#include "PluginProcessor.h"
+
+namespace
+{
+bool sameSlots (const std::array<WTSynthProcessor::SoundSlot, 2>& a, const std::array<WTSynthProcessor::SoundSlot, 2>& b)
+{
+    for (int k = 0; k < 2; ++k) if (a[(size_t) k].key != b[(size_t) k].key || a[(size_t) k].sound != b[(size_t) k].sound) return false;
+    return true;
+}
+bool sameRoom (const WTSynthProcessor::Room& a, const WTSynthProcessor::Room& b) { return a.key == b.key && a.sound == b.sound && a.take[0] == b.take[0] && a.take[1] == b.take[1]; }
+// a skewed range does not always give back the number it was set to (last bit): take the neighbour that does, so that undo is exact
+void setExactly (juce::AudioProcessorParameter& p, juce::RangedAudioParameter& r, float v)
+{
+    if (juce::exactlyEqual (p.getValue(), v)) return;
+    float n = v, up = v, down = v;
+    for (int i = 0; i < 8 && ! juce::exactlyEqual (r.convertTo0to1 (r.convertFrom0to1 (n)), v); ++i)
+    { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
+    if (! juce::exactlyEqual (r.convertTo0to1 (r.convertFrom0to1 (n)), v)) n = v;
+    p.beginChangeGesture(); p.setValueNotifyingHost (n); p.endChangeGesture();
+}
+}
+
+void WTSynthProcessor::watchGestures()
+{
+    for (auto* p : getParameters()) p->addListener (&gestures);
+    outTrimIndex = apvts.getParameter ("out_trim")->getParameterIndex();
+}
+
+void WTSynthProcessor::Gestures::parameterGestureChanged (int index, bool starting)
+{
+    if (! juce::MessageManager::existsAndIsCurrentThread() || p.muted > 0) return;
+    if (! starting) { p.openGestures = std::max (0, p.openGestures - 1); return; }
+    p.touch (index); ++p.openGestures;
+}
+
+void WTSynthProcessor::forgetIfReplaced()
+{
+    if (const auto now = historyEpoch.load(); now != historySeen) { historySeen = now; undoSteps.clear(); redoSteps.clear(); pending.reset(); openGestures = 0; }
+}
+
+WTSynthProcessor::Side WTSynthProcessor::look() const
+{
+    Side s;
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; }
+    s.room = room(); s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
+    s.level = { diceLevelPending(), levelJobCategory, levelJobClass };
+    return s;
+}
+
+void WTSynthProcessor::openEdit()
+{
+    forgetIfReplaced();
+    if (pending == nullptr) { pending = std::make_unique<Step>(); pending->before = look(); }
+}
+
+void WTSynthProcessor::touch (int index)
+{
+    openEdit();
+    for (const auto& c : pending->changes) if (c.index == index) return;
+    const float v = getParameters()[index]->getValue(); pending->changes.push_back ({ index, v, v });
+}
+
+// The sound is replaced as a whole: a level that is still being measured for the sound before must not land on it.
+void WTSynthProcessor::markReplaced() { openEdit(); pending->replaced = true; invalidateRelevel(); }
+
+WTSynthProcessor::Edit::Edit (WTSynthProcessor& a) : p (a) { if (p.editDepth == 0) p.commitEdit(); p.openEdit(); ++p.editDepth; }
+WTSynthProcessor::Edit::~Edit() { if (--p.editDepth == 0) p.commitEdit(); }
+
+bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
+{
+    for (const auto& c : s.changes) if (! juce::exactlyEqual (c.before, getParameters()[c.index]->getValue())) return true;
+    return ! sameSlots (s.before.slots, now.slots) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
+}
+
+void WTSynthProcessor::commitEdit()
+{
+    forgetIfReplaced();
+    if (editDepth > 0 || pending == nullptr) return;
+    auto step = std::move (pending); step->after = look();
+    if (! changedSomething (*step, step->after)) return;          // a click that changed nothing is no step and leaves "redo" alone
+    auto& c = step->changes;
+    for (auto& x : c) x.after = getParameters()[x.index]->getValue();
+    c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
+    step->time = juce::Time::getMillisecondCounterHiRes();
+    // wheel notches and a double click: the same single control again, right away, stays one step
+    if (! step->replaced && c.size() == 1 && redoSteps.empty() && ! undoSteps.empty())
+    {
+        auto& top = *undoSteps.back();
+        if (! top.replaced && top.changes.size() == 1 && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
+        {
+            top.changes[0].after = c[0].after; top.time = step->time;
+            if (juce::exactlyEqual (top.changes[0].before, top.changes[0].after)) undoSteps.pop_back();
+            return;
+        }
+    }
+    undoSteps.push_back (std::move (step)); redoSteps.clear();
+    if ((int) undoSteps.size() > kUndoDepth) undoSteps.pop_front();
+}
+
+// The dice measures the level of a roll later and sets out_trim: that belongs to the roll, it is no step of its own.
+void WTSynthProcessor::levelled (float n)
+{
+    if (applying || editDepth > 0) return;
+    for (auto it = undoSteps.rbegin(); it != undoSteps.rend(); ++it)
+        if ((*it)->replaced) for (auto& c : (*it)->changes) if (c.index == outTrimIndex) { c.after = n; (*it)->after.level.pending = false; return; }
+}
+
+void WTSynthProcessor::applyStep (const Step& s, bool back)
+{
+    const Side& to = back ? s.before : s.after; const Side now = look();
+    const juce::ScopedValueSetter<bool> inside (applying, true); const Mute quiet (*this);
+    if (s.replaced) invalidateRelevel();
+    if (! sameSlots (now.slots, to.slots) && ! sameSlots (s.before.slots, s.after.slots)) setSlots (to.slots);
+    const bool roomMoves = ! sameRoom (s.before.room, s.after.room);
+    bool effects = roomMoves;
+    for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (const auto& f : wts::kFxParams) effects = effects || q->paramID == f.id;
+    {
+        const FxLoad whole (*this, effects);                    // several effect values at once only like this, else it clicks
+        if (roomMoves) setRoom (to.room);
+        for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) setExactly (*getParameters()[c.index], *q, back ? c.before : c.after);
+    }
+    if (s.before.program != s.after.program) { currentProgram = to.program; updateHostDisplay(); }
+    if (s.before.category != s.after.category || s.before.cls != s.after.cls) { diceCategory = to.category; diceClass = to.cls; }
+    syncWavetable();
+    if (s.replaced && to.level.pending && diceLevel) diceRelevel (to.level.category, to.level.cls);
+}
+
+bool WTSynthProcessor::undo()
+{
+    commitEdit(); if (undoSteps.empty()) return false;
+    auto s = std::move (undoSteps.back()); undoSteps.pop_back();
+    if (s->replaced && diceLevelPending()) s->after.level = { true, levelJobCategory, levelJobClass };      // taken back before its level was known
+    applyStep (*s, true); redoSteps.push_back (std::move (s));
+    return true;
+}
+bool WTSynthProcessor::redo()
+{
+    commitEdit(); if (redoSteps.empty()) return false;
+    auto s = std::move (redoSteps.back()); redoSteps.pop_back();
+    applyStep (*s, false); s->time = 0.0; undoSteps.push_back (std::move (s));
+    return true;
+}
+int WTSynthProcessor::undoDepth() const noexcept
+{
+    if (historyEpoch.load() != historySeen) return 0;
+    const bool open = pending != nullptr && changedSomething (*pending, look());
+    return std::min ((int) kUndoDepth, (int) undoSteps.size() + (open ? 1 : 0));
+}
+int WTSynthProcessor::redoDepth() const noexcept { return historyEpoch.load() != historySeen ? 0 : (int) redoSteps.size(); }
+
+void WTSynthProcessor::endEdits() { openGestures = 0; commitEdit(); }
+void WTSynthProcessor::chooseProgram (int i)
+{
+    { const Edit step (*this); markReplaced(); setCurrentProgram (i); }
+    updateHostDisplay();
+}
