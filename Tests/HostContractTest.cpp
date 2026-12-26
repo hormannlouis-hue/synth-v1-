@@ -1,4 +1,5 @@
 // Host-contract tests: drive the real WTSynthProcessor the way FL Studio does.
+#include "PresetFinder.h"
 #include "PluginProcessor.h"
 #include "WtGen.h"
 #include "Presets.h"
@@ -370,6 +371,11 @@ static void testTableThreads()
 
 int main (int argc, char** argv)
 {
+    // nothing in any test writes into the real user folder: favourite presets and sounds go to a folder of their own
+    const auto favouritesDir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts_favourites", "");
+    wts::finder::Favourites::file() = favouritesDir.getChildFile ("presets.txt");
+    juce::SharedResourcePointer<wts::SoundLibrary> keep; keep->useFavouritesFile (favouritesDir.getChildFile ("sounds.txt"));
+
     if (argc > 1 && std::string (argv[1]) == "threads") { juce::ScopedJuceInitialiser_GUI gui; testTableThreads(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "sounds") { juce::ScopedJuceInitialiser_GUI gui; soundtest::run(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "fx")      // effects: one part, or all of them

@@ -4,6 +4,7 @@
 #include "Wavetable.h"
 #include "SvfFilter.h"
 #include "ValueEntry.h"
+#include "PresetFinder.h"
 #include "HostFocus.h"
 #include <cmath>
 
@@ -1089,7 +1090,7 @@ struct SoundPage final : Component, Live
         proc.diceLevelInBackground = true;                  // the level measurement after a roll must not freeze the editor
         auto put = [&] (Component* c, Rectangle<int> r) { addAndMakeVisible (c); c->setBounds (r); };
         mutateBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Mutate (kleine Schritte)"); }, [this] { proc.diceMutate(); repaint(); });
-        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); cat = juce::jlimit (0, wts::kNumPresetCategories - 1, proc.programCategory (proc.getCurrentProgram())); repaint(); });
+        smartBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Smart Dice (neuer Klang)"); }, [this] { proc.diceSmart(); syncCategory(); repaint(); });
         undoBtn = std::make_unique<PencilButton> (as, [this] { return u8 ("Zur\xc3\xbc" "ck (") + String (proc.diceUndoDepth()) + ")"; }, [this] { proc.diceUndo(); repaint(); });
         targetBtn = std::make_unique<PencilButton> (as, [this] { return String (u8 ("Ziel: ")) + (proc.diceTarget() == 0 ? String ("Auto") : String (wts::dice::kClsNames[proc.diceTarget() - 1])); },
                                                     [this] { proc.setDiceTarget ((proc.diceTarget() + 1) % (wts::dice::kNumCls + 1)); repaint(); });
@@ -1103,30 +1104,63 @@ struct SoundPage final : Component, Live
         }
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, std::move (toSynth), kPaper);
         put (back.get(), { 40, 552, 120, 40 });
+        put (&search, { 232, 14, 250, 32 }); search.setFont (handFont (as, 20.0f)); search.setTextToShowWhenEmpty ("Suchen", kPaper.withAlpha (0.6f)); search.setSelectAllWhenFocused (true); search.setComponentID ("presetSearch");
+        search.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); search.setColour (TextEditor::textColourId, kPaper); search.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); search.setColour (TextEditor::focusedOutlineColourId, kAmber); search.setColour (CaretComponent::caretColourId, kAmber);
+        search.onTextChange = [this] { page = 0; repaint(); };
+        search.onReturnKey = [this] { leaveSearch(); }; search.onEscapeKey = [this] { search.setText ({}, false); page = 0; repaint(); leaveSearch(); };
+        favBtn = std::make_unique<PencilButton> (as, [this] { return String (favouritesOnly ? "* Lieblinge" : "Lieblinge"); }, [this] { favouritesOnly = ! favouritesOnly; favourites = wts::finder::Favourites::read(); page = 0; repaint(); }, kPaper);
+        put (favBtn.get(), { 492, 10, 140, 40 }); favBtn->setComponentID ("presetFavourites");
+        favourites = wts::finder::Favourites::read();
         setInterceptsMouseClicks (true, true);
     }
-    void syncCategory() { const int c = proc.programCategory (proc.getCurrentProgram()); if (c >= 0) cat = c; }
+    void leaveSearch() { search.leave(); }
+    static constexpr int kCols = 4, kRows = 5, kPerPage = kCols * kRows;
+    bool searching() const { return search.getText().trim().isNotEmpty() || favouritesOnly; }
+    // shows the current program: its category and the page it stands on
+    void syncCategory()
+    {
+        favourites = wts::finder::Favourites::read(); const int c = proc.programCategory (proc.getCurrentProgram()); if (c < 0) return;
+        cat = c; if (searching()) return;
+        const auto v = programsOf (c); const auto it = std::find (v.begin(), v.end(), proc.getCurrentProgram()); page = it == v.end() ? 0 : (int) (it - v.begin()) / kPerPage;
+    }
     std::vector<int> programsOf (int c) const
     {
         std::vector<int> v;
         for (int i = 0; i < proc.getNumPrograms(); ++i) if (proc.programCategory (i) == c) v.push_back (i);
         return v;
     }
-    Rectangle<int> tabRect (int i) const { return { 38 + i * 52, 62, 51, 34 }; }
-    // 4 columns (5 for more than 28 programs); rows 40 px apart, closer when a category has more than 5 rows (the white names have to end above the pale hill)
-    Rectangle<int> cellRect (int k) const
+    // what the grid lists: one category, or everything that matches the search word and the favourites switch, the archive at the end
+    std::vector<int> listed() const
     {
-        const int n = (int) programsOf (cat).size(), cols = n > 28 ? 5 : 4, rows = juce::jmax (5, (n + cols - 1) / cols), pitch = rows > 5 ? 175 / rows : 40, w = 888 / cols;
-        return { 40 + (k % cols) * w, 110 + (k / cols) * pitch, w - 8, pitch - (pitch >= 40 ? 6 : 3) };
+        if (! searching()) return programsOf (cat);
+        return wts::finder::search (proc.getNumPrograms(), [this] (int i) { return proc.getProgramName (i); }, [this] (int i) { return proc.programCategory (i); }, [] (int c) { return u8 (wts::kPresetCategories[c]); }, search.getText(), favouritesOnly, favourites, wts::kArchiveCategory);
     }
+    static int pagesOf (size_t n) { return jmax (1, ((int) n + kPerPage - 1) / kPerPage); }
+    Rectangle<int> tabRect (int i) const { return { 38 + i * 52, 62, 51, 34 }; }
+    // always 4 x 5 tiles of one size, more programs go on further pages
+    static Rectangle<int> cellRect (int k) { return { 40 + (k % kCols) * 222, 104 + (k / kCols) * 38, 216, 34 }; }
+    static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; repaint(); return; }
-        const auto progs = programsOf (cat);
-        for (size_t k = 0; k < progs.size(); ++k)
-            if (cellRect ((int) k).contains (e.getPosition())) { proc.chooseProgram (progs[k]); repaint(); return; }
+        if (search.hasKeyboardFocus (true)) leaveSearch();
+        for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; page = 0; favouritesOnly = false; search.setText ({}, false); repaint(); return; }
+        const auto v = listed(); const int pages = pagesOf (v.size()); page = jlimit (0, pages - 1, page);
+        if (pages > 1 && pagerRect().contains (e.getPosition())) { page = (page + 1) % pages; repaint(); return; }
+        for (int k = 0; k < kPerPage && page * kPerPage + k < (int) v.size(); ++k)
+        {
+            const auto r = cellRect (k); if (! r.contains (e.getPosition())) continue;
+            const int i = v[(size_t) (page * kPerPage + k)];
+            if (e.x < r.getX() + 28) { wts::finder::Favourites::set (i, proc.getProgramName (i), favourites.count (i) == 0); favourites = wts::finder::Favourites::read(); }
+            else proc.chooseProgram (i);
+            repaint(); return;
+        }
     }
-    std::pair<int, int> state() const { return { proc.getCurrentProgram(), cat }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
+    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
+    {
+        const int pages = pagesOf (listed().size()), p = jlimit (0, pages - 1, page + (w.deltaY < 0 ? 1 : -1));
+        if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); }
+    }
+    std::tuple<int, int, int, bool, String, int> state() const { return { proc.getCurrentProgram(), cat, page, favouritesOnly, search.getText(), (int) favourites.size() }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
     void look() override { if (shown.due (state())) repaint(); }
     void paint (Graphics& g) override
     {
@@ -1134,28 +1168,39 @@ struct SoundPage final : Component, Live
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
-        text (proc.getProgramName (proc.getCurrentProgram()), { 330, 14, 590, 30 }, 22.0f, kPaper, Justification::centredRight);
+        text (proc.getProgramName (proc.getCurrentProgram()), { 640, 14, 280, 30 }, 22.0f, kPaper, Justification::centredRight);
         for (int i = 0; i < wts::kNumPresetCategories; ++i)
         {
             const auto r = tabRect (i).toFloat().reduced (2.0f);
-            if (i == cat) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
+            if (i == cat && ! searching()) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
             std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
             pencilLine (g, box, kPaper, 1.3f, 3.0f + (float) i);
             g.setFont (handFont (assets, 15.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (3, 0), Justification::centred, 1, 0.6f);
         }
-        const auto progs = programsOf (cat);
-        for (size_t k = 0; k < progs.size(); ++k)
+        const auto v = listed(); const int pages = pagesOf (v.size()), at = jlimit (0, pages - 1, page);
+        for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k)
         {
-            const auto r = cellRect ((int) k);
-            const bool cur = progs[k] == proc.getCurrentProgram();
-            if (cur) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
-            text (proc.getProgramName (progs[k]), r.reduced (8, 0), r.getHeight() >= 34 ? 19.0f : 17.0f, kPaper);
+            const int i = v[(size_t) (at * kPerPage + k)]; const auto r = cellRect (k);
+            if (i == proc.getCurrentProgram()) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
+            const bool fav = favourites.count (i) != 0, old = searching() && proc.programCategory (i) == wts::kArchiveCategory;
+            Path star; star.addStar (Point<float> ((float) r.getX() + 14.0f, (float) r.getCentreY()), 5, 3.6f, 8.0f); g.setColour (fav ? kAmber : kPaper.withAlpha (0.45f)); if (fav) g.fillPath (star); else g.strokePath (star, PathStrokeType (1.0f));
+            text (proc.getProgramName (i), r.withTrimmedLeft (28).withTrimmedRight (old ? 52 : 4), 19.0f, old ? kPaper.withAlpha (0.65f) : kPaper);
+            if (old) text ("Archiv", r.withTrimmedLeft (r.getWidth() - 52), 15.0f, kAmber, Justification::centred);
         }
+        if (v.empty()) text (favouritesOnly && search.getText().trim().isEmpty() ? u8 ("Noch keine Lieblinge: Stern vor einem Preset anklicken.") : u8 ("Nichts gefunden."), { 40, 150, 888, 40 }, 22.0f, kPaper, Justification::centred);
+        if (pages > 1) text ("Seite " + String (at + 1) + " von " + String (pages) + u8 ("  (Mausrad oder klicken)"), pagerRect(), 17.0f, kPaper, Justification::centredRight);
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
         text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
-    WTSynthProcessor& proc; const Assets& assets; int cat = 0; Drawn<std::pair<int, int>> shown;
+    WTSynthProcessor& proc; const Assets& assets; int cat = 0, page = 0; Drawn<std::tuple<int, int, int, bool, String, int>> shown;
+    struct SearchBox final : TextEditor
+    {
+        void mouseDown (const MouseEvent& m) override { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); TextEditor::mouseDown (m); }
+        void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }      // space plays in the host again
+        void* before = nullptr;
+    };
+    SearchBox search; std::unique_ptr<PencilButton> favBtn; std::set<int> favourites; bool favouritesOnly = false; uint32 lastTurn = 0;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
 };
 

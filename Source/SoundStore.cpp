@@ -193,6 +193,8 @@ StringArray SoundLibrary::favourites()
 }
 void SoundLibrary::setFavourite (const String& id, bool on)
 {
+    favourites(); InterProcessLock others ("WTSynthFavourites"); const InterProcessLock::ScopedLockType between (others);
+    { const std::lock_guard<std::mutex> l (lock); favRead = false; }      // another instance may have written since: read the file again before writing
     favourites(); const std::lock_guard<std::mutex> l (lock);
     if (on) favs.addIfNotAlreadyThere (id); else favs.removeString (id);
     favFile.getParentDirectory().createDirectory(); favFile.replaceWithText (favs.joinIntoString ("\n") + "\n");

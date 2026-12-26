@@ -4,6 +4,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "FxTemplates.h"
+#include "PresetFinder.h"
+#include "FactoryPresets.h"
 #include "FixTest.h"
 #include "Arpeggiator.h"
 #include "Effects.h"
@@ -498,8 +500,49 @@ static void history()
     w.ed.reset(); report (p.undoDepth() == 1, "window closed in the middle of a drag: the step is there (%d)", p.undoDepth());
 }
 
+// ------------------------------------------------ B4: finding presets
+static void findPresets()
+{
+    Window w; auto& p = *w.p; const auto before = wts::finder::Favourites::file();
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts_fix_fav", ""); wts::finder::Favourites::file() = dir.getChildFile ("presets.txt");
+    auto find = [&] (const juce::String& word, bool favOnly)
+    {
+        return wts::finder::search (p.getNumPrograms(), [&] (int i) { return p.getProgramName (i); }, [&] (int i) { return p.programCategory (i); }, [] (int c) { return juce::String (juce::CharPointer_UTF8 (wts::kPresetCategories[c])); }, word, favOnly, wts::finder::Favourites::read(), wts::kArchiveCategory);
+    };
+    const auto a = find (juce::String (juce::CharPointer_UTF8 ("K\xc3\xb6rn")), false), b = find ("Koern", false), c = find ("korn", false);
+    report (! a.empty() && a == b && b == c, "three ways to write it find the same (%d, %d, %d)", (int) a.size(), (int) b.size(), (int) c.size());
+    const auto all = find ("a", false); bool sorted = true, seenOld = false; int old = 0;
+    for (int i : all) { const bool o = p.programCategory (i) == wts::kArchiveCategory; old += o; sorted = sorted && ! (seenOld && ! o); seenOld = seenOld || o; }
+    report (old > 0 && sorted, "%d hits, the %d from the archive stand at the end", (int) all.size(), old);
+    // favourites: by program number, two instances do not overwrite each other
+    wts::finder::Favourites::set (7, p.getProgramName (7), true); const auto mine = wts::finder::Favourites::read();
+    { juce::StringArray l; l.add ("9\tvon der anderen Instanz"); l.add ("7\tx"); wts::finder::Favourites::file().replaceWithText (l.joinIntoString ("\n")); }
+    wts::finder::Favourites::set (11, p.getProgramName (11), true);
+    report (wts::finder::Favourites::read() == std::set<int> { 7, 9, 11 }, "a favourite written by another instance stays");
+    report (find ({}, true) == std::vector<int> { 7, 9, 11 }, "the list of favourites");
+    wts::finder::Favourites::set (9, {}, false); report (wts::finder::Favourites::read() == std::set<int> { 7, 11 }, "taken out again");
+    // the page: a search word, a tile, the star
+    w.ed.reset(); p.uiPage.store (2); w.ed.reset (p.createEditor()); w.ed->setSize (960, 600); w.picture (kWave);
+    auto* box = dynamic_cast<juce::TextEditor*> (showing (*w.ed, "presetSearch"));
+    if (box != nullptr)
+    {
+        box->setText ("Korntakt", true); auto* page = box->getParentComponent();
+        auto click = [&] (juce::Point<float> at) { page->mouseDown (mouseAt (*page, at, at, juce::ModifierKeys::leftButtonModifier)); };
+        click ({ 150, 120 }); report (p.getProgramName (p.getCurrentProgram()) == "ARP Korntakt", "search, then the first tile: %s", p.getProgramName (p.getCurrentProgram()).toRawUTF8());
+        click ({ 52, 120 }); report (wts::finder::Favourites::read().count (p.getCurrentProgram()) == 1, "its star makes it a favourite");
+        click ({ 52, 120 }); report (wts::finder::Favourites::read().count (p.getCurrentProgram()) == 0, "and takes it out again");
+        if (const auto shot = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_SCREENSHOT_DIR", {}); shot.isNotEmpty())
+        {
+            box->setText ("pad", true); click ({ 52, 120 }); click ({ 52, 196 }); w.picture (kWave);
+            const auto image = w.ed->createComponentSnapshot (w.ed->getLocalBounds(), true, 2.0f); juce::File out (juce::File (shot).getChildFile ("suche.png")); out.deleteFile(); juce::FileOutputStream stream (out); juce::PNGImageFormat().writeImageToStream (image, stream);
+        }
+    }
+    else report (false, "no search field on the preset page");
+    w.ed.reset(); wts::finder::Favourites::file() = before; dir.deleteRecursively();
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history }, { findPresets } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
