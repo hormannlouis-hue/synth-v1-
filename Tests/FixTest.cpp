@@ -151,8 +151,30 @@ static void jumpsAndLoops()
     }
 }
 
+// ------------------------------------------------ the bass split of Echo 2 and Hall 2 at other sample rates
+static double wetAt (int module, double sr, double hz)
+{
+    Rig g (sr, module); if (module == fxEcho) { g.set ("echo_engine", 1.0f); g.c.echo.mix = 1.0f; g.c.echo.feedback = 0.0f; g.c.echo.timeSec = 0.1f; g.c.echo.hpHz = 20.0f; } else { g.set ("rev_engine", 1.0f); g.c.revMix = 1.0f; g.c.revTime = 1.0f; }
+    const int n = (int) (3.0 * sr); Vec l ((size_t) n), r ((size_t) n); for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.2 * std::sin (2 * kPi * hz * i / sr));
+    const Vec dry = l; g.run (l, r); const int lat = g.chain.latencySamples(); double e = 0; for (int i = n / 2; i < n; ++i) { const double w = l[(size_t) i] - dry[(size_t) (i - lat)]; e += w * w; }
+    return db (std::sqrt (e / (n / 2)));
+}
+static void bassRates()
+{
+    for (int module : { (int) fxEcho, (int) fxHall }) for (double hz : { 120.0, 200.0, 1000.0 })
+    {
+        const double ref = wetAt (module, 48000.0, hz);
+        for (double sr : { 44100.0, 88200.0, 96000.0 })
+        {
+            const double d = wetAt (module, sr, hz) - ref;
+            // a reverb has its own colour at every rate (modes, delay lengths): 3 dB there, 1.5 dB for the echo
+            report (std::abs (d) < (module == fxHall ? 3.0 : 1.5), "%s, %.0f Hz at %.0f: wet %+.1f dB against 48 kHz", module == fxEcho ? "Echo 2" : "Hall 2", hz, sr, d);
+        }
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

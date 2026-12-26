@@ -27,7 +27,7 @@ public:
 
     void prepare (double sampleRate)
     {
-        sr = sampleRate; k48 = sr / 48000.0;
+        sr = sampleRate; k48 = sr / 48000.0; bass.prepare (sr);
         lineSize = 1; while (lineSize < (int) (6829 * kMaxSize * k48) + 64) lineSize <<= 1;
         for (auto& b : line) b.assign ((size_t) lineSize, 0.0f);
         static const int s1[kN] = { 0,5,11,17,23,29,37,41,47,53,59,61,67,71,73,79 }, s2[kN] = { 0,13,29,43,59,73,89,103,113,127,139,149,163,173,179,191 };

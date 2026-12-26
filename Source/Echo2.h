@@ -22,7 +22,7 @@ public:
 
     void prepare (double sampleRate)
     {
-        sr = sampleRate; k48 = sr / 48000.0; size = 1; while (size < (int) (kMaxSeconds * sr) + 4096) size <<= 1;
+        sr = sampleRate; bass.prepare (sr); k48 = sr / 48000.0; size = 1; while (size < (int) (kMaxSeconds * sr) + 4096) size <<= 1;
         for (auto& b : line) b.assign ((size_t) size, 0.0f);
         static const int d[2][4] = { { 131,211,317,439 }, { 149,229,347,463 } };
         for (int c = 0; c < 2; ++c) for (int k = 0; k < 4; ++k) ap[c][k].assign ((size_t) std::max (1, (int) std::lround (d[c][k] * k48)), 0.0f);
