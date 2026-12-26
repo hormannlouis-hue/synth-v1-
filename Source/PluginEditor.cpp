@@ -3,6 +3,8 @@
 #include "BinaryData.h"
 #include "Wavetable.h"
 #include "SvfFilter.h"
+#include "ValueEntry.h"
+#include "HostFocus.h"
 #include <cmath>
 
 namespace
@@ -277,8 +279,25 @@ struct ParamWidget : Component, Live
         norm = jlimit (0.0f, 1.0f, n);
         const float plain = param.convertFrom0to1 (norm);
         if (part) attachment->setValueAsPartOfGesture (plain); else attachment->setValueAsCompleteGesture (plain);
+        norm = param.getValue();                  // what the parameter made of it (whole numbers stop at their steps)
         repaint();
     }
+    // --- hitting a value exactly: wheel (with shift fine) and Ctrl + click to type
+    void wheelBy (const MouseEvent& e, const MouseWheelDetails& w)
+    {
+        const bool fine = e.mods.isShiftDown(); const float d = w.deltaY != 0.0f ? w.deltaY : fine ? w.deltaX : 0.0f;      // some systems turn shift + wheel sideways
+        if (d == 0.0f) return;
+        if (std::abs (param.getValue() - wheelLeft) > 1.0e-6f) wheelAt = param.getValue();      // something else has moved it
+        wheelAt = jlimit (0.0f, 1.0f, wheelAt + d * (fine ? 0.01f : 0.1f));                     // added up, so that small steps of whole numbers are not lost
+        setNorm (wheelAt, false); wheelLeft = param.getValue();
+    }
+    bool entryDown (const MouseEvent& e)
+    {
+        entered = typeIn != nullptr && e.mods.isCommandDown() && ! e.mods.isRightButtonDown();
+        if (entered) typeIn (*this);
+        return entered;
+    }
+    std::function<void (ParamWidget&)> typeIn; bool entered = false, percent = false; float wheelAt = 0.0f, wheelLeft = -1.0f;      // percent: this place writes the value in percent
     void resetToDefault() { setNorm (param.getDefaultValue(), false); }
 
     // --- movement by the matrix
@@ -341,17 +360,17 @@ struct Knob final : ParamWidget
     }
     static float turn (float n) { return degreesToRadians (-135.0f + 270.0f * n); }
     void look() override { lookMoved ([this] (float at) { const float r = (float) jmin (getWidth(), getHeight()) * 0.5f - 3.0f; return around ((float) getWidth() * 0.5f + r * std::sin (turn (at)), (float) getHeight() * 0.5f - r * std::cos (turn (at)), 6.0f); }); }
-    void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); dragNorm = norm; }
+    void mouseDown (const MouseEvent& e) override { if (entryDown (e) || depthDown (e)) return; attachment->beginGesture(); dragNorm = norm; lastDy = 0; }
     void mouseDrag (const MouseEvent& e) override
     {
-        if (depthDrag (e)) return;
-        dragNorm += (float) (e.getDistanceFromDragStartY() * -1 - lastDy * -1) / (e.mods.isShiftDown() ? 1200.0f : 200.0f);
+        if (entered || depthDrag (e)) return;
+        dragNorm = jlimit (0.0f, 1.0f, dragNorm + (float) (e.getDistanceFromDragStartY() * -1 - lastDy * -1) / (e.mods.isShiftDown() ? 1200.0f : 200.0f));
         lastDy = e.getDistanceFromDragStartY();
         setNorm (dragNorm, true);
     }
-    void mouseUp (const MouseEvent&) override { if (depthUp()) return; lastDy = 0; attachment->endGesture(); }
-    void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
-    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { setNorm (norm + w.deltaY * 0.1f, false); }
+    void mouseUp (const MouseEvent&) override { if (entered) { entered = false; return; } if (depthUp()) return; lastDy = 0; attachment->endGesture(); }
+    void mouseDoubleClick (const MouseEvent& e) override { if (! e.mods.isCommandDown()) resetToDefault(); }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override { wheelBy (e, w); }
     float dragNorm = 0.0f; int lastDy = 0;
 };
 
@@ -375,11 +394,28 @@ struct PebbleSlider final : ParamWidget
     }
     void look() override { lookMoved ([this] (float at) { return around (xFor (at), (float) getHeight() * 0.5f, 6.0f); }); }
     void setFromX (float x) { setNorm ((x - 15.0f) / ((float) getWidth() - 30.0f), true); }
-    void mouseDown (const MouseEvent& e) override { if (depthDown (e)) return; attachment->beginGesture(); setFromX ((float) e.x); }
-    void mouseDrag (const MouseEvent& e) override { if (! depthDrag (e)) setFromX ((float) e.x); }
-    void mouseUp (const MouseEvent&) override { if (! depthUp()) attachment->endGesture(); }
-    void mouseDoubleClick (const MouseEvent&) override { resetToDefault(); }
-    void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { setNorm (norm + w.deltaY * 0.1f, false); }
+    // Without shift the pebble goes where the mouse is. With shift it stays where it was and follows the mouse at an eighth: no jump when grabbed.
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (entryDown (e) || depthDown (e)) return;
+        attachment->beginGesture(); fine = e.mods.isShiftDown(); lastX = (float) e.x; dragNorm = norm; if (! fine) setFromX ((float) e.x);
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (entered || depthDrag (e)) return;
+        if (! fine && e.mods.isShiftDown()) { fine = true; dragNorm = norm; }
+        if (! fine) setFromX ((float) e.x);
+        else            // once fine, the gesture stays relative: letting go of shift does not make the pebble jump
+        {
+            dragNorm = jlimit (0.0f, 1.0f, dragNorm + ((float) e.x - lastX) / ((float) getWidth() - 30.0f) * (e.mods.isShiftDown() ? 0.125f : 1.0f));
+            setNorm (dragNorm, true);
+        }
+        lastX = (float) e.x;
+    }
+    void mouseUp (const MouseEvent&) override { if (entered) { entered = false; return; } if (! depthUp()) attachment->endGesture(); }
+    void mouseDoubleClick (const MouseEvent& e) override { if (! e.mods.isCommandDown()) resetToDefault(); }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override { wheelBy (e, w); }
+    bool fine = false; float lastX = 0.0f, dragNorm = 0.0f;
     bool isLong;
 };
 
@@ -399,6 +435,67 @@ struct FlowerSwitch final : ParamWidget
     int index, numChoices; std::function<void()> clicked;
 };
 
+
+// The field for typing a value, under its control. Enter takes it, Escape or a click elsewhere leaves the value alone.
+// Afterwards the keyboard goes back to where it was (the host), so that space starts playing again.
+struct ValueEntry final : Component
+{
+    struct Box final : TextEditor
+    {
+        std::function<void()> enter, escape;
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k == KeyPress::returnKey) { if (enter) enter(); return true; }
+            if (k == KeyPress::escapeKey) { if (escape) escape(); return true; }
+            return TextEditor::keyPressed (k);
+        }
+    };
+    explicit ValueEntry (const Assets& a) : assets (a)
+    {
+        addAndMakeVisible (box); box.setBounds (0, 0, kW, 30); box.setFont (handFont (a, 19.0f)); box.setJustification (Justification::centred);
+        box.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.92f)); box.setColour (TextEditor::textColourId, kPaper); box.setColour (CaretComponent::caretColourId, kAmber);
+        box.enter = [this] { take(); }; box.escape = [this] { close(); }; box.onFocusLost = [this] { close(); };
+        box.onTextChange = [this] { if (wrong) { wrong = false; mark(); } };
+        setVisible (false);
+    }
+    ~ValueEntry() override { box.onFocusLost = nullptr; box.enter = box.escape = nullptr; }
+    static constexpr int kW = 150, kH = 50;
+    void open (ParamWidget& w, Rectangle<int> control, Rectangle<int> page)
+    {
+        if (! isVisible()) before = wts::keyboardFocusNow();
+        target = &w; shown = wts::entry::shown (w.param, w.percent); wrong = false; mark();
+        box.setText (shown.text, false); box.selectAll();
+        const int y = control.getBottom() + kH <= page.getBottom() ? control.getBottom() : control.getY() - kH;
+        setBounds (jlimit (page.getX() + 4, page.getRight() - kW - 4, control.getCentreX() - kW / 2), y, kW, kH);
+        setVisible (true); toFront (false); if (box.isShowing()) box.grabKeyboardFocus();
+    }
+    void take()
+    {
+        auto* w = dynamic_cast<ParamWidget*> (target.getComponent()); if (w == nullptr) { close(); return; }
+        float plain = 0.0f;
+        if (! wts::entry::parse (box.getText(), w->param, shown.unit, plain)) { wrong = true; mark(); return; }
+        w->attachment->setValueAsCompleteGesture (plain); w->norm = w->param.getValue(); w->repaint(); close();
+    }
+    void close()
+    {
+        if (! isVisible()) return;
+        target = nullptr; setVisible (false); box.giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr;
+    }
+    void mark() { box.setColour (TextEditor::outlineColourId, wrong ? Colour (0xffff7a5c) : kPaper.withAlpha (0.8f)); box.setColour (TextEditor::focusedOutlineColourId, wrong ? Colour (0xffff7a5c) : kAmber); box.repaint(); repaint(); }
+    String range() const
+    {
+        auto* w = dynamic_cast<ParamWidget*> (target.getComponent()); if (w == nullptr) return {};
+        const auto r = w->param.getNormalisableRange(); const bool pc = shown.unit == "%"; const String unit = pc ? String ("%") : w->param.getLabel() == "oct" ? String ("Okt.") : w->param.getLabel();
+        return wts::entry::number ((double) r.start * (pc ? 100 : 1)) + " bis " + wts::entry::number ((double) r.end * (pc ? 100 : 1)) + " " + unit;
+    }
+    void paint (Graphics& g) override
+    {
+        if (! wrong) return;
+        g.setColour (kInk.withAlpha (0.92f)); g.fillRoundedRectangle (0.0f, 31.0f, (float) kW, 19.0f, 5.0f);
+        g.setColour (kPaper); g.setFont (handFont (assets, 14.0f)); g.drawText (range(), 4, 31, kW - 8, 19, Justification::centred, true);
+    }
+    const Assets& assets; Box box; Component::SafePointer<Component> target; wts::entry::Shown shown; void* before = nullptr; bool wrong = false;
+};
 
 // ---------------------------------------------------------------- melody generator controls (Stage 3c)
 // Bud/flower as on-off switch for a bool parameter.
@@ -606,6 +703,7 @@ struct AboutPanel final : Component
             "E-Pianos (Pianet T, Wurlitzer): Greg Sullivan, CC BY 3.0.  creativecommons.org/licenses/by/3.0",
             "\xc3\x9c" "brige Kl\xc3\xa4nge CC0, Dank an Versilian Studios, Karoryfer Samples, D. Smolken und sfzinstruments. Liste: docs/Klangquellen.md",
             "",
+            "Regler: Umschalt + Ziehen oder Mausrad = fein, Strg + Klick = Wert eintippen, Doppelklick = Grundwert.",
             "Volltexte und Quellen: THIRD_PARTY_NOTICES.txt (im Projekt).",
             "",
             "Zum Schlie\xc3\x9f" "en irgendwo klicken." };
@@ -1949,6 +2047,19 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         toMoves = std::make_unique<PencilButton> (assets, [this] { return String (stripOpen ? "Fertig" : "Modulation"); }, [this] { stripOpen = ! stripOpen; setPage (0); }, kPaper); toMoves->setComponentID ("toMoves");
         addChildComponent (*toMoves);
         overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
+        entry = std::make_unique<ValueEntry> (assets); addChildComponent (*entry); entry->setComponentID ("valueEntry");
+        std::function<void (Component&)> typing = [&] (Component& c)
+        {
+            if (dynamic_cast<Knob*> (&c) != nullptr || dynamic_cast<PebbleSlider*> (&c) != nullptr)
+            {
+                auto& w = static_cast<ParamWidget&> (c);
+                const auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&w.param); const String id = q != nullptr ? q->paramID : String();
+                w.percent = (w.getParentComponent() == this && wts::entry::percentOnMainPage (id)) || (dynamic_cast<SoundTab*> (w.getParentComponent()) != nullptr && wts::entry::percentOnSoundPage (id));
+                w.typeIn = [this] (ParamWidget& t) { entry->open (t, getLocalArea (&t, t.getLocalBounds()), getLocalBounds()); };
+            }
+            for (auto* k : c.getChildren()) typing (*k);
+        };
+        typing (*this);
         std::function<void (Component&)> collect = [&] (Component& c) { if (auto* w = dynamic_cast<ParamWidget*> (&c)) { w->watch (moves); auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&w->param); if (w->view != nullptr || (q != nullptr && q->paramID.startsWith ("m") && (q->paramID.endsWith ("_src") || q->paramID.endsWith ("_via")))) places.push_back (w); } for (auto* k : c.getChildren()) collect (*k); };
         collect (*this); moves.update();
         std::function<void (Component&)> gather = [&] (Component& c) { if (auto* l = dynamic_cast<Live*> (&c)) lives.push_back ({ &c, l }); for (auto* k : c.getChildren()) gather (*k); }; gather (*this);      // a page comes before its widgets: it may show and hide them
@@ -1977,9 +2088,10 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 
     void setPage (int pg)
     {
+        if (entry != nullptr) entry->close();
         page = pg; proc.uiPage.store (pg);
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
@@ -1994,6 +2106,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     {
         if (page == 0) { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
         for (auto& l : lives) if (shown (l.first)) l.second->look();
+        if (auto* c = entry->target.getComponent(); c != nullptr && ! shown (c)) entry->close();       // its control has gone (another tab or effect)
     }
 
     void tick()
@@ -2073,7 +2186,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor

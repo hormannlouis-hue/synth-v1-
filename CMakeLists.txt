@@ -72,6 +72,7 @@ set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/HostFocus.cpp
     Source/SoundStore.cpp
     Source/MediaRead_win.cpp
     ${WTSYNTH_DSP_SOURCES})

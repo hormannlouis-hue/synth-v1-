@@ -320,8 +320,105 @@ static void topPictures()
     }
 }
 
+// ------------------------------------------------ B2: every value can be hit exactly
+static juce::Component* showing (juce::Component& c, const juce::String& id)
+{
+    if (c.getComponentID() == id && c.isVisible()) return &c;
+    for (auto* k : c.getChildren()) if (k->isVisible()) if (auto* found = showing (*k, id)) return found;
+    return nullptr;
+}
+template <typename T> static T* firstShowing (juce::Component& c)
+{
+    if (auto* t = dynamic_cast<T*> (&c)) if (c.isVisible()) return t;
+    for (auto* k : c.getChildren()) if (k->isVisible()) if (auto* found = firstShowing<T> (*k)) return found;
+    return nullptr;
+}
+static juce::MouseEvent mouseAt (juce::Component& c, juce::Point<float> at, juce::Point<float> down, int mods)
+{
+    const auto t = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (mods), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, t, down, t, 1, at != down };
+}
+struct Gestures final : juce::AudioProcessorParameter::Listener
+{
+    int begun = 0, ended = 0;
+    void parameterValueChanged (int, float) override {}
+    void parameterGestureChanged (int, bool starting) override { (starting ? begun : ended) += 1; }
+};
+static void fineAndTyped()
+{
+    constexpr int left = juce::ModifierKeys::leftButtonModifier, shift = juce::ModifierKeys::shiftModifier, ctrl = juce::ModifierKeys::commandModifier;
+    Window w; w.picture (kWave);
+    auto value = [&] (const char* id) { auto* q = w.p->apvts.getParameter (id); return q->convertFrom0to1 (q->getValue()); };
+    auto wheel = [] (juce::Component& c, float dy, int mods) { c.mouseWheelMove (mouseAt (c, { 10, 10 }, { 10, 10 }, mods), { 0.0f, dy, false, false, false }); };
+    if (auto* slider = showing (*w.ed, "wt_pos"))
+    {
+        w.set ("wt_pos", 0.5f); const float at = (float) slider->getWidth() * 0.8f; const juce::Point<float> down { at, 12 };
+        slider->mouseDown (mouseAt (*slider, down, down, left | shift));
+        report (std::abs (value ("wt_pos") - 0.5f) < 0.001f, "slider grabbed with shift: no jump (%.3f)", value ("wt_pos"));
+        slider->mouseDrag (mouseAt (*slider, down.translated (33, 0), down, left | shift)); slider->mouseUp (mouseAt (*slider, down.translated (33, 0), down, left | shift));
+        report (value ("wt_pos") > 0.5f && value ("wt_pos") < 0.53f, "slider dragged a tenth of its way with shift: a fine step (%.4f)", value ("wt_pos") - 0.5f);
+        slider->mouseDown (mouseAt (*slider, down, down, left)); slider->mouseUp (mouseAt (*slider, down, down, left));
+        report (value ("wt_pos") > 0.75f, "slider clicked without shift: jumps to the place as before (%.3f)", value ("wt_pos"));
+        w.set ("wt_pos", 0.5f); wheel (*slider, 0.2f, 0); const float coarse = value ("wt_pos") - 0.5f;
+        w.set ("wt_pos", 0.5f); wheel (*slider, 0.2f, shift); const float fine = value ("wt_pos") - 0.5f;
+        report (coarse > 0.015f && fine > 0.0f && fine < 0.2f * coarse, "slider wheel: %.4f, with shift %.4f", coarse, fine);
+    }
+    else report (false, "no slider for wt_pos");
+    if (auto* knob = showing (*w.ed, "cutoff"))
+    {
+        w.set ("cutoff", 1000.0f); wheel (*knob, 0.2f, 0); const float coarse = value ("cutoff") - 1000.0f;
+        w.set ("cutoff", 1000.0f); wheel (*knob, 0.2f, shift); const float fine = value ("cutoff") - 1000.0f;
+        report (coarse > 0.0f && fine > 0.0f && fine < 0.2f * coarse, "knob wheel: %.1f Hz, with shift %.1f Hz", coarse, fine);
+        // typing a value
+        auto type = [&] (juce::Component& c, const juce::String& text, const juce::KeyPress& key)
+        {
+            c.mouseDown (mouseAt (c, { 20, 20 }, { 20, 20 }, left | ctrl)); c.mouseUp (mouseAt (c, { 20, 20 }, { 20, 20 }, left | ctrl));
+            auto* box = firstShowing<juce::TextEditor> (*w.ed); if (box == nullptr) return false;
+            box->setText (text, false); box->keyPressed (key); return true;
+        };
+        const juce::KeyPress enter (juce::KeyPress::returnKey), escape (juce::KeyPress::escapeKey);
+        w.set ("cutoff", 1000.0f); Gestures g; w.p->apvts.getParameter ("cutoff")->addListener (&g);
+        const bool opened = type (*knob, "2,5 kHz", enter);
+        report (opened && std::abs (value ("cutoff") - 2500.0f) < 1.0f && g.begun == 1 && g.ended == 1, "knob: Ctrl+click, \"2,5 kHz\", Enter gives %.1f Hz in %d host gesture(s)", value ("cutoff"), g.begun);
+        report (opened && firstShowing<juce::TextEditor> (*w.ed) == nullptr, "the entry is gone after Enter");
+        type (*knob, "800", escape); report (std::abs (value ("cutoff") - 2500.0f) < 1.0f && g.begun == 1, "Escape leaves the value alone (%.1f Hz)", value ("cutoff"));
+        const bool wrong = type (*knob, "99999", enter); report (wrong && std::abs (value ("cutoff") - 2500.0f) < 1.0f && firstShowing<juce::TextEditor> (*w.ed) != nullptr, "out of range: nothing changes and the entry stays open");
+        if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_SCREENSHOT_DIR", {}); dir.isNotEmpty())       // a look at the entry with its range line
+        {
+            static_cast<WTSynthEditor&> (*w.ed).updateNow(); const auto shot = w.ed->createComponentSnapshot (w.ed->getLocalBounds(), true, 2.0f);
+            juce::File out (juce::File (dir).getChildFile ("eingabe.png")); out.deleteFile(); juce::FileOutputStream stream (out); juce::PNGImageFormat().writeImageToStream (shot, stream);
+        }
+        if (auto* box = firstShowing<juce::TextEditor> (*w.ed)) box->keyPressed (escape);
+        w.p->apvts.getParameter ("cutoff")->removeListener (&g);
+        if (auto* res = showing (*w.ed, "resonance")) { type (*res, "35", enter); report (std::abs (value ("resonance") - 0.35f) < 0.002f, "a control shown in percent: \"35\" means 35 %% (%.3f)", value ("resonance")); }
+        if (auto* a = showing (*w.ed, "amp_a")) { w.set ("amp_a", 0.01f); type (*a, "250", enter); report (std::abs (value ("amp_a") - 0.25f) < 0.002f, "a time shown in ms: \"250\" means 250 ms (%.3f s)", value ("amp_a")); type (*a, "1.2 s", enter); report (std::abs (value ("amp_a") - 1.2f) < 0.002f, "\"1.2 s\" (%.3f s)", value ("amp_a")); }
+        type (*knob, "700", enter); w.ed.reset(); report (std::abs (value ("cutoff") - 700.0f) < 1.0f, "window closed after an entry");
+        w.ed.reset (w.p->createEditor()); w.ed->setSize (960, 600); w.picture (kWave);
+        if (auto* again = showing (*w.ed, "cutoff")) { again->mouseDown (mouseAt (*again, { 20, 20 }, { 20, 20 }, left | ctrl)); w.ed.reset(); report (std::abs (value ("cutoff") - 700.0f) < 1.0f, "window closed in the middle of an entry: no crash, value unchanged"); w.ed.reset (w.p->createEditor()); w.ed->setSize (960, 600); }
+    }
+    else report (false, "no knob for cutoff");
+    // the same parameter as a plain number on the effect page: there "0,5" means 0.5, not half a percent
+    w.ed.reset(); w.p->uiPage.store (3 + 9); w.ed.reset (w.p->createEditor()); w.ed->setSize (960, 600); w.picture (kWave);
+    w.set ("fx_slot0", (float) wts::fxDrive); w.picture (kWave);
+    if (auto* dist = showing (*w.ed, "drive"))
+    {
+        dist->mouseDown (mouseAt (*dist, { 20, 20 }, { 20, 20 }, left | ctrl));
+        if (auto* box = firstShowing<juce::TextEditor> (*w.ed)) { box->setText ("0,5", false); box->keyPressed (juce::KeyPress (juce::KeyPress::returnKey)); }
+        report (std::abs (value ("drive") - 0.5f) < 0.002f, "drive on the effect page, \"0,5\": %.3f", value ("drive"));
+    }
+    else report (false, "no drive knob on the effect page");
+    // whole numbers: many fine notches must add up
+    w.ed.reset(); w.p->uiPage.store (9); w.ed.reset (w.p->createEditor()); w.ed->setSize (960, 600); w.picture (kWave);
+    if (auto* semi = showing (*w.ed, "osc2_semi"))
+    {
+        w.set ("osc2_semi", 0); for (int i = 0; i < 20; ++i) wheel (*semi, 0.1f, shift);
+        report (value ("osc2_semi") >= 1.0f && value ("osc2_semi") <= 2.0f, "whole numbers, 20 fine notches add up to %.0f semitone(s)", value ("osc2_semi"));
+    }
+    else report (false, "no control for osc2_semi on page 9");
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
