@@ -1288,6 +1288,46 @@ static void hashReport (int from, int to, bool noDrift, int blk = 512, double ra
     }
 }
 
+// ---- How long something is heard after the keys are let go (above -80 dBFS, windows of 50 ms, at most 70 s) against getTailLengthSeconds().
+// Entries from..to-1: the programs, then the effect templates on "INIT Saw". A chord of three notes, held for 2 s.
+static void tailReport (int from, int to)
+{
+    const int nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms();
+    for (int k = from; k < std::min (to, nProg + wts::kNumFxTemplates); ++k)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); constexpr int blk = 480;      // 10 ms
+        p->setPlayConfigDetails (0, 2, kSr, blk); p->prepareToPlay (kSr, blk); p->setNonRealtime (true); std::string name;
+        if (k < nProg) { p->setCurrentProgram (k); name = p->getProgramName (k).toStdString(); }
+        else
+        {
+            for (int i = 0; i < nProg; ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
+            const auto& t = wts::kFxTemplates[k - nProg]; wts::FxSet set;
+            for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ wts::kFxParams[wts::pSlot0 + s].id, (float) t.slot[s] });
+            for (const auto& v : t.p) if (v.id != nullptr && v.id[0] != 0) set.values.push_back ({ v.id, v.v });
+            if (t.soundA != nullptr) set.soundA = t.soundA; if (t.soundB != nullptr) set.soundB = t.soundB; if (t.room != nullptr) set.room = t.room;
+            p->loadEffects (set); name = std::string ("Vorlage ") + t.name;
+        }
+        if (const char* extra = std::getenv ("WT_SET"))      // "id=value,id=value": what no factory sound covers
+            for (const auto& one : juce::StringArray::fromTokens (extra, ",", "")) { setParam (*p, one.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), one.fromFirstOccurrenceOf ("=", false, false).getFloatValue()); name += " " + one.toStdString(); }
+        p->syncWavetable(); p->waitForRoom(); settle (*p);
+        const int up = std::getenv ("WT_UP") != nullptr ? std::atoi (std::getenv ("WT_UP")) : 0;      // the chord moved by semitones
+        juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m; const int hold = 200, most = hold + 7000; int last = hold, quiet = 0; double reported = 0;
+        for (int w = 0; w < most; ++w)
+        {
+            float peak = 0;
+            for (int q = 0; q < 1; ++q)
+            {
+                m.clear(); if (w == 0) for (int n : { 48, 55, 64 }) m.addEvent (juce::MidiMessage::noteOn (1, n + up, (juce::uint8) 100), 0); if (w == hold) for (int n : { 48, 55, 64 }) m.addEvent (juce::MidiMessage::noteOff (1, n + up), 0);
+                b.clear(); p->processBlock (b, m); peak = std::max (peak, b.getMagnitude (0, blk));
+            }
+            if (w == hold) reported = p->getTailLengthSeconds();
+            if (w < hold) continue;
+            if (peak > 1.0e-4f) { last = w + 1; quiet = 0; } else if (++quiet > 1200) break;      // 12 s of silence: the longest echo is 8 s
+        }
+        std::printf ("tail;%d;%s;%.2f;%.2f\n", k, name.c_str(), 0.01 * (last - hold), reported); std::fflush (stdout);
+    }
+}
+
 // ---- Runde 4: Drive-Makro. Lautheitssprung bei Makro Grit 0 -> 1: (A) mit den eigenen Strecken des Presets, (B) mit zusaetzlicher Strecke Grit -> Dist Drive 0,8 ----
 static void driveMacroReport (float masterDb)
 {
@@ -1634,6 +1674,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
+    if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }

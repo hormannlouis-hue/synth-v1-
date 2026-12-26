@@ -125,11 +125,20 @@ public:
         }
     }
 
+    // How long echo repeats alone stay audible: time * repeats down to -60 dB. A high-pass above 300 Hz in the loop takes level off every repeat on top,
+    // measured: such an echo is gone after about three quarters of the repeats.
+    static double echoRing (double echoSec, float fb, float loopHp = 0.0f) noexcept
+    {
+        double again = fb > 0.01f ? std::log (0.001) / std::log ((double) std::min (0.95f, fb)) : 1.0;
+        if (loopHp >= 300.0f) again *= 0.75;
+        return std::min (120.0, echoSec * (again + 1.0));
+    }
+
     // how long the newer modules ring on (seconds), for the plugin's tail
     static float tailSeconds (const float* v, float revMix, float revTime, double echoSec, float fb) noexcept
     {
         const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f;
-        if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * 1.3f + 0.2f);
+        if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
         auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[pSlot0 + k] == module && v[pOn0 + k] > 0.5f) return true; return send == module; };
         if (on (fxBody) && (v[pBoMix] > 0.0f || send == fxBody)) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
         if (on (fxChord) && (v[pChMix] > 0.0f || send == fxChord)) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
@@ -143,7 +152,7 @@ public:
         if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
         // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
         const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
-        if (sendEcho || reverse) { const double again = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) std::min (0.95f, fb))) : 1.0; t = std::max (t, (float) std::min (12.0, echoSec * (again + 1.0) + (reverse ? echoSec : 0.0))); }
+        if (sendEcho || reverse) t = std::max (t, (float) (echoRing (echoSec, fb) + (reverse ? echoSec : 0.0)));
         return t;
     }
 

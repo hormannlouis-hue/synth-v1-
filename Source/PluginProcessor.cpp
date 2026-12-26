@@ -999,7 +999,7 @@ double WTSynthProcessor::getTailLengthSeconds() const
     // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
     double tail = (double) pAmp[3]->load() * 1.7 + 0.5;
     const float mix = pEchoMix->load(), fb = std::min (pEchoFb->load(), 0.95f);
-    if (mix > 0.001f)    // echo repeats until they fall below -60 dB: time * ln(0.001)/ln(fb), capped at 12 s
+    if (mix > 0.001f)    // echo repeats until they fall below -60 dB: time * ln(0.001)/ln(fb), counted up to 12 s on top of release and reverb
     {
         const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
         tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
@@ -1007,7 +1007,9 @@ double WTSynthProcessor::getTailLengthSeconds() const
     double room = pRevMix->load() > 0.0f ? std::min (12.0, (double) pRevTime->load() * 1.2) : 0.0;
     float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load();
     room = std::max (room, (double) wts::FxChain::tailSeconds (v, pRevMix->load(), pRevTime->load(), (double) echoTimeSeconds(), fb));
-    return tail + room;
+    // Release, echo and reverb overlap, they do not simply add up. A long echo alone can outlast that sum (12 s is not enough then).
+    const double alone = mix > 0.001f ? 0.5 + wts::FxChain::echoRing ((double) echoTimeSeconds(), fb, pEchoHp->load()) : 0.0;
+    return std::max (tail + room, alone);
 }
 
 int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }

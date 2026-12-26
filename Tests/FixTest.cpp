@@ -1,6 +1,7 @@
 // Tests of the order "Fehler und Bedienung", part A (docs/Arbeitsprotokoll.md): tempo automation, sample rates, ducking on the send way, the switch of the
 // antialiasing and the reported tail. Linked into WTSynthHostTests: every part is one more block at the end ("WTSynthHostTests fix <n>" runs one of them).
 #include "FxRig.h"
+#include "PluginProcessor.h"
 #include "FixTest.h"
 #include "Arpeggiator.h"
 #include "Effects.h"
@@ -230,8 +231,46 @@ static void frozenHall()
     report (alone >= 60.0f && both >= alone, "frozen Hall 2 reports %.1f s; with the spectral echo beside it %.1f s (never less)", alone, both);
 }
 
+// The whole plugin: a chord is held for 2 s and let go. How long does anything above -80 dBFS still sound, and what was reported?
+static void reportedTail()
+{
+    struct Case { const char* name; std::vector<std::pair<const char*, float>> set; };
+    const std::vector<Case> cases {
+        { "echo 0.8 at 600 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.8f }, { "echo_sync", 0 }, { "echo_time", 600 } } },
+        { "echo 0.95 at 600 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.95f }, { "echo_sync", 0 }, { "echo_time", 600 } } },
+        { "send echo 0.9 at 500 ms", { { "fx_send_src", 1 }, { "fx_send_slot", 2 }, { "fx_send_lvl", 1 }, { "echo_mix", 0 }, { "echo_fb", 0.9f }, { "echo_sync", 0 }, { "echo_time", 500 } } },
+        { "echo 0.7 at 1500 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.7f }, { "echo_sync", 0 }, { "echo_time", 1500 } } },
+        { "echo 0.5 at 1500 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.5f }, { "echo_sync", 0 }, { "echo_time", 1500 } } },
+        { "filtered echo 0.76 at 1500 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.55f }, { "echo_fb", 0.76f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "echo_hp", 480 }, { "echo_lp", 7800 } } },
+        { "filtered echo 0.7 at 1500 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.4f }, { "echo_fb", 0.7f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "echo_hp", 400 }, { "echo_lp", 6500 } } },
+        { "filtered echo 0.8 at 1500 ms", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.8f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "echo_hp", 300 }, { "echo_lp", 8000 } } },
+        { "echo 0.7 at 1500 ms after a release of 8 s", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.7f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "amp_r", 8 } } },
+        { "filtered echo 0.76 at 1500 ms after a release of 6 s", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.55f }, { "echo_fb", 0.76f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "echo_hp", 480 }, { "echo_lp", 7800 }, { "amp_r", 6 } } },
+        { "Hall 2, 7.5 s, shimmer 0.42", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.4f }, { "reverb_time", 7.5f }, { "rev2_char", 5 }, { "rev2_shim", 0.42f } } },
+        { "Hall 2, 12 s, shimmer 1", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.5f }, { "reverb_time", 12 }, { "rev2_shim", 1 } } } };
+    for (const auto& c : cases)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); constexpr int blk = 480; p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setNonRealtime (true);
+        for (int i = 0; i < p->getNumPrograms(); ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
+        auto set = [&] (const char* id, float plain) { auto* q = p->apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (plain)); };
+        for (const char* id : { "fx_slot0", "fx_slot1", "fx_slot2", "fx_slot3" }) set (id, 0);
+        for (const auto& [id, v] : c.set) set (id, v);
+        p->syncWavetable();
+        juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m; for (int w = 0; w < 100; ++w) { b.clear(); p->processBlock (b, m); }
+        constexpr int hold = 200, most = hold + 13000; int last = hold, quiet = 0; double reported = 0.0;
+        for (int w = 0; w < most && quiet < 1200; ++w)
+        {
+            m.clear(); for (int n : { 48, 55, 64 }) { if (w == 0) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0); if (w == hold) m.addEvent (juce::MidiMessage::noteOff (1, n), 0); }
+            b.clear(); p->processBlock (b, m); if (w == hold) reported = p->getTailLengthSeconds(); if (w < hold) continue;
+            if (b.getMagnitude (0, blk) > 1.0e-4f) { last = w + 1; quiet = 0; } else ++quiet;
+        }
+        const double sounds = 0.01 * (last - hold);
+        report (reported >= sounds, "%s: sounds for %.2f s after the key, reported %.2f s", c.name, sounds, reported);
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
