@@ -214,3 +214,15 @@ Ein Agent, der den Bau nicht kannte, hat `d16c490` und `03078a3` selbst gebaut u
 - **Langsamer, nur im schwersten Block (Notenstart), im Mittel nicht:** eine Stimme bei Block 64 3,24 auf 3,51, Block 16 6,59 auf 8,00, Block 17 6,29 auf 7,94, Block 1 69,9 auf 109,9; 16 Stimmen ohne Unisono bei Block 17 14,5 auf 16,4 und Block 1 130 auf 181; volle Last mit Automation bei Block 1 180 auf 201. Nicht behoben, auf Wunsch von Louis nur vermerkt.
 - **Tests:** 1409 Prüfungen vorher, 1462 nachher, keine fehlt, keine Grenze gelockert. ASan und UBSan ohne Befund. Stapelbedarf von `processBlock` unverändert (22,6 KB).
 - **Nicht geprüft:** FL Studio, Hörtest, ARM und 32 Bit. Ohne SSE2 entstehen andere Bits als mit SSE2; das war schon vorher so.
+
+## 7. Wofür die Luft reicht (nur Vorschläge, nichts gebaut, nichts gehört)
+Maßstab: LED Erhu Abend mit voller Effektkette und 16 Noten liegt im schwersten Block bei 31 %, vorher 50 %. Rund 20 Punkte sind also frei, bis der alte Stand wieder erreicht ist. Die Kosten sind aus den Messungen oben hochgerechnet, nicht gemessen.
+
+| Idee | Was man hören soll | Kosten bei 16 Noten (geschätzt) | Passt? |
+|---|---|---|---|
+| **Ensemble:** jede Note bekommt einen zweiten, leicht anderen Körper (eigene Schwebung, eigener Einsatz, links und rechts verteilt) | eine Gruppe statt einer einzelnen Quelle | Werkklang rund 14 bis 20 Punkte, Wavetable rund 10 bis 14 (so viel kosten die Stimmen heute) | ja, einmal; verbraucht fast die ganze Luft. Ein dritter Körper nur bis etwa 8 Noten |
+| **Weicher Tabellenwechsel** in der Note, auch als Wanderung zwischen zwei Tabellen | der Klang verwandelt sich, statt umzuspringen | 2 bis 3 Punkte (Oszillatoren doppelt lesen) | ja, billig |
+| **Mitschwingen:** gehaltene Noten regen einander an wie die Saiten eines Flügels | Akkorde wachsen zusammen, der Ausklang lebt | nicht abzuschätzen, erst ein Prototyp | offen |
+| **Vierfache Überabtastung** für Sync, Warp, Ring und harte Verzerrung | sauberere, seidigere Höhen bei hohen, zerrenden Tönen | nicht gemessen; ändert den Klang alter Presets, deshalb nur als Schalter | offen |
+
+Reihenfolge als Vorschlag: erst der weiche Tabellenwechsel (billig), dann das Ensemble als Schalter, Voreinstellung aus.

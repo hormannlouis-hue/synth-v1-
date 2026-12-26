@@ -2,6 +2,12 @@
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
 
+## Neu: Auftrag „Tempo“ (gleicher Klang, weniger Rechenzeit)
+
+- [ ] **T1. Volle Akkorde:** SPC Ether Halo (vorher das schwerste Preset), 16 Noten mit Haltepedal übereinander, bei deiner üblichen Puffergröße. Knackt es noch? Was zeigt die CPU-Anzeige in FL, mit altem und neuem Plugin?
+- [ ] **T2. Volle Effektkette und Stimmenraub:** LED Erhu Abend, Details > Effekte > „Vorlagen“ > Shimmer-Kathedrale, Akkord halten und darüber mehr als 16 schnelle Noten spielen. Knackser beim Notenstart?
+- [ ] **T3. Oberfläche:** Fenster offen lassen, alle Seiten durchblättern, bei laufender Melodie Regler drehen, einen Regler von FL automatisieren, Preset und Klang wechseln. Bleibt irgendwo ein altes Bild stehen? (Auf Linux und in der Windows-CI geprüft, in FL nicht.)
+
 ## Neu: Auftrag „Effekte 2“ (Spektral, Körner, Echo mit Tonhöhe, Eigener Raum)
 
 - [ ] **A. Akkord einfrieren:** PAD Standbild spielen (hält jeden Takt neu), dann Kachel Spektral > „Neues Bild“ auf „Hand“ stellen und „Einfrieren“ drücken. Bleibt der Akkord als ruhige Fläche stehen? „Leben“ auf 0 und auf 1: welches klingt besser? Hört man beim Bildwechsel ein Knacken? „Alle Noten aus“ und Stopp lassen es ausklingen: kommt das so an?
