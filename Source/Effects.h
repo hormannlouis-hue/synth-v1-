@@ -60,7 +60,7 @@ public:
     {
         if (os2) os2->reset();
         if (os4) os4->reset();
-        driveCur = baseCur = envIn = msIn = 0.0f; tone1 = tone2 = 0.0f; toneLog = std::log2 (toneTarget); dc.reset(); padBuf.fill (0.0f); padPos = 0; lastFold = false; st = {}; stX = {}; curMode = -1; xfLeft = 0; startedPath = false;
+        driveCur = baseCur = envIn = msIn = 0.0f; tone1 = tone2 = 0.0f; toneLog = std::log2 (toneTarget); dc.reset(); padBuf.fill (0.0f); padPos = 0; lastFold = false; st = {}; stX = {}; curMode = -1; curAa = xfAa = 0; xfLeft = 0; startedPath = false;
     }
     float latencySamples() const noexcept { return os4 ? (float) lat4 : 0.0f; }
     // Tone: 12 dB/oct low-pass in front of the shaper (takes the fizz off before it is distorted); >= 19 kHz = off (bit-identical).
@@ -77,12 +77,14 @@ public:
     // driveMod (optional, per sample): added to the drive (clamped 0..1), the matrix target "distortion drive"
     void process (float* x, int n, float drive, int mode, int force = 0, const float* driveMod = nullptr) noexcept
     {
+        // dist_aa moves Fold between its 4x and its 2x path, so there it is a change like that of the mode; Soft keeps its path and switches at once.
         // Mode change (Neon review part B): crossfade old and new mode over ~10 ms instead of switching hard. Same oversampling path: both shapers run on
         // the same up-sampled signal; different paths (Fold at 4x <-> Soft/Hard at 2x): both oversamplers run and their outputs are blended.
         if (force == 0)
         {
-            if (curMode >= 0 && mode != curMode) { xfMode = curMode; xfLeft = xfTotal = std::max (1, (int) (0.01 * sr)); stX = st; st = {}; startedPath = false; }
-            curMode = mode;
+            if (curMode >= 0 && (mode != curMode || (aaMode != curAa && mode == 2)))
+            { xfMode = curMode; xfAa = curAa; xfLeft = xfTotal = std::max (1, (int) (0.01 * sr)); stX = st; st = {}; startedPath = false; }
+            curMode = mode; curAa = aaMode;
         }
         const bool xfOn0 = force == 0 && xfLeft > 0;
         auto foldOf = [&] (int md) { return md == 2 && aaMode == 0; };
@@ -117,16 +119,16 @@ public:
             const bool xf = force == 0 && xfLeft > 0;
             if (factor > 1)
             {
-                const bool foldOld = foldOf (xfMode);
+                const bool foldOld = xfMode == 2 && xfAa == 0;
                 const bool crossPath = xf && foldOld != foldNew;
                 float oldOut[kMaxBlock];
                 if (crossPath)
                 {
                     if (! startedPath) { (foldNew ? os4 : os2)->reset(); if (! foldNew) { padBuf.fill (0.0f); padPos = 0; } startedPath = true; lastFold = foldNew; }
                     std::copy (x, x + m, oldOut);
-                    runPath (foldOld, xfMode, oldOut, m, g, gc, w, stX, nullptr, 0, nullptr, force);
+                    runPath (foldOld, xfMode, oldOut, m, g, gc, w, stX, nullptr, 0, nullptr, force, xfAa);
                 }
-                runPath (fold, mode, x, m, g, gc, w, st, xf && ! crossPath ? tw : nullptr, xfMode, xf && ! crossPath ? &stX : nullptr, force);
+                runPath (fold, mode, x, m, g, gc, w, st, xf && ! crossPath ? tw : nullptr, xfMode, xf && ! crossPath ? &stX : nullptr, force, aaMode);
                 if (crossPath) for (int i = 0; i < m; ++i) if (tw[i] < 1.0f) x[i] = oldOut[i] + (x[i] - oldOut[i]) * tw[i];
             }
             else
@@ -154,7 +156,7 @@ private:
     struct PathState { float argPrev = 0.0f, yPrev = 0.0f; DirtShaper dirt; };
     // One oversampled shaper pass over m samples, in place. blendW != nullptr: the old mode (oldMode, state stOld) runs alongside on the same
     // up-sampled signal and the wet signals are blended with blendW (weight of the new mode).
-    void runPath (bool fold, int mode, float* x, int m, const float* g, const float* gc, const float* w, PathState& stA, const float* blendW, int oldMode, PathState* stOld, int force) noexcept
+    void runPath (bool fold, int mode, float* x, int m, const float* g, const float* gc, const float* w, PathState& stA, const float* blendW, int oldMode, PathState* stOld, int force, int aaOn) noexcept
     {
         float* ch[1] = { x };
         juce::dsp::AudioBlock<float> blk (ch, 1, (size_t) m);
@@ -164,7 +166,7 @@ private:
         const int sh = fold ? 2 : 1;
         auto one = [&] (int md, PathState& s2, float in, float gi, float gci) noexcept
         {
-            const bool adaa = aaMode == 1 && md != 1 && force == 0;       // Hard has no closed-form antiderivative here: oversampling only (the editor shows this)
+            const bool adaa = aaOn == 1 && md != 1 && force == 0;       // Hard has no closed-form antiderivative here: oversampling only (the editor shows this)
             const float b0 = 0.6f * biasAmt, sb = b0 != 0.0f ? shape (md, b0) : 0.0f;
             const float arg = in * gi + b0 + fbAmt * s2.yPrev;
             float y;
@@ -193,7 +195,7 @@ private:
     double sr = 44100.0; wts::DcBlocker dc;
     float driveCoef = 0.005f, driveCur = 0.0f, baseCur = 0.0f, envIn = 0.0f, envRel = 0.9999f, msIn = 0.0f, msCoef = 0.0004f;
     int lat4 = 0, pad2 = 0, padPos = 0; bool lastFold = false, startedPath = false;
-    int curMode = -1, xfMode = 0, xfLeft = 0, xfTotal = 1; PathState st, stX;
+    int curMode = -1, xfMode = 0, xfLeft = 0, xfTotal = 1; int curAa = 0, xfAa = 0; PathState st, stX;
     int aaMode = 0; float biasAmt = 0.0f, fbAmt = 0.0f, compAmt = 0.0f;
     float toneTarget = 20000.0f, toneLog = 14.288f, toneCoef = 0.002f, tone1 = 0.0f, tone2 = 0.0f;
     std::array<float, 128> padBuf {};

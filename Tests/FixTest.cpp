@@ -3,6 +3,7 @@
 #include "FxRig.h"
 #include "FixTest.h"
 #include "Arpeggiator.h"
+#include "Effects.h"
 #include "Sequencer.h"
 
 namespace fixtest
@@ -193,8 +194,35 @@ static void sendDucking()
     }
 }
 
+// ------------------------------------------------ dist_aa is switched while a note sounds through the fold
+static double biggestStep (const Vec& x, int a, int b) { double m = 0; for (int i = std::max (1, a); i < b; ++i) m = std::max (m, (double) std::abs (x[(size_t) i] - x[(size_t) i - 1])); return m; }
+static void aaSwitch()
+{
+    for (int mode : { 0, 2 }) for (float drive : { 0.3f, 0.7f, 1.0f }) for (int blk : { 64, 441 })
+    {
+        const int sw = 24000, n = 36000; Vec x ((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = (float) (0.4 * std::sin (2 * kPi * 220 * i / 48000.0));
+        for (int from : { 0, 1 })
+        {
+            Distortion d; d.prepare (48000.0); Vec y = x; int done = 0;
+            while (done < n) { const int m = std::min ({ blk, n - done, done < sw ? sw - done : n }); d.setCharacter (done < sw ? from : 1 - from, 0, 0, 0); d.process (y.data() + done, m, drive, mode); done += m; }
+            const double calm = std::max (biggestStep (y, sw - 4800, sw), biggestStep (y, sw + 2400, n)), all = biggestStep (y, sw - 10, sw + 1200);
+            // Soft switches between two curves that differ by half a sample: measured +0.2 to +1.6 dB, left as it is
+            report (db (all / calm) < 2.0, "%s, drive %.1f, dist_aa %d > %d, blocks of %d: largest step %.3f against %.3f in the steady sound (%+.1f dB)", mode == 2 ? "Fold" : "Soft", drive, from, 1 - from, blk, all, calm, db (all / calm));
+        }
+    }
+    // there and back again while the crossfade still runs (automation, two clicks)
+    for (int gap : { 64, 240, 400 }) for (int from : { 0, 1 })
+    {
+        const int sw = 24000, n = 36000; Vec x ((size_t) n); for (int i = 0; i < n; ++i) x[(size_t) i] = (float) (0.4 * std::sin (2 * kPi * 220 * i / 48000.0));
+        Distortion d; d.prepare (48000.0); Vec y = x; int done = 0;
+        while (done < n) { const int m = std::min ({ 64, n - done, done < sw ? sw - done : done < sw + gap ? sw + gap - done : n }); d.setCharacter (done >= sw && done < sw + gap ? 1 - from : from, 0, 0, 0); d.process (y.data() + done, m, 0.7f, 2); done += m; }
+        const double calm = std::max (biggestStep (y, sw - 4800, sw), biggestStep (y, sw + 2400, n)), all = biggestStep (y, sw - 10, sw + gap + 1200);
+        report (db (all / calm) < 3.0, "Fold, dist_aa %d > %d and back after %d samples: largest step %.3f against %.3f (%+.1f dB)", from, 1 - from, gap, all, calm, db (all / calm));
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
