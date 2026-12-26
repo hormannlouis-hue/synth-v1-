@@ -173,8 +173,28 @@ static void bassRates()
     }
 }
 
+// ------------------------------------------------ ducking on the send way with echo_mix 0
+static double sendWet (int engine, float duckDb)
+{
+    Rig g (48000.0, fxOff); g.set ("echo_engine", (float) engine); g.set ("fx_send_src", 1.0f); g.set ("fx_send_lvl", 1.0f); g.set ("fx_send_hp", 20.0f);
+    int entry = 0; for (int e = 1; e < 12; ++e) if (fxSendModule (e) == fxEcho) { entry = e; break; }
+    g.set ("fx_send_slot", (float) entry); g.c.echo.mix = 0.0f; g.c.echo.feedback = 0.4f; g.c.echo.timeSec = 0.1f; g.c.duckDb = duckDb;
+    const int n = 144000; Vec l ((size_t) n), r ((size_t) n); for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.2 * std::sin (2 * kPi * 1000 * i / 48000.0));
+    const Vec dry = l; g.run (l, r); const int lat = g.chain.latencySamples(); double e = 0; for (int i = n / 2; i < n; ++i) { const double w = l[(size_t) i] - dry[(size_t) (i - lat)]; e += w * w; }
+    return db (std::sqrt (e / (n / 2)));
+}
+static void sendDucking()
+{
+    const std::pair<const char*, int> kinds[] = { { "Classic", 0 }, { "Echo 2 (tape)", 1 }, { "pitch echo", 7 } };
+    for (auto& [name, engine] : kinds)
+    {
+        const double open = sendWet (engine, 0.0f), held = sendWet (engine, 12.0f);
+        report (open > -60.0 && std::abs ((held - open) + 12.0) < 0.5, "%s on the send way, echo_mix 0, key held: ducking 12 dB takes %.1f dB (wet %.1f dB)", name, held - open, open);
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

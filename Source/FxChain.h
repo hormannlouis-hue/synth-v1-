@@ -452,7 +452,7 @@ private:
     const float* ducking (const FxBlock& b, const FxClassic& c) noexcept
     {
         const bool off = c.duckDb <= 0.05f;
-        if (b.gate == nullptr || (off && duckCur > 0.99999f) || ! (c.echo.mix > 0.0f || b.echoModUsed)) { duckCur = 1.0f; return nullptr; }      // turned off while a key is held: back to full level at the usual speed, not in one step
+        if (b.gate == nullptr || (off && duckCur > 0.99999f) || ! (b.wetOnly || c.echo.mix > 0.0f || b.echoModUsed)) { duckCur = 1.0f; return nullptr; }      // turned off while a key is held: back to full level at the usual speed, not in one step
         const float lin = off ? 1.0f : std::pow (10.0f, -c.duckDb * 0.05f), ca = (float) (1.0 - std::exp (-1.0 / (0.008 * sr))), cr = (float) (1.0 - std::exp (-1.0 / (0.25 * sr)));
         for (int i = 0; i < b.n; ++i) { const float t = b.gate[i] > 0.5f ? lin : 1.0f; duckCur += (t - duckCur) * (t < duckCur ? ca : cr); duck[(size_t) i] = duckCur; }
         return duck.data();
