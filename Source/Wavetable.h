@@ -279,6 +279,9 @@ public:
         const float x = pos * (float) (numFrames - 1); const int f = std::min ((int) x, numFrames - 2);
         return fundOf[(size_t) f] + (fundOf[(size_t) f + 1] - fundOf[(size_t) f]) * (x - (float) f);
     }
+    // Level match and mean of the shaping kinds of Shaper.h for one frame: 17 amounts of 6 numbers each (log2 of the gain at C2, C3 .. C6; mean)
+    static constexpr int kFormKinds = 4, kFormNotes = 5, kFormRow = 17 * (kFormNotes + 1);
+    const float* formTrim (int frame, int kind) const noexcept { return formOf.data() + (size_t) ((frame * kFormKinds + kind) * kFormRow); }
     Motion motionAt (float pos) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
@@ -315,6 +318,8 @@ private:
     void allocate (int nFrames);
     void closeEdges();
     void measureMotion();
+    void measureForms();
+    std::vector<float> formOf;
     std::array<float, kMaxFrames> moveDb {}, moveAvg {}, rippleOf {}, corrOf {}, powerOf {}, crossOf {}, fundOf {};
     std::vector<float> data, dataNF;
 };

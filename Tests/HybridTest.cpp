@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "HybridTest.h"
+#include "Loudness.h"
 
 namespace hybridtest
 {
@@ -18,15 +19,18 @@ static void set (WTSynthProcessor& p, const char* id, float plain)
 static void putAll (WTSynthProcessor& p, const Settings& s) { for (auto& [id, v] : s) set (p, id, v); }
 
 // A plain sound to test on: one sharp saw, no effects, full sustain, all of it through the open filter
-static const Settings kPlain { { "wt_table", 0 }, { "wt_pos", 1 }, { "cutoff", 20000 }, { "resonance", 0 }, { "flt_env", 0 }, { "amp_a", 0.002f }, { "amp_d", 0.3f }, { "amp_s", 1 }, { "amp_r", 0.05f }, { "unison", 1 }, { "detune", 0 }, { "sub_level", 0 },
-                               { "drive", 0 }, { "chorus_mix", 0 }, { "echo_mix", 0 }, { "reverb_mix", 0 }, { "click_level", 0 }, { "noise_level", 0 }, { "voice_mode", 0 } };
+// "unison" is a list: 0 = one voice
+static const Settings kPlain { { "wt_table", 0 }, { "wt_pos", 1 }, { "cutoff", 20000 }, { "resonance", 0 }, { "flt_env_amt", 0 }, { "osc2_level", 0 }, { "f2_type", 0 }, { "amp_a", 0.002f }, { "amp_d", 0.3f }, { "amp_s", 1 }, { "amp_r", 0.05f }, { "tone", 20000 }, { "spread", 0 }, { "unison", 0 }, { "detune", 0 }, { "sub_level", 0 },
+                               { "drive", 0 }, { "chorus_mix", 0 }, { "echo_mix", 0 }, { "reverb_mix", 0 }, { "click_level", 0 }, { "noise_level", 0 }, { "voice_mode", 0 }, { "fund_remove", 0 }, { "xover_dry", 0 }, { "dist_comp", 0 } };
 struct Ev { double at; int note; int vel; };      // vel 0 = off
 struct Stereo { Vec l, r; bool operator== (const Stereo& o) const { return l == o.l && r == o.r; } };
 
+// The engine takes the settings over with the first block and glides there: ten milliseconds of silence, then a reset, as the other tests do it
+static void settle (WTSynthProcessor& p) { juce::AudioBuffer<float> b (2, p.getBlockSize()); for (int n = 0; n < 480; n += b.getNumSamples()) { juce::MidiBuffer m; p.processBlock (b, m); } p.reset(); }
 static std::unique_ptr<WTSynthProcessor> make (const Settings& s, double sr = 48000.0, int block = 512, const Settings& base = kPlain)
 {
     auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, sr, block); p->prepareToPlay (sr, block); p->setCurrentProgram (0);
-    putAll (*p, base); putAll (*p, s); p->syncWavetable(); p->prepareToPlay (sr, block); return p;
+    putAll (*p, base); putAll (*p, s); p->syncWavetable(); p->prepareToPlay (sr, block); settle (*p); return p;
 }
 // Notes and changes of parameters at exact samples: a change cuts the block, as a host with sample-exact automation does
 static Stereo render (WTSynthProcessor& p, const std::vector<Ev>& ev, double seconds, int block, const std::vector<std::pair<double, Settings>>& turns = {})
@@ -56,8 +60,8 @@ static void everywhere (const char* what, const Settings& s)
     auto first = make (s); const auto a = render (*first, kSong, 0.45, 512); ok = sound (a, peak);
     bool same = true; for (int blk : { 1, 17, 64 }) { auto p = make (s, 48000.0, blk); same = same && render (*p, kSong, 0.45, blk) == a; }
     report (ok && same, "%s: finite, peak %.2f, bit-identical in blocks of 1, 17, 64 and 512", what, peak);
-    first->reset(); const bool again = render (*first, kSong, 0.45, 512) == a;
-    juce::MemoryBlock state; first->getStateInformation (state); auto q = std::make_unique<WTSynthProcessor>(); q->setPlayConfigDetails (0, 2, 48000.0, 512); q->prepareToPlay (48000.0, 512); q->setStateInformation (state.getData(), (int) state.getSize()); q->syncWavetable(); q->prepareToPlay (48000.0, 512);
+    first->reset(); const auto z = render (*first, kSong, 0.45, 512); const bool again = z == a; if (! again) { int at = 0; float m = 0; for (int i = 0; i < (int) a.l.size(); ++i) { const float d = std::abs (a.l[(size_t) i] - z.l[(size_t) i]); if (d > 0 && at == 0) at = i; m = std::max (m, d); } std::printf ("    first difference at sample %d, at most %.6f\n", at, m); }
+    juce::MemoryBlock state; first->getStateInformation (state); auto q = std::make_unique<WTSynthProcessor>(); q->setPlayConfigDetails (0, 2, 48000.0, 512); q->prepareToPlay (48000.0, 512); q->setStateInformation (state.getData(), (int) state.getSize()); q->syncWavetable(); q->prepareToPlay (48000.0, 512); settle (*q);
     report (again && render (*q, kSong, 0.45, 512) == a, "%s: after reset like a fresh instance (%d), saved and loaded the same sound", what, again ? 1 : 0);
     float pk[2] {}; bool fine = true; int k = 0; for (double sr : { 44100.0, 96000.0 }) { auto p = make (s, sr); fine = sound (render (*p, kSong, 0.45, 512), pk[k++]) && fine; }
     std::snprintf (rates, sizeof rates, "%.2f and %.2f", pk[0], pk[1]); report (fine, "%s: 44.1 and 96 kHz sound too (peaks %s, 48 kHz %.2f)", what, rates, peak);
@@ -67,10 +71,11 @@ static void everywhere (const char* what, const Settings& s)
     report (fine, "%s: 40 notes on %d voices and legato with glide stay finite (peaks %.2f, %.2f)", what, SynthEngine::kNumVoices, hard, leg);
 }
 // One control torn between two settings while a note is held: no step that neither of the steady sounds has
-static void torn (const char* what, const Settings& base, const Settings& a, const Settings& b, double limitDb = 3.0, int note = 45)
+static void torn (const char* what, const Settings& base, const Settings& a, const Settings& b, double limitDb = 3.0, int note = 45, const std::vector<Settings>& between = {})
 {
     const std::vector<Ev> ev { { 0.0, note, 100 } }; Settings sa = base, sb = base; sa.insert (sa.end(), a.begin(), a.end()); sb.insert (sb.end(), b.begin(), b.end());
-    auto pa = make (sa), pb = make (sb); const auto x = render (*pa, ev, 0.8, 512), y = render (*pb, ev, 0.8, 512); const float calm = std::max ({ bend (x.l, 4800, 38400), bend (y.l, 4800, 38400), 1.0e-4f });
+    auto pa = make (sa), pb = make (sb); const auto x = render (*pa, ev, 0.8, 512), y = render (*pb, ev, 0.8, 512); float calm = std::max ({ bend (x.l, 4800, 38400), bend (y.l, 4800, 38400), 1.0e-4f });
+    for (auto& m : between) { Settings sm = base; sm.insert (sm.end(), m.begin(), m.end()); auto pm = make (sm); calm = std::max (calm, bend (render (*pm, ev, 0.4, 512).l, 4800, 19200)); }      // a sound that is sharper on the way than at both ends, held still there
     std::vector<std::pair<double, Settings>> turns; for (int k = 0; k < 12; ++k) turns.push_back ({ 0.12 + 0.0517 * k, k % 2 == 0 ? b : a }); auto p = make (sa); const auto z = render (*p, ev, 0.8, 512, turns); const float most = bend (z.l, 4800, 38400);
     report (db (most / calm) <= limitDb, "%s: largest bend of the wave %.4f, in the steady sounds %.4f (%+.1f dB, limit %+.1f)", what, most, calm, db (most / calm), limitDb);
 }
@@ -110,8 +115,83 @@ static void silentWhileOff()
     report (differs[0] == 0 && differs[1] == 0, "off is off: values of the new functions (%d differ) and nine connections to their targets (%d differ) leave five programs bit-identical", differs[0], differs[1]);
 }
 
+// ------------------------------------------------ step 2: shapers
+// Share of everything up to 16 kHz that is no partial of the note, in dB, of one held note through the whole plugin
+static double residue (const Settings& s, int note)
+{
+    auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 1.75, 512); constexpr int n = 65536; const auto m = fxtest::spectrum (o.l, 16000, n, true); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0) * n / 48000.0;
+    double all = 0, off = 0; const int top = (int) (16000.0 * n / 48000.0); for (int k = 12; k < top; ++k) { const double h = std::round (k / f0), d = std::abs (k - h * f0); all += m[(size_t) k]; if (h < 1.0 || d > 6.0) off += m[(size_t) k]; } return 10.0 * std::log10 (off / all + 1.0e-20);
+}
+static const Settings kSteady { { "wt_table", 0 }, { "wt_pos", 0.667f }, { "drift_cents", 0 }, { "timbre_drift", 0 }, { "voice_var", 0 }, { "out_trim", -12 } };
+static Settings with (Settings a, const Settings& b) { a.insert (a.end(), b.begin(), b.end()); return a; }
+static void shaperAlias()
+{
+    struct Goal { const char* what; int kind; float amount; double db[3]; };      // docs/Hybrid-Plan.md 4.1, measured with the prototype at twice the rate: at most 3 dB worse through the plugin
+    static const Goal goals[] = { { "bent to the middle, k = 4", wkBendIn, 0.8f, { -101, -82, -62 } }, { "bent to the edge, k = 4", wkBendOut, 0.8f, { -101, -82, -62 } }, { "skew 0.8", wkSkew, 0.8333f, { -56, -49, -41 } }, { "sine folder x5", wkSineFold, 0.5f, { -70, -63, -54 } } };
+    const int notes[3] { 48, 72, 96 }; double plain[3]; for (int i = 0; i < 3; ++i) plain[i] = residue (kSteady, notes[i]);
+    for (auto& g : goals)
+    {
+        double got[3]; bool ok = true; for (int i = 0; i < 3; ++i) { got[i] = residue (with (kSteady, { { "o1_w1", (float) g.kind }, { "o1_w1a", g.amount } }), notes[i]); ok = ok && got[i] <= std::max (g.db[i] + 3.0, plain[i] + 3.0); }
+        report (ok, "%s: residue C3 %.1f, C5 %.1f, C7 %.1f dB (goal %.0f / %.0f / %.0f + 3; without a shaper %.1f / %.1f / %.1f)", g.what, got[0], got[1], got[2], g.db[0], g.db[1], g.db[2], plain[0], plain[1], plain[2]);
+    }
+    juce::String all; double worst = -200; int at = 0; for (int k = 1; k < kNumWarpKinds; ++k) for (float a : { 0.4f, 1.0f }) for (int note : { 60, 96 }) { const double d = residue (with (kSteady, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note); if (k != wkFlip && k != wkSteps && d > worst) { worst = d; at = k; } }
+    report (worst < -30.0, "every kind but the two rough ones at 0.4 and 1.0, C4 and C7: residue at most %.1f dB (%s)", worst, hyn::warp[at]);
+}
+static double loudness (const Settings& s, int note) { auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 0.7, 512); return loud::momentaryMaxLu (o.l.data(), o.r.data(), (int) o.l.size()); }
+static void shaperLevel()
+{
+    for (int k = wkSineFold; k <= wkHard; ++k)
+    {
+        double lo = 99, hi = -99; for (float pos : { 0.0f, 0.667f }) for (int note : { 36, 48, 60, 72 }) { const Settings base = with (kSteady, { { "wt_pos", pos } }); const double ref = loudness (base, note); for (float a : { 0.05f, 0.2f, 0.45f, 0.7f, 1.0f }) { const double d = loudness (with (base, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note) - ref; if (std::abs (d) > 1.0) std::printf ("    position %.2f, note %d, amount %.2f: %+.2f LU\n", pos, note, a, d); lo = std::min (lo, d); hi = std::max (hi, d); } }
+        report (lo > -1.0 && hi < 1.0, "%s: as loud as the original at every amount, sine and saw, C2 to C5 (%+.2f .. %+.2f LU)", hyn::warp[k], lo, hi);
+    }
+}
+static void nothingOn() { everywhere ("test sound without any of it", {}); }
+static void shaperTables()      // generated tables: the level match is measured on each of them
+{
+    double lo = 99, hi = -99; juce::String at; WTSynthProcessor names; auto* wt = dynamic_cast<juce::AudioParameterChoice*> (names.apvts.getParameter ("wt_table"));
+    for (int t = 1; t < wt->choices.size(); t += 7) for (int k : { (int) wkSineFold, (int) wkTube }) for (int note : { 40, 64 })
+    {
+        const Settings base = with (kSteady, { { "wt_table", (float) t }, { "wt_pos", 0.4f } }); const double ref = loudness (base, note);
+        for (float a : { 0.3f, 0.8f }) { const double d = loudness (with (base, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note) - ref; if (std::abs (d) > std::max (std::abs (lo), std::abs (hi)) || lo > hi) at = wt->choices[t] + ", " + hyn::warp[k]; lo = std::min (lo, d); hi = std::max (hi, d); if (std::abs (d) > 1.0) std::printf ("    %s, %s, note %d, amount %.1f: %+.2f LU\n", wt->choices[t].toRawUTF8(), hyn::warp[k], note, a, d); }
+    }
+    report (lo > -1.0 && hi < 1.0, "folder and tube on every seventh table: as loud as the original (%+.2f .. %+.2f LU, furthest %s)", lo, hi, at.toRawUTF8());
+}
+static const Settings kTwo[] = { { { "o1_w1", wkBendIn }, { "o1_w1a", 0.7f }, { "o1_w2", wkSineFold }, { "o1_w2a", 0.5f } },
+                                 { { "o1_w1", wkMirror }, { "o1_w1a", 0.6f }, { "o1_w2", wkSync }, { "o1_w2a", 0.4f }, { "unison", 2 }, { "detune", 20 }, { "spread", 0.6f }, { "timbre_drift", 0.5f } },
+                                 { { "osc2_level", 0.8f }, { "osc2_table", 0 }, { "o2_w1", wkTube }, { "o2_w1a", 0.5f }, { "o2_w2", wkDark }, { "o2_w2a", 0.4f }, { "o1_w1", wkBright }, { "o1_w1a", 0.5f } },
+                                 { { "osc2_level", 0.8f }, { "osc2_table", 1 }, { "osc2_route", 3 }, { "osc2_semi", 7 }, { "sync_ratio", 1.7f }, { "o1_w1", wkSkew }, { "o1_w1a", 0.6f }, { "o2_w1", wkReorder }, { "o2_w1a", 0.9f }, { "o2_w2", wkHard }, { "o2_w2a", 0.6f } },
+                                 { { "osc2_level", 0.5f }, { "osc2_table", 1 }, { "osc2_route", 1 }, { "o2_w1", wkTriFold }, { "o2_w1a", 0.6f }, { "osc_warp", 0.4f }, { "ring_mix", 0.3f }, { "o1_w1", wkSteps }, { "o1_w1a", 0.5f }, { "o1_w2", wkFlip }, { "o1_w2a", 0.3f } },
+                                 { { "osc2_level", 0.8f }, { "osc2_table", 1 }, { "osc2_unison", 3 }, { "osc2_detune", 15 }, { "osc2_spread", 0.5f }, { "o2_w1", wkBendOut }, { "o2_w1a", 0.7f }, { "o2_w2", wkPulse }, { "o2_w2a", 0.5f }, { "timbre_drift", 0.5f } } };
+static const char* const kTwoNames[] = { "bent and folded", "mirror and window sync, unison 3", "pulse through the tube, one-pole filters", "both oscillators synced and shaped", "shaped modulator, warp, ring", "oscillator 2 in unison, shaped" };
+template <int K> static void shaperEverywhere() { everywhere (kTwoNames[K], kTwo[K]); }
+static void shaperTorn (int from, int to)
+{
+    for (int k = from; k < to; ++k)
+    {
+        char what[80]; std::snprintf (what, sizeof what, "%s: amount torn from 0 to 1", hyn::warp[k]);
+        std::vector<Settings> way; for (float a = 0.05f; a < 0.99f; a += 0.075f) way.push_back ({ { "o1_w1", (float) k }, { "o1_w1a", a } });
+        torn (what, with (kSteady, { { "wt_pos", 0.0f }, { "o1_w1", (float) k } }), { { "o1_w1a", 0.0f } }, { { "o1_w1a", 1.0f } }, k == wkFlip ? 6.0 : 3.0, 45, way);      // the edge of the flip runs against the phase while its amount rises: up to twice as steep all by itself
+        std::snprintf (what, sizeof what, "%s: switched on and off", hyn::warp[k]); torn (what, with (kSteady, { { "wt_pos", 0.0f }, { "o1_w1a", 0.7f } }), { { "o1_w1", 0.0f } }, { { "o1_w1", (float) k } }, 3.0, 45, way);
+    }
+}
+static void shaperSwitch()
+{
+    torn ("oscillator 1, another kind (sine folder and mirror)", with (kSteady, { { "wt_pos", 0.0f }, { "o1_w1a", 0.7f } }), { { "o1_w1", wkSineFold } }, { { "o1_w1", wkMirror } });
+    torn ("oscillator 2, switched on and off", with (kSteady, { { "wt_pos", 0.0f }, { "osc1_level", 0.0f }, { "osc2_level", 1.0f }, { "osc2_table", 1 }, { "osc2_pos", 0.0f }, { "o2_w2a", 0.7f } }), { { "o2_w2", 0.0f } }, { { "o2_w2", wkBendIn } });
+    // switched on with amount 0 it must not be heard at all: the doubled rate comes and goes under a sounding note
+    for (int osc : { 1, 2 }) for (int uni : { 1, 3 })
+    {
+        const Settings base = with (kSteady, { { "wt_pos", 0.3f }, { "timbre_drift", 0.4f }, { "osc2_level", osc == 2 ? 1.0f : 0.0f }, { "osc1_level", osc == 2 ? 0.0f : 1.0f }, { "osc2_table", 1 }, { "osc2_pos", 0.3f }, { "unison", (float) (uni - 1) }, { "osc2_unison", (float) uni }, { "detune", 12 }, { "osc2_detune", 12 }, { "spread", 0.7f }, { "osc2_spread", 0.7f } });
+        const char* id = osc == 1 ? "o1_w1" : "o2_w1"; const std::vector<Ev> ev { { 0.0, 52, 100 } }; auto a = make (base), b = make (base); const auto x = render (*a, ev, 0.7, 512), y = render (*b, ev, 0.7, 512, { { 0.2, { { id, wkSineFold } } }, { 0.45, { { id, 0.0f } } } });
+        Vec d (x.l.size()); for (size_t i = 0; i < d.size(); ++i) d[i] = y.l[i] - x.l[i]; const double err = db (fxtest::rms (d, 9700, 33000) / fxtest::rms (x.l, 9700, 33000)), bend0 = bend (x.l, 4800, 33000), bend1 = bend (y.l, 4800, 33000);
+        report (err < -45.0 && bend1 < 1.4 * bend0, "oscillator %d (unison %d): a shaper at amount 0 comes and goes unheard (difference %.1f dB, largest bend %.4f against %.4f)", osc, uni, err, bend1, bend0);
+    }
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { table }, { silentWhileOff } };
+static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
+                              { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

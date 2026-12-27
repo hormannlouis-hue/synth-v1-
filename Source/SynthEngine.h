@@ -3,6 +3,7 @@
 #include "HybridParams.h"
 #include "DcBlock.h"
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "Shaper.h"
 #include "Wavetable.h"
 #include "SvfFilter.h"
 #include "Adsr.h"
@@ -50,8 +51,8 @@ struct SpectralParams
 
 struct Params
 {
-    float wtPos = 0.667f;      // 0..1 morph across frames
     HyValues hy;               // Hybrid 1 (Source/HybridParams.h)
+    float wtPos = 0.667f;      // 0..1 morph across frames
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
     float cutoffHz = 12000.0f;
     float resonance = 0.2f;    // 0..1
@@ -245,8 +246,8 @@ public:
     {
         const Voice* last = nullptr;
         for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
-        accumulate (last, sums);
         for (int t = modTop; t < kNumModTargets; ++t) sums[t] = 0.0f;
+        accumulate (last, sums);
     }
     // Second engine: two sounds (A and B). As with the wavetables the audio thread reads the active one of a pair, the other one is filled off the audio thread.
     // nullptr / empty = nothing loaded. Several writers exclude each other in the processor.
@@ -316,6 +317,8 @@ public:
         fxDrive = fxEchoMix = fxEchoFb = 0.0f; for (auto& x : fxMore) x = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
         resetDrift();
         beatPos = 0.0; quietBeats = 1.0e9; transportOn = false; transportClock = 0; for (int m = 0; m < kNumMovers; ++m) { moverPos[m] = 0.0; moverOut[m] = moverHeld[m] = 0.0f; } fxReverbTime = 0.0f;
+        for (int k = 0; k < kNumHyParams; ++k) hyCur[k] = hyPrev[k] = target.hy[(size_t) k];
+        for (int k = 0; k < 4; ++k) { warpKind[k] = target.hy.pick (kWarpSlot[k], kNumWarpKinds); warpGate[k] = warpGatePrev[k] = warpKind[k] != 0 ? 1.0f : 0.0f; }
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
@@ -403,6 +406,7 @@ private:
         float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
         double ph2[kMaxUnison2] {}; float sdel2[kMaxUnison2] {}, os2H[2][kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2 per unison oscillator: phase, pending sync step; 2x history (left or mono, right)
+        shaper::Memory shMem1[kMaxUnison], shMem2[kMaxUnison2]; int shKind[4] {}; bool shLate1 = false, shLate2 = false, osFill = false, os2Fill = false, fresh = true;      // shapers: last arguments and filters, their kinds; the doubled rate runs because of them; its history has to be filled
         double ph3 = 0.0; uint32_t rng3 = 1u; float lp3 = 0.0f, lp3b = 0.0f, nz3 = 0.0f, pmEnv = 0.0f, pmEnvPrev = 0.0f; bool pmDecay = false;      // oscillator 3: phase, noise state; envelope of the PM depths
         double apX[3] {}, apY[3] {}; int panSlot = 0;                                             // width: all-pass chain of the side signal; place in the panorama of a chord
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
@@ -459,6 +463,7 @@ private:
     void resetOscExtras (Voice& v) noexcept
     {
         for (int u = 0; u < kMaxUnison; ++u) { v.sph[u] = 0.0; v.mph[u] = 0.0; v.rph[u] = 0.0; v.sdel[u] = 0.0f; }
+        for (auto& m : v.shMem1) m = {}; for (auto& m : v.shMem2) m = {}; v.shLate1 = v.shLate2 = v.osFill = v.os2Fill = false; v.fresh = true;
         v.syncWasOn = false; v.osLive = false; v.os2Live = false; for (auto& x : v.sdel2) x = 0.0f; for (int k = 0; k < 3; ++k) v.apX[k] = v.apY[k] = 0.0; v.panSlot = freePanSlot (v);
         v.seed = (uint32_t) (ageCounter * 2246822519u + 3266489917u); v.driftT = 0.0;
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
@@ -708,12 +713,12 @@ private:
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
         v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
+        if (modTop > kOldModTargets) for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]];
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
         {
             v.lfo1Fix = lfo1Of (&v, true) - lfoSm;
             v.mod.cut += 2.0f * v.lfo1Fix * lfoAmtCut;
-        if (modTop > kOldModTargets) for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]];
             v.mod.wt  += 0.5f * v.lfo1Fix * lfoAmtWt;
         }
     }
@@ -1177,12 +1182,12 @@ private:
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
             widthRouted = false; for (int k = 0; k < kNumModSlots; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
             spcWideRouted = false; for (int k = 0; k < kNumModSlots; ++k) spcWideRouted = spcWideRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 42) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 42);
+            modTop = kOldModTargets; for (int k = 0; k < kNumModSlots; ++k) if ((slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) >= kOldModTargets) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) >= kOldModTargets)) modTop = kNumModTargets;
             advanceMovers();
             float acc[kNumModTargets];
             accumulateGlobal (acc);
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
             fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
-            modTop = kOldModTargets; for (int k = 0; k < kNumModSlots; ++k) if ((slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) >= kOldModTargets) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) >= kOldModTargets)) modTop = kNumModTargets;
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
             lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
             auto fade = [this] (float x) { return (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, x) * sr)); };
@@ -1230,6 +1235,13 @@ private:
             o1Prev = o1Cur; snap (o1Cur, target.osc1Level); spcPrevLevel = spcCur[0]; for (int k = 0; k < SpectralParams::kNumValues; ++k) snap (spcCur[k], target.spc.v[k]);
             widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
             snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
+            for (int k = 0; k < kNumHyParams; ++k) { hyPrev[k] = hyCur[k]; snap (hyCur[k], target.hy[(size_t) k]); }
+            const float gateStep = (float) ((double) kControlPeriod / (0.012 * sr));
+            for (int k = 0; k < 4; ++k)
+            {
+                const int want = target.hy.pick (kWarpSlot[k], kNumWarpKinds); if (warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f) warpKind[k] = want;      // one tick at rest first: the doubled rate runs 7 samples late
+                warpGatePrev[k] = warpGate[k]; warpGate[k] = want == warpKind[k] && want != 0 ? std::min (1.0f, warpGate[k] + gateStep) : std::max (0.0f, warpGate[k] - gateStep);
+            }
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f;
             const bool otherSpread = spread2In.changed (unison2Cur, o2SprCur, o2PanCur, o2DetCur); if (otherSpread) side2 = 0.0f;
             if (otherSpread) for (int u = 0; u < unison2Cur; ++u)
@@ -1389,7 +1401,9 @@ private:
         bool spcOn = false, o1Off = false, o1Scaled = false; float sL0 = 0.0f, sLS = 0.0f, o1L = 1.0f, o1LS = 0.0f; spec::Settings spcSet; double spcRatio = 1.0;
         double o2U[kMaxUnison2] { 1, 1, 1, 1, 1 }; float norm2 = 1.0f;
         Image img, imgS; double apA[3] {};
+        shaper::Set sh1, sh2; WavetableSet::Mip shMip1[kMaxUnison][shaper::kMaxTracks] {}, shMip2[shaper::kMaxTracks] {};      // shapers of both oscillators, mip level of every read
     };
+    int modTop = kOldModTargets;      // end of the targets in use: the ones behind the old 64 cost nothing while no connection goes there
     Tick ticks[kAllVoices]; unsigned tickSerial = 1;
     // Per voice, from the last tick (see Once). `tables` stands for the content of the wavetables, the values depend on it.
     struct PanKept { float x = std::numeric_limits<float>::quiet_NaN(), l = 1.0f, r = 1.0f; void at (float pan, float& a, float& b) noexcept { if (! (pan == x)) { panGainsOf (pan, l, r); x = pan; } a = l; b = r; } };
@@ -1403,7 +1417,6 @@ private:
         ampKept = echoKept = fltKept = {}; pmDecOf = menvDecOf = penvDecOf = glideOf = noiseHpOf = {}; for (auto& i : imageKept) i = {};
     }
 public:
-    int modTop = kOldModTargets;      // end of the targets in use: the ones behind the old 64 cost nothing while no connection goes there
     void forgetAll() noexcept      // for the tests: an engine that keeps nothing from tick to tick has to sound the same
     {
         forgetTicks(); forgetKept(); f2OctOf = cutOctOf = timbreOf = {}; spreadIn = {}; detuneIn = {}; spread2In = {}; ++tableSerial; constexpr double none = std::numeric_limits<double>::quiet_NaN();
@@ -1601,12 +1614,20 @@ private:
         slope = (tick.warpOn ? 0.5 / warpW : 1.0) * (tick.syncOn ? (double) tick.syncV : 1.0) * (tick.pmOn ? 1.0 + 3.14159265 * (double) pmTop * pmRatioV : 1.0)
               * (1.0 + (tick.o2Pm ? 3.14159265 * (double) std::max (tick.o2L, tick.o2L + 16.0f * tick.o2LS) * tick.o2R : 0.0) + (tick.o3Pm1 ? 3.14159265 * (double) std::max (tick.o3L, tick.o3L + 16.0f * tick.o3LS) * tick.o3R : 0.0));
         // the mip level is chosen exactly as without oversampling (measured: 0.5x -> brighter but 20-40 dB more residue; 1x -> same table content, aliasing of the stretched kinks gone)
-        tick.osOn = target.oscOs && (tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1);
-        tick.o2Os = target.oscOs && (tick.o2Sync || (tick.o3Pm2 && tick.o2On && ! tick.o2Pm && ! tick.o2Ring));                                 // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
+        setupShapers (v, tick); const bool sh2In1 = tick.sh2.on && (tick.o2Pm || tick.o2Ring), lateWas1 = v.shLate1, lateWas2 = v.shLate2, live1 = v.osLive, live2 = v.os2Live;
+        tick.osOn = tick.sh1.on || sh2In1 || (target.oscOs && (tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1));
+        tick.o2Os = (tick.sh2.on && ! sh2In1) || (target.oscOs && (tick.o2Sync || (tick.o3Pm2 && tick.o2On && ! tick.o2Pm && ! tick.o2Ring)));                                // the synced oscillator 2 alone runs at 2x: oscillator 1 has no edge of its own there
         if (tick.osOn && ! v.osLive) { for (auto& hh : v.osH) for (auto& x : hh) x = 0.0f; v.osLive = true; }
         else if (! tick.osOn) v.osLive = false;
         if (tick.o2Os && ! v.os2Live) for (auto& h : v.os2H) for (auto& x : h) x = 0.0f;
         v.os2Live = tick.o2Os;
+        // A shaper brings the doubled rate and its decimator with it, which answers 7 samples late: the phases go ahead by as much and the history is filled, so that switching one on
+        // or off under a sounding note is not heard. (The older effects do without, their sound stays as it was.)
+        v.shLate1 = tick.osOn && (tick.sh1.on || sh2In1); v.shLate2 = tick.o2Os && tick.sh2.on;
+        if (tick.osOn && ! live1 && v.shLate1 && ! v.fresh) v.osFill = true;
+        if (tick.o2Os && ! live2 && v.shLate2 && ! v.fresh) v.os2Fill = true;
+        const bool back1 = live1 && ! tick.osOn && lateWas1, back2 = live2 && ! tick.o2Os && lateWas2 && tick.o2On; v.fresh = false;
+        if (back2) for (int u = 0; u < U2; ++u) v.ph2[u] = WavetableSet::wrapped (v.ph2[u] - (double) kOsLate * std::min (0.49, tick.incA * tick.o2R * tick.o2Drift * tick.o2U[u]));
         for (int u = 0; u < U; ++u)
         {
             const double dm = driftFactor (v, u, (uint32_t) u);
@@ -1614,7 +1635,9 @@ private:
             tick.uRat[u] = U > 1 ? (v.mod.detune != 0.0f ? unisonRatio (u, std::min (100.0f, std::max (0.0f, detuneCur + v.mod.detune))) : uRatio[u]) : 1.0;
             tick.wtOff[u] = target.uniWtSpread > 1.0e-4f ? 0.15f * target.uniWtSpread * uPos[u] : 0.0f;
             const double ib = tick.incB * tick.uRat[u] * dm; tick.mip[u] = wavetables.mipFor (ib * slope); tick.mute[u] = ib >= 0.5 || tick.o1Off;
+            if (back1) { double& p = u == 0 ? v.phase : v.uphase[u - 1]; p = WavetableSet::wrapped (p - (double) kOsLate * tick.incA * tick.uRat[u] * dm); }
         }
+        if (tick.sh1.on) { double steep[shaper::kMaxTracks]; shaperSlopes (tick.sh1, steep); for (int u = 0; u < U; ++u) for (int t = 0; t < shaper::tracksOf (tick.sh1.k); ++t) tick.shMip1[u][t] = wavetables.mipFor (tick.incB * tick.uRat[u] * tick.driftMul[u] * slope * steep[t]); }
         {
             auto val = [&] (int k) { return std::min (SpectralParams::kHigh[k], std::max (SpectralParams::kLow[k], spcCur[k] + v.mod.spc[k])); };
             const float l0 = std::min (1.0f, std::max (0.0f, spcPrevLevel + v.modPrev.spc[0])), l1 = val (0);
@@ -1631,6 +1654,46 @@ private:
             }
         }
     }
+
+    // The steepest place of every read over the tick. At the doubled rate a slope of 2 is free: up to there the table stays as bright as without shapers.
+    static void shaperSlopes (const shaper::Set& set, double* steep) noexcept
+    {
+        double most[2]; for (int s = 0; s < 2; ++s) most[s] = std::max (set.line[s].a, set.line[s].a + (double) kControlPeriod * set.line[s].aS);
+        shaper::slopesOf (set.k, most, steep); for (int t = 0; t < shaper::tracksOf (set.k); ++t) steep[t] = std::max (1.0, 0.5 * steep[t]);
+    }
+    // How much steeper oscillator 2 is read than its own pitch (as in the choice of mip2)
+    double o2Slope (const Tick& tick) const noexcept
+    {
+        return (tick.o2Pm ? 4.0 : 1.0) * (tick.o3Pm2 ? 1.0 + 3.14159265 * (double) std::max (tick.o3L, tick.o3L + 16.0f * tick.o3LS) * tick.o3R / std::max (0.01, tick.o2R) : 1.0);
+    }
+    // Kinds, amounts (knob, matrix, fade between two kinds) and level match of the four shapers
+    void setupShapers (Voice& v, Tick& tick) noexcept
+    {
+        tick.sh1.on = tick.sh2.on = false; if ((warpKind[0] | warpKind[1] | warpKind[2] | warpKind[3]) == 0) return;
+        for (int o = 0; o < 2; ++o)
+        {
+            shaper::Set& set = o == 0 ? tick.sh1 : tick.sh2; const bool pulse = o == 1 && target.osc2Pulse; const WavetableSet& table = o == 0 ? *pinned1 : *pinned2;
+            const double inc0 = o == 0 ? tick.incA : tick.incA * tick.o2R * tick.o2Drift, inc1 = o == 0 ? tick.incB : tick.incB * (tick.o2R + (double) kControlPeriod * tick.o2RS) * tick.o2Drift;
+            const float pos0 = o == 0 ? wtBase + tick.wtMA : tick.o2P, pos1 = o == 0 ? wtEnd + tick.wtMA + (float) kControlPeriod * tick.wtMStep : tick.o2P + (float) kControlPeriod * tick.o2PS;
+            for (int s = 0; s < 2; ++s)
+            {
+                const int at = 2 * o + s; int kind = warpKind[at]; if (kind != v.shKind[at]) { v.shKind[at] = kind; if (o == 0) for (auto& m : v.shMem1) m.u[s] = m.lp[s] = 0.0; else for (auto& m : v.shMem2) m.u[s] = m.lp[s] = 0.0; }
+                if ((pulse && shaper::isPhase (kind)) || (o == 1 && ! tick.o2On)) kind = 0;
+                set.k.kind[s] = kind; shaper::Line& l = set.line[s]; l = {}; if (kind == 0) continue;
+                auto amount = [&] (const float* knob, const Voice::VMod& mod, const float* gate, double inc) { return shaper::amountWithin (kind, (double) (gate[at] * std::min (1.0f, std::max (0.0f, knob[kWarpSlot[at] + 1] + mod.hy[hmO1W1 + at]))), inc); };
+                const double a0 = amount (hyPrev, v.modPrev, warpGatePrev, inc0), a1 = amount (hyCur, v.mod, warpGate, inc1); constexpr double k = 1.0 / (double) kControlPeriod;
+                l.a = a0; l.aS = (a1 - a0) * k;
+                if (! shaper::isForm (kind)) continue;
+                const auto t0 = pulse ? shaper::pulseTrim (kind, a0, (double) tick.o2W, kPulseHeight) : shaper::trimOf (table, kind, a0, pos0, inc0 * sr);
+                const auto t1 = pulse ? shaper::pulseTrim (kind, a1, (double) (tick.o2W + (float) kControlPeriod * tick.o2WS), kPulseHeight) : shaper::trimOf (table, kind, a1, pos1, inc1 * sr);
+                l.gain = t0.gain; l.gainS = (t1.gain - t0.gain) * k; l.mean = t0.mean; l.meanS = (t1.mean - t0.mean) * k;
+            }
+            set.on = set.k.any();
+        }
+        if (tick.sh2.on && ! target.osc2Pulse) { double steep[shaper::kMaxTracks]; shaperSlopes (tick.sh2, steep); const double inc = std::max (tick.incA * tick.o2R, tick.incB * (tick.o2R + (double) kControlPeriod * tick.o2RS)) * tick.o2Drift; double top = 1.0; for (int u = 0; u < unison2Cur; ++u) top = std::max (top, tick.o2U[u]);
+            for (int t = 0; t < shaper::tracksOf (tick.sh2.k); ++t) tick.shMip2[t] = pinned2->mipFor (inc * top * o2Slope (tick) * steep[t]); }
+    }
+    static constexpr int kOsLate = kOsC / 2; static constexpr double kPulseHeight = 1.0;      // 7 samples: with the phases ahead by that much a reading lands where it was; step of a pulse (rms 0.5 at half width)
 
     double pmRatio() const noexcept { return target.pmRatio == 1 ? 2.0 : (target.pmRatio == 2 ? 1.5 : 1.0); }
 
@@ -1751,6 +1814,30 @@ private:
         return y;
     }
 
+    // The doubled rate starts under a sounding note (see setupTick): both histories get the last 15 samples as if it had been running, the phases end 7 samples ahead.
+    void fillHistories (Voice& v, const Tick& now, float wtMod, unsigned osW0) noexcept
+    {
+        constexpr int n = 15; Tick t = now; for (auto* set : { &t.sh1, &t.sh2 }) for (auto& l : set->line) l = {};      // every kind starts at amount 0
+        double inc[n]; float wtM[n], dummyL[n], dummyR[n]; Pairs none[n] {}; float zero[n] {}; for (int i = 0; i < n; ++i) { inc[i] = now.incA; wtM[i] = wtMod; }
+        const unsigned w = osW0 - 2u * (unsigned) n; constexpr double ago = (double) (n - kOsLate);
+        if (v.osFill && ! (t.syncOn || t.o2Pm || t.o2Ring || t.o3Pm1))
+        {
+            for (int u = 0; u < unisonCur; ++u)
+            {
+                const double d = ago * now.incA * t.uRat[u] * t.driftMul[u]; double& p = u == 0 ? v.phase : v.uphase[u - 1]; p = WavetableSet::wrapped (p - d);
+                v.mph[u] = WavetableSet::wrapped (v.mph[u] - d * pmRatio()); v.rph[u] = WavetableSet::wrapped (v.rph[u] - d * kRingRatios[std::min (3, std::max (0, target.ringRatio))]);
+            }
+            runExtras (v, t, inc, wtM, 0, n, 0, w, 0.0, none, zero, none, zero, dummyL, dummyR, 1.0f);
+        }
+        if (v.os2Fill && ! (t.o2Sync || t.o3Pm2))
+        {
+            for (int u = 0; u < unison2Cur; ++u) v.ph2[u] = WavetableSet::wrapped (v.ph2[u] - ago * std::min (0.49, now.incA * t.o2R * t.o2Drift * t.o2U[u]));
+            Pairs mid[n]; float level[n], side[2][kControlPeriod][2]; runOscillator2 (v, t, inc, 0, n, 0, 0.0, none, zero, mid, level, side);
+            for (int i = 0; i < n; ++i) for (int j = 0; j < 2; ++j) { const unsigned at = (w + 2u * (unsigned) i + (unsigned) j) & (unsigned) (kOsHist - 1); v.os2H[0][at] = t.o2Stereo ? side[0][i][j] : mid[i][j]; v.os2H[1][at] = side[1][i][j]; }
+        }
+        v.osFill = v.os2Fill = false;
+    }
+
     // Everything in front of the filters for the samples a..b-1, and what goes past them (noise, recording, click, sub). amp, wtM: amp envelope and matrix part of the
     // morph position per sample.
     void sourceVoice (Voice& v, const Tick& tick, Stretch& s, const float* amp, const float* wtM, int a, int b, int tickPos) noexcept
@@ -1761,6 +1848,8 @@ private:
         const WavetableSet &wavetables = *pinned1, &tables2 = *pinned2; float *oscL = s.io[0], *oscR = s.io[1];
         double inc[N]; for (int i = a; i < b; ++i) inc[i] = tick.incA + tick.incStep * (double) (tickPos + i);
         const unsigned osW0 = v.osW;                                  // write index of the oversampling histories at sample a, two steps per sample
+
+        if (v.osFill || v.os2Fill) fillHistories (v, tick, wtM[a], osW0);
 
         // oscillator 3 first: it may modulate either of the others
         float o3s[N][2], o3Lv[N]; const double o3To1 = tick.o3Pm1 ? 0.7 : 0.0, o3To2 = tick.o3Pm1 ? 0.0 : (tick.o3Pm2 ? 0.7 : 0.0);      // the same scale as oscillator 2: about +-0.5 cycles at level 1 with a sine
@@ -1779,6 +1868,7 @@ private:
         if (tick.o2On && ! tick.o2Sync) runOscillator2 (v, tick, inc, a, b, tickPos, tick.o3Pm2 ? o3To2 : 0.0, o3s, o3Lv, o2s, o2Lv, o2side);
         else if (tick.o2On)
         {
+            shaper::Run bend; if (tick.sh2.on) { double inc2[N]; for (int i = a; i < b; ++i) inc2[i - a] = inc[i] * (tick.o2R + tick.o2RS * (double) (tickPos + i)) * tick.o2Drift; bend.prepare (tick.sh2, inc2, tickPos + a, b - a); }
             double master = v.phase;                                  // the master of the sync is the first oscillator 1: its phase, one step ahead of its own turn below
             for (int i = a; i < b; ++i)
             {
@@ -1794,8 +1884,17 @@ private:
                     return kPulseGain * (x - tables2.readMorphMip (q, ps, tick.mip2));
                 };
                 const float r2 = tick.rip2.a + tick.rip2.s * k, r2g = tick.rip2.g + tick.rip2.gs * k; const double r2p = tick.rip2.ph + tick.rip2.phS * (double) k;
-                double shift = 0.0;
-                auto shape = [&] (double q) noexcept { q += shift; if (! tick.ripOn) return plain (q); q -= r2p; return r2g * plain (q) + r2 * plain (q + WavetableSet::kRippleShift); };
+                double shift = 0.0; int at2 = 0;
+                auto shape = [&] (double q) noexcept
+                {
+                    q += shift;
+                    if (tick.sh2.on && ! target.osc2Pulse)
+                        return shaper::bendOne (bend, at2, q - std::floor (q), [&] (double z, int track) noexcept
+                        {
+                            if (! tick.ripOn) return tables2.readMorphMip (z, ps, tick.shMip2[track]);
+                            z -= r2p; z -= std::floor (z); double y = z + WavetableSet::kRippleShift; if (y >= 1.0) y -= 1.0; return r2g * tables2.readMorphMip (z, ps, tick.shMip2[track]) + r2 * tables2.readMorphMip (y, ps, tick.shMip2[track]);
+                        });
+                    if (! tick.ripOn) return plain (q); q -= r2p; return r2g * plain (q) + r2 * plain (q + WavetableSet::kRippleShift); };
                 const int steps = o2Os || (osOn && (tick.o2Pm || tick.o2Ring)) ? 2 : 1;
                 for (int u2 = 0; u2 < U2; ++u2)
                 {
@@ -1803,7 +1902,7 @@ private:
                     double pm = master; const double hm = inc[i] * tick.uRat[0] * tick.driftMul[0] / steps;
                     for (int s2 = 0; s2 < steps; ++s2)
                     {
-                        shift = tick.o3Pm2 ? o3To2 * (double) o3Lv[i] * (double) o3s[i][s2] : 0.0;
+                        shift = tick.o3Pm2 ? o3To2 * (double) o3Lv[i] * (double) o3s[i][s2] : 0.0; at2 = 2 * (i - a) + s2;
                         float o = shape (p2);
                         bool wrap = false; double after = 0.0;
                         if (tick.o2Sync)
@@ -1818,6 +1917,7 @@ private:
                             else if (pm < hm) o += 0.5f * step2 * polyBlep (pm, hm);
                             pm += hm; pm -= std::floor (pm);
                         }
+                        if (tick.sh2.on) o = shaper::formOne (bend, at2, v.shMem2[u2], o);
                         if (U2 == 1) sum[s2] = o; else sum[s2] += tick.norm2 * o;
                         if (tick.o2Stereo) { sumL[s2] += tick.norm2 * o * g2L[u2]; sumR[s2] += tick.norm2 * o * g2R[u2]; }
                         if (wrap) p2 = after; else { p2 += h; p2 -= std::floor (p2); }
@@ -1830,14 +1930,14 @@ private:
         }
 
         // oscillator 1 with its unison
-        const bool extras = tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1;   // osOn (2x oversampling) is only ever true while extras is
+        const bool extras = tick.sh1.on || tick.warpOn || tick.pmOn || tick.syncOn || tick.ringOn || tick.o2Pm || tick.o2Ring || tick.o3Pm1;   // osOn (2x oversampling) is only ever true while extras is
         const float uniGain = U > 1 ? 1.0f / std::sqrt ((float) U) : 1.0f;                                    // equal-power sum of N oscillators
         if (! extras) runOscillators (v, tick, inc + a, wtM + a, oscL + a, oscR + a, b - a, tickPos + a, uniGain);
         else if (! tick.syncOn) runExtras (v, tick, inc, wtM, a, b, tickPos, osW0, o3To1, o2s, o2Lv, o3s, o3Lv, oscL, oscR, uniGain);
         else
         {
             const double pmRatioV = pmRatio(), ringRatioV = kRingRatios[std::min (3, std::max (0, target.ringRatio))];
-            const double warpW = 0.5 - 0.45 * (double) tick.warpE;
+            const double warpW = 0.5 - 0.45 * (double) tick.warpE; shaper::Run bend; int step = 0; if (tick.sh1.on) bend.prepare (tick.sh1, inc + a, tickPos + a, b - a);
             for (int i = a; i < b; ++i)
             {
                 const float wt = wtBase + wtStep * (float) (tickPos + i);   // chunk-independent
@@ -1845,6 +1945,12 @@ private:
                 const double ripPh = tick.rip1.ph + tick.rip1.phS * (double) (tickPos + i), o2Phi = tick.o2Pm ? 0.7 * (double) o2Lv[i] : 0.0;      // phase modulation: about +-0.5 cycles at level 1 with a sine
                 auto tone = [&] (double q, int u) noexcept
                 {
+                    if (tick.sh1.on)
+                        return shaper::bendOne (bend, step, q, [&] (double z, int track) noexcept
+                        {
+                            const float ps = wt + tick.wtOff[u] + wtM[i]; const auto mip = tick.shMip1[u][track]; if (! tick.ripOn) return wavetables.readMorphMip (z, ps, mip, nf);
+                            z -= ripPh; z -= std::floor (z); double y = z + WavetableSet::kRippleShift; if (y >= 1.0) y -= 1.0; return ripG * wavetables.readMorphMip (z, ps, mip, nf) + rip * wavetables.readMorphMip (y, ps, mip, nf);
+                        });
                     if (tick.ripOn) { q -= ripPh; q -= std::floor (q); }
                     const float ps = wt + tick.wtOff[u] + wtM[i], x = wavetables.readMorphMip (q, ps, tick.mip[u], nf); if (! tick.ripOn) return x;
                     q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0;
@@ -1854,15 +1960,13 @@ private:
                 auto readExtras = [&] (int u, double p, double dI, int half) noexcept
                 {
                     const double sp = tick.syncOn ? v.sph[u] - std::floor (v.sph[u]) : p;
-                    double rp = sp;
+                    double rp = sp; step = 2 * (i - a) + half;
                     if (tick.warpOn) rp = rp < warpW ? 0.5 * rp / warpW : 0.5 + 0.5 * (rp - warpW) / (1.0 - warpW);
                     if (tick.pmOn)   { rp += 0.5 * (double) (tick.pmE + tick.pmES * (float) (tickPos + i)) * std::sin (kTurn * v.mph[u]); rp -= std::floor (rp); }
                     if (tick.o2Pm)   { rp += o2Phi * (double) o2s[i][half]; rp -= std::floor (rp); }
                     if (tick.o3Pm1)  { rp += o3To1 * (double) o3Lv[i] * (double) o3s[i][half]; rp -= std::floor (rp); }
                     float val = tone (rp, u);
-                    if (tick.ringOn) { const float rm = (float) std::sin (kTurn * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
-                    if (tick.o2Ring) val = val * (1.0f - o2Lv[i]) + o2Lv[i] * 2.0f * val * o2s[i][half];   // both at rms 0.5: the product is made up to the same level
-                    if (tick.syncOn)
+                    auto edge = [&]() noexcept                                // sync: the step at the wrap of the master, band-limited
                     {
                         if (p + dI >= 1.0)                                    // wrap ahead: slave restarts; step = (value after) - (value without reset)
                         {
@@ -1871,7 +1975,11 @@ private:
                             val += 0.5f * v.sdel[u] * polyBlep (p, dI);
                         }
                         else if (p < dI) val += 0.5f * v.sdel[u] * polyBlep (p, dI);
-                    }
+                    };
+                    if (tick.sh1.on) { edge(); val = shaper::formOne (bend, step, v.shMem1[u], val); }      // the shapers take the wave with its edges, ring comes behind them
+                    if (tick.ringOn) { const float rm = (float) std::sin (kTurn * v.rph[u]); val = val * (1.0f - ringCur) + ringCur * 1.4142f * val * rm; }
+                    if (tick.o2Ring) val = val * (1.0f - o2Lv[i]) + o2Lv[i] * 2.0f * val * o2s[i][half];   // both at rms 0.5: the product is made up to the same level
+                    if (! tick.sh1.on) edge();
                     return val;
                 };
                 auto advance = [&] (int u, double& ph, double d) noexcept      // all phases of one oscillator by one step
@@ -2026,7 +2134,7 @@ private:
     // Oscillator 2 and its unison without sync, one oscillator after the other over the whole stretch. o3To2: depth of oscillator 3 on its phase, 0 = none.
     void runOscillator2 (Voice& v, const Tick& tick, const double* inc, int a, int b, int tickPos, double o3To2, const Pairs* o3s, const float* o3Lv, Pairs* o2s, float* o2Lv, float (*o2side)[kControlPeriod][2]) noexcept
     {
-        constexpr int N = WavetableSet::kRun; using W = WavetableSet; const W& set = *pinned2; const int n = b - a, U2 = unison2Cur, steps = tick.o2Os || (tick.osOn && (tick.o2Pm || tick.o2Ring)) ? 2 : 1, m = n * steps;
+        constexpr int N = WavetableSet::kRun; using W = WavetableSet; const W& set = *pinned2; const bool shaped = tick.sh2.on; const int n = b - a, U2 = unison2Cur, steps = tick.o2Os || (tick.osOn && (tick.o2Pm || tick.o2Ring)) ? 2 : 1, m = n * steps;
         const bool pulse = target.osc2Pulse; double base[kControlPeriod], w[N], back[N], shift[N], q[N], x[N]; float ps[N] {}, r2[N], r2g[N], x1[N], x2[N], o[N], sum[N] {}, sumL[N] {}, sumR[N] {};
         for (int j = 0; j < m; ++j)
         {
@@ -2036,6 +2144,7 @@ private:
         }
         for (int i = 0; i < n; ++i) { const float k = (float) (tickPos + a + i); o2Lv[a + i] = tick.o2L + tick.o2LS * k; base[i] = inc[a + i] * (tick.o2R + tick.o2RS * (double) k) * tick.o2Drift; }
         W::Places at; W::Frames frames; set.framesOf (ps, m, frames);
+        shaper::Run bend; if (shaped) bend.prepare (tick.sh2, base, tickPos + a, n);
         auto plain = [&] (double* y, float* out) noexcept      // y: phases, used up
         {
             for (int j = 0; j < m; ++j) y[j] = W::wrapped (y[j]);
@@ -2050,12 +2159,25 @@ private:
             else for (int i = 0; i < n; ++i) { const double h = std::min (0.49, base[i] * ratio) * 0.5; q[2 * i] = p; p = W::wrapUp (p + h); q[2 * i + 1] = p; p = W::wrapUp (p + h); }
             v.ph2[u] = p;
             if (tick.o3Pm2) for (int j = 0; j < m; ++j) q[j] += shift[j];
-            if (! tick.ripOn) plain (q, o);
+            if (shaped && ! pulse)
+            {
+                double qs[shaper::kMaxTracks][N], gs[shaper::kMaxTracks][N]; for (int j = 0; j < m; ++j) qs[0][j] = W::wrapped (q[j]);
+                const int tracks = shaper::bendRun (bend, qs, gs); for (int j = 0; j < m; ++j) o[j] = 0.0f;
+                for (int t = 0; t < tracks; ++t)
+                {
+                    if (tick.ripOn) for (int j = 0; j < m; ++j) qs[t][j] = W::wrapped (qs[t][j] - back[j]);
+                    W::placesOf (qs[t], m, at); set.readRun (at, frames, m, tick.shMip2[t], false, x1);
+                    if (tick.ripOn) { for (int j = 0; j < m; ++j) qs[t][j] = W::wrapUp (qs[t][j] + W::kRippleShift); W::placesOf (qs[t], m, at); set.readRun (at, frames, m, tick.shMip2[t], false, x2); for (int j = 0; j < m; ++j) x1[j] = r2g[j] * x1[j] + r2[j] * x2[j]; }
+                    for (int j = 0; j < m; ++j) o[j] += (float) gs[t][j] * x1[j];
+                }
+            }
+            else if (! tick.ripOn) plain (q, o);
             else
             {
                 for (int j = 0; j < m; ++j) { q[j] -= back[j]; x[j] = q[j] + W::kRippleShift; }
                 plain (q, x1); plain (x, x2); for (int j = 0; j < m; ++j) o[j] = r2g[j] * x1[j] + r2[j] * x2[j];
             }
+            if (shaped) shaper::formRun (bend, v.shMem2[u], o);
             const float norm = tick.norm2, gl = g2L[u], gr = g2R[u];
             if (U2 == 1) for (int j = 0; j < m; ++j) sum[j] = o[j]; else for (int j = 0; j < m; ++j) sum[j] += norm * o[j];
             if (tick.o2Stereo) for (int j = 0; j < m; ++j) { const float y = norm * o[j]; sumL[j] += y * gl; sumR[j] += y * gr; }
@@ -2097,6 +2219,7 @@ private:
         }
         double push3[N]; if (tick.o3Pm1) for (int j = 0; j < m; ++j) { const int i = a + j / steps; push3[j] = o3To1 * (double) o3Lv[i] * (double) o3s[i][j % steps]; }
         W::Places at; W::Frames frames; double pm[N], ring[N]; bool framed = false; float framedAt = 0.0f;
+        shaper::Run bend; const bool shaped = tick.sh1.on; if (shaped) bend.prepare (tick.sh1, inc + a, tickPos + a, n);
         for (int u = 0; u < U; ++u)
         {
             double& ph = u == 0 ? v.phase : v.uphase[u - 1]; double p = ph, pmPh = v.mph[u], ringPh = v.rph[u]; const double ratio = tick.uRat[u], drift = tick.driftMul[u];
@@ -2112,10 +2235,23 @@ private:
             if (tick.pmOn) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + sine[j] * std::sin (kTurn * pm[j]));
             if (tick.o2Pm) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + push[j]);
             if (tick.o3Pm1) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] + push3[j]);
-            if (tick.ripOn) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] - back[j]);
+            if (tick.ripOn && ! shaped) for (int j = 0; j < m; ++j) q[j] = W::wrapped (q[j] - back[j]);
             if (! framed || framedAt != tick.wtOff[u]) { framed = true; framedAt = tick.wtOff[u]; for (int j = 0; j < m; ++j) pos[j] = wt[j] + framedAt + wtM[a + j / steps]; set.framesOf (pos, m, frames); }
-            W::placesOf (q, m, at); set.readRun (at, frames, m, tick.mip[u], nf, o);
-            if (tick.ripOn)
+            if (shaped)
+            {
+                double qs[shaper::kMaxTracks][N], gs[shaper::kMaxTracks][N]; for (int j = 0; j < m; ++j) { qs[0][j] = q[j]; o[j] = 0.0f; }
+                const int tracks = shaper::bendRun (bend, qs, gs); float x1[N];
+                for (int t = 0; t < tracks; ++t)
+                {
+                    if (tick.ripOn) for (int j = 0; j < m; ++j) qs[t][j] = W::wrapped (qs[t][j] - back[j]);
+                    W::placesOf (qs[t], m, at); set.readRun (at, frames, m, tick.shMip1[u][t], nf, x1);
+                    if (tick.ripOn) { for (int j = 0; j < m; ++j) qs[t][j] = W::wrapUp (qs[t][j] + W::kRippleShift); W::placesOf (qs[t], m, at); set.readRun (at, frames, m, tick.shMip1[u][t], nf, other); for (int j = 0; j < m; ++j) x1[j] = ripG[j] * x1[j] + rip[j] * other[j]; }
+                    for (int j = 0; j < m; ++j) o[j] += (float) gs[t][j] * x1[j];
+                }
+                shaper::formRun (bend, v.shMem1[u], o);
+            }
+            else { W::placesOf (q, m, at); set.readRun (at, frames, m, tick.mip[u], nf, o); }
+            if (tick.ripOn && ! shaped)
             {
                 for (int j = 0; j < m; ++j) { const double z = q[j] + W::kRippleShift; q[j] = z >= 1.0 ? z - 1.0 : z; }
                 W::placesOf (q, m, at); set.readRun (at, frames, m, tick.mip[u], nf, other); for (int j = 0; j < m; ++j) o[j] = ripG[j] * o[j] + rip[j] * other[j];
@@ -2248,6 +2384,9 @@ private:
     unsigned ageCounter = 0; uint64_t sampleClock = 0, clockAt = 0;      // samples since reset; clockAt: the sample a note starts at (free-running phases)
     bool sustainPedal = false;
     double sr = 44100.0;
+    // Hybrid 1: the continuous parameters glide like all others; a shaper of another kind comes in through amount 0, where every kind is the original
+    static constexpr HyP kWarpSlot[4] { hO1W1, hO1W2, hO2W1, hO2W2 };
+    float hyCur[kNumHyParams] {}, hyPrev[kNumHyParams] {}, warpGate[4] {}, warpGatePrev[4] {}; int warpKind[4] {};
     // Paket 3 state
     bool startWaits = false, offWaits = false;            // a note / "all notes off" came with a block of no samples
     float aftertouch = 0.0f, aftertouchSm = 0.0f, fxEchoTime = 0.0f, fxSpaceMix = 0.0f, modWheel = 0.0f, wheelSm = 0.0f, gritCur = 0.0f, motionCur = 0.0f, fixCur[4] {}, slotDepth[kNumModSlots] {};

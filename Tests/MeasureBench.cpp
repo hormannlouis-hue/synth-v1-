@@ -545,6 +545,29 @@ static void tempoReport (int runs, const std::string& only)
     }
 }
 
+// hybrid [runs] [name]: what the functions of the order "Hybrid 1" cost per voice, 16 held notes in 64 sample blocks: mean of the minimum of every block over the runs, against the same sound without them
+struct HybridCase { const char* name; const char* set; const char* base = ""; };
+static const HybridCase kHybridCases[] = {
+    { "doubled rate alone", "o1_w1=1,o1_w1a=0" }, { "bent to the middle", "o1_w1=1,o1_w1a=0.7" }, { "pulse width", "o1_w1=3,o1_w1a=0.7" }, { "skew", "o1_w1=4,o1_w1a=0.7" }, { "mirror", "o1_w1=5,o1_w1a=0.7" }, { "flip", "o1_w1=6,o1_w1a=0.4" }, { "steps", "o1_w1=7,o1_w1a=0.5" },
+    { "sync with window", "o1_w1=8,o1_w1a=0.5" }, { "reorder", "o1_w1=9,o1_w1a=0.7" }, { "sine folder", "o1_w1=10,o1_w1a=0.6" }, { "triangle folder", "o1_w1=11,o1_w1a=0.6" }, { "tube", "o1_w1=12,o1_w1a=0.6" }, { "hard", "o1_w1=13,o1_w1a=0.6" }, { "darker", "o1_w1=14,o1_w1a=0.6" }, { "brighter", "o1_w1=15,o1_w1a=0.6" },
+    { "bent and folded", "o1_w1=1,o1_w1a=0.7,o1_w2=10,o1_w2a=0.5" }, { "oscillator 2, bent and folded", "o2_w1=1,o2_w1a=0.7,o2_w2=10,o2_w2a=0.5", "osc2_level=0.7,osc2_table=1,osc2_semi=7" }, { "unison 7, bent and folded", "o1_w1=1,o1_w1a=0.7,o1_w2=10,o1_w2a=0.5", "unison=6,detune=20,spread=0.6" },
+};
+static void hybridCostReport (int runs, const std::string& only)
+{
+    auto cost = [&] (const char* a, const char* b)
+    {
+        std::vector<double> best (700, 1.0e9);
+        for (int run = 0; run < runs; ++run)
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 64); p->prepareToPlay (48000.0, 64); p->setCurrentProgram (0); setList (*p, "unison=0,detune=0,spread=0,voice_mode=0,amp_s=1,wt_pos=0.5,out_trim=-12"); setList (*p, a); setList (*p, b);
+            p->syncWavetable(); p->prepareToPlay (48000.0, 64); juce::AudioBuffer<float> buf (2, 64); juce::MidiBuffer m;
+            for (int i = -200; i < (int) best.size(); ++i) { m.clear(); if (i == -200) for (int k = 0; k < 16; ++k) m.addEvent (juce::MidiMessage::noteOn (1, 36 + 3 * k, (juce::uint8) 100), k); const auto t0 = std::chrono::steady_clock::now(); p->processBlock (buf, m); if (i >= 0) best[(size_t) i] = std::min (best[(size_t) i], std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count()); }
+        }
+        double sum = 0; for (double x : best) sum += x; return 100.0 * sum / (double) best.size() * 750.0;
+    };
+    for (auto& c : kHybridCases) { if (! only.empty() && only != c.name) continue; const double off = cost (c.base, ""), on = cost (c.base, c.set); std::printf ("hybrid;%s;without %.2f;with %.2f;per voice %+.3f %%\n", c.name, off, on, (on - off) / 16.0); std::fflush (stdout); }
+}
+
 // ui <uiPage> <0 at rest, 1 a note is held, 2 the melody runs> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
 static void uiReport (int page, int what, double seconds)
 {
@@ -1677,6 +1700,7 @@ int main (int argc, char** argv)
     if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "hybrid") { hybridCostReport (argc > 3 ? std::atoi (argv[3]) : 5, argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }
     if (argc > 4 && std::string (argv[2]) == "hall2mix") { hall2MixReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : nullptr); return 0; }
     if (argc > 2 && std::string (argv[2]) == "wet") { wetReport(); return 0; }

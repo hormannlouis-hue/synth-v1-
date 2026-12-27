@@ -609,10 +609,10 @@ void WTSynthProcessor::selectWavetable (int index)
     uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
-void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames) const
+void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames, int osc) const
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);      // no table is rebuilt meanwhile; the audio thread only reads
-    const auto& set = engine.activeWavetables();
+    const auto& set = osc == 0 ? engine.activeWavetables() : engine.activeWavetables2();
     frames = set.numFrames; points.resize ((size_t) (frames * kDisplayPoints));
     for (int f = 0; f < frames; ++f)
         for (int i = 0; i < kDisplayPoints; ++i)
@@ -631,7 +631,7 @@ void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
         buildTable (index, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
-    wt2Built = index;
+    wt2Built = index; uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
 void WTSynthProcessor::selectWavetable3 (int index, bool inUse)

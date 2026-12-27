@@ -495,3 +495,12 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - Ziele 64 bis 72 und 86 haben Namen, 73 bis 85 bleiben frei. `kNumModTargets` ist 87; `modTop` hält die Summen bei den alten 64, solange keine Verbindung ein neues Ziel nutzt.
 - Reiter in zwei Zeilen: `kOrder` in `DetailPage` ordnet sie den fünf Gruppen zu, die Seitennummern bleiben, neu sind 13 bis 15. Eine Gruppe öffnet den zuletzt benutzten Reiter. Regler einer ausgeschalteten Funktion treten zurück (`switchOf`), bleiben aber bedienbar.
 - Tests: `Tests/HybridTest.cpp` (`WTSynthHostTests hybrid N`), Fenstertest für 16 statt 13 Seiten. Alle 283 Prüfsummen gleich.
+
+### Stufe 2: Verformer und Wellenbild
+- `Source/Shaper.h` (fünfzehn Arten in zwei Plätzen je Oszillator), `Source/Curves.h` (Kennlinien mit Stammfunktion). Verformer laufen immer mit doppelter Rate, auch wenn `osc_os` aus ist.
+- Wellenbild (`WaveDisplay`) auf der neuen Seite für beide Oszillatoren, auf der Hauptseite für Oszillator 1: zeigt die verformte Welle mit den modulierten Stärken.
+- **Falle:** Der Weg mit doppelter Rate läuft 7 Samples nach. Ein Verformer darf erst ausgehen, wenn er ein ganzes Raster lang auf Stärke 0 stand, sonst springt die Welle (gemessen: 8,6 dB über dem ruhigen Klang, jetzt darunter).
+- **Falle:** Der Pegel einer Tabelle muss vor `measureForms()` feststehen, ein Falter hört ihn.
+- **Falle beim Messen:** `unison` ist eine Liste, 0 heißt eine Stimme. Mit 1 misst man die Auslöschung zweier Stimmen (scheinbar 5,7 LU Pegelfehler).
+- Umklappen knickt bei gerissener Stärke bis 5,3 dB stärker als im ruhigen Klang: Die Kante läuft der Phase entgegen. Eigene Grenze im neuen Test (6 statt 3 dB).
+- Alle 283 Prüfsummen gleich.

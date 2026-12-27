@@ -1,4 +1,5 @@
 #include "Wavetable.h"
+#include "Shaper.h"
 #include "Fft.h"
 #include <cmath>
 #include <algorithm>
@@ -87,6 +88,7 @@ void WavetableSet::buildClassic()
     }
     closeEdges();
     measureMotion();
+    measureForms();
 }
 
 void WavetableSet::allocate (int nFrames)
@@ -163,12 +165,47 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
         for (auto& v : data)   v *= tableGain;
         for (auto& v : dataNF) v *= tableGain;
     }
+    measureForms();      // a folder hears the level: after the gain
     closeEdges();
 }
 }
 
 namespace wts
 {
+// What a shaping kind does to the level of every frame, weighted as the ear does (ITU-R BS.1770: +4 dB above 1.7 kHz, less below 38 Hz), and how much DC it adds
+void WavetableSet::measureForms()
+{
+    constexpr int P = 128, H = P / 2, O = kFormNotes; formOf.assign ((size_t) (numFrames * kFormKinds * kFormRow), 0.0f); const double hz[O] { 65.406, 130.81, 261.63, 523.25, 1046.5 };
+    double ear[O][H]; for (int o = 0; o < O; ++o) for (int h = 0; h < H; ++h)
+    {
+        const double f = h * hz[o], a = f / 1681.97, b = f / 38.135, a2 = a * a, b2 = b * b, top = std::pow (10.0, 4.0 / 20.0), mid = std::pow (top, 0.4996667741545416), q2 = 0.5;      // shelf and high-pass as analogue second-order filters, q = 1/sqrt (2) and 1/2
+        ear[o][h] = ((1.0 - top * a2) * (1.0 - top * a2) + mid * mid * a2 / q2) / ((1.0 - a2) * (1.0 - a2) + a2 / q2) * b2 * b2 / ((1.0 + b2) * (1.0 + b2));
+    }
+    std::vector<std::complex<double>> spec ((size_t) P);
+    for (int f = 0; f < numFrames; ++f)
+    {
+        constexpr int W = 3, first[W + 1] { 0, 3, 4, 5 }; double x[W][P], before[O];                              // the two high notes play darker tables than the others
+        auto loud = [&] (const double* y, int from, int to, double* out) { for (int j = 0; j < P; ++j) spec[(size_t) j] = y[j]; fft (spec, false); for (int o = from; o < to; ++o) { double e = 1.0e-9; for (int h = 1; h < H; ++h) e += std::norm (spec[(size_t) h]) * ear[o][h]; out[o] = e; } };
+        for (int w = 0; w < W; ++w)
+        {
+            const double most = w == 0 ? (double) H : 20000.0 / hz[first[w]]; int level = 0; while (level < kNumLevels - 1 && maxHarmonics[(size_t) level] > most) ++level;
+            for (int j = 0; j < P; ++j) x[w][j] = (double) table (f, level)[(j * kFrameSize) / P];
+            loud (x[w], first[w], first[w + 1], before);
+        }
+        for (int k = 0; k < kFormKinds; ++k)
+            for (int i = 0; i < 17; ++i)
+            {
+                float* out = formOf.data() + (size_t) ((f * kFormKinds + k) * kFormRow + (O + 1) * i); const double g = shaper::driveOf (wkSineFold + k, (double) i / 16.0); double after[O] {};
+                for (int w = 0; w < W; ++w)
+                {
+                    double y[P], mean = 0.0; for (int j = 0; j < P; ++j) { y[j] = shaper::formAt (wkSineFold + k, g * x[w][j]); mean += y[j] / P; }
+                    if (w == 0) out[O] = (float) mean;
+                    loud (y, first[w], first[w + 1], after);
+                }
+                for (int o = 0; o < O; ++o) out[o] = (float) std::min (2.0, std::max (-2.0, 0.5 * std::log2 (before[o] / after[o])));
+            }
+    }
+}
 void WavetableSet::measureMotion()
 {
     const double pi = 3.14159265358979323846; std::vector<std::array<double, 13>> lv ((size_t) numFrames); std::vector<double> top ((size_t) numFrames, 0.0);

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Shaper.h"
 #include "FactoryPresets.h"
 #include "BinaryData.h"
 #include "Wavetable.h"
@@ -576,36 +577,61 @@ struct Display : Component, Live
     }
 };
 
-// The wave of oscillator 1: the chosen table (from a copy of the processor's own) at the position that sounds now. Without a note: the knob.
-// Single voices and the spread of unison are not shown.
+// The wave of oscillator 1 or 2: the chosen table (from a copy of the processor's own) at the position that sounds now, bent and folded by its two shapers with the amounts the
+// matrix gives them. Without a note: the knobs. Single voices and the spread of unison are not shown.
 struct WaveDisplay final : Display
 {
-    WaveDisplay (WTSynthProcessor& p, const Assets& a) : Display (p.apvts, a), proc (p) {}
-    std::vector<const char*> ids() const override { return { "wt_pos" }; }
+    WaveDisplay (WTSynthProcessor& p, const Assets& a, int oscillator = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), osc (oscillator), line (onPaper ? kInk : kPaper) {}
+    std::vector<const char*> ids() const override
+    {
+        if (osc == 0) return { "wt_pos", "o1_w1", "o1_w1a", "o1_w2", "o1_w2a" };
+        return { "osc2_pos", "osc2_table", "osc2_pw", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a" };
+    }
+    float live (const char* id, int target) const
+    {
+        const float x = proc.uiSounding.load (std::memory_order_relaxed) ? MoveView::moved (target, v (id), proc.uiMoves[target].load (std::memory_order_relaxed)) : v (id); return std::round (jlimit (0.0f, 1.0f, x) * 1000.0f) / 1000.0f;
+    }
     std::vector<float> values() const override
     {
-        float pos = v ("wt_pos");
-        if (proc.uiSounding.load (std::memory_order_relaxed)) pos = jlimit (0.0f, 1.0f, MoveView::moved (2, pos, proc.uiMoves[2].load (std::memory_order_relaxed)));
-        return { std::round (pos * 1000.0f) / 1000.0f, (float) proc.displayTableVersion() };
+        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2) };
+        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), v ("osc2_table"), v ("osc2_pw") };
     }
     void paint (Graphics& g) override
     {
         frame (g);
         const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(), pos = now[0];
-        if (now[1] != copied) { proc.copyDisplayTable (points, frames); copied = now[1]; }
+        if (now[1] != copied) { proc.copyDisplayTable (points, frames, osc); copied = now[1]; }
         constexpr int N = WTSynthProcessor::kDisplayPoints;
         const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
-        std::vector<Point<float>> pts;
-        for (int i = 0; i < N && frames >= 2; ++i)
+        auto at = [&] (int i) { const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)]; return a + (b - a) * fr; };
+        std::vector<Point<float>> pts; auto put = [&] (float x, float y) { pts.push_back ({ 14.0f + (w - 28.0f) * x, h * 0.5f - jlimit (-1.3f, 1.3f, y) * (h * 0.36f) }); };
+        wts::shaper::Pair kinds; for (int s = 0; s < 2; ++s) { const int k = roundToInt (now[(size_t) (2 + 2 * s)]); kinds.kind[s] = k < wts::kNumWarpKinds ? k : 0; }
+        const bool pulse = osc == 1 && roundToInt (now[6]) == 0; if (pulse) for (int& k : kinds.kind) if (wts::shaper::isPhase (k)) k = 0;
+        if (frames >= 2 && ! pulse && ! kinds.any()) for (int i = 0; i < N; ++i) put ((float) i / (float) (N - 1), at (i));
+        else if (frames >= 2)
         {
-            const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)], y = a + (b - a) * fr;
-            pts.push_back ({ 14.0f + (w - 28.0f) * (float) i / (float) (N - 1), h * 0.5f - y * (h * 0.36f) });
+            auto read = [&] (double q) { const double x = q * (double) (N - 1); const int i = jlimit (0, N - 2, (int) x); return at (i) + (at (i + 1) - at (i)) * (float) (x - (double) i); };
+            for (auto& q : shaped (kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
         }
-        std::vector<Point<float>> mid { { 14.0f, h * 0.5f }, { w - 14.0f, h * 0.5f } };
-        pencilLine (g, mid, kPaper.withAlpha (0.25f), 0.9f, 2.0f);
-        pencilLine (g, pts, kPaper, 2.0f, 11.0f);
+        pencilLine (g, { { 14.0f, h * 0.5f }, { w - 14.0f, h * 0.5f } }, line.withAlpha (0.25f), 0.9f, 2.0f);
+        pencilLine (g, pts, line, 2.0f, 11.0f);
     }
-    WTSynthProcessor& proc; std::vector<float> points; int frames = 0; float copied = -1.0f;
+    // One cycle through the shapers as the engine runs them, as high as the original
+    template <typename Read> static std::vector<Point<float>> shaped (const wts::shaper::Pair& kinds, float a0, float a1, Read read)
+    {
+        constexpr int M = 480; wts::shaper::Run run; run.k = kinds; run.n = 1; const double a[2] { (double) a0, (double) a1 }; for (int s = 0; s < 2; ++s) run.c[s][0] = wts::shaper::coefsOf (kinds.kind[s], a[s], 1.0 / (double) M, 1.0, 0.0);
+        wts::shaper::Memory m; std::vector<Point<float>> out; double was = 0.0, is = 0.0, mean = 0.0;
+        for (int round = 0; round < 2; ++round)                               // the first cycle fills the filters
+            for (int i = 0; i < M; ++i)
+            {
+                const double q = (double) i / (double) M; const float y = wts::shaper::formOne (run, 0, m, wts::shaper::bendOne (run, 0, q, [&] (double z, int) { return read (z); }));
+                if (round > 0) { const float x = read (q); was += (double) (x * x); is += (double) (y * y); mean += (double) y; out.push_back ({ (float) q, y }); }
+            }
+        mean /= (double) M; is = is / (double) M - mean * mean; was /= (double) M; const bool forms = wts::shaper::isForm (kinds.kind[0]) || wts::shaper::isForm (kinds.kind[1]);
+        if (forms) { const float k = (float) std::sqrt (was / jmax (1.0e-6, is)); for (auto& p : out) p.y = (p.y - (float) mean) * k; }
+        return out;
+    }
+    WTSynthProcessor& proc; const int osc; const Colour line; std::vector<float> points; int frames = 0; float copied = -1.0f;
 };
 
 // The curve of filter 1 as it sounds: with its resonance compensation and, while a note sounds, where the matrix has moved cutoff and resonance.
@@ -1904,6 +1930,7 @@ struct DetailPage final : Component, Live
         static const char* const sequences[] = { "Euklid", "Fibonacci", "Collatz", "Pi" };
         sequence = std::make_unique<PencilButton> (as, [this] { return "Zahlen: " + String (sequences[seq]); }, [this] { seq = (seq + 1) % wts::kNumStepSequences; variant = 0; });
         addChildComponent (*suggest); addChildComponent (*sequence); suggest->setBounds (36, 424, 190, 38); sequence->setBounds (236, 424, 180, 38);
+        for (int i = 0; i < 2; ++i) { waves[i] = std::make_unique<WaveDisplay> (p, as, i, true); addChildComponent (*waves[i]); waves[i]->setBounds (36 + i * 454, 336, 434, 150); waves[i]->setComponentID ("wave" + String (i + 1)); }
         for (int i = 0; i < 3; ++i) moveTabs[i]->setComponentID ("view" + String (i));
         slotPager->setComponentID ("slotPager"); suggest->setComponentID ("suggest"); steps->setComponentID ("steps"); curves[0]->setComponentID ("curve1"); curves[1]->setComponentID ("curve2");
         addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
@@ -1917,6 +1944,7 @@ struct DetailPage final : Component, Live
         slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show();
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
+        for (auto& w : waves) w->setVisible (t == kWarpTab);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
@@ -1953,7 +1981,7 @@ struct DetailPage final : Component, Live
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
             text (u8 ("Oszillator 3, Helligkeit im Anschlag (PM-H\xc3\xbc" "llkurve) und Raumbild"), { 36, 316, 888, 22 }, 18.0f, kInk);
         }
-        if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); }
+        if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
         {
@@ -2016,6 +2044,7 @@ struct DetailPage final : Component, Live
     static constexpr int kTabs = 13, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
+    std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers
     std::unique_ptr<PencilButton> tabs[kTabs], groups[kGroups], back; int tab = 0, lastOf[kGroups] {};
 };
 

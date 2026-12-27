@@ -67,7 +67,7 @@ public:
     // The wave of oscillator 1 for the window: a copy of its own, so that the window never reads a table that is being rebuilt.
     static constexpr int kDisplayPoints = 161;
     std::uint32_t displayTableVersion() const noexcept { return uiTableVersion.load (std::memory_order_acquire); }      // grows when a new table is ready
-    void copyDisplayTable (std::vector<float>& points, int& frames) const;                                        // frames x kDisplayPoints, message thread
+    void copyDisplayTable (std::vector<float>& points, int& frames, int osc = 0) const;                                        // frames x kDisplayPoints, message thread
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
     std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
     wts::GenSettings currentGenSettings() const;   // from the parameters

@@ -136,6 +136,11 @@ struct D2
     static bool anyAbsBelow (D2 x, double t) noexcept { return _mm_movemask_pd (_mm_cmplt_pd (mag (x), _mm_set1_pd (t))) != 0; }
     static D2 absBelow (D2 x, double t, D2 yes, D2 no) noexcept { const __m128d m = _mm_cmplt_pd (mag (x), _mm_set1_pd (t)); return { _mm_or_pd (_mm_and_pd (m, yes.v), _mm_andnot_pd (m, no.v)) }; }
     static bool allEqual (D2 a, D2 b) noexcept { return _mm_movemask_pd (_mm_cmpeq_pd (a.v, b.v)) == 3; }
+    D2 abs() const noexcept { return { mag (*this) }; }
+    D2 withSignOf (D2 s) const noexcept { const auto m = _mm_set1_pd (-0.0); return { _mm_or_pd (_mm_andnot_pd (m, v), _mm_and_pd (m, s.v)) }; }
+    D2 atLeast (D2 o) const noexcept { return { _mm_max_pd (v, o.v) }; }
+    D2 atMost (D2 o) const noexcept { return { _mm_min_pd (v, o.v) }; }
+    D2 whole() const noexcept { return { _mm_cvtepi32_pd (_mm_cvttpd_epi32 (v)) }; }                         // towards zero
 };
 #else
 struct D2
@@ -162,6 +167,11 @@ struct D2
     static bool anyAbsBelow (D2 x, double t) noexcept { return mag (x.v[0]) < t || mag (x.v[1]) < t; }
     static D2 absBelow (D2 x, double t, D2 yes, D2 no) noexcept { return { { mag (x.v[0]) < t ? yes.v[0] : no.v[0], mag (x.v[1]) < t ? yes.v[1] : no.v[1] } }; }
     static bool allEqual (D2 a, D2 b) noexcept { return a.v[0] == b.v[0] && a.v[1] == b.v[1]; }
+    D2 abs() const noexcept { return { { mag (v[0]), mag (v[1]) } }; }
+    D2 withSignOf (D2 s) const noexcept { return { { std::copysign (v[0], s.v[0]), std::copysign (v[1], s.v[1]) } }; }
+    D2 atLeast (D2 o) const noexcept { return { { v[0] > o.v[0] ? v[0] : o.v[0], v[1] > o.v[1] ? v[1] : o.v[1] } }; }
+    D2 atMost (D2 o) const noexcept { return { { v[0] < o.v[0] ? v[0] : o.v[0], v[1] < o.v[1] ? v[1] : o.v[1] } }; }
+    D2 whole() const noexcept { return { { (double) (int32_t) v[0], (double) (int32_t) v[1] } }; }
 };
 #endif
 }
