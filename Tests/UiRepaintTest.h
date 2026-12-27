@@ -94,7 +94,7 @@ struct Rig
             if (box || ! shown (*c) || opensFile (c->getComponentID()) || c->getWidth() >= 900) continue;
             const auto at = c->getLocalBounds().toFloat().getRelativePoint (0.7f, 0.4f); const auto name = c->getComponentID() + " " + ed->getLocalArea (c, c->getLocalBounds()).toString();
             click (*c, at); same ("click on " + name); if (p.uiPage.load() != page) { p.uiPage.store (page); open (ed->getWidth()); return; }
-            if (page == 1 && c->getBounds() == juce::Rectangle<int> (726, 8, 194, 38)) continue;      // the MIDI button would start a real drag to other programs
+            if ((page == 1 && c->getBounds() == juce::Rectangle<int> (726, 8, 194, 38)) || c->getComponentID() == "sliceMidi") continue;      // the MIDI buttons would start a real drag to other programs; on Windows it never ends without a hand on the mouse, and the test program waits for it
             c->mouseDown (mouse (*c, at, at)); c->mouseDrag (mouse (*c, at + juce::Point<float> (9, -12), at)); tick(); c->mouseUp (mouse (*c, at + juce::Point<float> (9, -12), at)); same ("drag on " + name); if (p.uiPage.load() != page) { open (ed->getWidth()); return; }
         }
     }

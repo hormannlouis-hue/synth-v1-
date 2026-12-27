@@ -629,6 +629,8 @@ Eine Runde, fünf Funde, alle behoben. Tabelle in `docs/Messung-Hybrid-2.md`, �
 - **Zahlen als Text:** Bitgleich zurück kommen sie nur mit genug Stellen (`float` in 0 bis 1: zwölf) und mit `std::from_chars`, nie mit aufsummierten Zehnteln.
 - **Selbst gefunden beim Nachmessen:** Nur die Teiltöne einer eigenen Tabelle entstanden im Hintergrund, ihre 19 Stufen rechnete der Oberflächen-Thread und stand dabei 0,36 s. Jetzt macht das `SetMaker` (`TableMaker.h`), `setReady` holt den fertigen Satz ab. Export, `prepareToPlay` und das Laden eines Projekts warten darauf, sonst spielt die alte Tabelle weiter. Test in `TableTest`, vorher rot. Tabellen der Liste (`wt_table`) werden wie bisher auf dem Oberflächen-Thread gebaut.
 - `WTSYNTH_HOST_BLOCKS` steht bei 251.
+- **Falle Ziehen unter Windows:** Der Fenstertest zog auch am Knopf „Als Melodie“. JUCE startet dabei ein echtes Ziehen in einem eigenen Thread und wartet beim Programmende ohne Grenze darauf (`juce_DragAndDrop_windows.cpp`, `~ThreadPoolHolder`). `host_114` hing deshalb auf der Windows-CI, auf Linux nicht. Der Test lässt den Knopf jetzt aus, wie schon den MIDI-Knopf der Melodieseite. Ein neuer Knopf zum Herausziehen muss dort in `hands()` dazu.
+- ctest hat in der CI jetzt `--timeout 1200` je Test (längster gemessen: `host_38_0` auf Windows, 410 s). Ohne Angabe hing ein Test 80 Minuten, ohne rot zu werden.
 
 ### Stand am Ende von Hybrid 2
 
