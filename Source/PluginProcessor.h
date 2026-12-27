@@ -6,6 +6,7 @@
 #include "SynthEngine.h"
 #include "Space.h"
 #include "FxChain.h"
+#include "MonoListen.h"
 #include "RoomBuilder.h"
 #include "FxTemplates.h"
 #include "Arpeggiator.h"
@@ -116,6 +117,7 @@ public:
     static constexpr int kNumSoundParams = 17; static const char* soundParamId (int k) { return kCoreIds[cSpcLevel + k]; }
     static constexpr int kNumStarts = 6; static const char* startName (int);
     void applyStart (int);                                                              // Natuerlich, Bass, Lead, Flaeche, Glas, Hauch: the whole sound around the loaded recording (one step of undo)
+    wts::MonoListen mono;                                                                // "Mono" in the header: only for listening, never saved
     std::atomic<float> uiSoundSec { -1.0f };                                            // where the newest note is in the recording (seconds), -1 = none
 
     void loadEffects (const wts::FxSet&); wts::FxSet currentEffects() const;           // effect templates (Source/FxTemplates.h), message thread
@@ -300,7 +302,7 @@ private:
     std::atomic<float>* pHybrid[wts::kNumHyParams] {};
     std::atomic<float>* pKorn[wts::kNumKoParams] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
-    void readMovement (wts::Params&) const noexcept;
+    void readMovement (wts::Params&) const noexcept; void readCurve (int, wts::CurveShape&) const noexcept;
     void updateFollow();                                       // under buildMutex, never the audio thread
     std::atomic<float> followV[wts::kMaxSteps] {}; std::atomic<int> followN { 0 };
     wts::GenSettings followSettings; wts::GenPattern followPattern; bool followValid = false;

@@ -821,6 +821,25 @@ struct PencilButton final : Component, Live
     float fontHeight = 20.0f;
 };
 
+// "Mono" in the header: listen to the middle alone, and what that costs in level. Only for listening, so it is no parameter.
+struct MonoButton final : Component, Live
+{
+    MonoButton (wts::MonoListen& m, const Assets& a) : mono (m), assets (a) { setComponentID ("mono"); }
+    static constexpr int kW = 56, kH = 46;                               // above each other; twice as wide and half as high where the header is low
+    struct State { bool on = false; int half = 0; bool some = false; bool operator== (const State&) const = default; };
+    State state() const { const float x = mono.loss.load(); return { mono.on.load(), x < 50.0f ? roundToInt (2.0f * x) : 0, x < 50.0f }; }      // in halves of a dB
+    void paint (Graphics& g) override
+    {
+        const auto s = state(); shown.painted (s); const bool low = getWidth() > kW; auto r = getLocalBounds(); const auto button = (low ? r.removeFromLeft (kW) : r.removeFromTop (kH / 2)).toFloat().reduced (2.0f);
+        g.setColour (s.on ? kAmber : Colours::black.withAlpha (0.28f)); g.fillRoundedRectangle (button, 4.0f); std::vector<Point<float>> box { button.getTopLeft(), button.getTopRight(), button.getBottomRight(), button.getBottomLeft(), button.getTopLeft() }; pencilLine (g, box, s.on ? kInk : kPaper, 1.3f, 9.0f);
+        g.setFont (handFont (assets, 16.0f)); g.setColour (s.on ? kInk : kPaper); g.drawText ("Mono", button, Justification::centred, false);
+        if (s.some) { g.setColour (s.half <= -12 ? Colour (0xffff6a55) : s.half <= -6 ? kAmber : kPaper); g.drawText (String (0.5f * (float) s.half, 1).replaceCharacter ('.', ',') + " dB", r, Justification::centred, false); }
+    }
+    void look() override { if (shown.due (state())) repaint(); }
+    void mouseDown (const MouseEvent&) override { mono.on.store (! mono.on.load()); repaint(); }
+    wts::MonoListen& mono; const Assets& assets; Drawn<State> shown;
+};
+
 // "Zurück" above "Wieder", on every page. Faint while there is nothing to take back or bring again.
 struct HistoryButtons final : Component, Live
 {
@@ -2281,6 +2300,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         addChildComponent (*toMoves);
         overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
         history = std::make_unique<HistoryButtons> (p, assets); addAndMakeVisible (*history);
+        mono = std::make_unique<MonoButton> (p.mono, assets); addAndMakeVisible (*mono);
         entry = std::make_unique<ValueEntry> (assets); addChildComponent (*entry); entry->setComponentID ("valueEntry");
         std::function<void (Component&)> typing = [&] (Component& c)
         {
@@ -2325,7 +2345,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         if (entry != nullptr) entry->close();
         page = pg; proc.uiPage.store (pg);
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != history.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != history.get() && c != mono.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
@@ -2333,6 +2353,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 580, 552, open ? 124 : 128, 40);
         strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 252, 550, open ? 668 : 684, 46); overlay->setVisible (true);
         history->setBounds (pg == 0 ? 713 : 169, 550, HistoryButtons::kW, HistoryButtons::kH); history->toFront (false);
+        mono->setBounds (pg >= 3 ? 806 : pg == 0 ? 896 : pg == 1 ? 300 : 148, pg >= 3 ? 1 : 6, pg >= 3 ? 2 * MonoButton::kW + 6 : MonoButton::kW, pg >= 3 ? MonoButton::kH / 2 : MonoButton::kH); mono->toFront (false);
         if (pg == 2) sound->syncCategory();
         if (pg != 0) about->setVisible (false);
         repaint();
@@ -2421,7 +2442,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<HistoryButtons> history; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<MonoButton> mono; std::unique_ptr<HistoryButtons> history; int page = 0;
 };
 
 // ---------------------------------------------------------------- editor

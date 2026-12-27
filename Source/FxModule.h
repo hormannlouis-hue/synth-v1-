@@ -5,6 +5,7 @@
 #include "WayParams.h"
 #include "Crossover.h"
 #include "MelodyEcho.h"
+#include "Motion.h"
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -27,6 +28,7 @@ struct FxBlock
     double song = 0.0, bar = 4.0, barStart = 0.0; bool songOn = false;   // place in the song in quarters like ppq, but also while the melody generator runs on its own; length of a bar and the start of any bar
     bool cut = false;                                                    // the song has just stopped or jumped (true for the first sample of the block)
     const float *melodyL = nullptr, *melodyR = nullptr;                  // the extra voices of the melody echo
+    const CurveShape* drawn = nullptr;                                   // curve 2 of the page "Bewegung", for the drawn curve of the distortion
     int late = 0;                                                        // samples the signal has already lost on its way here (latency of the distortion); the host makes up for them, so lines of the beat lie this much later
     bool whole = false;                                                  // the place works on one band only: the module must not split off the bass itself
     bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full

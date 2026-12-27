@@ -25,6 +25,7 @@
 #include "Grains.h"
 #include "RoomReverb.h"
 #include "PitchEcho.h"
+#include "WayFx.h"
 
 namespace wts
 {
@@ -41,7 +42,7 @@ class FxChain
 {
 public:
     static constexpr int kSegment = 2048;
-    // a unit = one sound engine; a module (place in the chain) uses one of them at a time. Units 0..20 are the modules' own ones
+    // a unit = one sound engine; a module (place in the chain) uses one of them at a time. The first ones are the modules' own ones
     enum Unit { uHall2 = kNumFxModules, uEcho2, uChorus2, uPitch, kNumUnits };
 
     void prepare (double sampleRate, float xoverHz)
@@ -49,6 +50,7 @@ public:
         sr = sampleRate; distL.prepare (sr); distR.prepare (sr); echoL.prepare (sr); echoR.prepare (sr); space.prepare (sr); reverb.prepare (sr); hall2.prepare (sr); echo2.prepare (sr); body.prepare (sr); chord.prepare (sr); melodyCoef = fxCoef (0.006, sr, 16);
         multi.prepare (sr); crush.prepare (sr); comp.prepare (sr); press.prepare (sr); trans.prepare (sr); eq.prepare (sr);
         phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr); pitched.prepare (sr); room.prepare (sr);
+        filter2.prepare (sr); tool.prepare (sr); drive2.prepare (sr); eq2.prepare (sr); distL.setDrawn (drawn); distR.setDrawn (drawn);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
         for (auto& w : ways) { w.headL.setDelay (lat); w.headR.setDelay (lat); w.l.assign ((size_t) kSegment, 0.0f); w.r.assign ((size_t) kSegment, 0.0f); }
@@ -203,6 +205,10 @@ private:
             case fxGranular: return b.v[pGrMix] > 0.0f;
             case fxRoom: return b.v[pCvMix] > 0.0f || (b.modUsed & (1u << fmRoom)) != 0;
             case fxTremolo: return b.v[pTrDepth] > 0.0f || (b.modUsed & (1u << fmTrem)) != 0;
+            case fxFilter: return b.v[wFfMix] > 0.0f;
+            case fxTool: return ! toolParams (b).neutral();
+            case fxDrive2: return Drive2::sounds ((int) b.v[wZrType]) && b.v[wZrMix] > 0.0f;
+            case fxEq2: return b.v[wEqOn] > 0.5f;
             default: return unit <= fxHall;
         }
     }
@@ -240,7 +246,7 @@ private:
     {
         switch (u)
         {
-            case fxDrive: distL.reset(); distR.reset(); xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); lowDelayL.reset(); lowDelayR.reset(); xoCount = 0; xoWasOn = false; break;
+            case fxDrive: distL.reset(); distR.reset(); drawnIn = false; xoL.reset(); xoR.reset(); xoL.setFreq (xoverCur, sr); xoR.setFreq (xoverCur, sr); lowDelayL.reset(); lowDelayR.reset(); xoCount = 0; xoWasOn = false; break;
             case fxEcho:  echoL.restart(); echoR.restart(); duckCur = 1.0f; break;
             case fxSpace: space.reset(); break;
             case fxHall:  reverb.restart(); break;
@@ -265,6 +271,10 @@ private:
             case fxSpectral: spectral.restart(); break;
             case fxGranular: grains.restart(); break;
             case fxRoom: room.restart(); break;
+            case fxFilter: filter2.reset(); break;
+            case fxTool: tool.reset(); break;
+            case fxDrive2: drive2.reset(); break;
+            case fxEq2: eq2.reset(); break;
             default: break;
         }
     }
@@ -435,10 +445,15 @@ private:
             case fxSpectral: spectral.process (b, spectralParams (b)); break;
             case fxGranular: grains.process (b, grainParams (b)); break;
             case fxRoom: { const float* v = b.v; RoomParams p; p.mix = v[pCvMix]; p.pre = 0.001f * v[pCvPre]; p.bassHz = bassOf (b); p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmRoom]; room.process (b.l, b.r, b.n, p); break; }
+            case fxFilter: { const float* v = b.v; FilterFxParams p; p.kind = (int) v[wFfKind]; p.hz = v[wFfHz]; p.res = v[wFfRes]; p.var = v[wFfVar]; p.drive = v[wFfDrive]; p.mix = v[wFfMix]; p.hzMod = b.mod[fmFilterHz]; p.varMod = b.mod[fmFilterVar]; filter2.process (b.l, b.r, b.n, p); break; }
+            case fxTool: tool.process (b.l, b.r, b.n, toolParams (b)); break;
+            case fxDrive2: { const float* v = b.v; Drive2Params p; p.kind = (int) v[wZrType]; p.amt = v[wZrAmt]; p.bias = v[wZrBias]; p.mix = v[wZrMix]; p.hp = v[wZrHp]; p.gain = v[wZrGain]; p.amtMod = b.mod[fmDrive2]; drive2.process (b.l, b.r, b.n, p); break; }
+            case fxEq2:   { const float* v = b.v; EqParams p; p.hz[0] = v[wEq1Hz]; p.db[0] = v[wEq1Db]; p.hz[1] = v[wEq2Hz]; p.db[1] = v[wEq2Db]; p.q[1] = v[wEq2Q]; p.hz[2] = v[wEq3Hz]; p.db[2] = v[wEq3Db]; p.q[2] = v[wEq3Q]; p.hz[3] = v[wEq4Hz]; p.db[3] = v[wEq4Db]; eq2.process (b.l, b.r, b.n, p); break; }
             default: break;
         }
     }
 
+    static ToolParams toolParams (const FxBlock& b) noexcept { const float* v = b.v; ToolParams p; p.hp = v[wUtHp]; p.lp = v[wUtLp]; p.mono = v[wUtMono]; p.width = v[wUtWidth]; p.pan = v[wUtPan]; p.flipL = v[wUtFlipL] > 0.5f; p.flipR = v[wUtFlipR] > 0.5f; p.gain = v[wUtGain]; return p; }
     static Reverb2Params hall2Params (const FxBlock& b, const FxClassic& c) noexcept
     {
         Reverb2Params p; const float* v = b.v; p.mix = c.revMix; p.time = c.revTime; p.damp = c.revDamp; p.preMs = c.revPre; p.lowHz = c.revLow; p.bassHz = bassOf (b);
@@ -495,10 +510,23 @@ private:
         subDelay.process (subTmp.data(), b.n); add (b.l, subTmp.data(), b.n); add (b.r, subTmp.data(), b.n);
     }
 
+    // The drawn curve may change while it sounds: the new one is made in the place that is not in use and faded in like another kind. A change during such a fade waits for its end, to the sample.
     void runDrive (const FxBlock& b, const FxClassic& c) noexcept
     {
+        if ((int) b.v[pDriveExt] != 7) { driveFor (b, c, 0); return; }
+        for (int at = 0; at < b.n;)
+        {
+            const CurveShape& to = b.drawn != nullptr ? *b.drawn : CurveShape {}; int m = b.n - at; const bool other = ! drawnIn || ! same (to, drawnOf);
+            if (other && (! drawnIn || distL.fading() == 0)) { drawnAt ^= 1; drawnOf = to; drawnIn = true; drawn[drawnAt].make ([&to] (float p) { return to.at (p); }); }
+            else if (other) m = std::min (m, distL.fading());
+            driveFor (b.at (at, m), c, 9 + drawnAt); at += m;
+        }
+    }
+    static bool same (const CurveShape& a, const CurveShape& b) noexcept { return a.n == b.n && std::equal (a.x, a.x + kCurvePoints, b.x) && std::equal (a.y, a.y + kCurvePoints, b.y) && std::equal (a.bend, a.bend + kCurvePoints, b.bend); }
+    void driveFor (const FxBlock& b, const FxClassic& c, int own) noexcept
+    {
         float *ch0 = b.l, *ch1 = b.r; const int n = b.n;
-        const int ext = (int) b.v[pDriveExt], mode = ext >= 1 && ext <= 3 ? 2 + ext : c.driveMode;       // the reserved entries mean Classic
+        const int ext = (int) b.v[pDriveExt], mode = own > 0 ? own : ext >= 1 && ext <= 6 ? 2 + ext : c.driveMode;       // the reserved entries mean Classic
         distL.setTone (c.tone); distL.setCharacter (c.aa, c.bias, c.fb, c.comp); distR.setTone (c.tone); distR.setCharacter (c.aa, c.bias, c.fb, c.comp);
         // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
         const bool dry = c.dryBass && ! b.whole;
@@ -621,6 +649,7 @@ private:
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
     Band bands[kFxSlots]; Turn turns[2]; int ran = 0; const float* ranShare = nullptr;      // ran, ranShare: what the last place() ran, and its share
     Way ways[2]; uint32_t clock = 0;                                        // clock: samples since the last reset, the grid of the ways
+    FilterFx filter2; Tool tool; Drive2 drive2; Eq4 eq2; DrawnCurve drawn[2]; CurveShape drawnOf; int drawnAt = 0; bool drawnIn = false;
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;
 };
 }

@@ -19,8 +19,8 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 1.2 Acht Makros sichtbar | kommt in Hybrid 4 | heute 2 |
 | 1.3 Stimmen, Wege, None als Modulator | fertig (a39f2d8) | Wege je Quelle, „Nur Modulator“; seit Hybrid 2 auch für die Körner (`way_korn`) |
 | 1.3 Transponieren und Skala am Eingang | entfällt | macht FL in der Klaviatur-Rolle; der Generator bleibt ohnehin in der Skala |
-| 1.3 Drei Busse, Direct Out | kommt in Hybrid 3 | heute 6 Plätze und 1 Send |
-| 1.4 Grenze Stimme / Summe | teils fertig (261b6dc) | volle Zerre je Note fertig; Filter als Effekt kommt in Hybrid 3 |
+| 1.3 Drei Busse, Direct Out | fertig (0c4729a) | Hauptweg, Weg A und B, zehn Plätze; der alte Send bleibt |
+| 1.4 Grenze Stimme / Summe | teils fertig (261b6dc) | volle Zerre je Note und Filter als Effekt fertig |
 | 2.1 Bandbegrenzte Tabellen | vorhanden | 2048 Werte, 19 Mip-Stufen mit weicher Überblendung (feiner als die Liste), bis 64 Bilder |
 | 2.1 256 Bilder | entfällt | mit Überblendung hört man ab etwa 64 keinen Gewinn, Speicher und Ladezeit vervierfachen sich. Annahme, nicht gehört |
 | 2.1 Aliasing bei Verformern | fertig (97a9088) | doppelte Rate, Stammfunktion bei Faltern |
@@ -56,11 +56,11 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 4.1 Gezeichnetes Morph-Filter (8 Bänder, X/Y) | entfällt | „Wandler“ und „Vokal“ sind stufenlos; Zeichnen kostet Rechenzeit und Bedienung |
 | 4.1 Clean Mode | entfällt | Filter 1 ist bis zur Resonanzspitze sauber |
 | 4.1 Phase, Spektrum im Bild | fertig (99f26f5) | Kurve je Art, Laufzeit beim Diffusor |
-| 4.2 Sends je Quelle | kommt in Hybrid 3 |  |
+| 4.2 Sends je Quelle | fertig (0c4729a) | sieben Quellen je Weg, auch die Körner |
 | 4.2 „Env 1 Ignore“ | bleibt, wie es ist | über Wege und Env 3/4 auf Pegel |
-| 4.3 Splitter | kommt in Hybrid 3 | Bandwahl je Platz |
+| 4.3 Splitter | fertig (0c4729a) | Bandwahl je Platz: Höhen, Tiefen, Mitte, Seiten; der saubere Sub dreht mit |
 | 4.3 Frequenzschieber, Faltung, EQ, Kompressor, 3-Band, Phaser, Flanger, Chorus, Delay, Hall | vorhanden | dazu Rotor, Tremolo, Transienten, Klangkörper, Akkordhall, Melodie-Echo |
-| 4.3 Utility, Filter-FX, zweite Zerre, Kennlinie zeichnen | kommt in Hybrid 3 |  |
+| 4.3 Utility, Filter-FX, zweite Zerre, Kennlinie zeichnen | fertig (Stufe 5) | dazu EQ 2, Sinusfalter, Gleichrichter, Nulldurchgang; Zerre 2 ohne „Oktave“, die braucht die Note |
 | 4.3 Faltung mit Minimalphase für Drums | entfällt | „Eigener Raum“ ist als Raum gebaut (Hochpass 180 Hz). Für Kicks: Diffusor und Transienten |
 | 4.3 Unbegrenzt duplizieren | entfällt | jeder Regler müsste vervielfacht werden; zweite Zerre und EQ genügen für die Rezepte der Liste |
 | 5.1 Hüllkurven | kommt in Hybrid 4 | Halten, Tempo, Rate; 6 Hüllkurven vorhanden |
@@ -80,14 +80,14 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 5.3 32 Stimmen | entfällt | 16 + 8 Echo-Stimmen; Begrenzung und Vorrang in Hybrid 4 |
 | 6.1 Zerre je Note | fertig (261b6dc) |  |
 | 6.2 Vier Bassregeln | fertig (261b6dc, 15f1ae4) | `vs_hp` und `o_fund` dazugekommen |
-| 6.3 Mehrere sanfte Zerren, Hochpass davor | kommt in Hybrid 3 | Zerre 2 mit Hochpass |
+| 6.3 Mehrere sanfte Zerren, Hochpass davor | fertig (Stufe 5) | Zerre 2, Hochpass davor, mit Schieflage auch dahinter |
 | 6.4 Mikro-Tonhöhe, Klick | vorhanden | `pitch_env_*`, `mod_env_pitch`, Klick |
 | 6.4 Anschlag auf Ecke und Abklingen | kommt in Hybrid 4 | Abklingzeit als Ziel 85; Ecke vorhanden |
-| 6.4 Raum auf Bussen | kommt in Hybrid 3 |  |
+| 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören |
 | 6.5 Chaos, Klangkarten | kommt in Hybrid 4 | Drift und „Lebendig“ vorhanden |
 | 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5 und 6 fertig, Welle 7 und 8 in Hybrid 3 und 4 |
 | 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
-| 8.2 Sechs Hebel | teils fertig (214d1e9) | Einfrieren fertig; Filter als Effekt in Hybrid 3, `poly_max` in Hybrid 4 |
+| 8.2 Sechs Hebel | teils fertig (214d1e9) | Einfrieren und Filter als Effekt fertig, `poly_max` in Hybrid 4 |
 
 ## Was außerhalb der Liste dazukam
 | Punkt | Stand |

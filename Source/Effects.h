@@ -35,7 +35,7 @@ public:
         {
             case 1:  { const float a = std::abs (u), a2 = a * a, a4 = a2 * a2; return u / std::pow (1.0f + a4 * a2, 1.0f / 6.0f); }
             case 2:  return std::sin (u * 1.5707963f);
-            case 3: case 4: case 5: return (float) DirtCurve::shape (mode - 3, (double) u);      // tube, tape, diode ("drive_ext")
+            case 3: case 4: case 5: case 6: case 7: case 8: return (float) DirtCurve::shape (mode - 3, (double) u);      // tube, tape, diode, sine folder, rectifier, zero crossing ("drive_ext")
             default: return std::tanh (u);
         }
     }
@@ -70,6 +70,10 @@ public:
     // feedback of the previous shaper output into its input (vocal fold timbre); comp 0..1 = auto-gain: wet * drive^(-0.5*comp).
     void setCharacter (int aa, float bias, float fb, float comp) noexcept
     { aaMode = aa > 0 ? 1 : 0; biasAmt = std::max (0.0f, std::min (bias, 1.0f)); fbAmt = std::max (0.0f, std::min (fb, 0.8f)); compAmt = std::max (0.0f, std::min (comp, 1.0f)); }
+    // modes 9 and 10: two drawn curves, owned by whoever changes them. A curve that is in use never changes: the new one is made in the other place, and the mode goes over to that
+    void setDrawn (const DrawnCurve* two) noexcept { drawn = two; }
+    int fading() const noexcept { return xfLeft; }                       // samples until the last change of the mode is through
+    float shapeOf (int mode, float u) const noexcept { return mode >= 9 ? (float) drawn[mode - 9].shape ((double) u) : shape (mode, u); }
     float latencySamples2x() const noexcept { return os2 ? os2->getLatencyInSamples() : 0.0f; }   // for the tests
 
     // Soft/Hard run at 2x, Fold (aliases badly) at 4x. force: 0 = automatic by mode, 1 = no oversampling, 2 = 2x, 4 = 4x
@@ -148,7 +152,7 @@ private:
     {
         constexpr float kMaxRise = 1.41254f;                               // +3 dB
         a = std::max (a, 1.0e-5f);
-        auto peakOut = [&] (float u) { return mode == 2 ? std::sin (std::min (u, 1.0f) * 1.5707963f) : shape (mode, u); };
+        auto peakOut = [&] (float u) { return mode == 2 ? std::sin (std::min (u, 1.0f) * 1.5707963f) : std::abs (shapeOf (mode, u)); };
         const float wb = wetOf (baseCur), gb = 1.0f + 9.0f * baseCur, gcb = compAmt > 0.0f ? std::pow (gb, -0.5f * compAmt) : 1.0f;
         const float base = a * (1.0f - wb) + peakOut (gb * a) * gcb * wb, mod = a * (1.0f - wMod) + peakOut (gMod * a) * gcMod * wMod;
         return mod > kMaxRise * base ? kMaxRise * base / mod : 1.0f;
@@ -167,10 +171,10 @@ private:
         auto one = [&] (int md, PathState& s2, float in, float gi, float gci) noexcept
         {
             const bool adaa = aaOn == 1 && md != 1 && force == 0;       // Hard has no closed-form antiderivative here: oversampling only (the editor shows this)
-            const float b0 = 0.6f * biasAmt, sb = b0 != 0.0f ? shape (md, b0) : 0.0f;
+            const float b0 = 0.6f * biasAmt, sb = b0 != 0.0f || md >= 9 ? shapeOf (md, b0) : 0.0f;
             const float arg = in * gi + b0 + fbAmt * s2.yPrev;
             float y;
-            if (md >= 3) y = (float) s2.dirt.run (md - 3, (double) arg);                    // always with antialiasing
+            if (md >= 3) y = (float) s2.dirt.run (md - 3, (double) arg, drawn);                    // always with antialiasing
             else if (adaa)
             {
                 const float d = arg - s2.argPrev;
@@ -196,7 +200,7 @@ private:
     float driveCoef = 0.005f, driveCur = 0.0f, baseCur = 0.0f, envIn = 0.0f, envRel = 0.9999f, msIn = 0.0f, msCoef = 0.0004f;
     int lat4 = 0, pad2 = 0, padPos = 0; bool lastFold = false, startedPath = false;
     int curMode = -1, xfMode = 0, xfLeft = 0, xfTotal = 1; int curAa = 0, xfAa = 0; PathState st, stX;
-    int aaMode = 0; float biasAmt = 0.0f, fbAmt = 0.0f, compAmt = 0.0f;
+    const DrawnCurve* drawn = nullptr; int aaMode = 0; float biasAmt = 0.0f, fbAmt = 0.0f, compAmt = 0.0f;
     float toneTarget = 20000.0f, toneLog = 14.288f, toneCoef = 0.002f, tone1 = 0.0f, tone2 = 0.0f;
     std::array<float, 128> padBuf {};
 };

@@ -675,3 +675,24 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
 - **„Oktave“** (`NoteDrive.h`): Tiefpass 24 dB auf der Note, Gleichrichter mit ADAA, Hochpass gegen Gleichanteil, Sättigung. Eigene Pegelzeile.
 - **„Unten schmaler“** wirkt über `pitchGl`, also stetig beim Gleiten. Ab C4 bitgleich.
 - **Zerre 2 (Stufe 5) bekommt die Art „Oktave“ nicht:** Sie braucht die Note, und auf der Summe gibt es keine.
+
+### Stufe 3: Wege A und B
+- **Die Stimme** hat einen dritten und vierten Ausgang (`WayOut` in `SynthEngine.h`). Abgegriffen wird je Quelle hinter Pegel, Lage und Lautstärke-Hüllkurve, vor den Filtern (`sa_o1` …, auch für die Körner), oder die fertige Stimme (`sa_sum`). Hochpass (24 dB) und Pegel je Weg stehen am Eingang der Kette.
+- **Gleiche Laufzeit:** Ein Impuls kommt durch den Hauptweg und den leeren Weg im selben Sample an, auch wenn die Verzerrung auf einem der drei Wege steht, und auch mit Zerre je Note und Filter-FM (die Zuspielung wartet mit).
+- **Auf einem Weg ist nur der Effekt zu hören:** Module mit Anteil geben dort allein ihren nassen Teil ab (`wetAlone` in `FxChain.h`), auch bei Anteil 0. Was kein Beimischer ist (Verzerrung, EQ, Kompressor, Filter, Werkzeug), wirkt wie im Hauptweg.
+- **Der alte Send** bleibt daneben bestehen und steht jetzt auf dem Blatt „Wege und Send“. Die Effektseite hat dafür zehn Kacheln.
+- **Kein Parameter `pan`, `fx_send_level`, `reverb_predelay`:** richtig sind `fx_send_lvl` und `reverb_pre`. Gilt für Tests und Presets.
+
+### Stufe 4: Bandwahl je Platz
+- `struct Band` in `FxChain.h`: Höhen und Tiefen über LR4, Mitte und Seiten über Summe und Differenz. Module, die innen selbst den Bass abteilen, tun das mit Band nicht (`FxBlock::whole`).
+- **Der saubere Sub dreht mit** (dieselben Allpässe), nur bei aktiver Bandwahl. E1 bis A2, 1650 Fälle mit allen Modulen: höchstens 0,18 dB Unterschied (Ziel 0,5).
+- **Falle:** Die Trennfrequenz glitt zuerst in Hz. Von 5000 auf 80 Hz gerissen knackte es (+15,5 dB über dem ruhigen Klang). Sie gleitet jetzt in Oktaven.
+- „Nur Tiefen“ mit Hall 2 auf Weg A: G1 klingt mit −29 dB nach (ohne Band −59), G5 mit −84 dB.
+
+### Stufe 5: Filter, Werkzeug, Zerre 2, EQ 2, vier Zerr-Arten, Mono-Knopf
+- **`Source/WayFx.h`**, Module 22 bis 24. EQ 2 ist eine zweite `Eq4` und mit gleichen Werten bitgleich zum ersten.
+- **Filter:** dieselben Arten wie in der Stimme (`ext::Runner`). Eintrag 0 ist „Tiefpass 12“ statt „Aus“. Hier gibt es keine Note: Beim Kamm bestimmt Var die Tonhöhe (C2 bis C6, auf 3 Cent genau). Eine neue Art wird weich eingelassen, sonst gibt ein leerer Kamm die Kante weiter (+17 dB).
+- **Werkzeug:** „Mono unter“ nimmt nur den Seiten die Tiefen. Die Mitte bleibt unberührt, deshalb dreht nichts gegen den sauberen Sub.
+- **Zerre 2:** ohne doppelte Rate. Anders als im Plan wird nicht der trockene Anteil gemittelt, sondern nur der verzerrte mit einem festen Regal zurückgeholt. Er liegt dann 0,15 Samples neben dem trockenen, und der trockene bleibt, wie er ist. Mit gemitteltem trockenem Anteil liefen Mitte und Seiten bei „Nur Mitte“ in den Höhen auseinander (−15 dB Übersprechen, jetzt −34). Mit Schieflage liegt der Hochpass auch dahinter: C-Moll unter 60 Hz −65 dB oder besser.
+- **Verzerrung:** Sinusfalter, Gleichrichter, Nulldurchgang, Eigene Kennlinie, alle mit ADAA. Die gezeichnete Kurve (Kurve 2 aus „Bewegung“) hat eine Integraltabelle aus 256 Stücken und zwei Plätze: Eine Änderung entsteht auf dem freien und wird wie eine andere Art übergeblendet. Eine Änderung während der Blende wartet auf deren Ende, auf das Sample genau.
+- **Mono-Knopf** (`Source/MonoListen.h`): kein Parameter, nicht im Projekt, im Export wirkungslos. Auf jeder Seite oben.

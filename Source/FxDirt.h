@@ -7,30 +7,51 @@
 
 namespace wts
 {
-// 0 = tube (asymmetric), 1 = tape (arctan), 2 = diode (hard on one side, soft on the other)
+// 0 = tube (asymmetric), 1 = tape (arctan), 2 = diode (hard on one side, soft on the other). With Hybrid 3: 3 = sine folder, deeper than the mode "Fold", 4 = rectifier (everything an octave up),
+// 5 = zero crossing (a gap around silence: quiet notes crumble), 6 and 7 = drawn (DrawnCurve)
 struct DirtCurve
 {
-    static constexpr double kBias = 0.35;
+    static constexpr double kBias = 0.35, kGap = 0.2;
+    static double logCosh (double u) noexcept { const double a = std::abs (u); return a + std::log1p (std::exp (-2.0 * a)) - 0.69314718055994531; }
     static double shape (int kind, double u) noexcept
     {
         if (kind == 0) return std::tanh (u + kBias) - 0.33637554434019447;
         if (kind == 1) return 0.63661977236758134 * std::atan (1.5707963267948966 * u);
+        if (kind == 3) return 0.8 * std::sin (2.5 * u);
+        if (kind == 4) return std::tanh (std::abs (u));
+        if (kind == 5) return 1.25 * (std::tanh (u) - kGap * std::tanh (u / kGap));
         return u >= 0.0 ? std::tanh (1.5 * u) / 1.5 : u / (1.0 - u);
     }
     static double anti (int kind, double u) noexcept
     {
         if (kind == 0) { const double a = std::abs (u + kBias); return a + std::log1p (std::exp (-2.0 * a)) - 0.69314718055994531 - u * 0.33637554434019447; }
         if (kind == 1) { const double w = 1.5707963267948966 * u; return 0.63661977236758134 * u * std::atan (w) - 0.20264236728467555 * std::log1p (w * w); }
+        if (kind == 3) return -0.32 * std::cos (2.5 * u);
+        if (kind == 4) return u < 0.0 ? -logCosh (u) : logCosh (u);
+        if (kind == 5) return 1.25 * (logCosh (u) - kGap * kGap * logCosh (u / kGap));
         return u >= 0.0 ? (1.5 * u + std::log1p (std::exp (-3.0 * u)) - 0.69314718055994531) / 2.25 : -u - std::log1p (-u);
+    }
+};
+// A curve drawn by hand ("Eigene Kennlinie": curve 2 of the page "Bewegung" read from left to right as input -1 to 1), flat beyond both ends. Straight pieces with their exact area.
+struct DrawnCurve
+{
+    static constexpr int kPieces = 256; double y[kPieces + 1] {}, area[kPieces + 1] {};
+    template <typename Fn> void make (Fn at) noexcept { for (int k = 0; k <= kPieces; ++k) { y[k] = (double) at ((float) k / (float) kPieces); area[k] = k == 0 ? 0.0 : area[k - 1] + (y[k - 1] + y[k]) / (double) kPieces; } }
+    double shape (double u) const noexcept { const double p = std::min ((double) kPieces, std::max (0.0, 0.5 * (u + 1.0) * kPieces)); const int k = std::min (kPieces - 1, (int) p); return y[k] + (p - k) * (y[k + 1] - y[k]); }
+    double anti (double u) const noexcept
+    {
+        if (u <= -1.0) return y[0] * (u + 1.0); if (u >= 1.0) return area[kPieces] + y[kPieces] * (u - 1.0);
+        const double p = 0.5 * (u + 1.0) * kPieces; const int k = std::min (kPieces - 1, (int) p); const double t = p - k; return area[k] + (2.0 / kPieces) * t * (y[k] + 0.5 * t * (y[k + 1] - y[k]));
     }
 };
 struct DirtShaper      // first-order antiderivative antialiasing, half a sample late
 {
     double u1 = 0, f1 = 0; int kind = -1;
-    double run (int k, double u) noexcept
+    double run (int k, double u, const DrawnCurve* drawn = nullptr) noexcept      // drawn: the two that kinds 6 and 7 stand for
     {
-        if (k != kind) { kind = k; f1 = DirtCurve::anti (k, u1); }
-        const double F = DirtCurve::anti (k, u), d = u - u1, y = std::abs (d) > 1.0e-5 ? (F - f1) / d : DirtCurve::shape (k, 0.5 * (u + u1)); u1 = u; f1 = F; return y;
+        auto area = [&] (double x) { return k >= 6 ? drawn[k - 6].anti (x) : DirtCurve::anti (k, x); };
+        if (k != kind) { kind = k; f1 = area (u1); }
+        const double F = area (u), d = u - u1, m = 0.5 * (u + u1), y = std::abs (d) > 1.0e-5 ? (F - f1) / d : k >= 6 ? drawn[k - 6].shape (m) : DirtCurve::shape (k, m); u1 = u; f1 = F; return y;
     }
 };
 

@@ -10,10 +10,10 @@
 namespace wts
 {
 enum FxModuleId { fxOff, fxDrive, fxEcho, fxSpace, fxHall, fxMultiDrive, fxCrush, fxPhaser, fxFlanger, fxRotor, fxShifter, fxTremolo, fxComp, fxPress, fxTransient, fxEq,
-                  fxSpectral, fxGranular, fxBody, fxChord, fxMelody, fxRoom, kNumFxModules };
+                  fxSpectral, fxGranular, fxBody, fxChord, fxMelody, fxRoom, fxFilter, fxTool, fxDrive2, fxEq2, kNumFxModules };
 inline constexpr int kFxSlots = 10, kFxOldSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeList = 16, kModTargetList = 128;
 inline constexpr const char* kFxModuleNames[kNumFxModules] = { "Aus", "Verzerrung", "Echo", "Space", "Hall", "Multiband-Zerre", "Bitcrusher", "Phaser", "Flanger", "Rotor", "Frequenzschieber",
-    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "K\xc3\xb6rner", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo", "Eigener Raum" };
+    "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "K\xc3\xb6rner", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo", "Eigener Raum", "Filter", "Werkzeug", "Zerre 2", "EQ 2" };
 inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules; }
 // Send way: which module a list entry means (0 off)
 inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord, fxSpectral, fxGranular, fxRoom };
@@ -30,7 +30,7 @@ inline constexpr const char* engine[] { "Classic", "Hall 2" };
 inline constexpr const char* chars[] { "Raum", "Platte", "Halle", "Wolke", "Feder", "Shimmer", "Freeze" };
 inline constexpr const char* echo[] { "Classic", "Band", "Eimerkette", "Digital", "Diffus", "R\xc3\xbc" "ckw\xc3\xa4rts", "Mehrkopf", "Tonh\xc3\xb6he" };
 inline constexpr const char* heads[] { "3 K\xc3\xb6pfe", "4 K\xc3\xb6pfe", "Punkt + Triole", "Goldener Schnitt" };
-inline constexpr const char* drive[] { "Classic", "R\xc3\xb6hre", "Band", "Diode" };
+inline constexpr const char* drive[] { "Classic", "R\xc3\xb6hre", "Band", "Diode", "Sinusfalter", "Gleichrichter", "Nulldurchgang", "Eigene Kennlinie" };
 inline constexpr const char* stages[] { "6 Stufen", "12 Stufen" };
 inline constexpr const char* lfoSync[] { "Frei", "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "1 Takt", "2 Takte", "4 Takte", "8 Takte" };
 inline constexpr const char* chorus[] { "Classic", "Quadratur", "Ensemble 2" };

@@ -384,7 +384,7 @@ static void effectPage()
         {
             for (const char* id : { "drive_ext", "echo_engine", "chorus_ext", "rev_engine" }) setParam (*p, id, (float) engine); p->plugEffect (0, m); const juce::String n = "fx_" + juce::String (m) + "_" + juce::String (engine); shot (n); if (more->isVisible()) { press (more, { 5, 5 }); shot (n + "_mehr"); press (more, { 5, 5 }); } ++pictures;
         }
-    report (pictures == 25, "%d pages of the modules open", pictures);
+    report (pictures == 29, "%d pages of the modules open", pictures);
     {
         // picked by hand, an effect is heard at once (the flat EQ aside), and one that is set already stays as it is
         auto sound = [] (int m, bool pluck) { auto q = make(); q->setCurrentProgram (pluck ? 170 : 136); setParam (*q, "phase_mode", 1.0f); setParam (*q, "uni_rand_phase", 0.0f); setParam (*q, "timbre_drift", 0.0f); for (const char* id : { "drive", "echo_mix", "reverb_mix", "chorus_mix", "disp_amt" }) setParam (*q, id, 0.0f); for (int k = 0; k < wts::kFxSlots; ++k) setParam (*q, ("fx_slot" + std::to_string (k)).c_str(), 0.0f); if (m > 0) q->pickEffect (0, m);

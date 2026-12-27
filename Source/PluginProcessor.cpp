@@ -533,6 +533,13 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     return p;
 }
 
+void WTSynthProcessor::readCurve (int c, wts::CurveShape& s) const noexcept
+{
+    s.n = (int) pCore[c == 0 ? cCurve1N : cCurve2N]->load(); const auto* d = pMove + c * kCurveData; constexpr int nx = wts::kCurvePoints - 2;
+    for (int i = 0; i < nx; ++i) s.x[1 + i] = d[i]->load();
+    for (int i = 0; i < wts::kCurvePoints; ++i) s.y[i] = d[nx + i]->load();
+    for (int i = 0; i < wts::kCurvePoints - 1; ++i) s.bend[i] = d[nx + wts::kCurvePoints + i]->load();
+}
 void WTSynthProcessor::readMovement (wts::Params& p) const noexcept
 {
     auto sync = [this] (CoreParam c) { const int i = (int) pCore[c]->load(); return i > 0 && i < wts::kNumLfoSyncs ? wts::kLfoBeats[i] : 0.0f; };
@@ -544,10 +551,7 @@ void WTSynthProcessor::readMovement (wts::Params& p) const noexcept
     {
         const int at = c == 0 ? cCurve1Sync : cCurve2Sync;                    // sync, rate, mode, loop, points
         p.moverClock[1 + c] = { (int) pCore[at + 2]->load(), sync ((CoreParam) at), pCore[at + 1]->load() }; p.curveLoop[c] = pCore[at + 3]->load();
-        auto& s = p.curve[c]; s.n = (int) pCore[at + 4]->load(); const auto* d = pMove + c * kCurveData; constexpr int nx = wts::kCurvePoints - 2;
-        for (int i = 0; i < nx; ++i) s.x[1 + i] = d[i]->load();
-        for (int i = 0; i < wts::kCurvePoints; ++i) s.y[i] = d[nx + i]->load();
-        for (int i = 0; i < wts::kCurvePoints - 1; ++i) s.bend[i] = d[nx + wts::kCurvePoints + i]->load();
+        readCurve (c, p.curve[c]);
     }
     const int rate = std::max (0, std::min (wts::kNumStepRates - 1, (int) pCore[cStepRate]->load()));
     p.moverClock[3] = { (int) pCore[cStepMode]->load(), wts::kStepBeats[rate], 1.0f };
@@ -884,7 +888,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f); for (auto& w : wayBuf) for (auto& c : w) c.assign (subBuf.size(), 0.0f);
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
-    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
+    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } mono.prepare (sr); roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
     setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
     sequencer.reset();
     engine.setParams (readParams());   // before prepare(): smoothers start at the real values, no first-note sweep
@@ -981,6 +985,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             b.echoModUsed = fxm.echoUsed; for (int t = 0; t < wts::kNumFxMod; ++t) b.mod[t] = t < wts::kNumOldFxMod || fxm.moreUsed ? fxMod[t] : nullptr;
             for (int k = 0; k < wts::kNumModSlots; ++k) if (pSlot[k][0]->load() > 0.5f && pSlot[k][2]->load() != 0.0f) for (int t = 0; t < wts::kNumFxMod; ++t) if ((int) pSlot[k][1]->load() == wts::kFxModTarget[t]) b.modUsed |= 1u << t;
         }
+        wts::CurveShape drawn; if ((int) v[wts::pDriveExt] == 7) { readCurve (1, drawn); b.drawn = &drawn; }
         wts::FxClassic c;
         c.drive = pDrive->load(); c.driveMode = (int) pDriveMode->load(); c.tone = pTone->load(); c.aa = (int) pDistAa->load(); c.bias = pDistBias->load(); c.fb = pDistFb->load(); c.comp = pDistComp->load();
         c.dryBass = haveSub && pXoverDry->load() > 0.5f; c.xoverHz = pXoverHz->load(); c.cleanSub = haveSub && pSubBypass->load() > 0.5f ? subBuf.data() : nullptr;
@@ -1007,6 +1012,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             float* d = buffer.getWritePointer (ch);
             for (int i = 0; i < n; ++i) if (! std::isfinite (d[i])) d[i] = 0.0f;
         }
+    if (buffer.getNumChannels() > 1) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, isNonRealtime());
 }
 
 juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
@@ -1233,7 +1239,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
 void WTSynthProcessor::reset()
 {
     sequencer.reset(); arp.reset(); ownPpq = 0.0;
-    engine.reset(); fx.reset(); wasPlaying = false;
+    engine.reset(); fx.reset(); mono.reset(); wasPlaying = false;
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
@@ -1296,7 +1302,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     // timbre_drift became about four times stronger together with the new parameter timbre_rate: a state without timbre_rate is converted, so it sounds about as it did
     if (auto td = tree.getChildWithProperty ("id", "timbre_drift"); td.isValid() && ! tree.getChildWithProperty ("id", "timbre_rate").isValid())
         td.setProperty ("value", std::pow (0.235 * juce::jlimit (0.0, 1.0, (double) td.getProperty ("value", 0.0)), 1.0 / 0.7), nullptr);
-    invalidateRelevel();
+    mono.on.store (false); invalidateRelevel();
     ++historyEpoch;                        // a loaded project: nothing of before can be taken back
     // replaceState leaves parameters that are absent from the saved tree at their *current* value (JUCE only writes non-default parameters),
     // so a state saved at the default would not restore it (pluginval "Plugin state restoration"): reset those to their defaults after it.
@@ -1424,6 +1430,10 @@ void WTSynthProcessor::pickEffect (int place, int module)
         case wts::fxPress: start ("mbc_depth", 0.4f); break;
         case wts::fxTransient: start ("trans_on", 1.0f); if (std::abs (v ("trans_sus")) < 0.01f) start ("trans_att", 60.0f); break;
         case wts::fxEq: start ("eq_on", 1.0f); break;
+        case wts::fxFilter: if (v ("ffx_mix") < 1.0e-4f && std::abs (v ("ffx_hz") - 1000.0f) < 1.0f) setPlain ("ffx_hz", 700.0f); start ("ffx_mix", 1.0f); break;
+        case wts::fxTool: if (std::abs (v ("util_width") - 100.0f) < 0.01f) setPlain ("util_width", 160.0f); break;
+        case wts::fxDrive2: start ("zr2_type", 1.0f); start ("zr2_mix", 1.0f); break;
+        case wts::fxEq2: start ("eqb_on", 1.0f); break;
         case wts::fxBody: start ("body_mix", 0.5f); break;
         case wts::fxChord: start ("chord_mix", 0.5f); break;
         case wts::fxMelody: start ("mecho_mix", 0.4f); break;
