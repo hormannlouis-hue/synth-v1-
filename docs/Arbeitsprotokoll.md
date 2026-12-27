@@ -627,6 +627,7 @@ Eine Runde, fünf Funde, alle behoben. Tabelle in `docs/Messung-Hybrid-2.md`, �
 - **Falle leerer Platz:** Eine Quelle, die nichts mehr zu lesen hat, darf erst schweigen, wenn auch ihre laufenden Leser fertig sind (`kornHeard`). Der Test tauschte bis dahin nur Klänge aus und stellte nie auf einen leeren Platz um.
 - **Falle „Rückgängig“:** Schnelle Schritte desselben Reglers werden zusammengelegt. Bringt ein Schritt mehr mit als den Regler (Tabelle, Klang, Raum), bleibt er ein eigener.
 - **Zahlen als Text:** Bitgleich zurück kommen sie nur mit genug Stellen (`float` in 0 bis 1: zwölf) und mit `std::from_chars`, nie mit aufsummierten Zehnteln.
+- **Selbst gefunden beim Nachmessen:** Nur die Teiltöne einer eigenen Tabelle entstanden im Hintergrund, ihre 19 Stufen rechnete der Oberflächen-Thread und stand dabei 0,36 s. Jetzt macht das `SetMaker` (`TableMaker.h`), `setReady` holt den fertigen Satz ab. Export, `prepareToPlay` und das Laden eines Projekts warten darauf, sonst spielt die alte Tabelle weiter. Test in `TableTest`, vorher rot. Tabellen der Liste (`wt_table`) werden wie bisher auf dem Oberflächen-Thread gebaut.
 - `WTSYNTH_HOST_BLOCKS` steht bei 251.
 
 ### Stand am Ende von Hybrid 2

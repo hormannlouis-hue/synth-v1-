@@ -43,10 +43,11 @@ Störabstand im schlechtesten Fall, Töne von 1 bis 12 kHz, −12 bis +12 Halbt�
 - **Blockgröße und hängende Noten:** acht Wechsel der Tabellen im gehaltenen Akkord, bei 1, 17, 64 und 512 bitgleich, danach still.
 - **Projekt:** speichern und laden bitgleich, 40 von 40 beschädigten Fassungen laden und spielen.
 - **Hintergrund:** Ein Block, während eine Tabelle entsteht, braucht 0,06 ms. Export und Speichern warten auf die Tabelle.
+- **Bauzeit:** rund 0,36 s je Tabelle (Linux, ein Kern, unbelastet). Fast alles davon sind die bandbegrenzten Stufen aller 64 Bilder. Bis dahin spielt die alte Tabelle weiter. Zuerst rechnete der Oberflächen-Thread die Stufen und stand dabei 357 ms, jetzt rechnet sie ein eigener Thread, längster Takt der Oberfläche unter 1 ms.
 
 ## Alte Programme
 - Alle 295 Programme bitgleich zur Basis `41a366a` (Prüfsummen, Linux).
-- **Befehle je Block** gegen die Basis, 18 Fälle: im Mittel +0,11 %, größter Ausreißer +0,54 % (zwei Unisono-Stränge, 16 Stimmen). Gemessen nach Stufe 3.
+- **Befehle je Block** gegen die Basis, 18 Fälle: im Mittel +0,06 %, größter Ausreißer +0,47 % (zwei Unisono-Stränge, 16 Stimmen). Gemessen nach den Behebungen der Prüfung.
 
 ## Presets „Welle 6“
 **Nachbauten gegen den Prototyp**, am fertigen Preset gemessen, Terzbänder von 100 Hz bis 8 kHz nach Pegelausgleich (`Tools/koerner_messen.py`). Ziel: im Mittel höchstens 2 dB.

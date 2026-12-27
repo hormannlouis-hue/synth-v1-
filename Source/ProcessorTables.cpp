@@ -59,7 +59,7 @@ void WTSynthProcessor::serveTables (bool now)      // under buildMutex
         p.source = p.next; p.next.clear(); p.work = nullptr; if (t != nullptr) p.table = t; else { tableProblem = utf (error); }
     }
 }
-bool WTSynthProcessor::tablesBusy() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); for (auto& p : places) if (p.next.isNotEmpty()) return true; return false; }
+bool WTSynthProcessor::tablesBusy() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); for (auto& p : places) if (p.next.isNotEmpty()) return true; return setAwaited[0] || setAwaited[1] || setAwaited[2]; }
 juce::String WTSynthProcessor::takeTableProblem() { const std::lock_guard<std::recursive_mutex> only (buildMutex); auto s = tableProblem; tableProblem.clear(); return s; }
 
 // The user fills a place: one step of undo. An oscillator that nobody told otherwise plays it: the first one, if none uses this place yet.

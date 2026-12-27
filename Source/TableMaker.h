@@ -1,6 +1,7 @@
 #pragma once
-// Own wavetables are worked out in a thread of their own (docs/Hybrid-Plan.md, section 5.3); the message thread or a host thread fetches them, the audio thread never waits.
+// Own wavetables, and the sets of band-limited levels that the oscillators read, are worked out in threads of their own (docs/Hybrid-Plan.md, section 5.3); the message thread or a host thread fetches them, the audio thread never waits.
 #include "OwnTable.h"
+#include "Wavetable.h"
 #include <condition_variable>
 #include <functional>
 #include <map>
@@ -9,7 +10,6 @@
 
 namespace wts::own
 {
-using TableWork = std::function<OwnTablePtr (std::string& error)>;
 class TableStore      // one per process: what was made once is there at once for undo, presets and other instances
 {
 public:
@@ -18,12 +18,13 @@ public:
 private:
     mutable std::mutex lock; std::map<std::string, OwnTablePtr> made;
 };
-class TableMaker      // one per processor. One job per place, a newer one replaces it
+template <class T> class Maker      // one job per place, a newer one replaces it
 {
 public:
-    struct Done { bool here = false; OwnTablePtr table; std::string error; };
-    ~TableMaker() { { const std::lock_guard<std::mutex> l (lock); quit = true; } wake.notify_all(); if (worker.joinable()) worker.join(); }
-    void ask (int place, std::string key, TableWork w)
+    using Work = std::function<std::shared_ptr<T> (std::string& error)>;
+    struct Done { bool here = false; std::shared_ptr<T> table; std::string error; };
+    ~Maker() { { const std::lock_guard<std::mutex> l (lock); quit = true; } wake.notify_all(); if (worker.joinable()) worker.join(); }
+    void ask (int place, std::string key, Work w)
     {
         { const std::lock_guard<std::mutex> l (lock); auto& j = jobs[(size_t) place]; if (j.key == key) return; j = { std::move (key), std::move (w), {}, true }; if (! worker.joinable()) worker = std::thread ([this] { run(); }); }
         wake.notify_all();
@@ -36,7 +37,7 @@ public:
     }
     bool busy() const { const std::lock_guard<std::mutex> l (lock); for (auto& j : jobs) if (j.waiting) return true; return false; }
 private:
-    struct Job { std::string key; TableWork work; Done done; bool waiting = false; };
+    struct Job { std::string key; Work work; Done done; bool waiting = false; };
     void run()
     {
         std::unique_lock<std::mutex> l (lock);
@@ -50,4 +51,5 @@ private:
     }
     mutable std::mutex lock; std::condition_variable wake, ready; std::thread worker; std::array<Job, 5> jobs; bool quit = false;
 };
+using TableMaker = Maker<const OwnTable>; using TableWork = TableMaker::Work; using SetMaker = Maker<WavetableSet>;      // one each per processor
 }

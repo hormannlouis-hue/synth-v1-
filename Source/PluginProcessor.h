@@ -20,10 +20,10 @@
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
 {
 public:
-    void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
-    void selectWavetable2 (int index, bool inUse);   // the same for oscillator 2; index as in osc2_table (0 pulse, 1 classic, 2.. tables)
-    void selectWavetable3 (int index, bool inUse);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
-    void syncWavetable (bool wait = true);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
+    void selectWavetable (int index, bool now = true);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
+    void selectWavetable2 (int index, bool inUse, bool now = true);   // the same for oscillator 2; index as in osc2_table (0 pulse, 1 classic, 2.. tables)
+    void selectWavetable3 (int index, bool inUse, bool now = true);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
+    void syncWavetable (bool wait = true, bool setsNow = false);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
     WTSynthProcessor();
     ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
 
@@ -179,7 +179,7 @@ private:
     SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
     juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
     std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
-    std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; juce::String tableProblem;      // under buildMutex
+    std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; wts::own::SetMaker setMaker; std::array<bool, 3> setAwaited {}; juce::String tableProblem;      // under buildMutex
     void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
     void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
     wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
@@ -308,7 +308,7 @@ private:
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     struct Built { int index = 0; wts::own::OwnTablePtr own; bool operator== (const Built&) const = default; };      // what lies in the engine: a table of the list, or an own one
-    Built wanted (int osc, int listIndex) const { auto t = ownTableOf (osc); return t != nullptr ? Built { -1, std::move (t) } : Built { listIndex, nullptr }; } static void buildInto (const Built&, wts::WavetableSet&); std::atomic<int> ownMask { 0 };      // bit per oscillator: an own table lies there
+    Built wanted (int osc, int listIndex) const { auto t = ownTableOf (osc); return t != nullptr ? Built { -1, std::move (t) } : Built { listIndex, nullptr }; } static void buildInto (const Built&, wts::WavetableSet&); bool setReady (int osc, const Built&, bool now, std::shared_ptr<wts::WavetableSet>&); std::atomic<int> ownMask { 0 };      // bit per oscillator: an own table lies there
     Built pairBuiltA; int pairBuiltB = 0; void selectTablePair (int b);      // oscillator 1 between two tables
     Built wt2Built, wt3Built; // the same for oscillators 2 and 3
     mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)

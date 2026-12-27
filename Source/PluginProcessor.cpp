@@ -614,13 +614,23 @@ void WTSynthProcessor::buildListTable (int index, wts::WavetableSet& set)      /
 
 void WTSynthProcessor::buildInto (const Built& b, wts::WavetableSet& set) { if (b.own != nullptr) wts::own::build (*b.own, set); else if (b.index == 0) set.buildClassic(); else buildListTable (b.index, set); }
 
-void WTSynthProcessor::selectWavetable (int index)
+// The levels of an own table (64 frames, a third of a second) come from a thread of their own. false: not there yet, the oscillator goes on with what it has. now: waits for them. `set` stays empty for tables of the list.
+bool WTSynthProcessor::setReady (int osc, const Built& b, bool now, std::shared_ptr<wts::WavetableSet>& set)
+{
+    auto& awaited = setAwaited[(size_t) osc]; awaited = false; if (b.own == nullptr) { setMaker.drop (osc); return true; }
+    const auto key = std::to_string ((size_t) b.own.get());      // the job holds the table: no other one can lie at this address meanwhile
+    setMaker.ask (osc, key, [own = b.own] (std::string&) { auto s = std::make_shared<wts::WavetableSet> (false); wts::own::build (*own, *s); return s; });
+    auto d = setMaker.fetch (osc, key, now); awaited = ! d.here; set = std::move (d.table); return d.here;
+}
+
+void WTSynthProcessor::selectWavetable (int index, bool atOnce)
 {
     const Built now = wanted (0, std::max (0, std::min (index, kNumAllTables - 1)));
-    if (now == wtBuilt) return;
+    if (now == wtBuilt) { setMaker.drop (0); setAwaited[0] = false; return; }
+    std::shared_ptr<wts::WavetableSet> set; if (! setReady (0, now, atOnce, set)) return;
     engine.waitUntilUnread (0);
     auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
-    buildInto (now, spare);
+    if (set != nullptr) spare = std::move (*set); else buildInto (now, spare);
     engine.publishSpareWavetables();
     wtBuilt = now;
     uiTableVersion.fetch_add (1, std::memory_order_release);
@@ -654,45 +664,47 @@ void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames
 }
 
 // Oscillator 2: 0 = pulse and 1 = classic both read the shared classic set (no memory of its own), 2.. = generated tables, built only while the oscillator is in use
-void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
+void WTSynthProcessor::selectWavetable2 (int index, bool inUse, bool atOnce)
 {
     index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // now as in selectWavetable: 0 = classic
     const Built now = wanted (1, index);
-    if (now == wt2Built || (! inUse && now.index != 0)) return;
+    if (now == wt2Built || (! inUse && now.index != 0)) { setMaker.drop (1); setAwaited[1] = false; return; }
+    std::shared_ptr<wts::WavetableSet> set; if (! setReady (1, now, atOnce, set)) return;
     if (now.index == 0) engine.useClassicWavetables2();
     else
     {
         engine.waitUntilUnread (1);
-        buildInto (now, engine.spareWavetables2());
+        if (set != nullptr) engine.spareWavetables2() = std::move (*set); else buildInto (now, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
     wt2Built = now; uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
-void WTSynthProcessor::selectWavetable3 (int index, bool inUse)
+void WTSynthProcessor::selectWavetable3 (int index, bool inUse, bool atOnce)
 {
     index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // noise needs no table: the classic set stays
     const Built now = wanted (2, index);
-    if (now == wt3Built || (! inUse && now.index != 0)) return;
+    if (now == wt3Built || (! inUse && now.index != 0)) { setMaker.drop (2); setAwaited[2] = false; return; }
+    std::shared_ptr<wts::WavetableSet> set; if (! setReady (2, now, atOnce, set)) return;
     if (now.index == 0) engine.useClassicWavetables3();
     else
     {
         engine.waitUntilUnread (2);
-        buildInto (now, engine.spareWavetables3());
+        if (set != nullptr) engine.spareWavetables3() = std::move (*set); else buildInto (now, engine.spareWavetables3());
         engine.publishSpareWavetables3();
     }
     wt3Built = now;
 }
 
-void WTSynthProcessor::syncWavetable (bool wait)
+void WTSynthProcessor::syncWavetable (bool wait, bool setsNow)      // setsNow: tables that are known already lie in the engine afterwards (a loaded project)
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);           // the timer of the message thread and a host thread (prepareToPlay, state) may get here together; never the audio thread
-    serveTables (wait || isNonRealtime()); selectWavetable ((int) (pWtTable->load() + 0.5f)); selectTablePair ((int) (pHybrid[wts::hO1TblB]->load() + 0.5f));
+    const bool now = wait || setsNow || isNonRealtime(); serveTables (wait || isNonRealtime()); selectWavetable ((int) (pWtTable->load() + 0.5f), now); selectTablePair ((int) (pHybrid[wts::hO1TblB]->load() + 0.5f));
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
-    selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
+    selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used, now);
     bool used3 = pCore[cOsc3Level]->load() > 0.0f; for (auto& sl : pSlot) used3 = used3 || (int) sl[1]->load() == 27;
-    selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3);
+    selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3, now);
     ownMask.store ((wtBuilt.own != nullptr ? 1 : 0) | (wt2Built.own != nullptr ? 2 : 0) | (wt3Built.own != nullptr ? 4 : 0));
     syncSounds (wait);
     updateFollow();
@@ -1315,7 +1327,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
         setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
     }
-    readTables (tree.getChildWithName ("Extra")); syncWavetable (false);
+    readTables (tree.getChildWithName ("Extra")); syncWavetable (false, true);
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
