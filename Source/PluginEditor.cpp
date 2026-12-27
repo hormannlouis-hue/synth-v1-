@@ -4,6 +4,8 @@
 #include "BinaryData.h"
 #include "Wavetable.h"
 #include "SvfFilter.h"
+#include "ExtFilter.h"
+#include "Filter2.h"
 #include "ValueEntry.h"
 #include "PresetFinder.h"
 #include "HostFocus.h"
@@ -636,44 +638,72 @@ struct WaveDisplay final : Display
 
 // The curve of filter 1 as it sounds: with its resonance compensation and, while a note sounds, where the matrix has moved cutoff and resonance.
 // Not in the picture: the filter envelope, key tracking and filter 2 (said in the picture when filter 2 is on).
+// Filter 1 or 2 as it stands now, with what the matrix does to it. Every kind has a picture of its own: the answer over the frequency, for the diffusor the delay,
+// for the sampler and the ring a sine that went through it. The combs and the ring are drawn for the note C3.
 struct FilterDisplay final : Display
 {
-    FilterDisplay (WTSynthProcessor& p, const Assets& a) : Display (p.apvts, a), proc (p) {}
-    std::vector<const char*> ids() const override { return { "cutoff", "resonance", "filter_mode", "svf_res_comp", "f2_type" }; }
+    FilterDisplay (WTSynthProcessor& p, const Assets& a, int which = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), slot (which), paper (onPaper), line (onPaper ? kInk : kPaper) {}
+    std::vector<const char*> ids() const override
+    {
+        if (slot == 1) return { "f2_cutoff", "f2_res", "f2_type", "f2_ext", "f2_var" };
+        return { "cutoff", "resonance", "filter_mode", "f1_ext", "f1_var", "svf_res_comp", "f2_type", "f2_ext" };
+    }
+    float live (const char* id, int target, float lo, float hi) const
+    {
+        return proc.uiSounding.load (std::memory_order_relaxed) ? jlimit (lo, hi, MoveView::moved (target, v (id), proc.uiMoves[target].load (std::memory_order_relaxed))) : v (id);
+    }
+    static float thousandth (float x) { return std::round (x * 1000.0f) / 1000.0f; }
     std::vector<float> values() const override
     {
-        float fc = v ("cutoff"), res = v ("resonance");
-        if (proc.uiSounding.load (std::memory_order_relaxed))
-        {
-            fc = jlimit (20.0f, 20000.0f, MoveView::moved (7, fc, proc.uiMoves[7].load (std::memory_order_relaxed)));
-            res = jlimit (0.0f, 1.0f, MoveView::moved (8, res, proc.uiMoves[8].load (std::memory_order_relaxed)));
-        }
-        return { std::round (fc), std::round (res * 1000.0f) / 1000.0f, v ("filter_mode"), v ("svf_res_comp"), v ("f2_type") };
+        const float fc = std::round (slot == 0 ? live ("cutoff", 7, 20.0f, 20000.0f) : live ("f2_cutoff", 14, 20.0f, 20000.0f)), res = thousandth (slot == 0 ? live ("resonance", 8, 0.0f, 1.0f) : live ("f2_res", 15, 0.0f, 1.0f));
+        const float var = thousandth (slot == 0 ? live ("f1_var", wts::htF1Var, 0.0f, 1.0f) : live ("f2_var", wts::htF2Var, 0.0f, 1.0f));
+        if (slot == 1) return { fc, res, v ("f2_type"), v ("f2_ext"), var, 0.0f, 0.0f, 0.0f };
+        return { fc, res, v ("filter_mode"), v ("f1_ext"), var, v ("svf_res_comp"), v ("f2_type"), v ("f2_ext") };
     }
+    float X (double part) const { return 14.0f + ((float) getWidth() - 28.0f) * (float) part; }
+    float Y (double db) const { return (float) getHeight() - 16.0f - (float) ((jlimit (-42.0, 26.0, db) + 42.0) / 68.0) * ((float) getHeight() - 34.0f); }
+    void note (Graphics& g, const String& text, Justification place) const { g.setColour (paper ? kInk : kAmber); g.setFont (handFont (assets, 15.0f)); g.drawText (text, getLocalBounds().reduced (12, 8), place, false); }
     void paint (Graphics& g) override
     {
         frame (g);
-        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight();
-        const double fc = now[0], k = wts::resonanceToDamping (now[1]);
-        const int mode = roundToInt (now[2]);
-        const double gain = mode == 2 ? 1.0 : std::pow (k / 1.41421356, 0.5 * (double) now[3]);      // as the engine lowers low and high pass
-        std::vector<Point<float>> pts;
-        for (int i = 0; i <= 160; ++i)
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(); const int listed = roundToInt (now[3]), kind = listed < wts::kNumFilterKinds ? listed : 0;
+        const double fc = now[0]; constexpr double kSr = 48000.0, kKey = 48.0; std::vector<Point<float>> pts;
+        auto over = [&] (auto db) { for (int i = 0; i <= 160; ++i) pts.push_back ({ X ((double) i / 160.0), Y (db (20.0 * std::pow (1000.0, (double) i / 160.0))) }); };      // 20 Hz .. 20 kHz
+        auto corner = [&] { const float cx = X (std::log10 (fc / 20.0) / 3.0); pencilLine (g, { { cx, 10.0f }, { cx, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f); };
+        auto zero = [&] (float y) { pencilLine (g, { { 14.0f, y }, { w - 14.0f, y } }, line.withAlpha (0.25f), 0.9f, 3.0f); };
+        if (kind != 0)
         {
-            const double f = 20.0 * std::pow (1000.0, (double) i / 160.0);          // 20 Hz .. 20 kHz
-            const double x = f / fc, den = std::sqrt ((1 - x * x) * (1 - x * x) + k * k * x * x);
-            const double mag = gain * (mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den);   // LP / HP / BP (unity at cutoff)
-            const double db = jlimit (-42.0, 26.0, 20.0 * std::log10 (mag + 1e-9));
-            pts.push_back ({ 14.0f + (w - 28.0f) * (float) i / 160.0f, h - 16.0f - (float) ((db + 42.0) / 68.0) * (h - 34.0f) });
+            wts::ext::Coefs c; wts::ext::make (c, kind, std::log2 (fc), now[1], now[4], kKey, kSr); String extra;
+            if (kind == wts::fkSampler || kind == wts::fkRing)
+            {
+                constexpr int M = 672; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = std::sin (6.2831853f * 214.2857f * (float) i / (float) kSr); wts::ext::State st; st.reset (3);
+                for (int i = 0; i < M; i += wts::ext::kRun) wts::ext::Runner::run (kind, st, c, c, nullptr, 0, kSr, &x[(size_t) i], &x[(size_t) i], 0, wts::ext::kRun);
+                for (int i = 0; i < M; ++i) pts.push_back ({ X ((double) i / (double) (M - 1)), h * 0.5f - 0.36f * h * jlimit (-1.3f, 1.3f, x[(size_t) i]) }); zero (h * 0.5f);
+            }
+            else if (kind == wts::fkDiffusor)
+            {
+                std::vector<double> ms; double top = 1.0e-3; for (int i = 0; i <= 160; ++i) { ms.push_back (1000.0 * wts::ext::lateness (c, 20.0 * std::pow (1000.0, (double) i / 160.0), kSr)); top = jmax (top, ms.back()); }
+                for (int i = 0; i <= 160; ++i) pts.push_back ({ X ((double) i / 160.0), h - 16.0f - (float) (ms[(size_t) i] / top) * (h - 46.0f) }); zero (h - 16.0f); corner(); extra = String (CharPointer_UTF8 ("sp\xc3\xa4t um ")) + (top < 10.0 ? String (top, 1) : String (roundToInt (top))) + " ms";
+            }
+            else { zero (Y (0.0)); over ([&] (double f) { return 20.0 * std::log10 (std::abs (wts::ext::answer (kind, c, f, kSr)) + 1.0e-9); }); if (kind != wts::fkVowel) corner(); }
+            pencilLine (g, pts, line, 2.0f, 13.0f);
+            static const char* const var[wts::kNumFilterKinds] { "", "Breite", "Breite", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "Tief, Kerbe, Hoch", "Stimmung", "Stimmung", "Stufen", "a e i o u", "Antrieb", "Stufen", "Zittern", "frei / Taste" };
+            note (g, String (CharPointer_UTF8 (wts::hyn::filter[kind])), Justification::topLeft); note (g, extra.isNotEmpty() ? extra : "Var: " + String (CharPointer_UTF8 (var[kind])), Justification::topRight); return;
         }
-        const float y0 = h - 16.0f - (float) (42.0 / 68.0) * (h - 34.0f);
-        pencilLine (g, { { 14.0f, y0 }, { w - 14.0f, y0 } }, kPaper.withAlpha (0.25f), 0.9f, 3.0f);
-        pencilLine (g, pts, kPaper, 2.0f, 13.0f);
-        const float cx = 14.0f + (w - 28.0f) * (float) (std::log10 (fc / 20.0) / 3.0);
-        pencilLine (g, { { cx, 10.0f }, { cx, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f);
-        if (now[4] > 0.5f) { g.setColour (kAmber); g.setFont (handFont (assets, 15.0f)); g.drawText ("ohne Filter 2", getLocalBounds().reduced (12, 8), Justification::topRight, false); }
+        if (slot == 1)
+        {
+            const int type = roundToInt (now[2]); zero (Y (0.0)); if (type <= 0 || type > wts::Filter2::SallenKeyV2) { note (g, "Filter 2 ist aus", Justification::topLeft); return; }
+            wts::Filter2 f; f.setCoefficients (fc, now[1], 0.0f, kSr, 1.0f); constexpr int M = 2048; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = 1000.0f * f.process ((wts::Filter2::Type) type, i == 0 ? 0.001f : 0.0f);      // measured: a small impulse
+            over ([&] (double hz) { const std::complex<double> step = std::polar (1.0, -6.283185307179586 * hz / kSr); std::complex<double> sum = 0.0; for (int i = M; --i >= 0;) sum = sum * step + (double) x[(size_t) i]; return 20.0 * std::log10 (std::abs (sum) + 1.0e-9); });
+            pencilLine (g, pts, line, 2.0f, 13.0f); corner(); note (g, "wie bisher", Justification::topLeft); return;
+        }
+        const double k = wts::resonanceToDamping (now[1]); const int mode = roundToInt (now[2]);
+        const double gain = mode == 2 ? 1.0 : std::pow (k / 1.41421356, 0.5 * (double) now[5]);      // as the engine lowers low and high pass
+        over ([&] (double f) { const double x = f / fc, den = std::sqrt ((1 - x * x) * (1 - x * x) + k * k * x * x); return 20.0 * std::log10 (gain * (mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den) + 1e-9); });      // LP / HP / BP (unity at cutoff)
+        zero (Y (0.0)); pencilLine (g, pts, line, 2.0f, 13.0f); corner();
+        if (paper) note (g, "wie bisher", Justification::topLeft); else if (now[6] > 0.5f || now[7] > 0.5f) note (g, "ohne Filter 2", Justification::topRight);
     }
-    WTSynthProcessor& proc;
+    WTSynthProcessor& proc; const int slot; const bool paper; const Colour line;
 };
 
 struct EnvDisplay final : Display
@@ -1931,6 +1961,7 @@ struct DetailPage final : Component, Live
         sequence = std::make_unique<PencilButton> (as, [this] { return "Zahlen: " + String (sequences[seq]); }, [this] { seq = (seq + 1) % wts::kNumStepSequences; variant = 0; });
         addChildComponent (*suggest); addChildComponent (*sequence); suggest->setBounds (36, 424, 190, 38); sequence->setBounds (236, 424, 180, 38);
         for (int i = 0; i < 2; ++i) { waves[i] = std::make_unique<WaveDisplay> (p, as, i, true); addChildComponent (*waves[i]); waves[i]->setBounds (36 + i * 454, 336, 434, 150); waves[i]->setComponentID ("wave" + String (i + 1)); }
+        for (int i = 0; i < 2; ++i) { filters[i] = std::make_unique<FilterDisplay> (p, as, i, true); addChildComponent (*filters[i]); filters[i]->setBounds (36 + i * 454, 336, 434, 150); filters[i]->setComponentID ("filter" + String (i + 1)); }
         for (int i = 0; i < 3; ++i) moveTabs[i]->setComponentID ("view" + String (i));
         slotPager->setComponentID ("slotPager"); suggest->setComponentID ("suggest"); steps->setComponentID ("steps"); curves[0]->setComponentID ("curve1"); curves[1]->setComponentID ("curve2");
         addAndMakeVisible (*back); back->setBounds (40, 552, 120, 40);
@@ -1944,7 +1975,7 @@ struct DetailPage final : Component, Live
         slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show();
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
-        for (auto& w : waves) w->setVisible (t == kWarpTab);
+        for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
@@ -1981,6 +2012,7 @@ struct DetailPage final : Component, Live
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
             text (u8 ("Oszillator 3, Helligkeit im Anschlag (PM-H\xc3\xbc" "llkurve) und Raumbild"), { 36, 316, 888, 22 }, 18.0f, kInk);
         }
+        if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
@@ -2045,6 +2077,7 @@ struct DetailPage final : Component, Live
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers
+    std::unique_ptr<FilterDisplay> filters[2];                              // on the page of the filter kinds
     std::unique_ptr<PencilButton> tabs[kTabs], groups[kGroups], back; int tab = 0, lastOf[kGroups] {};
 };
 

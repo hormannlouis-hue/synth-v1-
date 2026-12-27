@@ -71,13 +71,14 @@ static void everywhere (const char* what, const Settings& s)
     report (fine, "%s: 40 notes on %d voices and legato with glide stay finite (peaks %.2f, %.2f)", what, SynthEngine::kNumVoices, hard, leg);
 }
 // One control torn between two settings while a note is held: no step that neither of the steady sounds has
-static void torn (const char* what, const Settings& base, const Settings& a, const Settings& b, double limitDb = 3.0, int note = 45, const std::vector<Settings>& between = {})
+static float torn (const char* what, const Settings& base, const Settings& a, const Settings& b, double limitDb = 3.0, int note = 45, const std::vector<Settings>& between = {}, float least = 0.0f)
 {
     const std::vector<Ev> ev { { 0.0, note, 100 } }; Settings sa = base, sb = base; sa.insert (sa.end(), a.begin(), a.end()); sb.insert (sb.end(), b.begin(), b.end());
-    auto pa = make (sa), pb = make (sb); const auto x = render (*pa, ev, 0.8, 512), y = render (*pb, ev, 0.8, 512); float calm = std::max ({ bend (x.l, 4800, 38400), bend (y.l, 4800, 38400), 1.0e-4f });
+    auto pa = make (sa), pb = make (sb); const auto x = render (*pa, ev, 0.8, 512), y = render (*pb, ev, 0.8, 512); float calm = std::max ({ least, bend (x.l, 4800, 38400), bend (y.l, 4800, 38400), 1.0e-4f });
     for (auto& m : between) { Settings sm = base; sm.insert (sm.end(), m.begin(), m.end()); auto pm = make (sm); calm = std::max (calm, bend (render (*pm, ev, 0.4, 512).l, 4800, 19200)); }      // a sound that is sharper on the way than at both ends, held still there
     std::vector<std::pair<double, Settings>> turns; for (int k = 0; k < 12; ++k) turns.push_back ({ 0.12 + 0.0517 * k, k % 2 == 0 ? b : a }); auto p = make (sa); const auto z = render (*p, ev, 0.8, 512, turns); const float most = bend (z.l, 4800, 38400);
-    report (db (most / calm) <= limitDb, "%s: largest bend of the wave %.4f, in the steady sounds %.4f (%+.1f dB, limit %+.1f)", what, most, calm, db (most / calm), limitDb);
+    if (what != nullptr) report (db (most / calm) <= limitDb, "%s: largest bend of the wave %.4f, in the steady sounds %.4f (%+.1f dB, limit %+.1f)", what, most, calm, db (most / calm), limitDb);
+    return most;
 }
 
 // ------------------------------------------------ step 1: parameters and targets
@@ -259,10 +260,84 @@ static void driveSwitch()
     torn ("drive: in front of and behind the filters", with (base, { { "vs_type", vdTape } }), { { "vs_pos", vpBefore } }, { { "vs_pos", vpBehind } }); torn ("drive: between and behind", with (base, { { "vs_type", vdDiode } }), { { "vs_pos", vpBetween } }, { { "vs_pos", vpBehind } });
 }
 
+// ------------------------------------------------ step 4: filter kinds
+static const Settings kThin { { "osc1_level", 0.12f }, { "out_trim", 0 } };      // small enough for the saturations inside to stay straight
+static float level (const Settings& s, int note, double from = 0.25, double to = 0.6) { auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, to, 512); return db (fxtest::rms (o.l, (size_t) (from * 48000), (size_t) (to * 48000))); }
+static void kindAnswers()
+{
+    // The answer of the picture (ext::answer) against a sine through the plugin, both filters
+    double worst = 0; juce::String where; const Settings sine = with (with (kSteady, kThin), { { "wt_pos", 0.0f }, { "svf_res_comp", 0 }, { "mod_key_cut", 0 }, { "f2_key", 0 } });
+    for (int k : { (int) fkNotch, (int) fkBell, (int) fkLow24, (int) fkHigh24, (int) fkBand24, (int) fkMorph, (int) fkVowel, (int) fkPhaser }) for (int slot : { 0, 1 }) for (int note : { 45, 69, 88 })
+    {
+        const bool warm = k >= fkLow24 && k <= fkBand24; const float var = warm ? 0.0f : 0.35f, res = 0.4f; const double off = (double) level (sine, note);
+        const double got = (double) level (with (sine, { { slot == 0 ? "f1_ext" : "f2_ext", (float) k }, { slot == 0 ? "f1_var" : "f2_var", var }, { slot == 0 ? "cutoff" : "f2_cutoff", 900.0f }, { slot == 0 ? "resonance" : "f2_res", res } }), note) - off;
+        ext::Coefs c; ext::make (c, k, std::log2 (900.0), (double) res, (double) var, (double) note, 48000.0); const double want = 20.0 * std::log10 (std::abs (ext::answer (k, c, 440.0 * std::exp2 ((note - 69) / 12.0), 48000.0)));
+        if (want > -50.0 && std::abs (got - want) > worst) { worst = std::abs (got - want); where = juce::String (hyn::filter[k]) + ", filter " + juce::String (slot + 1) + ", note " + juce::String (note); }
+    }
+    report (worst < 0.5, "eight kinds in both filters do what their picture shows (at most %.2f dB off: %s)", worst, where.toRawUTF8());
+}
+static void kindComb()
+{
+    // Plucked: 10 ms of noise into the comb, the note must be in tune with the key
+    double worst = 0; juce::String all; for (int k : { (int) fkCombBright, (int) fkCombHollow }) for (int note : { 33, 45, 57, 69, 81, 96 })
+    {
+        const Settings s = with (kSteady, { { "f1_ext", (float) k }, { "resonance", 0.8f }, { "f1_var", 0.5f }, { "cutoff", 20000 }, { "mod_key_cut", 0 }, { "osc1_level", 0 }, { "click_level", 1 }, { "click_pre_flt", 1 }, { "click_ms", 10 }, { "voice_var", 0 } });
+        auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 1.3, 512); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0); double best = 0, at = 0;
+        for (double ct = -20; ct <= 20; ct += 0.25) { const double w = -2.0 * kPi * f0 * std::exp2 (ct / 1200.0) / 48000.0; std::complex<double> h = 0; const std::complex<double> st = std::polar (1.0, w); std::complex<double> ph = 1.0; for (int i = 0; i < 48000; ++i) { h += (double) o.l[(size_t) (i + 9600)] * (0.5 - 0.5 * std::cos (2.0 * kPi * i / 48000.0)) * ph; ph *= st; } if (std::abs (h) > best) { best = std::abs (h); at = ct; } }
+        all << juce::String (at, 2) << " "; worst = std::max (worst, std::abs (at));
+    }
+    report (worst <= 2.0, "comb, bright and hollow, A1 to C7: %sct off (limit 2)", all.toRawUTF8());
+    // no hum: a sawtooth with an offset of its own through a loop that rings for 20 s
+    auto p = make (with (kSteady, { { "f1_ext", fkCombBright }, { "resonance", 1.0f }, { "wt_table", 3 } })); const auto o = render (*p, { { 0.0, 45, 100 } }, 1.0, 512); double m = 0; for (int i = 24000; i < 48000; ++i) m += (double) o.l[(size_t) i]; const float dc = db ((float) (std::abs (m) / 24000.0) / fxtest::rms (o.l, 24000, 48000));
+    report (dc < -40.0f, "comb at full decay collects no offset (%.1f dB)", dc);
+}
+static void kindDiffusor()
+{
+    double worst = 0; const Settings sine = with (with (kSteady, kThin), { { "wt_pos", 0.0f }, { "mod_key_cut", 0 } });
+    for (float var : { 0.0f, 0.545f, 1.0f }) for (int note : { 40, 57, 69, 81, 93 }) worst = std::max (worst, (double) std::abs (level (with (sine, { { "f1_ext", fkDiffusor }, { "f1_var", var }, { "cutoff", 440 }, { "resonance", 0.3f }, { "svf_res_comp", 0 } }), note, 0.35) - level (sine, note, 0.35)));
+    report (worst < 0.1, "diffusor, 4, 28 and 48 stages: level of a sine unchanged from E2 to A6 (at most %.3f dB)", worst);
+}
+static void kindDiode()
+{
+    // sings by itself at full resonance: the note is let go into the loop and has to stay
+    const Settings s = with (kSteady, { { "f1_ext", fkDiode }, { "resonance", 1.0f }, { "f1_var", 0.3f }, { "cutoff", 880 }, { "mod_key_cut", 0 }, { "osc1_level", 0 }, { "click_level", 1 }, { "click_pre_flt", 1 } }); auto p = make (s); const auto o = render (*p, { { 0.0, 45, 100 } }, 1.4, 512); const float early = db (fxtest::rms (o.l, 19200, 24000)), late = db (fxtest::rms (o.l, 60000, 66000));
+    double best = 0, at = 0; for (double f = 600; f < 1200; f += 2) { std::complex<double> h = 0; for (int i = 0; i < 24000; ++i) h += (double) o.l[(size_t) (i + 38400)] * std::polar (1.0, -2.0 * kPi * f * i / 48000.0); if (std::abs (h) > best) { best = std::abs (h); at = f; } }
+    report (late > -50.0f && std::abs (late - early) < 1.0f && std::abs (1200.0 * std::log2 (at / 880.0)) < 60.0, "diode at full resonance sings on: %.1f dB after 0.4 s, %.1f dB after 1.3 s, at %.0f Hz for 880", early, late, at);
+}
+static const Settings kKinds[] = { { { "f1_ext", fkCombBright }, { "f1_var", 0.62f }, { "resonance", 0.7f }, { "cutoff", 5000 }, { "f2_ext", fkNotch }, { "f2_cutoff", 900 }, { "f2_res", 0.5f }, { "vs_type", vdTube }, { "vs_amt", 0.4f } },
+                                   { { "f1_ext", fkDiffusor }, { "cutoff", 420 }, { "resonance", 0.3f }, { "f2_ext", fkVowel }, { "f2_var", 0.4f }, { "f2_cutoff", 1100 }, { "f2_res", 0.5f }, { "unison", 1 }, { "spread", 0.7f }, { "detune", 14 }, { "m1_src", 3 }, { "m1_dst", 69 }, { "m1_amt", 0.6f }, { "m2_src", 3 }, { "m2_dst", 70 }, { "m2_amt", 0.9f } },
+                                   { { "f1_ext", fkDiode }, { "f1_var", 0.6f }, { "cutoff", 600 }, { "resonance", 0.95f }, { "flt_env_amt", 0.5f }, { "f2_ext", fkPhaser }, { "f2_cutoff", 1500 }, { "f2_res", 0.8f }, { "f2_env", 1.0f } },
+                                   { { "f1_ext", fkSampler }, { "f1_var", 0.6f }, { "cutoff", 3000 }, { "resonance", 0.4f }, { "f2_ext", fkRing }, { "f2_var", 1.0f }, { "f2_cutoff", 1500 }, { "f2_res", 0.7f }, { "voice_width", 0.6f } },
+                                   { { "f1_ext", fkLow24 }, { "f1_var", 0.8f }, { "cutoff", 700 }, { "resonance", 0.8f }, { "flt_env_amt", 0.6f }, { "f2_ext", fkBand24 }, { "f2_cutoff", 1800 }, { "f2_res", 0.4f }, { "noise_level", 0.3f }, { "noise_post", 1 }, { "svf_res_comp", 1 } },
+                                   { { "f1_ext", fkMorph }, { "f1_var", 0.3f }, { "cutoff", 1200 }, { "resonance", 0.7f }, { "f2_ext", fkHigh24 }, { "f2_cutoff", 200 }, { "f2_res", 0.6f }, { "m1_src", 3 }, { "m1_dst", 69 }, { "m1_amt", 1.0f } },
+                                   { { "f1_ext", fkCombHollow }, { "f1_var", 0.3f }, { "resonance", 0.9f }, { "cutoff", 9000 }, { "f2_ext", fkBell }, { "f2_cutoff", 2000 }, { "f2_res", 0.8f }, { "f2_var", 0.3f }, { "noise_level", 0.2f }, { "unison", 1 }, { "spread", 1.0f } } };
+static const char* const kKindNames[] = { "bright comb, tube, notch", "diffusor and vowel, stereo, both moved", "diode singing, phaser", "sampler and ring, wide", "low-pass and band-pass 24 dB", "morph and high-pass 24 dB", "hollow comb and bell, stereo" };
+template <int K> static void kindEverywhere() { everywhere (kKindNames[K], kKinds[K]); }
+static void kindSwitch (int from, int to)
+{
+    const Settings base = with (kSteady, { { "wt_pos", 0.0f }, { "cutoff", 900 }, { "resonance", 0.4f }, { "f2_cutoff", 900 }, { "f2_res", 0.4f }, { "mod_key_cut", 0 } });
+    for (int k = from; k < to; ++k) { char what[90]; std::snprintf (what, sizeof what, "filter %d: %s comes and goes", 1 + k % 2, hyn::filter[k]); torn (what, base, { { k % 2 == 0 ? "f1_ext" : "f2_ext", 0.0f } }, { { k % 2 == 0 ? "f1_ext" : "f2_ext", (float) k } }); }
+    if (to == kNumFilterKinds) { torn ("from the bright comb to the hollow one", base, { { "f1_ext", fkCombBright } }, { { "f1_ext", fkCombHollow } }); torn ("from the vowel to the ladder", base, { { "f1_ext", fkVowel } }, { { "f1_ext", fkDiode } }); }
+}
+// Limit: the cutoff of the old low-pass, torn the same way (it glides within 10 ms and so do these). The diffusor holds a sixth of a second of sound when its corner is this low;
+// torn open it lets go of all of that as a chirp, which is what it is for: measured against 12 dB more.
+static void kindTorn (int from, int to)
+{
+    const Settings old = with (kSteady, { { "wt_pos", 0.0f }, { "cutoff", 900 }, { "resonance", 0.4f }, { "mod_key_cut", 0 } }); const float least = torn (nullptr, old, { { "cutoff", 100.0f } }, { { "cutoff", 6000.0f } });
+    for (int k = from; k < to; ++k)
+    {
+        const Settings base = with (old, { { "f1_ext", (float) k } }); std::vector<Settings> way; for (float a = 0.1f; a < 0.99f; a += 0.1f) way.push_back ({ { "f1_var", a } });
+        char what[90]; std::snprintf (what, sizeof what, "%s: Var torn from 0 to 1", hyn::filter[k]); torn (what, base, { { "f1_var", 0.0f } }, { { "f1_var", 1.0f } }, 3.0, 45, way, least);
+        way.clear(); for (float hz : { 200.0f, 400.0f, 800.0f, 1600.0f, 3000.0f }) way.push_back ({ { "cutoff", hz } }); std::snprintf (what, sizeof what, "%s: cutoff torn from 100 to 6000 Hz", hyn::filter[k]); torn (what, base, { { "cutoff", 100.0f } }, { { "cutoff", 6000.0f } }, k == fkDiffusor ? 12.0 : 3.0, 45, way, least);
+    }
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
-                              { driveNotes }, { driveAlias }, { [] { driveLevel (1, 3); } }, { [] { driveLevel (3, 5); } }, { driveLate }, { driveHighpass }, { driveEverywhere<0> }, { driveEverywhere<1> }, { driveEverywhere<2> }, { driveTorn }, { driveSwitch } };
+                              { driveNotes }, { driveAlias }, { [] { driveLevel (1, 3); } }, { [] { driveLevel (3, 5); } }, { driveLate }, { driveHighpass }, { driveEverywhere<0> }, { driveEverywhere<1> }, { driveEverywhere<2> }, { driveTorn }, { driveSwitch },
+                              { kindAnswers }, { kindComb }, { kindDiffusor }, { kindDiode }, { kindEverywhere<0> }, { kindEverywhere<1> }, { kindEverywhere<2> }, { kindEverywhere<3> }, { kindEverywhere<4> }, { kindEverywhere<5> }, { kindEverywhere<6> },
+                              { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } } };      // sampler and ring are rough on purpose
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

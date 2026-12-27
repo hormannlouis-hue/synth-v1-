@@ -513,3 +513,11 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - **Falle:** Eine Eckfrequenz gleitet in Oktaven, nicht in Hz. Der Hochpass knackte beim Reißen von 20 auf 400 Hz mit +17 dB, jetzt +1,2 dB.
 - `WTSYNTH_HOST_BLOCKS` steht jetzt bei 156. Neue Teile laufen sonst alle nacheinander in `host_rest` (zuletzt 175 s).
 - Alle 283 Prüfsummen gleich.
+
+### Stufe 4: Filterarten und Filterbild
+- `Source/ExtFilter.h` (neue Arten für beide Plätze), Einbau in `runWays`. Der alte Filterweg ist unverändert und läuft, solange keine neue Art gewählt ist.
+- Filterbild (`FilterDisplay`) für Filter 1 und 2: jede Art hat ihre eigene Kurve, der Diffusor zeigt seine Laufzeit („spät um … ms“).
+- **Umschalten:** 5 ms Überblendung je Platz, weich an beiden Enden. Ein hereinkommender Kamm bekommt seinen Eingang eingeblendet, sonst läuft der Einsatz als Knack durch die Schleife.
+- **Falle:** Die Resonanz-Kompensation muss gleitend an den Ausgang von Filter 1 wandern, nicht in Stufen je Raster.
+- **Zeittest:** `host_clock` war im Gesamtlauf einmal rot (Eigener Raum, schwerster Block 1,67-mal das Mittel, Grenze 1,5). Zur selben Zeit lief ein zweiter Bau auf der Maschine. Danach allein dreimal grün. Zeittests brauchen die Maschine für sich.
+- Alle 283 Prüfsummen gleich.

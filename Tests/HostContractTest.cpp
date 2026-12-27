@@ -621,6 +621,24 @@ int main (int argc, char** argv)
             }
         }
         check (allOk, "sound page and the thirteen detail pages render");
+        {   // every kind of filter draws a line of its own, in both pictures; the wave shows its shapers
+            WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (14); std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+            std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component* { if (c.getComponentID() == id) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f; return nullptr; };
+            auto put = [&] (const char* id, float v) { if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (p.apvts.getParameter (id))) q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+            auto line = [&] (const char* id) { std::vector<int> y; auto* c = find (*ed, id); if (c == nullptr) return y; const auto img = c->createComponentSnapshot (c->getLocalBounds(), true, 1.0f); for (int x = 20; x < img.getWidth() - 20; x += 3) { int best = 0; float dark = 1.0e9f; for (int k = 30; k < img.getHeight() - 8; ++k) { const auto px = img.getPixelAt (x, k); const float b = 1.0f - px.getFloatAlpha() * (1.0f - px.getBrightness()); if (b < dark) { dark = b; best = k; } } y.push_back (best); } return y; };
+            auto differ = [] (const std::vector<int>& a, const std::vector<int>& b) { int n = 0; for (size_t i = 0; i < std::min (a.size(), b.size()); ++i) n += std::abs (a[i] - b[i]) > 2; return n; };
+            put ("cutoff", 900); put ("resonance", 0.5f); put ("f2_cutoff", 900); put ("f2_res", 0.5f); put ("f1_var", 0.35f); put ("f2_var", 0.35f); int least = 10000; char msg[200]; const char* const which[] = { "filter1", "filter2" };
+            std::vector<std::vector<int>> seen[2]; for (int k = 0; k < 15; ++k)
+            {
+                put ("f1_ext", (float) k); put ("f2_ext", (float) ((k + 7) % 15)); if (we != nullptr) we->updateNow();
+                for (int f = 0; f < 2; ++f) { auto now = line (which[f]); if (now.empty()) least = 0; for (auto& o : seen[f]) least = std::min (least, differ (o, now)); seen[f].push_back (now); }
+                if (dir != nullptr) { auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); juce::File f (juce::String (dir) + "/kinds_" + juce::String (k) + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
+            }
+            std::snprintf (msg, sizeof msg, "filter pictures: each of the fourteen kinds and the old filter draw a line of their own (the closest two differ at %d places)", least); check (least >= 10, msg);
+            ed.reset(); p.uiPage.store (13); ed.reset (p.createEditor()); we = dynamic_cast<WTSynthEditor*> (ed.get()); if (we != nullptr) we->updateNow(); const auto plain = line ("wave1"); put ("o1_w1", 2); put ("o1_w1a", 0.6f); put ("o1_w2", 9); put ("o1_w2a", 0.5f); if (we != nullptr) we->updateNow(); const auto shaped = line ("wave1");
+            std::snprintf (msg, sizeof msg, "wave picture: two shapers change the line at %d places", differ (plain, shaped)); check (differ (plain, shaped) >= 10, msg);
+            if (dir != nullptr) { auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); juce::File f (juce::String (dir) + "/warp_on.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); }
+        }
         {   // the drawing surfaces, driven with the mouse
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (10);
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());

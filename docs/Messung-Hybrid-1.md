@@ -85,3 +85,34 @@ Zusätzlich je Stimme: Röhre 0,21 %, Band 0,14 %, Diode 0,28 %, Hart 0,16 %, R�
 
 ### Entscheidungen
 - **Hochpass:** sitzt immer ganz hinten und wirkt auch ohne Zerre. So springt nichts, wenn die Zerre den Ort wechselt.
+
+## Stufe 4: Filterarten und Filterbild
+### Genauigkeit
+- **Kamm:** A1 bis C7 höchstens 0,25 Cent neben der Note (Ziel 2 Cent). Gleichanteil -124,9 dB.
+- **Diffusor:** lässt den Pegel jeder Frequenz stehen, höchstens 0,020 dB daneben.
+- **Diode:** singt ab Resonanz 0,83. Bei voller Resonanz bleibt ohne Eingang ein Ton von 880 Hz mit -48,6 dB stehen.
+- **Filterbild gegen Klang:** 0,00 dB Unterschied bei den linearen Arten.
+
+### Umschalten und Reißen
+- Wechsel zwischen zwei Arten im klingenden Ton: höchstens so viel Knick wie im ruhigen Klang (-0,0 dB). Beim ersten Versuch waren es +6 bis +29 dB.
+- Ecke und Var gerissen: höchstens 3 dB mehr Knick als beim alten Tiefpass unter demselben Riss. Der alte Tiefpass selbst knickt dabei mit bis zu +27,6 dB.
+- **Ausnahme Diffusor:** +11,5 dB. Bei tiefer Ecke hält er rund 160 ms Klang fest und gibt sie beim Reißen als Zirpen frei. Eigene Grenze im neuen Test (12 dB).
+
+### Rechenzeit
+Zusätzlich je Stimme in Prozent eines Kerns:
+
+| Art | Zusatz |
+|---|---|
+| Abtaster | 0,041 |
+| Kerbe | 0,064 |
+| Wandler | 0,066 |
+| Glocke | 0,075 |
+| Vokal | 0,077 |
+| Ring | 0,096 |
+| Tiefpass 24 | 0,104 |
+| Kamm | 0,133 |
+| Phaser | 0,179 |
+| Diode | 0,251 |
+| Diffusor, 28 Stufen | 0,276 |
+
+Hochpass 24 und Bandpass 24 sind nicht einzeln gemessen. Sie rechnen mit derselben Struktur wie Tiefpass 24.
