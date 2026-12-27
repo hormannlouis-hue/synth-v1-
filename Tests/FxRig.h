@@ -22,13 +22,13 @@ using namespace wts; using Vec = std::vector<float>; inline constexpr double kPi
 inline Check check2;
 template <typename... A> inline void report (bool ok, const char* f, A... a) { char b[600]; std::snprintf (b, sizeof b, f, a...); check2 (ok, b); }
 inline double db (double v) { return 20.0 * std::log10 (v + 1.0e-15); }
-inline int idOf (const char* id) { for (int k = 0; k < kNumFxParams; ++k) if (std::string (kFxParams[k].id) == id) return k; std::printf ("no parameter %s\n", id); return 0; }
+inline int idOf (const char* id) { for (int k = 0; k < kNumFxValues; ++k) if (std::string (fxDef (k).id) == id) return k; std::printf ("no parameter %s\n", id); return 0; }
 
 struct Rig      // the chain with the default values, one module alone on place 1
 {
-    float v[kNumFxParams]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0; double ppq = 0; bool rolling = false; std::vector<std::pair<int, std::vector<int>>> keys; Vec melody; bool gateFromKeys = false; int held = 0;      // gateFromKeys: the gate follows the list of keys instead of standing open
+    float v[kNumFxValues]; FxClassic c; FxChain chain; double sr; bool gateOn = true; double bpm = 120.0; double ppq = 0; bool rolling = false; std::vector<std::pair<int, std::vector<int>>> keys; Vec melody; bool gateFromKeys = false; int held = 0;      // gateFromKeys: the gate follows the list of keys instead of standing open
     std::vector<int> cuts;                                                  // samples where the song stops or jumps
-    explicit Rig (double rate, int module) : sr (rate) { for (int k = 0; k < kNumFxParams; ++k) v[k] = kFxParams[k].def; for (int k = 0; k < 6; ++k) v[k] = (float) fxOff; v[pSlot0] = (float) module; c.echo.mix = 0.0f; chain.prepare (sr, 150.0f); }
+    explicit Rig (double rate, int module) : sr (rate) { for (int k = 0; k < kNumFxValues; ++k) v[k] = fxDef (k).def; for (int k = 0; k < 6; ++k) v[k] = (float) fxOff; v[pSlot0] = (float) module; c.echo.mix = 0.0f; chain.prepare (sr, 150.0f); }
     void set (const char* id, float x) { v[idOf (id)] = x; }
     void run (Vec& l, Vec& r, int from, int to, int blk = 512, const float* const* mod = nullptr)
     {

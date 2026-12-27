@@ -138,7 +138,7 @@ static void grainSound()
     {   // the knobs driven at every grid point while the sine sounds
         double worst = -300; const char* who = ""; for (const char* id : { "gran_mix", "gran_size", "gran_dens", "gran_pitch", "gran_spray", "gran_rev", "gran_fb", "gran_oct", "gran_sync" })
         {
-            Rig g (48000, fxGranular); put (g, kGrain); const auto& d = kFxParams[idOf (id)]; Vec l (48000 * 3), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.3 * std::min (1.0, (double) i / 14400) * std::sin (2 * kPi * 220 * (double) i / 48000)); r = l; const Vec dry = l; std::mt19937 rnd (9);
+            Rig g (48000, fxGranular); put (g, kGrain); const auto& d = fxDef (idOf (id)); Vec l (48000 * 3), r; for (size_t i = 0; i < l.size(); ++i) l[i] = (float) (0.3 * std::min (1.0, (double) i / 14400) * std::sin (2 * kPi * 220 * (double) i / 48000)); r = l; const Vec dry = l; std::mt19937 rnd (9);
             for (int at = 0; at < (int) l.size(); at += 960) { const float n = (float) (rnd() % 1000) / 999.0f; g.set (id, std::string (id) == "gran_mix" ? 0.3f + 0.7f * n : d.kind == FxKind::choice ? (float) (int) (n * 6.99f) : fxFromNorm (d, n)); g.run (l, r, at, at + 960, 64); } dryOff (l, dry); const double v = topOver8k (l, 24000, l.size(), 48000); if (v > worst) { worst = v; who = id; }
         }
         report (worst <= -55, "every knob thrown to a random place 50 times a second: above 8 kHz at least %.1f dB under the level (goal 55; %s)", -worst, who);

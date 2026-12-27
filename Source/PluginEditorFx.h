@@ -148,7 +148,7 @@ struct FxTab final : Component, Live
     FxTab (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), browser (p, as)
     {
         auto prm = [&] (const String& id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
-        for (int k = 0; k < wts::kFxSlots; ++k)
+        for (int k = 0; k < wts::kFxOldSlots; ++k)
         {
             tiles[k] = std::make_unique<FxTile> (p, as, k, [this] (int i) { clickTile (i); }, [this] (int i, Point<int> at, bool done) { dragTile (i, at, done); });
             addAndMakeVisible (*tiles[k]); tiles[k]->setBounds (36 + k * 149, 58, 145, 62); tiles[k]->setComponentID ("fxTile" + String (k));
@@ -198,7 +198,7 @@ struct FxTab final : Component, Live
         setInterceptsMouseClicks (false, true); show();
     }
     bool roomShown() const { return shownPanel != nullptr && shownPanel->def->module == wts::fxRoom; }
-    int tileAt (Point<int> at) const { for (int k = 0; k < wts::kFxSlots; ++k) if (tiles[k]->getBounds().contains (at)) return k; return -1; }
+    int tileAt (Point<int> at) const { for (int k = 0; k < wts::kFxOldSlots; ++k) if (tiles[k]->getBounds().contains (at)) return k; return -1; }
     bool takesDrop (Point<int> at) const { const int k = tileAt (at); return k >= 0 ? tiles[k]->module() == wts::fxRoom : roomShown(); }
     void drop (const File& f, Point<int> at)
     {
@@ -228,7 +228,7 @@ struct FxTab final : Component, Live
     void openList() { listOpen = ! listOpen; menuOpen = false; browsing = false; show(); }
     void dragTile (int from, Point<int> at, bool done)
     {
-        int to = -1; for (int k = 0; k < wts::kFxSlots; ++k) { const bool in = k != from && tiles[k]->getBounds().contains (at); if (in) to = k; if (tiles[k]->target != (in && ! done)) { tiles[k]->target = in && ! done; tiles[k]->repaint(); } }
+        int to = -1; for (int k = 0; k < wts::kFxOldSlots; ++k) { const bool in = k != from && tiles[k]->getBounds().contains (at); if (in) to = k; if (tiles[k]->target != (in && ! done)) { tiles[k]->target = in && ! done; tiles[k]->repaint(); } }
         if (! done) { flying = from; flyAt = at; repaint(); return; }
         flying = -1; if (to >= 0) { proc.swapEffects (from, to); chosen = to; } listOpen = menuOpen = false; show();
     }
@@ -244,7 +244,7 @@ struct FxTab final : Component, Live
         for (auto& p : panels) for (auto& c : p.ctl) c.c->setVisible (&p == now && (c.head || c.more == more));
         moreBtn->setVisible (now != nullptr && now->anyMore); for (auto* b : list) b->setVisible (listOpen);
         menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen); menuBtn->setBounds (menuOpen ? Rectangle<int> (740, 172, 184, 36) : Rectangle<int> (214, 408, 150, 36));
-        for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); }
+        for (int k = 0; k < wts::kFxOldSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); }
         if (! roomShown()) browsing = false;
         roomPick->setVisible (roomShown()); for (auto& b : roomLoad) b->setVisible (roomShown()); roomClose->setVisible (browsing); browser.setVisible (browsing); if (browsing) { browser.toFront (false); roomClose->toFront (false); }
         repaint();
@@ -284,6 +284,6 @@ struct FxTab final : Component, Live
         }
         text ("Werk-Presets mit Hall 2", { 72, 508, 220, 28 }, 18.0f); if (! browsing) text (u8 ("wirkt beim Laden eines Werk-Presets, gespeicherte Projekte bleiben, wie sie sind"), { 262, 508, 660, 28 }, 16.0f);
     }
-    WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
+    WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxOldSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
     std::unique_ptr<PencilButton> moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], roomClose; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
 };

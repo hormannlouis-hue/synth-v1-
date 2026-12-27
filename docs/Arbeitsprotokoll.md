@@ -657,3 +657,21 @@ Am Ende von Hybrid 2 war ein Test offen, jetzt ist er behoben. Am Plugin ändert
 - **Formeln:** `mod`, `clamp`, `atan2`, `2x`, `**` und das Dezimalkomma gibt es nicht, die Seite nennt die Stelle.
 - **Nicht geprüft:** ASan über die neuen Teile, Speicheranforderungen im Audio-Thread zur Laufzeit (nur gelesen).
 
+---
+
+## 49. Hybrid 3: Wege und Effekte (ab 27.12.2026)
+
+Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten vor 6.1 bis 6.4). Messwerte: `docs/Messung-Hybrid-3.md`. Basis: `3afafb6`, 307 Programme.
+
+### Stufe 1: Parameter und zehn Plätze
+- 82 Parameter in einem Zug hinter denen aus Hybrid 2, eine Tabelle: `Source/WayParams.h` (`kWaParams`, Enum `WaP`). Das Enum zählt hinter `kFxParams` weiter, die Effektkette liest beide als ein Feld (`v[wSplit]` neben `v[pBassHz]`). `slotAt/onAt/wayAt/bandAt` statt eigener Rechnung, weil die Plätze 6 bis 9 nicht neben 0 bis 5 stehen.
+- `kFxParams` darf nicht wachsen, dahinter stehen schon Parameter. Neue Effektregler kommen deshalb in `kWaParams`-Nachfolger, nie in `kFxParams`.
+- Ziele 79 bis 84 und 87 der Matrix. Ihre Werte schreibt der Motor nur, wenn eine Verbindung sie benutzt (`moreUsed`), sonst zahlt jedes alte Preset dafür.
+- **Fensterprüfung (`host_114`) meldete einen alten Rest, den es nicht gab:** JUCE rundet ein skaliertes Bild anders, wenn nur ein Teil gezeichnet wird. Der Test erkannte das nur an der Stelle, die gerade gezeichnet wurde. Blieb die Rundung stehen und änderte sich danach etwas anderes, hielt er sie für veraltet (7 von 255, ein Pixel). Jetzt zeichnet er nach einer erkannten Rundung neu. Die Grenze ist dieselbe.
+
+### Stufe 2: Filter-FM, „Oktave“, „Unten schmaler“
+- **Filter-FM** (`Source/FilterFm.h`): eigener Weg neben `VoiceFilterBank`, doppelte Rate, 15 Samples später. Alles, was nicht durch Filter 1 geht (Rauschen, Aufnahme, Klick, Sub, Weg „nur Filter 2“), wartet mit (`lateFm`). Zwei Dinge waren zusätzlich nötig: Die Quelle wird bei 5 kHz abgerundet, und die Ecke läuft weich gegen 20 kHz. Ohne das erste bleiben mit einer Säge bei C6 gerechnet −49 dB Störtöne, mit beidem unter −130 dB. Was dann bleibt, kommt aus den Halbbandfiltern und liegt über 16 kHz.
+- **Oszillator 2 und 3 als Quelle** laufen auch bei Pegel 0, der Prozessor baut dafür ihre Tabellen.
+- **„Oktave“** (`NoteDrive.h`): Tiefpass 24 dB auf der Note, Gleichrichter mit ADAA, Hochpass gegen Gleichanteil, Sättigung. Eigene Pegelzeile.
+- **„Unten schmaler“** wirkt über `pitchGl`, also stetig beim Gleiten. Ab C4 bitgleich.
+- **Zerre 2 (Stufe 5) bekommt die Art „Oktave“ nicht:** Sie braucht die Note, und auf der Summe gibt es keine.

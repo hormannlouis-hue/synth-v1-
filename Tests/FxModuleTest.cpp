@@ -85,8 +85,8 @@ static void storm()
         std::vector<Vec> mod ((size_t) kNumFxMod, Vec (512)); std::set<int> used;
         for (int b = 0; b < 6000; ++b)
         {
-            if (b % 40 == 0) for (int k = 0; k < kNumFxParams; ++k) if (u() < 0.4f) { const auto& d = kFxParams[k]; g.v[k] = d.kind == FxKind::choice ? (float) (rnd() % (unsigned) d.listLength) : d.kind == FxKind::toggle ? (float) (rnd() & 1u) : fxFromNorm (d, u()); }
-            if (b % 160 == 0) { for (int k = 0; k < 6; ++k) { g.v[pSlot0 + k] = (float) (rnd() % (unsigned) kNumFxModules); g.v[pOn0 + k] = 1; used.insert ((int) g.v[pSlot0 + k]); } }
+            if (b % 40 == 0) for (int k = 0; k < kNumFxValues; ++k) if (u() < 0.4f) { const auto& d = fxDef (k); g.v[k] = d.kind == FxKind::choice ? (float) (rnd() % (unsigned) d.listLength) : d.kind == FxKind::toggle ? (float) (rnd() & 1u) : fxFromNorm (d, u()); }
+            if (b % 160 == 0) { for (int k = 0; k < kFxSlots; ++k) { const int at1 = slotAt (k); g.v[at1] = (float) (rnd() % (unsigned) kNumFxModules); g.v[onAt (k)] = 1; used.insert ((int) g.v[at1]); } }
             if (b % 40 == 0) g.chain.provide (g.v);
             if (b % 60 == 0) { auto& c = g.c; c.revMix = u(); c.revTime = 0.3f + 11 * u(); c.revDamp = u(); c.revPre = 100 * u(); c.revLow = 20 + 900 * u(); c.echo.mix = u(); c.echo.timeSec = 0.02f + u(); c.echo.feedback = 0.95f * u(); c.echo.lpHz = 500 + 17000 * u(); c.echo.hpHz = 20 + 900 * u(); c.pingPong = u() > 0.5f; c.echoOffset = 0.5f * u(); c.duckDb = 12 * u(); c.drive = u(); c.driveMode = (int) (rnd() % 3u); c.chorusMode = (int) (rnd() % 5u); c.chorusMix = u(); c.disp = u(); }
             const int m = 1 + (int) (rnd() % 512u), at = (int) (rnd() % 60000u); for (int i = 0; i < m; ++i) { const float a = (b / 200) % 3 == 2 ? 0.0f : 1.0f; l[(size_t) i] = a * noise[(size_t) (at + i)]; r[(size_t) i] = a * noise[(size_t) (at / 2 + i)]; }

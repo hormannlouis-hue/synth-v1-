@@ -14,7 +14,7 @@ using namespace synthrig;
 // ------------------------------------------------ step 1: parameters and targets
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams - kNumWaParams; int bad = 0, names = 0;
     static const int lengths[] = { 32, 0, 32, 0, 32, 0, 32, 0, 16, 0, 0, 4, 0, 0, 32, 0, 32, 0, 8, 0, 8, 8, 8, 8, 8, 8, 8, -1, 0, 8 }; static_assert (std::size (lengths) == kNumHyParams);
     static const char* const ids[] = { "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "vs_type", "vs_amt", "vs_bias", "vs_pos", "vs_mix", "vs_hp", "f1_ext", "f1_var", "f2_ext", "f2_var", "flt_route", "flt_bal", "way_o1", "way_o2", "way_o3", "way_spc", "way_noise", "sub_ext", "uni_stack", "o1_tbl_b", "o1_morph", "o_fund" };
     auto* wt = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("wt_table"));
@@ -27,8 +27,8 @@ static void table()
     auto* b = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("o1_tbl_b")); bool list = b != nullptr && b->choices[0] == "Aus"; for (int i = 0; list && i < wt->choices.size(); ++i) list = b->choices[i + 1] == wt->choices[i];
     report (bad == 0 && names == 0 && list, "30 parameters behind the effect section and in front of those of \"Hybrid 2\", in the order of the plan, lists 32/32/16/4/8 long, table B names the list of wt_table behind \"Aus\" (%d wrong)", bad);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int spare = 0, named = 0; std::set<juce::String> unique (dst->choices.begin(), dst->choices.end());
-    for (int t = 79; t <= 85; ++t) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
-    report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 7 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), 79 to 85 stay free (%d)", named, spare);
+    for (int t : { 85, 88, 127 }) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
+    report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 3 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), 85 and those from 88 on stay free (%d of 3)", named, spare);
 }
 static void silentWhileOff()
 {
@@ -47,13 +47,6 @@ static void silentWhileOff()
 }
 
 // ------------------------------------------------ step 2: shapers
-// Share of everything up to 16 kHz that is no partial of the note, in dB, of one held note through the whole plugin
-static double residue (const Settings& s, int note)
-{
-    auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 1.75, 512); constexpr int n = 65536; const auto m = fxtest::spectrum (o.l, 16000, n, true); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0) * n / 48000.0;
-    double all = 0, off = 0; const int top = (int) (16000.0 * n / 48000.0); for (int k = 12; k < top; ++k) { const double h = std::round (k / f0), d = std::abs (k - h * f0); all += m[(size_t) k]; if (h < 1.0 || d > 6.0) off += m[(size_t) k]; } return 10.0 * std::log10 (off / all + 1.0e-20);
-}
-static const Settings kSteady { { "wt_table", 0 }, { "wt_pos", 0.667f }, { "drift_cents", 0 }, { "timbre_drift", 0 }, { "voice_var", 0 }, { "out_trim", -12 } };
 static Settings with (Settings a, const Settings& b) { a.insert (a.end(), b.begin(), b.end()); return a; }
 static void shaperAlias()
 {
@@ -68,7 +61,6 @@ static void shaperAlias()
     juce::String all; double worst = -200; int at = 0; for (int k = 1; k < kNumWarpKinds; ++k) for (float a : { 0.4f, 1.0f }) for (int note : { 60, 96 }) { const double d = residue (with (kSteady, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note); if (k != wkFlip && k != wkSteps && d > worst) { worst = d; at = k; } }
     report (worst < -30.0, "every kind but the two rough ones at 0.4 and 1.0, C4 and C7: residue at most %.1f dB (%s)", worst, hyn::warp[at]);
 }
-static double loudness (const Settings& s, int note) { auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 0.7, 512); return loud::momentaryMaxLu (o.l.data(), o.r.data(), (int) o.l.size()); }
 static void shaperLevel()
 {
     for (int k = wkSineFold; k <= wkHard; ++k)

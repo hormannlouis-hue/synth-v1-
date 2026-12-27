@@ -235,7 +235,7 @@ private:
     std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written
     struct FxLoad { WTSynthProcessor& p; bool on; FxLoad (WTSynthProcessor& a, bool b) : p (a), on (b) { if (on) p.fxLoads.fetch_add (1); } ~FxLoad() { p.serveEffects (p.isNonRealtime() ? wts::RoomBuilder::When::now : wts::RoomBuilder::When::quick); if (on) p.fxLoads.fetch_add (1); } JUCE_DECLARE_NON_COPYABLE (FxLoad) };
     wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
-    std::atomic<float>* pFx[wts::kNumFxParams] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
+    std::atomic<float>* pFx[wts::kNumFxValues] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
     static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets"; }     // not part of a sound: presets, dice and undo leave it alone
     std::vector<float> subBuf;                  // sized in prepareToPlay
     bool wasPlaying = false, cutKept = false;

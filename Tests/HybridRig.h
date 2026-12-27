@@ -1,6 +1,7 @@
 #pragma once
 // What the tests of the orders "Hybrid 1" and "Hybrid 2" share: a plain sound, playing notes with controls that jump, and the checks every new function has to pass.
 #include "FxRig.h"
+#include "Loudness.h"
 #include "PluginProcessor.h"
 #include <functional>
 #include <set>
@@ -97,4 +98,13 @@ inline float blockMatters (const Settings& s, const Settings& base, const std::v
     }
     return most;
 }
+
+// Share of everything up to 16 kHz that is no partial of the note, in dB, of one held note through the whole plugin
+inline double residue (const Settings& s, int note)
+{
+    auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 1.75, 512); constexpr int n = 65536; const auto m = fxtest::spectrum (o.l, 16000, n, true); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0) * n / 48000.0;
+    double all = 0, off = 0; const int top = (int) (16000.0 * n / 48000.0); for (int k = 12; k < top; ++k) { const double h = std::round (k / f0), d = std::abs (k - h * f0); all += m[(size_t) k]; if (h < 1.0 || d > 6.0) off += m[(size_t) k]; } return 10.0 * std::log10 (off / all + 1.0e-20);
+}
+inline const Settings kSteady { { "wt_table", 0 }, { "wt_pos", 0.667f }, { "drift_cents", 0 }, { "timbre_drift", 0 }, { "voice_var", 0 }, { "out_trim", -12 } };
+inline double loudness (const Settings& s, int note) { auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 0.7, 512); return loud::momentaryMaxLu (o.l.data(), o.r.data(), (int) o.l.size()); }
 }

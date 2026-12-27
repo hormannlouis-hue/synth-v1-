@@ -35,7 +35,7 @@ struct Rig
         for (int y = 0; y < a.height; ++y) if (std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) != 0)
             for (int x = 0; x < a.width; ++x) { int d = 0; for (int k = 0; k < a.pixelStride; ++k) d = std::max (d, std::abs ((int) a.getPixelPointer (x, y)[k] - (int) b.getPixelPointer (x, y)[k])); most = std::max (most, d); if (d > kRound) where = where.getUnion ({ x, y, 1, 1 }); }
         if (most <= kRound) { largest = std::max (largest, most); return; }
-        if (most <= 2 * kRound && onlyRounded (where)) { ++rounded; return; }
+        if (most <= 2 * kRound && onlyRounded (where)) { ++rounded; win->invalidateAll(); return; }      // drawn anew: else the next change, which paints somewhere else, would find the same rounding and call it old
         ++stale; const juce::String what = after + " at " + where.toString() + " by " + juce::String (most); if (first.isEmpty()) first = what; if (stale <= 6) std::printf ("    page %d, stale after %s\n", page, what.toRawUTF8());
         win->invalidateAll();
     }

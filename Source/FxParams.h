@@ -11,7 +11,7 @@ namespace wts
 {
 enum FxModuleId { fxOff, fxDrive, fxEcho, fxSpace, fxHall, fxMultiDrive, fxCrush, fxPhaser, fxFlanger, fxRotor, fxShifter, fxTremolo, fxComp, fxPress, fxTransient, fxEq,
                   fxSpectral, fxGranular, fxBody, fxChord, fxMelody, fxRoom, kNumFxModules };
-inline constexpr int kFxSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeList = 16, kModTargetList = 128;
+inline constexpr int kFxSlots = 10, kFxOldSlots = 6, kFxSlotList = 32, kFxSendList = 16, kFxModeList = 16, kModTargetList = 128;
 inline constexpr const char* kFxModuleNames[kNumFxModules] = { "Aus", "Verzerrung", "Echo", "Space", "Hall", "Multiband-Zerre", "Bitcrusher", "Phaser", "Flanger", "Rotor", "Frequenzschieber",
     "Tremolo", "Kompressor", "3-Band-Druck", "Transienten", "EQ", "Spektral", "K\xc3\xb6rner", "Klangk\xc3\xb6rper", "Akkordhall", "Melodie-Echo", "Eigener Raum" };
 inline bool fxModuleExists (int id) noexcept { return id > fxOff && id < kNumFxModules; }
@@ -20,7 +20,7 @@ inline constexpr int kFxSendModule[] = { fxOff, fxHall, fxEcho, fxBody, fxChord,
 inline constexpr const char* kFxSendNames[] = { "Aus", "Hall 2", "Echo 2", "Klangk\xc3\xb6rper", "Akkordhall", "Spektral", "K\xc3\xb6rner", "Eigener Raum" };
 inline int fxSendModule (int entry) noexcept { return entry > 0 && entry < (int) std::size (kFxSendModule) ? kFxSendModule[entry] : fxOff; }
 
-enum class FxKind { linear, logarithmic, quadratic, cubic, toggle, choice, whole };       // whole: a linear knob that stops at whole numbers
+enum class FxKind { linear, logarithmic, quadratic, cubic, toggle, choice, whole, ratio };       // whole: a linear knob that stops at whole numbers; ratio: a logarithmic one that snaps to them
 struct FxParamDef { const char* id; const char* name; FxKind kind; float lo, hi, def; const char* const* names; int numNames, listLength; };      // choice: numNames real entries, listLength with the spare ones
 
 namespace fxn     // texts of the choices
@@ -123,6 +123,7 @@ inline float fxFromNorm (const FxParamDef& d, float n) noexcept
         case FxKind::quadratic:   return d.lo + (d.hi - d.lo) * n * n;
         case FxKind::cubic:       { const float x = 2.0f * n - 1.0f; return d.hi * x * x * x; }                  // symmetrical around 0, fine in the middle
         case FxKind::whole:       return std::floor (d.lo + (d.hi - d.lo) * n + 0.5f);
+        case FxKind::ratio:       { const float x = n <= 0.0f ? d.lo : n >= 1.0f ? d.hi : d.lo * std::pow (d.hi / d.lo, n), k = std::floor (x + 0.5f); return k >= 1.0f && std::abs (x - k) < 0.03f * k ? k : x; }
         default:                  return d.lo + (d.hi - d.lo) * n;
     }
 }
@@ -131,6 +132,7 @@ inline float fxToNorm (const FxParamDef& d, float v) noexcept
     v = std::min (d.hi, std::max (d.lo, v));
     switch (d.kind)
     {
+        case FxKind::ratio:
         case FxKind::logarithmic: return std::log (v / d.lo) / std::log (d.hi / d.lo);
         case FxKind::quadratic:   return std::sqrt (std::max (0.0f, (v - d.lo) / (d.hi - d.lo)));
         case FxKind::cubic:       return 0.5f + 0.5f * std::cbrt (v / d.hi);
@@ -138,20 +140,25 @@ inline float fxToNorm (const FxParamDef& d, float v) noexcept
     }
 }
 
-// Matrix targets inside the effects, in the order of the buffers the engine fills. 64..127 are spare entries of the list.
-enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, fmEchoPitch, fmGrainDens, fmSpectral, fmGrainSize, fmRoom, kNumFxMod };
-inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60, 50, 58, 61, 62, 63 };
-inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall", "Echo-Tonh\xc3\xb6he", "K\xc3\xb6rner-Dichte", "Spektral-St\xc3\xa4rke", "K\xc3\xb6rner-Gr\xc3\xb6\xc3\x9f" "e", "Eigener Raum Anteil" };
+// Matrix targets inside the effects, in the order of the buffers the engine fills. 64 to 78, 86 and 87 belong to the voice, the rest up to 127 are spare entries of the list.
+enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, fmEchoPitch, fmGrainDens, fmSpectral, fmGrainSize, fmRoom,
+             fmFilterHz, fmFilterVar, fmWayA, fmWayB, fmDrive2, fmSplit, kNumFxMod };
+inline constexpr int kNumOldFxMod = fmFilterHz, kFirstNewGlobal = 79, kLastNewGlobal = 84;      // those behind the first 17 came with Hybrid 3
+inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60, 50, 58, 61, 62, 63, 79, 80, 81, 82, 83, 84 };
+inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall", "Echo-Tonh\xc3\xb6he", "K\xc3\xb6rner-Dichte", "Spektral-St\xc3\xa4rke", "K\xc3\xb6rner-Gr\xc3\xb6\xc3\x9f" "e", "Eigener Raum Anteil",
+    "Filter-Effekt Ecke", "Filter-Effekt Var", "Weg A", "Weg B", "Zerre 2", "Trennfrequenz" };
 
-// Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row
+// Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row.
+// way: 0 main, 1 way A, 2 way B (Source/WayParams.h). The melody echo stays in the main way, wherever it is put: its notes come from the engine.
 struct FxRouting
 {
-    int slot[kFxSlots] {}, sendSrc = 0, send = fxOff;
-    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && sendSrc == o.sendSrc && send == o.send; }
+    int slot[kFxSlots] {}, way[kFxSlots] {}, sendSrc = 0, send = fxOff;
+    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && std::equal (way, way + kFxSlots, o.way) && sendSrc == o.sendSrc && send == o.send; }
     bool operator!= (const FxRouting& o) const noexcept { return ! (*this == o); }
     int placeOf (int module) const noexcept { for (int k = 0; k < kFxSlots; ++k) if (slot[k] == module) return k; return -1; }
     bool uses (int module) const noexcept { return module != fxOff && (send == module || placeOf (module) >= 0); }
-    static FxRouting from (const int* wanted, int sendSource, int sendEntry) noexcept
+    int wayOf (int module) const noexcept { const int k = placeOf (module); return k < 0 ? 0 : way[k]; }
+    static FxRouting from (const int* wanted, int sendSource, int sendEntry, const int* ways = nullptr) noexcept
     {
         FxRouting r; r.sendSrc = sendSource; r.send = sendSource > 0 ? fxSendModule (sendEntry) : fxOff; if (r.send == fxOff) r.sendSrc = 0;
         for (int k = 0; k < kFxSlots; ++k)
@@ -159,6 +166,7 @@ struct FxRouting
             const int m = wanted[k]; bool free = fxModuleExists (m) && m != r.send;
             for (int j = 0; j < k && free; ++j) free = r.slot[j] != m;
             r.slot[k] = free ? m : fxOff;
+            r.way[k] = free && ways != nullptr && m != fxMelody && ways[k] > 0 && ways[k] < 3 ? ways[k] : 0;      // of an empty place it does not matter
         }
         return r;
     }

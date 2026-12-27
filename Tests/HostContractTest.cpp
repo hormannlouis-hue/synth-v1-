@@ -13,6 +13,7 @@
 #include "HybridTest.h"
 #include "KornTest.h"
 #include "TableTest.h"
+#include "WayTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -391,6 +392,8 @@ int main (int argc, char** argv)
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < korntest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) korntest::run (k, check); std::printf ("korn parts %d, failures %d\n", korntest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "table")    // own wavetables, likewise
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < tabletest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) tabletest::run (k, check); std::printf ("table parts %d, failures %d\n", tabletest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "way")    // order "Hybrid 3": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < waytest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) waytest::run (k, check); std::printf ("way parts %d, failures %d\n", waytest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -2389,6 +2392,7 @@ int main (int argc, char** argv)
     for (int k = 0; k < hybridtest::count(); ++k) if (block()) hybridtest::run (k, check);
     for (int k = 0; k < korntest::count(); ++k) if (block()) korntest::run (k, check);
     for (int k = 0; k < tabletest::count(); ++k) if (block()) tabletest::run (k, check);
+    for (int k = 0; k < waytest::count(); ++k) if (block()) waytest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

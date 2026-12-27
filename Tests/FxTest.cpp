@@ -113,7 +113,7 @@ static void oldProject()
     report (lines.size() == 405 && order == 0, "the %d older parameters stand at their old places (%d moved)", lines.size(), order);
     report (range == 0 && grown == 16, "ranges, defaults and lengths of lists unchanged (%d differ), the 16 target lists are 128 long (%d)", range, grown);
     int bad = 0; for (int k = 0; k < wts::kNumFxParams; ++k) { auto* q = ranged (all[lines.size() + k]); const auto& d = wts::kFxParams[k]; bad += q == nullptr || q->paramID != d.id || (d.kind == wts::FxKind::choice && q->getNumSteps() != d.listLength) || std::abs (q->convertFrom0to1 (q->getDefaultValue()) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); }
-    report (all.size() == lines.size() + wts::kNumFxParams + wts::kNumHyParams + wts::kNumKoParams && bad == 0, "%d new parameters behind them, in the order of the table (%d wrong)", (int) wts::kNumFxParams, bad);
+    report (all.size() == lines.size() + wts::kNumFxParams + wts::kNumHyParams + wts::kNumKoParams + wts::kNumWaParams && bad == 0, "%d new parameters behind them, in the order of the table (%d wrong)", (int) wts::kNumFxParams, bad);
     int length = 0; for (auto [id, n] : std::map<std::string, int> { { "fx_slot0", 32 }, { "fx_slot5", 32 }, { "fx_send_slot", 16 }, { "rev2_char", 16 }, { "echo_engine", 16 }, { "drive_ext", 16 }, { "chorus_ext", 16 }, { "mecho_mode", 16 } }) { auto* c = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter (id)); std::set<juce::String> names (c->choices.begin(), c->choices.end()); length += c->choices.size() != n || (int) names.size() != n; }
     report (length == 0, "the new lists have their reserve, every entry its own name");
     juce::MemoryBlock m; fixture ("projekt_3762076.bin").loadFileAsData (m); p->setStateInformation (m.getData(), (int) m.getSize());
@@ -166,7 +166,7 @@ static void orders()
     report (n == 720 && bad == 0 && late == 0 && loud == n, "%d orders through the plugin: %d with NaN or over full scale, %d with another reported latency, %d sound", n, bad, late, loud);
     std::printf ("  [info] %d different results\n", (int) heard.size());
     // the reported latency is the real one: a click through the chain comes out 38 samples later, whatever stands where, also without the distortion
-    wts::FxChain chain; chain.prepare (48000.0, 150.0f); float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = wts::kFxParams[k].def; wts::FxClassic c; int wrong = 0, tried = 0;
+    wts::FxChain chain; chain.prepare (48000.0, 150.0f); float v[wts::kNumFxValues]; for (int k = 0; k < wts::kNumFxValues; ++k) v[k] = wts::fxDef (k).def; wts::FxClassic c; int wrong = 0, tried = 0;
     for (int skip = 0; skip < 2; ++skip)
     {
         for (int k = 0; k < 6; ++k) order[k] = k;
@@ -229,7 +229,7 @@ static void chainBlocks()
 // Rules for double places and the send way; the switch for the factory presets is no part of a sound
 static void rules()
 {
-    std::puts ("rules of the chain"); using namespace wts; auto from = [] (std::initializer_list<int> w, int src, int entry) { int s[6] {}; std::copy (w.begin(), w.end(), s); return FxRouting::from (s, src, entry); };
+    std::puts ("rules of the chain"); using namespace wts; auto from = [] (std::initializer_list<int> w, int src, int entry) { int s[kFxSlots] {}; std::copy (w.begin(), w.end(), s); return FxRouting::from (s, src, entry); };
     auto a = from ({ fxHall, fxEcho, fxHall, 27, 25, fxDrive }, 0, 0); report (a.slot[0] == fxHall && a.slot[2] == fxOff && a.slot[3] == fxOff && a.slot[4] == fxOff && a.slot[5] == fxDrive, "the first of two equal places counts, reserved entries are empty");
     auto b = from ({ fxDrive, fxEcho, fxSpace, fxHall }, 1, 1); report (b.send == fxHall && b.slot[3] == fxOff && from ({ fxHall }, 0, 1).slot[0] == fxHall && from ({ fxHall }, 1, 9).send == fxOff, "a module in the send way is silent in the row; without a source or with a reserved entry the send is off");
     auto p = make(); p->plugEffect (0, fxHall); auto slot = [&] (int k) { return (int) p->apvts.getRawParameterValue (kFxParams[pSlot0 + k].id)->load(); }; report (slot (0) == fxHall && slot (3) == fxDrive, "choosing a module that is plugged in elsewhere swaps the two places");

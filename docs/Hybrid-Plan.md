@@ -256,7 +256,32 @@ Zweites Plugin aus demselben Code: nur die Effektseite, Ton kommt von der FL-Spu
 - Synth und FX sind zwei Dateien mit je eigenem Speicher: Sie lesen dieselbe Klangdatei, halten die Klänge aber getrennt. Beim Speichern von Lieblingen dürfen sie sich nichts überschreiben.
 
 ### 6.4 Reihenfolge, Vorlagen
-Parameter: `fx_slot6…9, fx_on6…9, fx_way0…9, fx_band0…9, fx_split, way_a, way_b, way_a_hp, way_b_hp, sa_* (7), sb_* (7)`, dann die Regler der Module 22 bis 25 (Kennungen `ffx_*, util_*, zr2_*, eqb_*`; Bereiche wie die vorhandenen Module, Anteil 0 oder neutral). 16 Vorlagen, die ohne Wege nicht gingen, darunter „Geister-Weg“ (Startwerte des Hörbeispiels: Frequenzschieber 7 Hz gegenläufig, Ping-Pong 3/16 mit Rückkopplung 0,45, Hall 3,2 s, zusammen 5 dB unter dem Kern), „Hall nur auf den Seiten“, „Zerre nur oben“, „Rauschfahne“. Keine neuen Presets außer 8 „Welle 7“.
+Parameter: `fx_slot6…9, fx_on6…9, fx_way0…9, fx_band0…9, fx_split, way_a, way_b, way_a_hp, way_b_hp, sa_* (7), sb_* (7)`, dann die Regler der Module 22 bis 25 (Kennungen `ffx_*, util_*, zr2_*, eqb_*`; Bereiche wie die vorhandenen Module, Anteil 0 oder neutral). 16 Vorlagen, die ohne Wege nicht gingen, darunter „Geister-Weg“ (Startwerte des Hörbeispiels: Frequenzschieber 7 Hz gegenläufig, Ping-Pong 3/16 mit Rückkopplung 0,45, Hall 3,2 s, zusammen 5 dB unter dem Kern), „Hall nur auf den Seiten“, „Zerre nur oben“, „Rauschfahne“. Dazu Presets „Welle 7“ (siehe 6.6).
+
+### 6.5 Vier Ergänzungen von Louis (27.12., alle ungehört)
+Gelten zusätzlich zu 6.1 bis 6.4. „Gerechnet“ heißt: außerhalb des Synths simuliert, noch nicht am fertigen Synth gemessen.
+
+**A. Oszillator bewegt das Filter.** `f1_fm` 0 bis 1 (Start 0) bewegt die Ecke von Filter 1 je Stimme und je Sample um bis zu ±3 Oktaven, exponentiell. `f1_fm_src`: Eigener Sinus, Oszillator 1, 2, 3 (Liste 8, Start Eigener Sinus). `f1_fm_ratio` 0,25 bis 8, log, Start 1: Verhältnis des eigenen Sinus zur Note, rastet an ganzen Zahlen ein. Ziel 87 der Matrix für die Tiefe.
+- Die Quelle wird vor ihrem Pegelregler abgegriffen und angeglichen, damit nur `f1_fm` die Tiefe bestimmt.
+- Nur Tiefpass, Hochpass und Bandpass von Filter 1, bei den übrigen Arten ist der Regler grau.
+- Störtöne (gerechnet mit `Svf`): Sinus bei C5 und 3 Oktaven −95 dB, bei C6 nur −34 dB, mit einer Säge als Quelle bei C5 schon −39 dB; mit doppelter Rate −110 dB und besser. Also doppelte Rate, solange die Funktion an ist, Laufzeit ausgleichen wie bei der Zerre je Note. Ziel: −70 dB bis C6 bei voller Tiefe.
+- `VoiceFilterBank` rechnet mit festen Werten je Abschnitt: Stimmen mit dieser Funktion gehen einen eigenen Weg, der alte bleibt unberührt.
+
+**B. Zerre je Note, neue Art „Oktave“** (Gleichrichter) aus der Reserve von `vs_type`.
+- Ein nackter Gleichrichter reicht nicht (bei einer Säge bleibt der Grundton 43 dB lauter als die Oktave). Davor läuft ein Tiefpass mit 24 dB, Ecke gleich Notenfrequenz. Danach liegt der Grundton gerechnet 27 dB unter der Oktave, beim Puls 18 dB.
+- Ziel: Säge, Rechteck, Puls und Dreieck von A1 bis C6, Grundton mindestens 15 dB unter der Oktave. Moll-Dreiklang: Mischtöne höchstens −70 dB.
+- `vs_amt` macht die Oktave rauer (Sättigung danach), `vs_mix` mischt das Original dazu, `vs_bias` führt zur Halbwelle. Gleichanteil entfernen. Eigene gemessene Pegelzeile.
+
+**C. Verstimmung folgt der Tonhöhe.** `uni_low` „Unten schmaler“ 0 bis 1 (Start 0), Unisono von Oszillator 1 und 2: Verstimmung mal 2^((Note − 60) / 12 · `uni_low`), nur unterhalb von Note 60, stetig beim Gleiten. Bei 1 werden aus 20 Cent bei A1 4,2 Cent, die erste Auslöschung kommt nach 1,9 statt 0,4 Sekunden. Bei 0 bleibt der alte Weg mit gemeinsamen Werten. Die feste Stimmung zwischen den Oszillatoren bleibt unberührt.
+
+**D. Mono-Knopf** in der Kopfzeile: schaltet den Ausgang hinter dem Limiter auf (L + R) / 2. Daneben ständig der Pegelverlust in Mono (Leistung der Mitte gegen den Mittelwert aus L und R, etwa 1 s geglättet), ab −3 dB gelb, ab −6 dB rot, bei Stille leer. Kein Parameter, nicht im Projekt, nach dem Laden aus, beim Export wirkungslos (`isNonRealtime`), ohne Knacken. Auch in WT Synth FX. Einmal alle Presets messen und die mit mehr als 6 dB Verlust auflisten, nichts ändern.
+
+### 6.6 Neu gegenüber dem Plan (gilt vor 6.1 bis 6.4)
+1. **Der Sub muss mitdrehen.** Die Weiche der Bandwahl dreht im Hauptweg die Phase, der saubere Sub geht daran vorbei. Gerechnet fehlen bei 200 Hz Trennung in der Summe 3,5 dB bei 110 Hz, bei 120 Hz Trennung 18 dB. Der Sub läuft deshalb durch dieselben Allpässe wie der Hauptweg, nur bei aktiver Bandwahl, sonst bitgleich. Test: Sub plus gleicher Ton im Hauptweg, E1 bis A2, höchstens 0,5 dB Unterschied zwischen Bandwahl an und aus.
+2. **Schieflage auf Akkorden.** Bei Zerre 2 erzeugt sie neue tiefe Töne (C-Moll: 24,8 Hz bei etwa −13 dB), die der Hochpass davor nicht verhindert. Bei Schieflage über 0 liegt derselbe Hochpass auch hinter der Zerre.
+3. **Rumble.** „Nur Tiefen“ liefert mit Hall 2 auf einem Weg wirklich tiefen Hall: ohne innere Basstrennung, `reverb_low` bis 20 Hz. Unter „Mono unter“ im Werkzeug bleibt er mono.
+
+Zusätzliche Parameter nach denen aus 6.4: `f1_fm, f1_fm_src, f1_fm_ratio, uni_low`. Presets: zwölf „Welle 7“ statt acht, darunter der Geister-Weg, zwei Kicks mit Rumble, zwei Growls mit bewegtem Filter, ein Lead mit „Oktave“, ein breiter Bass mit „Unten schmaler“. Gehört und für gut befunden ist bisher nur der Geister-Weg (als Prototyp).
 
 ---
 

@@ -1319,6 +1319,24 @@ static void holdPeakReport()
 }
 
 // ---- Runde 4: Pruefsumme je Programm (bitgleich-Nachweis). Feste MIDI-Folge mit Ueberlappung, Akkord, Bend, Mod-Rad, Kanal- und Tastendruck; 2 Durchlaeufe: Makros 0 / 1 ----
+// The passage behind the checksums: chords, wheel, bend and pressure, 2.5 s
+static uint64_t hashPassage (WTSynthProcessor& p, uint64_t h, int blk, double rate)
+{
+    struct E { int at; uint8_t b[3]; };
+    const int s = (int) rate;
+    const E ev[] = { { 0, { 0x90, 48, 100 } }, { s / 4, { 0x90, 55, 127 } }, { s / 3, { 0xB0, 1, 90 } }, { s / 2, { 0xA0, 55, 100 } }, { s * 6 / 10, { 0x80, 48, 0 } }, { s * 7 / 10, { 0x90, 60, 60 } },
+                     { s * 8 / 10, { 0xE0, 0, 96 } }, { s * 9 / 10, { 0xD0, 80, 0 } }, { s, { 0x80, 55, 0 } }, { s * 11 / 10, { 0x80, 60, 0 } }, { s * 12 / 10, { 0x90, 36, 120 } }, { s * 12 / 10, { 0x90, 36 + 12, 110 } },
+                     { s * 13 / 10, { 0x90, 52, 110 } }, { s * 13 / 10, { 0x90, 59, 110 } }, { s * 18 / 10, { 0x80, 36, 0 } }, { s * 18 / 10, { 0x80, 48, 0 } }, { s * 18 / 10, { 0x80, 52, 0 } }, { s * 18 / 10, { 0x80, 59, 0 } } };
+    juce::AudioBuffer<float> b (2, blk);
+    for (int pos = 0; pos < s * 5 / 2; pos += blk)
+    {
+        b.clear(); juce::MidiBuffer m;
+        for (const auto& e : ev) if (e.at >= pos && e.at < pos + blk) m.addEvent (e.b, (e.b[0] & 0xF0) == 0xD0 ? 2 : 3, e.at - pos);
+        p.processBlock (b, m);
+        for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < blk; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
+    }
+    return h;
+}
 static void hashReport (int from, int to, bool noDrift, int blk = 512, double rate = kSr)       // programs from..to-1 (parallel runs); noDrift: timbre_drift forced to 0; blk, rate: other block sizes and sample rates ("hashat")
 {
     for (int prog = from, nProg = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms()); prog < nProg; ++prog)
@@ -1329,21 +1347,23 @@ static void hashReport (int from, int to, bool noDrift, int blk = 512, double ra
         {
             auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, rate, blk); p->prepareToPlay (rate, blk); p->setCurrentProgram (prog); if (noDrift) setParam (*p, "timbre_drift", 0.0f); p->syncWavetable(); settle (*p);
             if (pass == 1) { setParam (*p, "macro_grit", 1.0f); setParam (*p, "macro_motion", 1.0f); settle (*p); }
-            struct E { int at; uint8_t b[3]; };
-            const int s = (int) rate;
-            const E ev[] = { { 0, { 0x90, 48, 100 } }, { s / 4, { 0x90, 55, 127 } }, { s / 3, { 0xB0, 1, 90 } }, { s / 2, { 0xA0, 55, 100 } }, { s * 6 / 10, { 0x80, 48, 0 } }, { s * 7 / 10, { 0x90, 60, 60 } },
-                             { s * 8 / 10, { 0xE0, 0, 96 } }, { s * 9 / 10, { 0xD0, 80, 0 } }, { s, { 0x80, 55, 0 } }, { s * 11 / 10, { 0x80, 60, 0 } }, { s * 12 / 10, { 0x90, 36, 120 } }, { s * 12 / 10, { 0x90, 36 + 12, 110 } },
-                             { s * 13 / 10, { 0x90, 52, 110 } }, { s * 13 / 10, { 0x90, 59, 110 } }, { s * 18 / 10, { 0x80, 36, 0 } }, { s * 18 / 10, { 0x80, 48, 0 } }, { s * 18 / 10, { 0x80, 52, 0 } }, { s * 18 / 10, { 0x80, 59, 0 } } };
-            juce::AudioBuffer<float> b (2, blk);
-            for (int pos = 0; pos < s * 5 / 2; pos += blk)
-            {
-                b.clear(); juce::MidiBuffer m;
-                for (const auto& e : ev) if (e.at >= pos && e.at < pos + blk) m.addEvent (e.b, (e.b[0] & 0xF0) == 0xD0 ? 2 : 3, e.at - pos);
-                p->processBlock (b, m);
-                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < blk; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
-            }
+            h = hashPassage (*p, h, blk, rate);
         }
         std::printf ("%d,%s,%016llx\n", prog, nm.c_str(), (unsigned long long) h); std::fflush (stdout);
+    }
+}
+// The same for the effect templates from..to-1, each on a bass, a lead and a pad
+static void fxHashReport (int from, int to)
+{
+    for (int k = from; k < std::min (to, wts::kNumFxTemplates); ++k)
+    {
+        uint64_t h = 1469598103934665603ull;
+        for (const int prog : { 40, 91, 180 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setNonRealtime (true); p->setCurrentProgram (prog); p->loadEffects (wts::fxSetOf (wts::kFxTemplates[k]));
+            p->syncWavetable(); settle (*p); h = hashPassage (*p, h, 512, kSr);
+        }
+        std::printf ("%d,%s,%016llx\n", k, wts::kFxTemplates[k].name, (unsigned long long) h); std::fflush (stdout);
     }
 }
 
@@ -1361,7 +1381,7 @@ static void tailReport (int from, int to)
         {
             for (int i = 0; i < nProg; ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
             const auto& t = wts::kFxTemplates[k - nProg]; wts::FxSet set;
-            for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ wts::kFxParams[wts::pSlot0 + s].id, (float) t.slot[s] });
+            for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ wts::fxDef (wts::slotAt (s)).id, (float) t.slot[s] });
             for (const auto& v : t.p) if (v.id != nullptr && v.id[0] != 0) set.values.push_back ({ v.id, v.v });
             if (t.soundA != nullptr) set.soundA = t.soundA; if (t.soundB != nullptr) set.soundB = t.soundB; if (t.room != nullptr) set.room = t.room;
             p->loadEffects (set); name = std::string ("Vorlage ") + t.name;
@@ -1733,6 +1753,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "fxhash") { fxHashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }

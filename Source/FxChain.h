@@ -66,7 +66,7 @@ public:
     // Memory that only some effects need, asked for when they are plugged in. Never on the audio thread and never together with prepare(); until it is there the effect is silent.
     void provide (const float* v)
     {
-        auto plugged = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[pSlot0 + k] == module) return true; return v[pSendSrc] > 0.5f && fxSendModule ((int) v[pSendSlot]) == module; };
+        auto plugged = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[slotAt (k)] == module) return true; return v[pSendSrc] > 0.5f && fxSendModule ((int) v[pSendSlot]) == module; };
         if (plugged (fxSpectral)) spectral.provide();      // on plugging, so a change of the kind never waits for memory
         if (plugged (fxRoom)) room.provide();
     }
@@ -90,9 +90,8 @@ public:
         FxBlock b = block; FxClassic c = classic;
         if (fresh) loadSeen = load;
         bool hold2 = load != loadSeen;                                    // the old values until the gap is silent
-        if (hold2) { b.v = keptV; c = keptC; c.cleanSub = classic.cleanSub; } else { std::copy_n (block.v, (int) kNumFxParams, keptV); keptC = classic; }
-        int want[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
-        FxRouting target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]);
+        if (hold2) { b.v = keptV; c = keptC; c.cleanSub = classic.cleanSub; } else { std::copy_n (block.v, (int) kNumFxValues, keptV); keptC = classic; }
+        FxRouting target = routingOf (b.v);
         if (fresh) { now = target; fresh = false; }
         else if (hold2) { if (phase == Phase::idle || phase == Phase::up) phase = Phase::down; else if (phase == Phase::drain) phase = Phase::down; else if (phase == Phase::still) hold = std::max (hold, 1); }
         else if (target != now && (phase == Phase::idle || phase == Phase::up)) phase = Phase::down;
@@ -107,9 +106,8 @@ public:
             {
                 if (phase == Phase::down && pos == 0 && hold2 && (load & 1) == 0)
                 {
-                    hold2 = false; loadSeen = load; b = block; c = classic; std::copy_n (block.v, (int) kNumFxParams, keptV); keptC = classic;
-                    for (int k = 0; k < kFxSlots; ++k) want[k] = (int) b.v[pSlot0 + k];
-                    target = FxRouting::from (want, (int) b.v[pSendSrc], (int) b.v[pSendSlot]); startOver (target, c); phase = Phase::still; m = std::min (m, hold);
+                    hold2 = false; loadSeen = load; b = block; c = classic; std::copy_n (block.v, (int) kNumFxValues, keptV); keptC = classic;
+                    target = routingOf (b.v); startOver (target, c); phase = Phase::still; m = std::min (m, hold);
                 }
                 else if (phase == Phase::down && pos == 0 && ! hold2) { phase = Phase::drain; hold = lat + 2; }
                 else if (phase == Phase::drain && hold <= 0) { switchTo (target); phase = Phase::still; }
@@ -139,7 +137,7 @@ public:
     {
         const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f;
         if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
-        auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[pSlot0 + k] == module && v[pOn0 + k] > 0.5f) return true; return send == module; };
+        auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[slotAt (k)] == module && v[onAt (k)] > 0.5f) return true; return send == module; };
         if (on (fxBody) && (v[pBoMix] > 0.0f || send == fxBody)) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
         if (on (fxChord) && (v[pChMix] > 0.0f || send == fxChord)) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
         if (on (fxSpectral) && (v[pSpMix] > 0.0f || send == fxSpectral))
@@ -279,7 +277,7 @@ private:
             if (id != fxOff)
             {
                 if (g != nullptr && k > 0) { times (b.l, g, n); times (b.r, g, n); }
-                place (id, e, c, b.v[pOn0 + k] > 0.5f, haveSub); if (id == fxDrive) e.late = lat;
+                place (id, e, c, b.v[onAt (k)] > 0.5f, haveSub); if (id == fxDrive) e.late = lat;
             }
             if (k == 2 && send && now.sendSrc == 2) tap (b, drivePlace > 2);
         }
@@ -504,7 +502,7 @@ private:
         add (b.l, s.l, n); add (b.r, s.r, n);
     }
 
-    float keptV[kNumFxParams] {}; FxClassic keptC; int loadSeen = 0;      // the values of the last block, for the moment before a new set starts
+    float keptV[kNumFxValues] {}; FxClassic keptC; int loadSeen = 0;      // the values of the last block, for the moment before a new set starts
     double sr = 48000.0; int lat = 38, fadeLen = 240, warmLen = 324, holdLen = 48, onLen = 480;
     FxRouting now; bool fresh = true; Phase phase = Phase::idle; int pos = 240, hold = 0;
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are

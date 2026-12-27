@@ -98,4 +98,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Rohklang-Speicher, Originale im Projekt (Plan 5.1) | fertig (214d1e9) |
 | Presets „Welle 6“ (Plan 5.4) | fertig (a3377d4), vier aus den Hörproben, acht ungehört |
 | Klangkarten, Zonen, Stimmung (Plan 7) | kommt in Hybrid 4 |
+| Oszillator bewegt Filter 1 (`f1_fm`, Plan 6.5 A) | fertig, ungehört |
+| Zerre je Note „Oktave“ (Plan 6.5 B) | fertig, ungehört |
+| „Unten schmaler“ (`uni_low`, Plan 6.5 C) | fertig, ungehört |
 | WT Synth FX (Plan 6.3) | kommt in Hybrid 3 |

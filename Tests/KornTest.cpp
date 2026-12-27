@@ -49,7 +49,7 @@ static Settings only (const Settings& s) { return with (kOnly, s); }
 // ------------------------------------------------ step 1: parameters, targets, raw sounds
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumKoParams; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumKoParams - kNumWaParams; int bad = 0, names = 0;
     static const char* const ids[] = { "korn_level", "korn_mode", "korn_src", "korn_semi", "korn_fine", "korn_pos", "korn_scan", "korn_size", "korn_dens", "korn_sync", "korn_spray", "korn_ptch", "korn_oct", "korn_rev", "korn_width", "korn_shape", "way_korn", "band_a", "band_b", "band_loop", "band_xf", "sch_n", "o1_own", "o2_own", "o3_own" };
     static const int lengths[] = { 0, 8, 8, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 8, 0, 0, 8, 0, 16, 16, 16, 16 }; static_assert (std::size (ids) == kNumKoParams && std::size (lengths) == kNumKoParams);
     for (int k = 0; k < kNumKoParams; ++k)
@@ -58,7 +58,7 @@ static void table()
         bad += (d.kind == FxKind::choice) != (lengths[k] > 0) || (lengths[k] > 0 && q->getNumSteps() != lengths[k]) || std::abs (q->convertFrom0to1 (q->getDefaultValue()) - d.def) > 1.0e-3f * std::max (1.0f, d.def);
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (q)) { std::set<juce::String> s (c->choices.begin(), c->choices.end()); names += (int) s.size() != c->choices.size(); }
     }
-    report (bad == 0 && names == 0, "25 parameters at the very end, in the order of the plan, lists 8 and 16 long (%d wrong)", bad);
+    report (bad == 0 && names == 0, "25 parameters in front of those of \"Hybrid 3\", in the order of the plan, lists 8 and 16 long (%d wrong)", bad);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int named = 0; for (int k = 0; k < kNumKoMod; ++k) named += dst->choices[kKoModTarget[k]] == kKoModNames[k];
     report (dst->choices.size() == 128 && named == 6 && kKoModTarget[0] == 73 && kKoModTarget[5] == 78, "targets 73 to 78 have their names (%d), the list stays 128 long", named);
 }

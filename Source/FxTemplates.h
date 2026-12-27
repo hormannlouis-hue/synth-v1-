@@ -1,7 +1,7 @@
 #pragma once
 // Effect templates (page "Effekte", menu "Vorlagen"): they load the effects only, the sound itself stays as it is. 38 of our own, starting points nobody has heard yet
 // (docs/Neon_WT-Synth_Effekt-Architektur.pdf 7, and two for each effect of the second round), and those the user stores, one small XML file each.
-#include "FxParams.h"
+#include "WayParams.h"
 #include "FactoryPresets.h"
 #include <juce_core/juce_core.h>
 #include <vector>
@@ -15,7 +15,7 @@ inline constexpr const char* kClassicFxIds[] = { "drive", "drive_mode", "tone", 
 inline bool isEffectParam (const juce::String& id)
 {
     for (auto* c : kClassicFxIds) if (id == c) return true;
-    for (int k = 0; k < kNumFxParams; ++k) if (k != pHall2Presets && id == kFxParams[k].id) return true;
+    for (int k = 0; k < kFirstVoiceWa; ++k) if (k != pHall2Presets && id == fxDef (k).id) return true;
     return false;
 }
 
@@ -76,7 +76,7 @@ inline constexpr int kNumFxTemplates = (int) std::size (kFxTemplates);
 struct FxSet { std::vector<std::pair<juce::String, float>> values; juce::String soundA, soundB, room, roomTake[2], roomName[2]; };      // room: as WTSynthProcessor::Room, recordings packed
 inline FxSet fxSetOf (const FxTemplate& t)
 {
-    FxSet s; for (int k = 0; k < kFxSlots; ++k) s.values.push_back ({ kFxParams[pSlot0 + k].id, (float) t.slot[k] });
+    FxSet s; for (int k = 0; k < kFxSlots; ++k) s.values.push_back ({ fxDef (slotAt (k)).id, (float) t.slot[k] });
     for (auto& q : t.p) if (q.id != nullptr) s.values.push_back ({ q.id, q.v });
     s.soundA = t.soundA; s.soundB = t.soundB; s.room = t.room; return s;
 }

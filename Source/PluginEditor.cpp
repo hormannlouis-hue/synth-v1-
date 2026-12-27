@@ -1336,6 +1336,7 @@ static const DetailTile kTilesOsc2[] = {
     { "pm_env_d", "PM: Abklingen (ms)", 0 },
     { "voice_width", "Breite (ganze Stimme)", 0 },
     { "voice_spread", "Akkord auff\xc3\xa4" "chern", 0 },
+    { "uni_low", "Unisono: unten schmaler", 0 },
 };
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
@@ -1414,7 +1415,7 @@ static const DetailTile kTilesWarp[] = {          // four per row: oscillator 1,
     { "o2_w2", "Verformer 2", 1 },
     { "o2_w2a", "St\xc3\xa4rke 2", 0 },
 };
-static const DetailTile kTilesKinds[] = {         // four per row: filter 1, filter 2, how they stand to each other
+static const DetailTile kTilesKinds[] = {         // four per row: filter 1, filter 2, how they stand to each other, filter 1 moved by an oscillator
     { "f1_ext", "Filter 1: Art", 1 },
     { "f1_var", "Var", 0 },
     { "cutoff", "Ecke / Ton", 0 },
@@ -1425,6 +1426,9 @@ static const DetailTile kTilesKinds[] = {         // four per row: filter 1, fil
     { "f2_res", "Resonanz", 0 },
     { "flt_route", "Filter 1 und 2", 1 },
     { "flt_bal", "Balance 1 / 2", 0 },
+    { "f1_fm", "Oszillator bewegt Filter 1", 0 },      // a row of its own
+    { "f1_fm_src", "Wer bewegt", 1 },
+    { "f1_fm_ratio", "Sinus: Verh\xc3\xa4ltnis zur Note", 0 },
 };
 static const DetailTile kTilesWays[] = {          // drive per note (6), then the ways of the sources (5)
     { "vs_type", "Zerre: Art", 1 },
@@ -1935,11 +1939,13 @@ struct DetailPage final : Component, Live
                 if (t == 0) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
                 else if (t == kMoveTab) r = movePlace (i);
+                else if (t == kKindTab) { const int k = i < 10 ? i : i + 2; r = { 36 + (k % 4) * 225, 84 + (k / 4) * 56, 0, 0 }; }
                 else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
                 else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : 316 + ((i - 6) / 4) * 56, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
                 Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 ? 0 : i < 16 ? 1 : 2) : 0, nullptr }; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
+                if (String (tl[i].id).startsWith ("f1_fm")) { it.sw = p.apvts.getRawParameterValue ("f1_ext"); it.whenOn = true; }      // only the plain low-, high- and band-pass can be moved
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
                 else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t != kModTab ? w + 30 : 130, 30 }); it.w_ = c; }
@@ -2007,10 +2013,10 @@ struct DetailPage final : Component, Live
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
-    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; };
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; bool whenOn = false; };
     static constexpr int kGroups = 5, kPerGroup = 6, kOrder[kGroups][kPerGroup] = { { 0, 6, 10, 8, 13, 14 }, { 1, 11, 12, -1, -1, -1 }, { 2, 7, -1, -1, -1, -1 }, { 9, -1, -1, -1, -1, -1 }, { 3, 4, 5, -1, -1, -1 } };
     static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
-    bool idle (const Item& it) const { return it.sw != nullptr && it.sw->load() < 0.5f; }      // its function is off
+    bool idle (const Item& it) const { return it.sw != nullptr && (it.sw->load() < 0.5f) != it.whenOn; }      // its function is off
     void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
     void showMove (int view) { moveView = view; setTab (kMoveTab); }        // 0 curves, 1 steps, 2 LFO 3 and envelopes
     static Rectangle<int> movePlace (int i)

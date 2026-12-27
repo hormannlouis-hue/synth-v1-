@@ -136,7 +136,7 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     if (! samePlaces (now.places, to.places) && ! samePlaces (s.before.places, s.after.places)) setPlaces (to.places);
     const bool roomMoves = ! sameRoom (s.before.room, s.after.room);
     bool effects = roomMoves;
-    for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (const auto& f : wts::kFxParams) effects = effects || q->paramID == f.id;
+    for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (int k = 0; k < wts::kFirstVoiceWa; ++k) effects = effects || q->paramID == wts::fxDef (k).id;
     {
         const FxLoad whole (*this, effects);                    // several effect values at once only like this, else it clicks
         if (roomMoves) setRoom (to.room);

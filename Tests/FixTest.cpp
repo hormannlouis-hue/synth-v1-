@@ -292,7 +292,7 @@ static void aaSwitch()
 // ------------------------------------------------ the tail that is reported
 static void frozenHall()
 {
-    float v[kNumFxParams]; for (int k = 0; k < kNumFxParams; ++k) v[k] = kFxParams[k].def;
+    float v[kNumFxValues]; for (int k = 0; k < kNumFxValues; ++k) v[k] = fxDef (k).def;
     v[pRevEngine] = 1.0f; v[pRev2Freeze] = 1.0f; const float alone = FxChain::tailSeconds (v, 0.3f, 2.0f, 0.3, 0.3f);
     v[pSlot0] = (float) fxSpectral; v[pOn0] = 1.0f; v[pSpMix] = 0.5f; v[pSpMode] = (float) SpectralFx::echo; v[pSpFb] = 0.3f; const float both = FxChain::tailSeconds (v, 0.3f, 2.0f, 0.3, 0.3f);
     report (alone >= 60.0f && both >= alone, "frozen Hall 2 reports %.1f s; with the spectral echo beside it %.1f s (never less)", alone, both);

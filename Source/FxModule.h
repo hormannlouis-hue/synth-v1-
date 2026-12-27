@@ -2,7 +2,7 @@
 // What every module of the effect chain gets per call, and the small tools they share. Own code, no JUCE.
 // Rules for all modules: parameters move on the 16-sample grid of the module or per sample, never per block; no allocation outside prepare(); nothing below `fx_bass_hz` gets
 // wider or wet (Split); no latency in the dry way.
-#include "FxParams.h"
+#include "WayParams.h"
 #include "Crossover.h"
 #include "MelodyEcho.h"
 #include <vector>
@@ -15,7 +15,7 @@ namespace wts
 struct FxBlock
 {
     float *l = nullptr, *r = nullptr; int n = 0;                          // in place; r is never null for the new modules
-    const float* v = nullptr;                                            // plain values of kFxParams
+    const float* v = nullptr;                                            // plain values: kFxParams, then kWaParams (enums FxP and WaP)
     double bpm = 120.0, ppq = 0.0; bool rolling = false;                  // rolling: the host plays, ppq = its place (in quarters) at the start of the whole block
     const float* mod[kNumFxMod] {};                                      // sum of the matrix per sample, null = target not used
     const float* gate = nullptr;                                         // per sample: 1 while a key is held, null = unknown
