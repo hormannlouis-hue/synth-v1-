@@ -119,12 +119,12 @@ static void fmAlias()
 static void fmSources()
 {
     const std::vector<Ev> ev { { 0.0, 48, 100 } }; auto sum = [&] (const Settings& s) { auto p = make (s); const auto o = render (*p, ev, 1.0, 512); return fxtest::spectrum (o.l, 8192, 32768, true); };
-    auto far = [] (const std::vector<double>& a, const std::vector<double>& b) { double e = 0, all = 0; for (size_t k = 10; k < 8000; ++k) { const double d = std::sqrt (a[k]) - std::sqrt (b[k]); e += d * d; all += a[k]; } return 10.0 * std::log10 (e / all + 1.0e-20); };
-    const auto still = sum (moved (0, fsSine, 1)); double least = 0; for (int k = 0; k < kNumFmSources; ++k) { const double d = far (still, sum (moved (0.6f, k, 1, { { "osc2_semi", 7 } }))); least = std::min (least, d); std::printf ("    %s: %.1f dB off the still filter\n", wan::fm[k], d); } const double nothing = far (still, sum (moved (1.0e-4f, fsSine, 1)));
+    auto gapOf = [] (const std::vector<double>& a, const std::vector<double>& b) { double e = 0, all = 0; for (size_t k = 10; k < 8000; ++k) { const double d = std::sqrt (a[k]) - std::sqrt (b[k]); e += d * d; all += a[k]; } return 10.0 * std::log10 (e / all + 1.0e-20); };
+    const auto still = sum (moved (0, fsSine, 1)); double least = 0; for (int k = 0; k < kNumFmSources; ++k) { const double d = gapOf (still, sum (moved (0.6f, k, 1, { { "osc2_semi", 7 } }))); least = std::min (least, d); std::printf ("    %s: %.1f dB off the still filter\n", wan::fm[k], d); } const double nothing = gapOf (still, sum (moved (1.0e-4f, fsSine, 1)));
     report (least > nothing + 30.0 && least > -20.0, "every source moves the filter, oscillators 2 and 3 also with their level at 0 (the weakest %.1f dB off the still filter, a ten-thousandth of the depth %.1f)", least, nothing);
     // "Nur Modulator" takes the source out of the sound, so only its movement is left: the level knob must not matter
     const Settings sine2 { { "osc2_table", 1 }, { "osc2_pos", 0 }, { "way_o2", wyModOnly }, { "way_o1", wyBoth }, { "way_o3", wyBoth } }; const auto a = sum (moved (0.5f, fsOsc2, 1, with (sine2, { { "osc2_level", 0.0f } }))), b = sum (moved (0.5f, fsOsc2, 1, with (sine2, { { "osc2_level", 1.0f } }))), c = sum (moved (0.5f, fsSine, 1, sine2));
-    report (far (a, b) < -40.0, "the level of oscillator 2 changes nothing in how it moves the filter (%.1f dB)", far (a, b)); std::printf ("    oscillator 2 as a sine against the sine of its own: %.1f dB\n", far (a, c));
+    report (gapOf (a, b) < -40.0, "the level of oscillator 2 changes nothing in how it moves the filter (%.1f dB)", gapOf (a, b)); std::printf ("    oscillator 2 as a sine against the sine of its own: %.1f dB\n", gapOf (a, c));
     int same = 0, all = 0; for (int kind = 1; kind < kNumFilterKinds; ++kind) { auto p = make (moved (0.0f, fsSine, 1, { { "f1_ext", (float) kind } })), q = make (moved (1.0f, fsSine, 1, { { "f1_ext", (float) kind } })); ++all; same += render (*p, ev, 0.2, 512) == render (*q, ev, 0.2, 512); } report (same == all, "the further filter kinds stay as they are (%d of %d bit-identical)", same, all);
     auto p = make (moved (0.0f, fsSine, 1, { { "m1_src", 3 }, { "m1_dst", (float) kFmDepthTarget }, { "m1_amt", 1 } })), q = make (moved (0.0f, fsSine, 1)); report (apart (render (*q, ev, 0.5, 512), render (*p, ev, 0.5, 512), 0, 4800, 23000) > -12.0f, "target 87 opens the depth from 0");
 }
@@ -212,9 +212,216 @@ static void heldVoice()
     const int hang = hanging (base, list); report (hang == 0, "keys held while filter FM, octave, unison or the program change all end when let go (%d of %d cases keep sounding)", hang, 2 * (int) list.size());
 }
 
+// ------------------------------------------------ step 3: the ways A and B
+static Settings plugged (std::initializer_list<std::array<int, 3>> places, const Settings& more = {})      // { place, module, way }: everything else empty
+{
+    static const char* const slot[] { "fx_slot0", "fx_slot1", "fx_slot2", "fx_slot3", "fx_slot4", "fx_slot5", "fx_slot6", "fx_slot7", "fx_slot8", "fx_slot9" }; static const char* const way[] { "fx_way0", "fx_way1", "fx_way2", "fx_way3", "fx_way4", "fx_way5", "fx_way6", "fx_way7", "fx_way8", "fx_way9" };
+    static const char* const on[] { "fx_on0", "fx_on1", "fx_on2", "fx_on3", "fx_on4", "fx_on5", "fx_on6", "fx_on7", "fx_on8", "fx_on9" };
+    Settings s; for (const char* id : slot) s.push_back ({ id, 0 }); for (auto& p : places) { s.push_back ({ slot[p[0]], (float) p[1] }); s.push_back ({ way[p[0]], (float) p[2] }); s.push_back ({ on[p[0]], 1 }); } return with (s, more);
+}
+static void wayImpulse()
+{
+    // the chain by itself: one impulse into the main way and one into way A or B
+    for (int drive : { -1, 0, 1, 2 }) for (int w : { 0, 1 })
+    {
+        int at[2] { -1, -1 }; float height[2] {}; for (int from : { 0, 1 })
+        {
+            fxtest::Rig r (48000.0, drive < 0 ? fxOff : fxDrive); r.v[wWay0] = (float) std::max (0, drive); r.v[wWayAHp] = r.v[wWayBHp] = 20.0f; r.c.tone = 20000; r.c.drive = 0; Vec l (2048, 0.0f), rr (2048, 0.0f), x (2048, 0.0f); (from == 0 ? l : x)[500] = 0.25f; if (from == 0) rr[500] = 0.25f;
+            FxBlock b; b.v = r.v; b.l = l.data(); b.r = rr.data(); b.n = 2048; b.wayL[w] = b.wayR[w] = x.data(); r.chain.process (b, r.c); for (int i = 0; i < 2048; ++i) if (std::abs (l[(size_t) i]) > height[from]) { height[from] = std::abs (l[(size_t) i]); at[from] = i; }
+        }
+        report (at[0] == 538 && at[1] == 538 && height[0] > 0.2f && height[1] > 0.2f, "an impulse at sample 500 through the main way and the empty way %c, distortion %s: both come at %d and %d (%.3f, %.3f)", 'A' + w, drive < 0 ? "nowhere" : drive == 0 ? "in the main way" : drive == w + 1 ? "in this way" : "in the other way", at[0], at[1], height[0], height[1]);
+    }
+}
+static int lagOf (const Vec& a, const Vec& b, int from, int n) { double best = -1; int lag = 99; for (int d = -40; d <= 40; ++d) { double c = 0; for (int i = from; i < from + n; ++i) c += (double) a[(size_t) i] * (double) b[(size_t) (i + d)]; if (c > best) { best = c; lag = d; } } return lag; }
+static const char* const kSendNames[] { "sa_o1", "sa_o2", "sa_o3", "sa_spc", "sa_korn", "sa_noise", "sa_sum" };
+static void wayArrives()
+{
+    const std::vector<Ev> ev { { 0.0, 45, 100 } }; const Settings bare = plugged ({}, { { "way_a_hp", 20 }, { "way_b_hp", 20 }, { "side_mono_hz", 0 }, { "limiter", 0 } });
+    // the finished voice on a way: exactly twice the sound, sample by sample
+    for (int w : { 0, 1 }) { const Settings base = with (with (kSteady, bare), { { "unison", 2 }, { "spread", 0.8f }, { "detune", 12 }, { "click_level", 0.4f }, { "sub_level", 0.3f }, { "sub_bypass", 0 }, { "cutoff", 900 } }); auto p = make (base), q = make (with (base, { { w == 0 ? "sa_sum" : "sb_sum", 1.0f } })); const auto x = render (*p, ev, 0.4, 512), y = render (*q, ev, 0.4, 512); double e = 0; for (size_t i = 0; i < x.l.size(); ++i) e = std::max ({ e, (double) std::abs (y.l[i] - 2.0f * x.l[i]), (double) std::abs (y.r[i] - 2.0f * x.r[i]) }); report (e < 2.0e-6 && fxtest::rms (x.l, 4800, 19000) > 0.01, "the finished voice on the empty way %c: twice the sound, sample by sample (largest difference %.1e)", 'A' + w, e); }
+    // every single source: gone from the main way, heard on way A, in the same moment and as loud as past the filters
+    struct Src { const char* name; const char* way; Settings on; }; const Src sources[] { { "oscillator 1", "way_o1", {} }, { "oscillator 2", "way_o2", { { "osc1_level", 0 }, { "osc2_level", 0.8f }, { "osc2_table", 1 } } }, { "oscillator 3", "way_o3", { { "osc1_level", 0 }, { "osc3_level", 0.8f }, { "osc3_table", 1 } } }, { "noise", "way_noise", { { "osc1_level", 0 }, { "noise_level", 0.6f } } } };
+    static const int which[] { 0, 1, 2, 5 }; for (int k = 0; k < 4; ++k) for (int late = 0; late < 4; ++late)
+    {
+        const Settings around = late == 0 ? Settings {} : late == 1 ? Settings { { "vs_type", vdTube }, { "vs_mix", 0 } } : late == 2 ? Settings { { "f1_fm", 1.0e-4f } } : Settings { { "vs_type", vdTube }, { "vs_mix", 0 }, { "f1_fm", 1.0e-4f } };
+        const Settings base = with (with (with (kSteady, bare), sources[k].on), around); auto p = make (with (base, { { sources[k].way, wyDirect } })), q = make (with (base, { { sources[k].way, wyModOnly }, { kSendNames[which[k]], 1 } })); const auto x = render (*p, ev, 0.4, 512), y = render (*q, ev, 0.4, 512);
+        const int lag = lagOf (x.l, y.l, 9600, 4800); const float d = apart (x, y, 0, 4800, 19000); report (lag == 0 && d < -60.0f, "%s alone on way A%s: the sound past the filters at the same moment (shift %d, difference %.1f dB)", sources[k].name, late == 0 ? "" : late == 1 ? ", drive per note on" : late == 2 ? ", filter FM on" : ", both on", lag, d);
+    }
+}
+static void wayWet()
+{
+    // a module with a tail gives its wet signal alone, whatever its mix says: nothing comes before its first repeat. Switched off, the place lets the sound pass
+    const std::vector<Ev> hit { { 0.0, 57, 110 }, { 0.05, 57, 0 } }; const Settings only { { "way_o1", wyModOnly }, { "sa_o1", 1 }, { "way_a_hp", 20 }, { "amp_r", 0.01f }, { "limiter", 0 } };
+    struct Mod { const char* name; int id; Settings s; double quiet; };      // quiet: seconds in which nothing may come yet, 0 = not judged
+    const std::vector<Ev> hold { { 0.0, 57, 110 }, { 0.8, 57, 0 } }; const Mod mods[] { { "echo, Classic", fxEcho, { { "echo_sync", 0 }, { "echo_time", 200 }, { "echo_fb", 0.3f } }, 0.195 }, { "echo, tape", fxEcho, { { "echo_engine", 1 }, { "echo_sync", 0 }, { "echo_time", 200 }, { "echo_fb", 0.3f } }, 0.17 }, { "reverb", fxHall, { { "reverb_pre", 100 }, { "reverb_time", 1.5f } }, 0.09 }, { "spectral", fxSpectral, {}, 0 }, { "grains", fxGranular, {}, 0 }, { "body", fxBody, {}, 0 }, { "chord", fxChord, {}, 0 } };
+    for (auto& m : mods)
+    {
+        const Settings base = with (with (kSteady, only), plugged ({ { 7, m.id, 1 } }, m.s)); auto p = make (base), off = make (with (base, { { "fx_on7", 0 } })), plain = make (with (with (kSteady, only), plugged ({}))); const auto& ev = m.quiet > 0 ? hit : hold; const auto x = render (*p, ev, 1.2, 512), y = render (*off, ev, 1.2, 512), z = render (*plain, ev, 1.2, 512);
+        const double before = m.quiet > 0 ? fxtest::rms (x.l, 0, m.quiet * 48000.0) : 0.0, later = fxtest::rms (x.l, 0.1 * 48000, 0.6 * 48000), whole = fxtest::rms (z.l, 0, 0.06 * 48000); report (db (later / whole) > -30.0 && before < 1.0e-4 && y == z, "%s on way A with mix 0: heard (%.5f), nothing of the plain sound in front of it (%.6f, the sound %.4f); switched off the place lets the sound pass (%d)", m.name, later, before, whole, y == z);
+    }
+}
+static const Settings kWaySounds[] = {
+    with (kSteady, plugged ({ { 0, fxDrive, 0 }, { 1, fxShifter, 1 }, { 2, fxEcho, 1 }, { 6, fxHall, 1 }, { 9, fxPhaser, 2 }, { 7, fxGranular, 2 } }, { { "drive", 0.4f }, { "sa_o1", 1 }, { "sb_noise", 0.8f }, { "sb_o1", 0.3f }, { "noise_level", 0.3f }, { "fshift_mix", 1 }, { "fshift_hz", 7 }, { "echo_fb", 0.45f }, { "phaser_mix", 0.6f }, { "way_a", 0.7f }, { "m1_src", 3 }, { "m1_dst", 81 }, { "m1_amt", -0.4f }, { "m2_src", 3 }, { "m2_dst", 82 }, { "m2_amt", 0.5f } })),
+    with (kSteady, plugged ({ { 8, fxDrive, 1 }, { 9, fxBody, 1 }, { 3, fxSpectral, 2 }, { 4, fxSpace, 0 } }, { { "drive", 0.7f }, { "xover_dry", 1 }, { "sa_sum", 0.8f }, { "sb_o2", 1 }, { "osc2_level", 0.5f }, { "osc2_table", 1 }, { "unison", 2 }, { "detune", 12 }, { "spread", 0.7f }, { "sub_level", 0.4f }, { "sub_bypass", 1 }, { "chorus_mode", 1 }, { "chorus_mix", 0.4f }, { "way_a_hp", 20 }, { "way_b_hp", 400 }, { "vs_type", vdTube }, { "vs_amt", 0.4f }, { "body_decay", 2 } })),      // body_decay: its starting value loses the last digit when saved (-138 dB), since long before the ways
+   
+    with (kSteady, plugged ({ { 0, fxDrive, 2 }, { 1, fxEq, 2 }, { 5, fxRoom, 1 }, { 6, fxChord, 2 } }, { { "drive", 0.3f }, { "eq_on", 1 }, { "sa_o3", 1 }, { "sb_o3", 0.5f }, { "sb_sum", 0.4f }, { "osc3_level", 0.6f }, { "osc3_table", 1 }, { "way_o3", wyModOnly }, { "f1_fm", 0.4f }, { "cutoff", 1200 }, { "fx_send_src", 1 }, { "fx_send_slot", 1 }, { "fx_send_lvl", 0.5f } })) };
+template <int K> static void waysEverywhere() { static const char* const names[] { "way A: shifter, echo, reverb; way B: grains, phaser", "way A: distortion, body; way B: spectral; clean sub in the main way", "way A: room; way B: distortion, EQ, chord; old send beside them" }; everywhere (names[K], kWaySounds[K]); }
+static void wayTorn()
+{
+    const Settings base = with (with (kSteady, { { "wt_pos", 0.0f } }), plugged ({ { 6, fxPhaser, 1 }, { 7, fxHall, 1 } }, { { "sa_o1", 0.8f }, { "phaser_mix", 0.5f }, { "way_a_hp", 20 }, { "reverb_time", 1 } }));
+    torn ("send of oscillator 1 torn from 0 to 1", base, { { "sa_o1", 0 } }, { { "sa_o1", 1 } }); torn ("level of way A torn", base, { { "way_a", 0 } }, { { "way_a", 1 } }); torn ("high-pass of way A torn", base, { { "way_a_hp", 20 } }, { { "way_a_hp", 800 } }); torn ("sum torn", base, { { "sa_sum", 0 } }, { { "sa_sum", 1 } });
+    torn ("reverb of way A switched off and on", base, { { "fx_on7", 1 } }, { { "fx_on7", 0 } }); torn ("reverb from way A to the main way and back", base, { { "fx_way7", 1 } }, { { "fx_way7", 0 } }); torn ("phaser from way A to way B and back", base, { { "fx_way6", 1 } }, { { "fx_way6", 2 } }); torn ("place 7 emptied and filled", base, { { "fx_slot7", 0 } }, { { "fx_slot7", (float) fxHall } });
+    torn ("another module on place 6", base, { { "fx_slot6", (float) fxPhaser } }, { { "fx_slot6", (float) fxShifter } }); torn ("distortion from the main way to way A", base, { { "fx_slot0", (float) fxDrive }, { "fx_way0", 0 } }, { { "fx_slot0", (float) fxDrive }, { "fx_way0", 1 } });
+    torn ("oscillator 1 taken out of the main way", base, { { "way_o1", 0 } }, { { "way_o1", wyModOnly } });
+}
+static const Knob kWayKnobs[] = { { "sa_o1", 0, 1, false }, { "sa_o2", 0, 1, false }, { "sa_o3", 0, 1, false }, { "sa_noise", 0, 1, false }, { "sa_sum", 0, 1, false }, { "sb_o1", 0, 1, false }, { "sb_o2", 0, 1, false }, { "sb_noise", 0, 1, false }, { "sb_sum", 0, 1, false }, { "way_a", 0, 1, false }, { "way_b", 0, 1, false }, { "way_a_hp", 20, 900, false }, { "way_b_hp", 20, 900, false },
+                                  { "fx_way0", 0, 2, true }, { "fx_way1", 0, 2, true }, { "fx_way2", 0, 2, true }, { "fx_way6", 0, 2, true }, { "fx_way7", 0, 2, true }, { "fx_way9", 0, 2, true }, { "fx_slot1", 0, 21, true }, { "fx_slot6", 0, 21, true }, { "fx_slot7", 0, 21, true }, { "fx_slot9", 0, 21, true }, { "fx_on6", 0, 1, true }, { "fx_on7", 0, 1, true } };
+template <int K> static void wayBlocks()
+{
+    std::mt19937 rng (7300u + (unsigned) K); float most = 0; int rounds = 0; const std::vector<Ev> notes { { 0.0, 38, 100 }, { 0.03, 50, 90 }, { 0.15, 38, 0 }, { 0.17, 57, 110 }, { 0.3, 50, 0 } };
+    for (int r = 0; r < 4; ++r, ++rounds)
+    {
+        Settings s = with (kWaySounds[(K + r) % 3], { { "osc2_table", 1 }, { "osc2_level", 0.3f }, { "osc3_level", 0.3f }, { "reverb_mix", 0.3f }, { "echo_mix", 0.3f }, { "noise_level", 0.2f } }); for (auto& k : kWayKnobs) if (rng() % 2 == 0) s.push_back ({ k.id, pull (rng, k) });
+        std::vector<std::pair<double, Settings>> turns; for (int t = 0; t < 12; ++t) { const auto& k = kWayKnobs[rng() % std::size (kWayKnobs)]; turns.push_back ({ 0.02 + 0.0303 * t, { { k.id, pull (rng, k) } } }); }
+        const float d = blockMatters (s, kPlain, notes, turns, 0.42); if (d > most) most = d;
+    }
+    report (most == 0.0f, "ways: %d chance mixtures, 12 turns each while notes sound: blocks of 1, 17, 64 and 512 give the same bits (largest difference %.2g)", rounds, most);
+}
+static void heldWays()
+{
+    const Settings base = with (kWaySounds[0], { { "reverb_time", 1 }, { "echo_fb", 0.2f } });
+    const std::vector<Under> list { { "reverb to the main way", { { "fx_way6", 0 } } }, { "echo to way B", { { "fx_way2", 2 } } }, { "reverb unplugged", { { "fx_slot6", 0 } } }, { "place switched off", { { "fx_on2", 0 } } }, { "sends closed", { { "sa_o1", 0 }, { "sb_o1", 0 }, { "sb_noise", 0 } } }, { "ways closed", { { "way_a", 0 }, { "way_b", 0 } } }, { "distortion to way A", { { "fx_way0", 1 } } }, { "program 0", {}, 0 }, { "program 40", {}, 40 }, { "program 135", {}, 135 } };
+    const int hang = hanging (base, list); report (hang == 0, "keys held while ways, places or the program change all end when let go (%d of %d cases keep sounding)", hang, 2 * (int) list.size());
+}
+static void wayTail()
+{
+    // what the plugin says about its tail holds for a module that stands on a way, and after the silence a note sounds as before
+    struct Case { const char* name; int id; Settings s; }; const Case cases[] { { "reverb 3 s", fxHall, { { "reverb_time", 3 }, { "reverb_mix", 0 } } }, { "echo", fxEcho, { { "echo_mix", 0 }, { "echo_fb", 0.7f }, { "echo_sync", 0 }, { "echo_time", 300 } } }, { "body", fxBody, { { "body_mix", 0 }, { "body_decay", 3 } } }, { "grains", fxGranular, { { "gran_mix", 0 }, { "gran_fb", 0.6f } } } };
+    for (auto& k : cases)
+    {
+        auto p = make (with (with (kSteady, { { "sa_o1", 1 }, { "way_o1", wyModOnly }, { "amp_r", 0.01f } }), plugged ({ { 8, k.id, 1 } }, k.s))); const double tail = p->getTailLengthSeconds(); const double secs = std::min (30.0, tail) + 1.0; const auto o = render (*p, { { 0.0, 57, 110 }, { 0.3, 57, 0 } }, 0.3 + secs, 512); const double loud = fxtest::rms (o.l, 9600, 19200), end = fxtest::rms (o.l, (double) o.l.size() - 24000, (double) o.l.size());
+        const auto again = render (*p, { { 0.0, 57, 110 }, { 0.3, 57, 0 } }, 0.5, 512); const double back = fxtest::rms (again.l, 9600, 19200); report (tail > 0.5 && db (end / loud) < -55.0 && std::abs (db (back / loud)) < 3.0, "%s on way A with mix 0: tail given as %.1f s, there %.1f dB left; after the silence the next note is there again (%+.1f dB)", k.name, tail, db (end / loud), db (back / loud));
+    }
+}
+
+// ------------------------------------------------ step 4: what a place works on
+struct Quiet { const char* name; int id; std::function<void (fxtest::Rig&)> set; };      // every module at work, but with next to nothing of its effect
+static const std::vector<Quiet>& quiet()
+{
+    using R = fxtest::Rig; static const std::vector<Quiet> all { { "distortion", fxDrive, [] (R&) {} }, { "distortion with dry bass", fxDrive, [] (R& r) { r.c.dryBass = true; } }, { "echo, Classic", fxEcho, [] (R& r) { r.c.echo.mix = 0.001f; } }, { "echo, tape", fxEcho, [] (R& r) { r.c.echo.mix = 0.001f; r.set ("echo_engine", 1); } }, { "echo, pitch", fxEcho, [] (R& r) { r.c.echo.mix = 0.001f; r.set ("echo_engine", 7); } },
+        { "chorus", fxSpace, [] (R& r) { r.c.chorusMode = 1; r.c.chorusMix = 0.001f; } }, { "chorus 2", fxSpace, [] (R& r) { r.c.chorusMix = 0.001f; r.set ("chorus_ext", 1); } }, { "reverb", fxHall, [] (R& r) { r.c.revMix = 0.001f; } }, { "reverb 2", fxHall, [] (R& r) { r.c.revMix = 0.001f; r.set ("rev_engine", 1); } },
+        { "three-band distortion", fxMultiDrive, [] (R& r) { r.set ("mbd_on", 1); r.set ("mbd_mix", 0.001f); } }, { "crusher", fxCrush, [] (R& r) { r.set ("crush_mix", 0.001f); } }, { "phaser", fxPhaser, [] (R& r) { r.set ("phaser_mix", 0.001f); } }, { "flanger", fxFlanger, [] (R& r) { r.set ("flang_mix", 0.001f); } }, { "rotor", fxRotor, [] (R& r) { r.set ("rotor_mix", 0.001f); } },
+        { "shifter", fxShifter, [] (R& r) { r.set ("fshift_mix", 0.001f); } }, { "tremolo", fxTremolo, [] (R& r) { r.set ("trem_depth", 0.001f); } }, { "compressor", fxComp, [] (R& r) { r.set ("comp_mix", 0.001f); } }, { "press", fxPress, [] (R& r) { r.set ("mbc_depth", 0.001f); } }, { "transients", fxTransient, [] (R& r) { r.set ("trans_on", 1); r.set ("trans_att", 0); r.set ("trans_sus", 0); } }, { "EQ", fxEq, [] (R& r) { r.set ("eq_on", 1); } },
+        { "body", fxBody, [] (R& r) { r.set ("body_mix", 0.001f); } }, { "chord", fxChord, [] (R& r) { r.set ("chord_mix", 0.001f); } }, { "spectral", fxSpectral, [] (R& r) { r.set ("specfx_mix", 0.001f); } }, { "grains", fxGranular, [] (R& r) { r.set ("gran_mix", 0.001f); } }, { "room", fxRoom, [] (R& r) { r.set ("conv_mix", 0.001f); } } }; return all;
+}
+static const char* const kBandNames[] { "everything", "highs", "lows", "middle", "sides" };
+static void bandFlat()
+{
+    // an impulse on the left only (middle and side alike): what comes out on the left is as strong at every frequency, on the right nothing
+    double worst = 0, leak = -200; std::string where; int bad = 0;
+    for (auto& q : quiet()) for (int band = 1; band < kNumFxBands; ++band) for (float split : { 120.0f, 200.0f, 2000.0f })
+    {
+        if (band >= bandMid && split != 200.0f) continue;
+        auto answer = [&] (int which, Vec& other) { fxtest::Rig r (48000.0, q.id); r.c.tone = 20000; q.set (r); if (which == bandAll) r.c.dryBass = false; r.v[wBand0] = (float) which; r.v[wSplit] = split; Vec l (36864, 0.0f); other.assign (36864, 0.0f); l[2000] = 0.05f; r.run (l, other); return fxtest::spectrum (l, 1900, 32768, false); };
+        Vec rr, unused; const auto a = answer (band, rr), was = answer (bandAll, unused), b = fxtest::spectrum (rr, 1900, 32768, false);
+        double most = 0, over = -200; int at = 0; for (int k = 14; k < 10900; ++k) { const double x = 10.0 * std::log10 (a[(size_t) k] / 0.0025 + 1e-20), d = std::min (std::abs (x), std::abs (x - 10.0 * std::log10 (was[(size_t) k] / 0.0025 + 1e-20))), e = 10.0 * std::log10 (b[(size_t) k] / 0.0025 + 1e-20); if (d > most) { most = d; at = k; } over = std::max (over, e); }
+        if (most > 0.3) { ++bad; std::printf ("    %s on the %s, split %.0f Hz: %.2f dB at %.0f Hz\n", q.name, kBandNames[band], split, most, at * 48000.0 / 32768.0); } if (most > worst) { worst = most; where = std::string (q.name) + " on the " + kBandNames[band]; } leak = std::max (leak, over);
+    }
+    report (bad == 0 && leak < -30.0, "%d modules with next to nothing of their effect, on highs, lows, middle and sides, splits at 120, 200 and 2000 Hz: 20 Hz to 16 kHz flat, or as without a band (the distortion takes off 0.9 dB at 21 Hz with its DC filter), within %.2f dB (limit 0.3, worst: %s), the other channel stays empty (%.1f dB)", (int) quiet().size(), worst, where.c_str(), leak);
+}
+static double tone (const Vec& x, double hz, int from, int n) { double c = 0, s = 0; for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * fxtest::kPi * i / n), p = 2 * fxtest::kPi * hz * (from + i) / 48000.0; c += w * x[(size_t) (from + i)] * std::cos (p); s += w * x[(size_t) (from + i)] * std::sin (p); } return 4.0 * std::sqrt (c * c + s * s) / n; }
+static void bandSub()
+{
+    // the clean sub and the same tone in the main way: as loud together with the band as without. The band stands in front of the distortion, on it, or there is none
+    double worst = 0; std::string where; int cases = 0; double bare = 0;
+    for (auto& q : quiet()) for (int place : { 0, 1 }) for (int band = 1; band < kNumFxBands; ++band) for (float split : { 120.0f, 200.0f }) for (int note : { 28, 33, 38, 41, 45 })
+    {
+        if ((band >= bandMid && split != 200.0f) || (q.id == fxDrive && place == 0) || q.name == std::string ("distortion with dry bass")) continue;      // dry bass: without a band it turns the phase itself, the clean sub does not follow, and up to 7.6 dB are missing at A2. An old sound, left alone; a band goes round that split
+       
+        const double hz = 440.0 * std::exp2 ((note - 69) / 12.0); double level[2]; const int n = 24000;
+        for (int with2 : { 0, 1 })
+        {
+            fxtest::Rig r (48000.0, q.id); r.c.tone = 20000; q.set (r); if (place == 1 && q.id != fxDrive) r.v[slotAt (3)] = (float) fxDrive; r.v[wBand0] = (float) (with2 ? band : 0); r.v[wSplit] = split; if (q.id != fxDrive) r.v[onAt (0)] = with2 ? 1.0f : 0.0f;
+            Vec l ((size_t) n), rr, sub; for (int i = 0; i < n; ++i) l[(size_t) i] = 0.1f * (float) std::sin (2 * fxtest::kPi * hz * i / 48000.0); rr = l; sub = l; r.chain.provide (r.v);
+            for (int at = 0; at < n; at += 500) { FxBlock b; b.v = r.v; b.l = l.data() + at; b.r = rr.data() + at; b.n = 500; auto c = r.c; c.cleanSub = sub.data() + at; r.chain.process (b, c); } level[with2] = tone (l, hz, 7200, 16000);
+        }
+        ++cases; const double d = std::abs (db (level[1] / level[0])); bare = std::max (bare, std::abs (db (level[0] / 0.2))); if (d > 0.5) std::printf ("    %s %s on the %s, split %.0f Hz, note %d: %+.2f dB\n", q.name, place == 1 ? "in front of the distortion" : "alone", kBandNames[band], split, note, db (level[1] / level[0])); if (d > worst) { worst = d; where = std::string (q.name) + " on the " + kBandNames[band]; }
+    }
+    report (worst <= 0.5, "clean sub plus the same tone in the main way, E1 to A2, %d cases: with the band as loud as without within %.2f dB (limit 0.5, worst: %s; without any band the two add up within %.2f dB)", cases, worst, where.c_str(), bare);
+}
+static Settings banded (int place, int module, int way, int band, float split, const Settings& more) { static const char* const id[] { "fx_band0", "fx_band1", "fx_band2", "fx_band3" }; return with (plugged ({ { place, module, way } }), with ({ { id[place], (float) band }, { "fx_split", split } }, more)); }
+static void bandWorks()
+{
+    // the distortion on the highs leaves a low tone alone, on the lows a high one; on the sides nothing changes in mono, on the middle nothing on the sides
+    auto run = [] (int band, double hz, float left, float right) { fxtest::Rig r (48000.0, fxDrive); r.c.tone = 20000; r.c.drive = 0.8f; r.v[wBand0] = (float) band; r.v[wSplit] = 1000; Stereo o; o.l.resize (24000); o.r.resize (24000); for (int i = 0; i < 24000; ++i) { const float x = 0.5f * (float) std::sin (2 * fxtest::kPi * hz * i / 48000.0); o.l[(size_t) i] = left * x; o.r[(size_t) i] = right * x; } r.run (o.l, o.r); return o; };
+    auto third = [&] (int band, double hz) { const auto o = run (band, hz, 1, 1); return db (tone (o.l, 3 * hz, 4800, 16000) / tone (o.l, hz, 4800, 16000)); }; const double a = third (bandHigh, 100), b = third (bandAll, 100), c = third (bandLow, 4000), d = third (bandAll, 4000), e = third (bandLow, 100), f = third (bandHigh, 4000);
+    report (a < -60 && c < -60 && b > -30 && d > -30 && e > -30 && f > -30, "distortion split at 1 kHz, third harmonic: 100 Hz on the highs %.0f dB, on the lows %.0f, on everything %.0f; 4 kHz on the lows %.0f, on the highs %.0f, on everything %.0f", a, e, b, c, f, d);
+    const auto mid = run (bandMid, 1000, 1, -1), side = run (bandSide, 1000, 1, 1), both = run (bandSide, 1000, 1, 0.2f); Vec sum (24000); for (size_t i = 0; i < sum.size(); ++i) sum[i] = 0.5f * (both.l[i] + both.r[i]);
+    const double m3 = db (tone (mid.l, 3000, 4800, 16000) / tone (mid.l, 1000, 4800, 16000)), s3 = db (tone (side.l, 3000, 4800, 16000) / tone (side.l, 1000, 4800, 16000)), x3 = db (tone (sum, 3000, 4800, 16000) / tone (sum, 1000, 4800, 16000)), l3 = db (tone (both.l, 3000, 4800, 16000) / tone (both.l, 1000, 4800, 16000));
+    report (m3 < -60 && s3 < -60 && x3 < -60 && l3 > -40, "a tone on the sides only through the middle %.0f dB, a tone in the middle through the sides %.0f; a tone further left through the sides: heard left %.0f dB, in mono %.0f", m3, s3, l3, x3);
+    // rumble: reverb 2 on the lows of way A
+    const Settings hit = with (kSteady, { { "wt_pos", 0.0f }, { "way_o1", wyModOnly }, { "sa_o1", 1 }, { "way_a_hp", 20 }, { "amp_r", 0.01f }, { "reverb_time", 2.5f }, { "reverb_low", 20 }, { "limiter", 0 }, { "reverb_mix", 0 } }); const std::vector<Ev> low { { 0.0, 31, 110 }, { 0.3, 31, 0 } }, high { { 0.0, 79, 110 }, { 0.3, 79, 0 } };
+    auto tail = [&] (int band, const std::vector<Ev>& ev) { auto p = make (with (hit, banded (1, fxHall, 1, band, 150, {}))); const auto o = render (*p, ev, 1.0, 512); return db (fxtest::rms (o.l, 0.35 * 48000, 0.9 * 48000)); }; const double lo2 = tail (bandLow, low), lo0 = tail (bandAll, low), hi2 = tail (bandLow, high), hi0 = tail (bandAll, high);
+    report (lo2 > lo0 + 6.0 && lo2 > -50.0 && hi2 < hi0 - 30.0, "reverb 2 on way A, lows under 150 Hz only: G1 (49 Hz) rings on at %.1f dB (without the band %.1f), G5 at %.1f (without %.1f)", lo2, lo0, hi2, hi0);
+}
+static const Settings kBandSounds[] = {
+    with (kSteady, with (plugged ({ { 0, fxPhaser, 0 }, { 1, fxDrive, 0 }, { 2, fxHall, 1 }, { 3, fxMultiDrive, 0 } }), { { "fx_band0", bandSide }, { "fx_band1", bandHigh }, { "fx_band2", bandLow }, { "fx_band3", bandLow }, { "fx_split", 300 }, { "phaser_mix", 0.6f }, { "drive", 0.6f }, { "sa_o1", 1 }, { "way_a_hp", 20 }, { "mbd_on", 1 }, { "mbd_mix", 0.6f }, { "unison", 2 }, { "detune", 12 }, { "spread", 0.8f }, { "sub_level", 0.4f }, { "sub_bypass", 1 }, { "m1_src", 3 }, { "m1_dst", 84 }, { "m1_amt", 0.4f } })),
+    with (kSteady, with (plugged ({ { 0, fxSpace, 0 }, { 1, fxPress, 0 }, { 2, fxTremolo, 1 }, { 3, fxGranular, 1 } }), { { "fx_band0", bandMid }, { "fx_band1", bandHigh }, { "fx_band2", bandSide }, { "fx_band3", bandHigh }, { "fx_split", 900 }, { "chorus_mode", 1 }, { "chorus_mix", 0.5f }, { "disp_amt", 0.4f }, { "mbc_depth", 0.5f }, { "trem_depth", 0.7f }, { "sa_sum", 0.7f }, { "unison", 2 }, { "detune", 12 }, { "spread", 0.8f }, { "sub_level", 0.4f }, { "sub_bypass", 1 } })) };
+template <int K> static void bandsEverywhere() { static const char* const names[] { "bands: phaser on the sides, distortion on the highs, reverb on the lows of way A, three-band distortion on the lows", "bands: chorus in the middle, press on the highs, tremolo and grains on way A" }; everywhere (names[K], kBandSounds[K]); }
+static void bandTorn()
+{
+    const Settings base = with (with (kSteady, { { "wt_pos", 0.0f }, { "sub_level", 0.3f }, { "sub_bypass", 1 } }), banded (1, fxPhaser, 0, bandHigh, 300, { { "phaser_mix", 0.5f } }));
+    torn ("phaser: highs to lows", base, { { "fx_band1", bandHigh } }, { { "fx_band1", bandLow } }); torn ("phaser: sides to everything", base, { { "fx_band1", bandSide } }, { { "fx_band1", bandAll } }); torn ("split torn from 80 to 5000 Hz", base, { { "fx_split", 80 } }, { { "fx_split", 5000 } }, 3.0, 45, { { { "fx_split", 200 } }, { { "fx_split", 600 } } }); torn ("bass line torn under a band on the middle", with (base, { { "fx_band1", bandMid } }), { { "fx_bass_hz", 60 } }, { { "fx_bass_hz", 400 } });
+    torn ("place with a band switched off and on", base, { { "fx_on1", 1 } }, { { "fx_on1", 0 } }); torn ("the module of a place with a band taken out", base, { { "fx_slot1", (float) fxPhaser } }, { { "fx_slot1", 0 } });
+    for (int m : { fxMultiDrive, fxPress, fxTremolo }) torn (kFxModuleNames[m], with (base, { { "fx_slot1", (float) m }, { "mbd_mix", 0.4f }, { "mbd_on", 1 }, { "mbc_depth", 0.4f }, { "trem_depth", 0.4f } }), { { "fx_on1", 1 } }, { { "fx_on1", 0 } });
+}
+static const Knob kBandKnobs[] = { { "fx_band0", 0, 4, true }, { "fx_band1", 0, 4, true }, { "fx_band2", 0, 4, true }, { "fx_band3", 0, 4, true }, { "fx_split", 60, 6000, false }, { "fx_bass_hz", 60, 400, false }, { "fx_on0", 0, 1, true }, { "fx_on1", 0, 1, true }, { "fx_on2", 0, 1, true }, { "fx_on3", 0, 1, true }, { "fx_way0", 0, 2, true }, { "fx_way2", 0, 2, true }, { "fx_way3", 0, 2, true },
+                                   { "fx_slot0", 0, 21, true }, { "fx_slot1", 0, 21, true }, { "fx_slot2", 0, 21, true }, { "fx_slot3", 0, 21, true }, { "mbd_mix", 0, 1, false }, { "trem_depth", 0, 1, false }, { "mbc_depth", 0, 1, false }, { "sa_sum", 0, 1, false }, { "sub_bypass", 0, 1, true } };
+template <int K> static void bandBlocks()
+{
+    std::mt19937 rng (8400u + (unsigned) K); float most = 0; int rounds = 0; const std::vector<Ev> notes { { 0.0, 38, 100 }, { 0.03, 50, 90 }, { 0.15, 38, 0 }, { 0.17, 57, 110 }, { 0.3, 50, 0 } };
+    for (int r = 0; r < 4; ++r, ++rounds)
+    {
+        Settings s = with (kBandSounds[(K + r) % 2], { { "reverb_mix", 0.3f }, { "echo_mix", 0.3f }, { "gran_mix", 0.4f }, { "crush_mix", 0.3f }, { "flang_mix", 0.4f }, { "comp_mix", 0.5f } }); for (auto& k : kBandKnobs) if (rng() % 2 == 0) s.push_back ({ k.id, pull (rng, k) });
+        std::vector<std::pair<double, Settings>> turns; for (int t = 0; t < 12; ++t) { const auto& k = kBandKnobs[rng() % std::size (kBandKnobs)]; turns.push_back ({ 0.02 + 0.0303 * t, { { k.id, pull (rng, k) } } }); }
+        const float d = blockMatters (s, kPlain, notes, turns, 0.42); if (d > most) most = d;
+    }
+    report (most == 0.0f, "bands: %d chance mixtures, 12 turns each while notes sound: blocks of 1, 17, 64 and 512 give the same bits (largest difference %.2g)", rounds, most);
+}
+static void heldBands()
+{
+    const std::vector<Under> list { { "phaser to everything", { { "fx_band0", 0 } } }, { "distortion to the lows", { { "fx_band1", bandLow } } }, { "reverb to the sides", { { "fx_band2", bandSide } } }, { "place 3 emptied", { { "fx_slot3", 0 } } }, { "split moved", { { "fx_split", 4000 } } }, { "program 0", {}, 0 }, { "program 61", {}, 61 } };
+    const int hang = hanging (with (kBandSounds[0], { { "reverb_time", 1 } }), list); report (hang == 0, "keys held while bands, places or the program change all end when let go (%d of %d cases keep sounding)", hang, 2 * (int) list.size());
+}
+
+// ------------------------------------------------ the page "Effekte" with ten places
+static juce::Component* byId (juce::Component& c, const juce::String& id) { if (c.getComponentID() == id) return &c; for (auto* k : c.getChildren()) if (auto* r = byId (*k, id)) return r; return nullptr; }
+struct Page      // an open editor and a hand
+{
+    std::unique_ptr<WTSynthProcessor> p; std::unique_ptr<juce::AudioProcessorEditor> ed;
+    Page (const Settings& s, int page) : p (make (s)) { p->uiPage.store (page); ed.reset (p->createEditor()); now(); }
+    void now() { dynamic_cast<WTSynthEditor*> (ed.get())->updateNow(); }
+    juce::Component* at (const juce::String& id) { return byId (*ed, id); }
+    static juce::MouseEvent mouse (juce::Component& c, juce::Point<float> to, juce::Point<float> from) { const auto t = juce::Time::getCurrentTime(); return { juce::Desktop::getInstance().getMainMouseSource(), to, juce::ModifierKeys::leftButtonModifier, juce::MouseInputSource::defaultPressure, 0, 0, 0, 0, &c, &c, t, from, t, 1, to != from }; }
+    void click (const juce::String& id, juce::Point<float> to = { 8, 8 }) { if (auto* c = at (id)) { c->mouseDown (mouse (*c, to, to)); c->mouseUp (mouse (*c, to, to)); now(); } }
+    void shot (const char* name) { now(); if (const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR")) { const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.5f); juce::File f (juce::String (dir) + "/" + name + ".png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os); } }
+};
+static void effectPage()
+{
+    Page g (with (kBandSounds[0], { { "fx_slot6", (float) fxEcho }, { "fx_way6", 2 }, { "fx_slot9", (float) fxGranular }, { "fx_way9", 1 }, { "fx_band9", 4 } }), 12); bool inside = true, apart2 = true; juce::Rectangle<int> last;
+    for (int k = 0; k < kFxSlots; ++k) { auto* t = g.at ("fxTile" + juce::String (k)); if (t == nullptr) { inside = false; break; } const auto r = t->getBounds(); inside = inside && t->getParentComponent()->getLocalBounds().contains (r) && r.getRight() <= 926; apart2 = apart2 && ! r.intersects (last); last = r; }
+    report (inside && apart2, "ten places stand side by side inside the page"); g.shot ("fx10_kette");
+    if (auto* t = g.at ("fxTile0")) { t->mouseDown (Page::mouse (*t, { 20, 20 }, { 20, 20 })); const float dx = (float) (g.at ("fxTile9")->getX() - t->getX()); t->mouseDrag (Page::mouse (*t, { 20 + dx, 30 }, { 20, 20 })); g.shot ("fx10_ziehen"); t->mouseUp (Page::mouse (*t, { 20 + dx, 30 }, { 20, 20 })); g.now(); }
+    report (plain (*g.p, "fx_slot9") == (float) fxPhaser && plain (*g.p, "fx_band9") == 4.0f && plain (*g.p, "fx_way9") == 0.0f && plain (*g.p, "fx_slot0") == (float) fxGranular && plain (*g.p, "fx_way0") == 1.0f, "the first tile dragged onto the tenth: the two change places and take their way and their band along");
+    g.click ("fxTile6"); g.shot ("fx10_platz7"); auto* sheet = g.at ("fxWays"); report (sheet != nullptr && sheet->isVisible(), "the button \"Wege\" is there"); g.click ("fxWays"); g.shot ("fx10_wege"); g.click ("fxWays"); g.click ("fxTile4"); g.shot ("fx10_liste");
+    { Page k (kSteady, 14); k.shot ("arten"); Page o (kSteady, 9); o.shot ("osz23"); }
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { routing }, { carried }, { silentWhileOff },
-                              { fmCorner }, { fmLate }, { fmAlias }, { fmSources }, { fmTorn }, { octave }, { narrower }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { voiceBlocks<0> }, { voiceBlocks<1> }, { voiceBlocks<2> }, { voiceBlocks<3> }, { heldVoice } };
+                              { fmCorner }, { fmLate }, { fmAlias }, { fmSources }, { fmTorn }, { octave }, { narrower }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { voiceBlocks<0> }, { voiceBlocks<1> }, { voiceBlocks<2> }, { voiceBlocks<3> }, { heldVoice },
+                              { wayImpulse }, { wayArrives }, { wayWet }, { waysEverywhere<0> }, { waysEverywhere<1> }, { waysEverywhere<2> }, { wayTorn }, { wayBlocks<0> }, { wayBlocks<1> }, { wayBlocks<2> }, { wayBlocks<3> }, { heldWays }, { wayTail },
+                              { bandFlat }, { bandSub }, { bandWorks }, { bandsEverywhere<0> }, { bandsEverywhere<1> }, { bandTorn }, { bandBlocks<0> }, { bandBlocks<1> }, { bandBlocks<2> }, { bandBlocks<3> }, { heldBands }, { effectPage } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

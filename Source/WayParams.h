@@ -93,7 +93,7 @@ struct WaValues : std::array<float, kNumWaParams>
 // The routing that a set of values asks for
 inline FxRouting routingOf (const float* v) noexcept
 {
-    int slot[kFxSlots], way[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) { slot[k] = (int) v[slotAt (k)]; way[k] = (int) v[wayAt (k)]; }
-    return FxRouting::from (slot, (int) v[pSendSrc], (int) v[pSendSlot], way);
+    int slot[kFxSlots], way[kFxSlots], band[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) { slot[k] = (int) v[slotAt (k)]; way[k] = (int) v[wayAt (k)]; band[k] = (int) v[bandAt (k)]; }
+    return FxRouting::from (slot, (int) v[pSendSrc], (int) v[pSendSlot], way, band);
 }
 }

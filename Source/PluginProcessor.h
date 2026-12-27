@@ -315,7 +315,7 @@ private:
     std::atomic<std::uint32_t> uiTableVersion { 1 };
     Built wtBuilt;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
-    std::vector<float> gateBuf, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
+    std::vector<float> gateBuf, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf, wayBuf[2][2];
     // Paket 3 modulation
     std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
     std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;

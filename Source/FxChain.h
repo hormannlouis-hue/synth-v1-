@@ -1,5 +1,9 @@
 #pragma once
-// The effect chain: six places in any order plus one send way (order "Effekte", docs/Effekte-Plan.md section 2). Own code.
+// The effect chain: ten places in any order plus one send way (order "Effekte", docs/Effekte-Plan.md section 2). Own code.
+// - Every place belongs to the main way, to way A or to way B (order "Hybrid 3", docs/Hybrid-Plan.md 6.1). The ways get what the engine sends them, start with the same 38 samples of
+//   delay (or carry the distortion themselves) and join the main way behind its last place. Echo, reverbs and the other modules with a tail give only their wet signal there.
+// - Every place works on everything, on the highs or lows only (split at fx_split), or on the middle or the sides only (above fx_bass_hz). What it leaves alone goes round the module and
+//   is added again. The split turns the phase of the whole way, the clean sub that joins behind the distortion makes the same turn.
 // - Reported latency is always the 38 samples of the distortion's oversampler: where the distortion is not plugged in, a plain delay of 38 samples stands at the head.
 // - A change of the order is a gap of about 11 ms: 5 ms down, switch in silence, 1 ms for what is still in the 38 samples, 5 ms up. The gain of the gap sits in front of every
 //   module and behind the last one, so nothing that already rings (echo, reverb) sees a step, and tails of modules that stay go on ringing.
@@ -47,7 +51,9 @@ public:
         phaser.prepare (sr); flanger.prepare (sr); chorus2.prepare (sr); rotor.prepare (sr); shifter.prepare (sr); trem.prepare (sr); spectral.prepare (sr); grains.prepare (sr); pitched.prepare (sr); room.prepare (sr);
         lat = (int) std::ceil (distL.latencySamples());
         for (auto* d : { &subDelay, &lowDelayL, &lowDelayR, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->setDelay (lat);
-        for (auto* b : { &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
+        for (auto& w : ways) { w.headL.setDelay (lat); w.headR.setDelay (lat); w.l.assign ((size_t) kSegment, 0.0f); w.r.assign ((size_t) kSegment, 0.0f); }
+        for (auto& y : bands) { y.split.prepare (sr); y.lateL.setDelay (lat); y.lateR.setDelay (lat); } for (auto& t : turns) { t.multi.prepare (sr); t.press.prepare (sr); t.trem.prepare (sr); }
+        for (auto* b : { &partL, &partR, &restL, &restR, &roundL, &roundR, &pass, &lowBufL, &lowBufR, &duck, &gap, &share, &subTmp, &sendL, &sendR, &keepL, &keepR, &monoR, &wetL, &wetR }) b->assign ((size_t) kSegment, 0.0f);
         xoverCur = xoverHz; xoCoef = (float) (1.0 - std::exp (-16.0 / (0.005 * sr)));
         warmLen = std::max (16, (int) (0.005 * sr)) + 2 * lat + 8; fadeLen = std::max (16, (int) (0.005 * sr)); holdLen = std::max (lat + 8, (int) (0.001 * sr)); onLen = std::max (16, (int) (0.010 * sr));
         for (auto& c : cleaner) c.clearList();
@@ -77,7 +83,7 @@ public:
         for (int u = 1; u < kNumUnits; ++u) { cleaner[u].begin(); cleaner[u].work (~(size_t) 0 >> 1); dirty[u] = running[u] = false; wait[u] = 0; restart (u); }
         for (auto& s : state) s = {};
         for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->reset();
-        fresh = true; phase = Phase::idle; pos = fadeLen; hold = 0; sendHpL = sendHpR = {}; sendHz.reset(); sendLvl = -1.0f; sendCount = 0;
+        for (auto& w : ways) w.reset (true); for (auto& y : bands) y.reset(); clock = 0; fresh = true; phase = Phase::idle; pos = fadeLen; hold = 0; sendHpL = sendHpR = {}; sendHz.reset(); sendLvl = -1.0f; sendCount = 0;
     }
     int latencySamples() const noexcept { return lat; }
     const FxRouting& routing() const noexcept { return now; }
@@ -100,7 +106,7 @@ public:
         {
             // a piece ends where a crossfade or a cleaning ends, so nothing depends on the block size
             int m = std::min ({ b.n - at, (int) kSegment, onLen, warmLen }); const float* g = nullptr;
-            for (auto& s : state) { if (s.pos > 0 && s.pos < onLen) m = std::min ({ m, s.pos, onLen - s.pos }); if (s.warm > 0) m = std::min (m, s.warm); }
+            for (auto& s : state) { if (s.pos > 0 && s.pos < onLen) m = std::min ({ m, s.pos, onLen - s.pos }); if (s.dry > 0 && s.dry < onLen) m = std::min ({ m, s.dry, onLen - s.dry }); if (s.warm > 0) m = std::min (m, s.warm); }
             for (int u = 1; u < kNumUnits; ++u) if (wait[u] > 0) m = std::min (m, wait[u]);
             if (phase != Phase::idle)
             {
@@ -135,28 +141,29 @@ public:
     // how long the newer modules ring on (seconds), for the plugin's tail
     static float tailSeconds (const float* v, float revMix, float revTime, double echoSec, float fb) noexcept
     {
-        const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f;
-        if ((send == fxHall || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
+        const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f; const FxRouting r = routingOf (v);
+        auto alone = [&] (int module) { return send == module || (r.wayOf (module) > 0 && v[onAt (r.placeOf (module))] > 0.5f); };      // plays its wet signal alone, whatever its mix says
+        if ((alone (fxHall) || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
         auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[slotAt (k)] == module && v[onAt (k)] > 0.5f) return true; return send == module; };
-        if (on (fxBody) && (v[pBoMix] > 0.0f || send == fxBody)) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
-        if (on (fxChord) && (v[pChMix] > 0.0f || send == fxChord)) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
-        if (on (fxSpectral) && (v[pSpMix] > 0.0f || send == fxSpectral))
+        if (on (fxBody) && (v[pBoMix] > 0.0f || alone (fxBody))) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
+        if (on (fxChord) && (v[pChMix] > 0.0f || alone (fxChord))) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
+        if (on (fxSpectral) && (v[pSpMix] > 0.0f || alone (fxSpectral)))
         {
             const int mode = (int) v[pSpMode]; const float fb = std::max (0.01f, v[pSpFb]);
             t = std::max (t, mode == SpectralFx::echo ? std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb))) : mode == SpectralFx::smear ? v[pSpTime] + 0.3f : v[pSpFreeze] > 0.5f && (int) v[pSpWhen] == 0 ? 60.0f : v[pSpTime] + 0.6f);
         }
-        if (on (fxGranular) && (v[pGrMix] > 0.0f || send == fxGranular)) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
-        if (on (fxRoom) && (v[pCvMix] > 0.0f || send == fxRoom)) t = std::max (t, (int) v[pCvSync] > 0 ? 6.5f : std::min (6.5f, 1.3f * v[pCvLen] + 0.001f * v[pCvPre] + 0.1f));
+        if (on (fxGranular) && (v[pGrMix] > 0.0f || alone (fxGranular))) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
+        if (on (fxRoom) && (v[pCvMix] > 0.0f || alone (fxRoom))) t = std::max (t, (int) v[pCvSync] > 0 ? 6.5f : std::min (6.5f, 1.3f * v[pCvLen] + 0.001f * v[pCvPre] + 0.1f));
         if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
         // echoes that ring on without the echo_mix the processor knows about (send way), and the reversed one, whose piece is played only after it was recorded
-        const bool sendEcho = send == fxEcho, reverse = (int) v[pEchoEngine] == Echo2::reverse;
+        const bool sendEcho = alone (fxEcho), reverse = (int) v[pEchoEngine] == Echo2::reverse;
         if (sendEcho || reverse) t = std::max (t, (float) (echoRing (echoSec, fb) + (reverse ? echoSec : 0.0)));
         return t;
     }
 
 private:
     enum class Phase { idle, down, drain, still, up };                  // drain: silent already, but the last of the fade is still in the 38 samples and has to reach the modules before anything moves
-    struct State { int pos = -1, unit = 0, warm = 0; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard
+    struct State { int pos = -1, unit = 0, warm = 0, dry = -1; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard; dry: on a way, how far a module that gives its wet signal alone lets the untouched one pass (up while it is switched off), -1 = not started yet
     static constexpr int kCleanRate = 256;                                // floats per sample
     static void times (float* x, const float* g, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] *= g[i]; }
     static void add (float* x, const float* y, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] += y[i]; }
@@ -205,11 +212,12 @@ private:
         hold = holdLen;
         for (int m = 1; m < kNumFxModules; ++m)
         {
-            const bool moved = t.uses (m) != now.uses (m) || (t.send == m) != (now.send == m); if (! moved) continue;
+            const bool moved = t.uses (m) != now.uses (m) || (t.send == m) != (now.send == m) || t.wayOf (m) != now.wayOf (m) || t.bandOf (m) != now.bandOf (m); if (! moved) continue;
             if (running[state[m].unit]) retire (state[m].unit);
             state[m] = {};                                                // a module whose lines are still being cleared joins a little later, with its own crossfade
         }
-        if (t.placeOf (fxDrive) != now.placeOf (fxDrive)) { restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR }) d->reset(); }
+        if (t.placeOf (fxDrive) != now.placeOf (fxDrive) || t.wayOf (fxDrive) != now.wayOf (fxDrive)) { restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR }) d->reset(); for (auto& w : ways) w.reset (false); }
+        for (int k = 0; k < kFxSlots; ++k) if (t.slot[k] != now.slot[k] || t.way[k] != now.way[k] || t.band[k] != now.band[k]) bands[k].reset();
         tapL.reset(); tapR.reset(); if (t.send != now.send) sendLvl = 0.0f;
         now = t;
     }
@@ -218,7 +226,7 @@ private:
         hold = holdLen; xoverCur = c.xoverHz;
         for (int u = 1; u < kNumUnits; ++u) if (running[u]) retire (u);
         for (auto& x : state) x = {};
-        restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->reset();
+        restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR, &tapL, &tapR }) d->reset(); for (auto& w : ways) w.reset (true); for (auto& y : bands) y.reset();
         sendLvl = -1.0f; sendHz.reset(); now = t;
     }
     // A unit has fallen silent: its lines are cleared bit by bit, until then it cannot start again (at most a few dozen milliseconds)
@@ -242,10 +250,10 @@ private:
             case fxBody:  body.restart(); break;
             case fxChord: chord.restart(); break;
             case fxMelody: melodyMix.reset(); melodyCount = 0; break;
-            case fxMultiDrive: multi.reset(); break;
+            case fxMultiDrive: multi.reset(); for (auto& t : turns) t.multi.reset(); break;
             case fxCrush: crush.reset(); break;
             case fxComp:  comp.reset(); break;
-            case fxPress: press.reset(); break;
+            case fxPress: press.reset(); for (auto& t : turns) t.press.reset(); break;
             case fxTransient: trans.reset(); break;
             case fxEq:    eq.reset(); break;
             case fxPhaser: phaser.reset(); break;
@@ -253,7 +261,7 @@ private:
             case uChorus2: chorus2.reset(); space.reset(); break;
             case fxRotor: rotor.reset(); break;
             case fxShifter: shifter.reset(); break;
-            case fxTremolo: trem.reset(); break;
+            case fxTremolo: trem.reset(); for (auto& t : turns) t.trem.reset(); break;
             case fxSpectral: spectral.restart(); break;
             case fxGranular: grains.restart(); break;
             case fxRoom: room.restart(); break;
@@ -268,20 +276,22 @@ private:
         const int n = b.n; const bool send = now.sendSrc > 0, haveSub = sub != nullptr;
         if (haveSub) std::copy_n (sub, n, subTmp.begin());
         if (g != nullptr) { times (b.l, g, n); times (b.r, g, n); if (haveSub) times (subTmp.data(), g, n); }
-        const int drivePlace = now.placeOf (fxDrive); FxBlock e = b; e.late = drivePlace < 0 ? lat : 0;
+        const int drivePlace = now.wayOf (fxDrive) == 0 ? now.placeOf (fxDrive) : -1; FxBlock e = b; e.late = drivePlace < 0 ? lat : 0;
         if (send && now.sendSrc == 1) tap (b, true);
         if (drivePlace < 0) { headL.process (b.l, n); if (b.r != nullptr) headR.process (b.r, n); if (haveSub) addSub (b); }
         for (int k = 0; k < kFxSlots; ++k)
         {
             const int id = now.slot[k];
-            if (id != fxOff)
+            if (id != fxOff && now.way[k] == 0)
             {
                 if (g != nullptr && k > 0) { times (b.l, g, n); times (b.r, g, n); }
-                place (id, e, c, b.v[onAt (k)] > 0.5f, haveSub); if (id == fxDrive) e.late = lat;
+                placeBand (k, e, c, haveSub, haveSub && drivePlace >= k); if (id == fxDrive) e.late = lat;
             }
             if (k == 2 && send && now.sendSrc == 2) tap (b, drivePlace > 2);
         }
+        for (int w = 0; w < 2; ++w) runWay (w, b, c, g);
         if (send) runSend (b, c, g);
+        clock += (uint32_t) n;
         if (! running[fxChord]) for (int k = 0; k < b.chordEvents; ++k) if (b.chord[k].at >= b.pos && b.chord[k].at < b.pos + n) chord.keys (b.chord[k]);      // it knows the keys from the first moment on
         if (g != nullptr) { times (b.l, g, n); times (b.r, g, n); }
         for (int u = 1; u < kNumUnits; ++u)
@@ -316,12 +326,23 @@ private:
 
     void place (int id, const FxBlock& b, const FxClassic& c, bool on, bool haveSub) noexcept
     {
-        const int n = b.n; const State& s = state[id]; const int unit = unitOf (id, b.v, false);
-        const bool steady = s.pos >= onLen && s.unit == unit && on && wanted (unit, b, c), keep = id == fxDrive || ! steady;
+        const int n = b.n; State& s = state[id]; const int unit = unitOf (id, b.v, b.wetOnly);
+        const bool steady = s.pos >= onLen && s.unit == unit && on && ! b.wetOnly && wanted (unit, b, c), keep = id == fxDrive || ! steady;
         if (keep) { std::copy_n (b.l, n, keepL.begin()); if (b.r != nullptr) std::copy_n (b.r, n, keepR.begin()); }
         if (id == fxDrive) { dryL.process (keepL.data(), n); dryR.process (keepR.data(), n); }       // the untouched signal, as late as the distorted one
-        const float* w = nullptr; const int u = advance (id, on, unit, b, c, b.l, b.r, w);
+        const float* w = nullptr; const int u = advance (id, on, unit, b, c, b.l, b.r, w); ran = u; ranShare = w;
         if (u != 0) run (u, b, c);
+        if (b.wetOnly)                                                    // its wet signal alone: what goes round it is heard only while the place is switched off, and not while its lines are still being cleared
+        {
+            if (s.dry < 0) s.dry = on ? 0 : onLen;
+            for (int i = 0; i < n; ++i)
+            {
+                if (on) { if (s.dry > 0) --s.dry; } else if (s.dry < onLen) ++s.dry;
+                const float d = s.dry <= 0 ? 0.0f : s.dry >= onLen ? 1.0f : fxSmoothstep ((float) s.dry / (float) onLen), x = u == 0 ? 0.0f : w != nullptr ? w[i] : 1.0f;
+                pass[(size_t) i] = d; b.l[i] = d * keepL[(size_t) i] + x * b.l[i]; if (b.r != nullptr) b.r[i] = d * keepR[(size_t) i] + x * b.r[i];
+            }
+            return;
+        }
         if (u == 0) { if (id == fxDrive) { std::copy_n (keepL.begin(), n, b.l); if (b.r != nullptr) std::copy_n (keepR.begin(), n, b.r); } }
         else if (w != nullptr)
             for (int i = 0; i < n; ++i)
@@ -329,6 +350,53 @@ private:
                 b.l[i] = keepL[(size_t) i] + w[i] * (b.l[i] - keepL[(size_t) i]);
                 if (b.r != nullptr) b.r[i] = keepR[(size_t) i] + w[i] * (b.r[i] - keepR[(size_t) i]);
             }
+        if (id == fxDrive && haveSub) addSub (b);
+    }
+
+    // A place that works on one band only: split, the module gets its part as if there were nothing else, the rest goes round it and is added again. The split goes on while the place is switched
+    // off, so switching never changes the phase. turnSub: the clean sub has not joined yet and makes the same turn of phase.
+    struct Band { FxSplit split; FxGlide oct[2]; Lr4 sub; SampleDelay lateL, lateR; bool fresh = true; void reset() noexcept { split.reset(); oct[0].reset(); oct[1].reset(); sub.reset(); lateL.reset(); lateR.reset(); fresh = true; } };
+    // Three modules have bands of their own and turn the phase of everything that passes. The rest and the clean sub go through a second copy that does nothing but this turn: [0] rest, [1] sub.
+    struct Turn { MultiDrive multi; Press press; Tremolo trem; };
+    void turnLike (int unit, Turn& t, float* l, float* r, const FxBlock& b, const FxClassic& c, const float* w) noexcept
+    {
+        const int n = b.n; float *x = roundL.data(), *y = roundR.data(); std::copy_n (l, n, x); std::copy_n (r != nullptr ? r : l, n, y);
+        if (unit == fxMultiDrive) { MultiDriveParams p; p.lo = p.mid = p.hi = p.mix = 0.0f; p.f1 = c.xoverHz; p.f2 = b.v[pMbdF2]; t.multi.process (x, y, n, p); }
+        else if (unit == fxPress) t.press.process (x, y, n, PressParams {});
+        else { FxBlock s = b; s.l = x; s.r = y; TremoloParams p; p.bassHz = 0.0f; t.trem.process (s, p); }
+        for (int i = 0; i < n; ++i) { const float g = w != nullptr ? w[i] : 1.0f; l[i] += g * (x[i] - l[i]); if (r != nullptr) r[i] += g * (y[i] - r[i]); }
+    }
+    void placeBand (int k, const FxBlock& b, const FxClassic& c, bool haveSub, bool turnSub) noexcept
+    {
+        const int id = now.slot[k], band = now.band[k], n = b.n; const bool on = b.v[onAt (k)] > 0.5f;
+        if (band == bandAll) { place (id, b, c, on, haveSub); return; }
+        Band& y = bands[k]; const bool wide = b.r != nullptr;
+        for (int i = 0; i < n; ++i)
+        {
+            if (((clock + (uint32_t) i) & 15u) == 0 || y.fresh)
+            {
+                y.fresh = false; const float k16 = fxCoef (0.012, sr, 16), to = band >= bandMid ? std::log2 (b.v[pBassHz]) : std::min (12.5507468f, std::max (5.9068906f, std::log2 (b.v[wSplit]) + 4.0f * b.m (fmSplit, i)));      // 60 to 6000 Hz, matrix: +-1 = four octaves
+                y.split.at (std::exp2 (y.oct[1].step (y.oct[0].step (to, k16), k16)));      // in octaves: in Hz a low split would shoot upwards, and with it the phase of the whole way
+                y.sub.a1 = y.split.l.a1; y.sub.a2 = y.split.l.a2; y.sub.a3 = y.split.l.a3;
+            }
+            float loL, loR, hiL, hiR; const size_t j = (size_t) i; y.split.process (b.l[i], wide ? b.r[i] : b.l[i], loL, loR, hiL, hiR);
+            if (turnSub) { float lo, hi; y.sub.process (subTmp[j], lo, hi); subTmp[j] = lo + hi; }
+            const float mid = 0.5f * (hiL + hiR), side = 0.5f * (hiL - hiR);
+            switch (band)
+            {
+                case bandHigh: partL[j] = hiL; partR[j] = hiR; restL[j] = loL; restR[j] = loR; break;
+                case bandLow:  partL[j] = loL; partR[j] = loR; restL[j] = hiL; restR[j] = hiR; break;
+                case bandMid:  partL[j] = partR[j] = mid; restL[j] = loL + side; restR[j] = loR - side; break;
+                default:       partL[j] = partR[j] = side; restL[j] = loL + mid; restR[j] = loR + mid; break;
+            }
+        }
+        FxBlock s = b; s.whole = true; s.l = partL.data(); s.r = wide ? partR.data() : nullptr; place (id, s, c, on, false);
+        float *rl = restL.data(), *rr = restR.data();
+        if (id == fxDrive) { y.lateL.process (rl, n); y.lateR.process (rr, n); }
+        if (b.wetOnly) { times (rl, pass.data(), n); times (rr, pass.data(), n); }      // on a way such a module gives its effect alone: the rest passes only while the place is switched off
+        else if (ran == fxMultiDrive || ran == fxPress || ran == fxTremolo) { const int unit = ran; const float* w = ranShare; turnLike (unit, turns[0], rl, wide ? rr : nullptr, b, c, w); if (turnSub) turnLike (unit, turns[1], subTmp.data(), nullptr, b, c, w); }
+        const float flip = band == bandSide ? -1.0f : 1.0f; const float* pr = band == bandSide ? partL.data() : partR.data();      // the sides stay sides: whatever the effect makes of them is gone in mono
+        for (int i = 0; i < n; ++i) { b.l[i] = rl[i] + partL[(size_t) i]; if (wide) b.r[i] = rr[i] + flip * pr[i]; }
         if (id == fxDrive && haveSub) addSub (b);
     }
 
@@ -340,7 +408,7 @@ private:
         {
             case fxDrive: runDrive (b, c); break;
             case fxEcho:  runEcho (b, c); break;
-            case fxSpace: space.process (b.l, b.r, b.n, c.chorusMode, c.chorusMix, c.disp, c.xoverHz, b.space); break;
+            case fxSpace: space.process (b.l, b.r, b.n, c.chorusMode, c.chorusMix, c.disp, b.whole ? 0.0f : c.xoverHz, b.space); break;
             case fxHall:  reverb.process (b.l, b.r, b.n, c.revMix, c.revTime, c.revDamp, c.revPre, c.revLow, nullptr, b.revTime); break;
             case uHall2:  hall2.process (b.l, b.r, b.n, hall2Params (b, c)); break;
             case uEcho2:  echo2.process (b.l, b.r, b.n, echo2Params (b, c)); break;
@@ -349,31 +417,31 @@ private:
             case fxChord: chord.process (b.l, b.r, b.n, chordParams (b)); break;
             case fxMelody: runMelody (b); break;
             case fxMultiDrive: { const float* v = b.v; MultiDriveParams p; p.lo = v[pMbdLo]; p.mid = v[pMbdMid]; p.hi = v[pMbdHi]; p.f1 = c.xoverHz; p.f2 = v[pMbdF2]; p.mix = v[pMbdMix]; multi.process (b.l, b.r, b.n, p); break; }
-            case fxCrush: { const float* v = b.v; CrusherParams p; p.mix = v[pCrushMix]; p.bits = v[pCrushBits]; p.rate = v[pCrushRate]; p.dither = v[pCrushDither]; p.cleanBass = v[pCrushClean] > 0.5f; p.bassHz = v[pBassHz]; p.rateMod = b.mod[fmCrushRate]; p.bitsMod = b.mod[fmCrushBits]; crush.process (b.l, b.r, b.n, p); break; }
+            case fxCrush: { const float* v = b.v; CrusherParams p; p.mix = v[pCrushMix]; p.bits = v[pCrushBits]; p.rate = v[pCrushRate]; p.dither = v[pCrushDither]; p.cleanBass = v[pCrushClean] > 0.5f; p.bassHz = bassOf (b); p.rateMod = b.mod[fmCrushRate]; p.bitsMod = b.mod[fmCrushBits]; crush.process (b.l, b.r, b.n, p); break; }
             case fxComp:  { const float* v = b.v; CompParams p; p.mix = v[pCoMix]; p.thresh = v[pCoThresh]; p.ratio = v[pCoRatio]; p.att = v[pCoAtt]; p.rel = v[pCoRel]; p.scHp = v[pCoHp]; p.makeup = v[pCoMakeup]; comp.process (b.l, b.r, b.n, p); break; }
             case fxPress: { const float* v = b.v; PressParams p; p.depth = v[pPrDepth]; p.time = v[pPrTime]; p.up = v[pPrUp]; p.dn = v[pPrDn]; p.gain[0] = v[pPrLo]; p.gain[1] = v[pPrMid]; p.gain[2] = v[pPrHi]; press.process (b.l, b.r, b.n, p); break; }
             case fxTransient: { const float* v = b.v; trans.process (b.l, b.r, b.n, { v[pTsAtt], v[pTsSus], v[pTsSpeed] }); break; }
             case fxEq:    { const float* v = b.v; EqParams p; p.hz[0] = v[pEq1Hz]; p.db[0] = v[pEq1Db]; p.hz[1] = v[pEq2Hz]; p.db[1] = v[pEq2Db]; p.q[1] = v[pEq2Q]; p.hz[2] = v[pEq3Hz]; p.db[2] = v[pEq3Db]; p.q[2] = v[pEq3Q]; p.hz[3] = v[pEq4Hz]; p.db[3] = v[pEq4Db]; eq.process (b.l, b.r, b.n, p); break; }
-            case fxPhaser: { const float* v = b.v; PhaserParams p; p.mix = v[pPhMix]; p.rate = v[pPhRate]; p.depth = v[pPhDepth]; p.fb = v[pPhFb]; p.hz = v[pPhFreq]; p.twelve = v[pPhStages] > 0.5f; p.sync = (int) v[pPhSync]; p.bassHz = v[pBassHz]; p.hzMod = b.mod[fmPhaserFreq]; phaser.process (b, p); break; }
-            case fxFlanger: { const float* v = b.v; FlangerParams p; p.mix = v[pFlMix]; p.rate = v[pFlRate]; p.depth = v[pFlDepth]; p.fb = v[pFlFb]; p.zero = v[pFlTzf] > 0.5f; p.ms = v[pFlManual]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmFlangDepth]; flanger.process (b, p); break; }
+            case fxPhaser: { const float* v = b.v; PhaserParams p; p.mix = v[pPhMix]; p.rate = v[pPhRate]; p.depth = v[pPhDepth]; p.fb = v[pPhFb]; p.hz = v[pPhFreq]; p.twelve = v[pPhStages] > 0.5f; p.sync = (int) v[pPhSync]; p.bassHz = bassOf (b); p.hzMod = b.mod[fmPhaserFreq]; phaser.process (b, p); break; }
+            case fxFlanger: { const float* v = b.v; FlangerParams p; p.mix = v[pFlMix]; p.rate = v[pFlRate]; p.depth = v[pFlDepth]; p.fb = v[pFlFb]; p.zero = v[pFlTzf] > 0.5f; p.ms = v[pFlManual]; p.bassHz = bassOf (b); p.depthMod = b.mod[fmFlangDepth]; flanger.process (b, p); break; }
             case uChorus2:                                                // the disperser of the older stage stays in front of it
             {
-                space.process (b.l, b.r, b.n, 0, 0.0f, c.disp, c.xoverHz, nullptr);
-                const float* v = b.v; Chorus2Params p; p.kind = (int) v[pChorusExt]; p.mix = c.chorusMix; p.rate = v[pCh2Rate]; p.depth = v[pCh2Depth]; p.tone = v[pCh2Tone]; p.bassHz = v[pBassHz]; p.mixMod = b.space; chorus2.process (b, p); break;
+                space.process (b.l, b.r, b.n, 0, 0.0f, c.disp, b.whole ? 0.0f : c.xoverHz, nullptr);
+                const float* v = b.v; Chorus2Params p; p.kind = (int) v[pChorusExt]; p.mix = c.chorusMix; p.rate = v[pCh2Rate]; p.depth = v[pCh2Depth]; p.tone = v[pCh2Tone]; p.bassHz = bassOf (b); p.mixMod = b.space; chorus2.process (b, p); break;
             }
-            case fxRotor: { const float* v = b.v; RotorParams p; p.mix = v[pRotMix]; p.speed = (int) v[pRotSpeed]; p.drive = v[pRotDrive]; p.bal = v[pRotBal]; p.spread = v[pRotSpread]; p.bassHz = v[pBassHz]; p.speedMod = b.mod[fmRotor]; rotor.process (b, p); break; }
-            case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = v[pBassHz]; p.mod = b.mod[fmShift]; shifter.process (b, p); break; }
-            case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = v[pBassHz]; p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
+            case fxRotor: { const float* v = b.v; RotorParams p; p.mix = v[pRotMix]; p.speed = (int) v[pRotSpeed]; p.drive = v[pRotDrive]; p.bal = v[pRotBal]; p.spread = v[pRotSpread]; p.bassHz = bassOf (b); p.speedMod = b.mod[fmRotor]; rotor.process (b, p); break; }
+            case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = bassOf (b); p.mod = b.mod[fmShift]; shifter.process (b, p); break; }
+            case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = bassOf (b); p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
             case fxSpectral: spectral.process (b, spectralParams (b)); break;
             case fxGranular: grains.process (b, grainParams (b)); break;
-            case fxRoom: { const float* v = b.v; RoomParams p; p.mix = v[pCvMix]; p.pre = 0.001f * v[pCvPre]; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmRoom]; room.process (b.l, b.r, b.n, p); break; }
+            case fxRoom: { const float* v = b.v; RoomParams p; p.mix = v[pCvMix]; p.pre = 0.001f * v[pCvPre]; p.bassHz = bassOf (b); p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmRoom]; room.process (b.l, b.r, b.n, p); break; }
             default: break;
         }
     }
 
     static Reverb2Params hall2Params (const FxBlock& b, const FxClassic& c) noexcept
     {
-        Reverb2Params p; const float* v = b.v; p.mix = c.revMix; p.time = c.revTime; p.damp = c.revDamp; p.preMs = c.revPre; p.lowHz = c.revLow; p.bassHz = v[pBassHz];
+        Reverb2Params p; const float* v = b.v; p.mix = c.revMix; p.time = c.revTime; p.damp = c.revDamp; p.preMs = c.revPre; p.lowHz = c.revLow; p.bassHz = bassOf (b);
         p.character = (int) v[pRev2Char]; p.size = v[pRev2Size]; p.er = v[pRev2Er]; p.mod = v[pRev2Mod]; p.lo = v[pRev2Lo]; p.hiHz = v[pRev2Hi]; p.shim = v[pRev2Shim]; p.freeze = v[pRev2Freeze] > 0.5f;
         p.wetOnly = b.wetOnly; p.timeMod = b.revTime; p.sizeMod = b.mod[fmSize]; p.shimMod = b.mod[fmShim]; return p;
     }
@@ -381,21 +449,21 @@ private:
     static SpectralFxParams spectralParams (const FxBlock& b) noexcept
     {
         SpectralFxParams p; const float* v = b.v; p.mode = (int) v[pSpMode]; p.when = (int) v[pSpWhen]; p.sync = (int) v[pSpSync]; p.steps = (int) (v[pSpSteps] + 0.5f); p.pattern = (int) v[pSpPattern]; p.mix = v[pSpMix]; p.life = v[pSpAmt];
-        p.tilt = v[pSpTilt]; p.fb = v[pSpFb]; p.time = v[pSpTime]; p.freeze = v[pSpFreeze] > 0.5f; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmSpectral]; return p;
+        p.tilt = v[pSpTilt]; p.fb = v[pSpFb]; p.time = v[pSpTime]; p.freeze = v[pSpFreeze] > 0.5f; p.bassHz = bassOf (b); p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmSpectral]; return p;
     }
     static GrainParams grainParams (const FxBlock& b) noexcept
     {
         GrainParams p; const float* v = b.v; p.mix = v[pGrMix]; p.size = 0.001f * v[pGrSize]; p.dens = v[pGrDens]; p.pitch = v[pGrPitch]; p.spray = v[pGrSpray]; p.rev = v[pGrRev]; p.fb = v[pGrFb]; p.oct = v[pGrOct]; p.sync = (int) v[pGrSync];
-        p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.sizeMod = b.mod[fmGrainSize]; p.densMod = b.mod[fmGrainDens]; return p;
+        p.bassHz = bassOf (b); p.wetOnly = b.wetOnly; p.sizeMod = b.mod[fmGrainSize]; p.densMod = b.mod[fmGrainDens]; return p;
     }
     static BodyParams bodyParams (const FxBlock& b) noexcept
     {
-        BodyParams p; const float* v = b.v; p.mix = v[pBoMix]; p.decay = v[pBoDecay]; p.morph = v[pBoMorph]; p.drift = v[pBoAuto]; p.tune = v[pBoTune]; p.diffuse = v[pBoDiff]; p.bassHz = v[pBassHz];
+        BodyParams p; const float* v = b.v; p.mix = v[pBoMix]; p.decay = v[pBoDecay]; p.morph = v[pBoMorph]; p.drift = v[pBoAuto]; p.tune = v[pBoTune]; p.diffuse = v[pBoDiff]; p.bassHz = bassOf (b);
         p.wetOnly = b.wetOnly; p.morphMod = b.mod[fmBodyMorph]; return p;
     }
     static ChordParams chordParams (const FxBlock& b) noexcept
     {
-        ChordParams p; const float* v = b.v; p.mix = v[pChMix]; p.decay = v[pChDecay]; p.strings = v[pChSymp]; p.stiff = v[pChStiff]; p.hold = v[pChHold] > 0.5f; p.bassHz = v[pBassHz];
+        ChordParams p; const float* v = b.v; p.mix = v[pChMix]; p.decay = v[pChDecay]; p.strings = v[pChSymp]; p.stiff = v[pChStiff]; p.hold = v[pChHold] > 0.5f; p.bassHz = bassOf (b);
         p.wetOnly = b.wetOnly; p.mixMod = b.mod[fmChord]; p.e = b.chord; p.events = b.chordEvents; p.pos = b.pos; return p;
     }
     // The echo notes are played by the engine; here they join the signal, so the effects behind this place work on them and those in front do not
@@ -412,13 +480,13 @@ private:
     Echo2Params echo2Params (const FxBlock& b, const FxClassic& c) noexcept
     {
         Echo2Params p; const float* v = b.v; p.kind = (int) v[pEchoEngine]; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix;
-        p.offset = c.echoOffset; p.pingPong = c.pingPong; p.bassHz = v[pBassHz]; p.wetOnly = b.wetOnly; p.age = v[pEcho2Age]; p.diff = v[pEcho2Diff]; p.sat = v[pEcho2Sat]; p.heads = (int) v[pEcho2Heads];
+        p.offset = c.echoOffset; p.pingPong = c.pingPong; p.bassHz = bassOf (b); p.wetOnly = b.wetOnly; p.age = v[pEcho2Age]; p.diff = v[pEcho2Diff]; p.sat = v[pEcho2Sat]; p.heads = (int) v[pEcho2Heads];
         p.duck = ducking (b, c); p.mixMod = b.echoMix; p.fbMod = b.echoFb; p.timeMod = b.echoTime; p.ageMod = b.mod[fmAge]; return p;
     }
 
     PitchEchoParams pitchParams (const FxBlock& b, const FxClassic& c) noexcept
     {
-        PitchEchoParams p; const float* v = b.v; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix; p.offset = c.echoOffset; p.pingPong = c.pingPong; p.synced = c.echoSynced; p.bassHz = v[pBassHz];
+        PitchEchoParams p; const float* v = b.v; p.time = c.echo.timeSec; p.fb = c.echo.feedback; p.lp = c.echo.lpHz; p.hp = c.echo.hpHz; p.mix = c.echo.mix; p.offset = c.echoOffset; p.pingPong = c.pingPong; p.synced = c.echoSynced; p.bassHz = bassOf (b);
         p.pitch = v[pEcho2Pitch]; p.wetOnly = b.wetOnly; p.duck = ducking (b, c); p.mixMod = b.echoMix; p.fbMod = b.echoFb; p.timeMod = b.echoTime; p.pitchMod = b.mod[fmEchoPitch]; return p;
     }
 
@@ -433,7 +501,7 @@ private:
         const int ext = (int) b.v[pDriveExt], mode = ext >= 1 && ext <= 3 ? 2 + ext : c.driveMode;       // the reserved entries mean Classic
         distL.setTone (c.tone); distL.setCharacter (c.aa, c.bias, c.fb, c.comp); distR.setTone (c.tone); distR.setCharacter (c.aa, c.bias, c.fb, c.comp);
         // LR4 split: the band below the crossover bypasses the distortion (dry, mono by construction) and is added back delayed by the oversampler latency
-        const bool dry = c.dryBass;
+        const bool dry = c.dryBass && ! b.whole;
         if (dry && ! xoWasOn) { xoL.reset(); xoR.reset(); lowDelayL.reset(); lowDelayR.reset(); }
         xoWasOn = dry;
         if (dry)
@@ -477,6 +545,46 @@ private:
         if (b.wetOnly) for (int i = 0; i < n; ++i) { b.l[i] -= wetL[(size_t) i]; if (b.r != nullptr) b.r[i] -= wetR[(size_t) i]; }
     }
 
+    static float bassOf (const FxBlock& b) noexcept { return b.whole ? 0.0f : b.v[pBassHz]; }
+    // --- ways A and B: what the engine sends, high-pass (20 Hz = none), 38 samples of delay unless the distortion stands here, the places of the way, level back
+    static bool wetAlone (int module) noexcept { return module == fxEcho || module == fxHall || module == fxRoom || module == fxSpectral || module == fxGranular || module == fxBody || module == fxChord; }
+    struct Way
+    {
+        std::vector<float> l, r; SampleDelay headL, headR; Tpt2 hpL, hpR; FxGlide hz; double a1 = 1, a2 = 0, a3 = 0; float hp = -1.0f, level = -1.0f; bool live = false, fresh = true;
+        void reset (bool all) noexcept { headL.reset(); headR.reset(); hpL = hpR = {}; if (all) { hz.reset(); hp = level = -1.0f; live = false; fresh = true; } }
+    };
+    void runWay (int which, const FxBlock& b, const FxClassic& c, const float* g) noexcept
+    {
+        Way& y = ways[which]; const int n = b.n; int last = -1, drive = -1; for (int k = 0; k < kFxSlots; ++k) if (now.slot[k] != fxOff && now.way[k] == which + 1) { last = k; if (now.slot[k] == fxDrive) drive = k; }
+        if (b.wayL[which] != nullptr || last >= 0) y.live = true;          // once in use it goes on until the next set of effects: silence in, silence out
+        if (! y.live) return;
+        if (b.wayL[which] != nullptr) { std::copy_n (b.wayL[which], n, y.l.begin()); std::copy_n (b.wayR[which], n, y.r.begin()); } else { std::fill_n (y.l.begin(), n, 0.0f); std::fill_n (y.r.begin(), n, 0.0f); }
+        const float hzTo = b.v[wWayAHp + which], hpTo = hzTo > 20.01f ? 1.0f : 0.0f, co = fxCoef (0.01, sr); if (y.hp < 0.0f) y.hp = hpTo;
+        for (int i = 0; i < n; ++i)
+        {
+            if (((clock + (uint32_t) i) & 15u) == 0 || y.fresh) { y.fresh = false; const double w = std::tan (3.14159265358979 * (double) y.hz.step (hzTo, fxCoef (0.02, sr, 16)) / sr); y.a1 = 1.0 / (1.0 + w * (w + 1.41421356237)); y.a2 = w * y.a1; y.a3 = w * y.a2; }
+            y.hp += (hpTo - y.hp) * co; if (std::abs (hpTo - y.hp) < 1.0e-5f) y.hp = hpTo;
+            double lp, hp; float& l = y.l[(size_t) i]; float& r = y.r[(size_t) i]; const float q = g != nullptr ? g[i] : 1.0f;
+            y.hpL.process ((double) l, y.a1, y.a2, y.a3, lp, hp); l = q * (y.hp >= 1.0f ? (float) hp : l + y.hp * ((float) hp - l));
+            y.hpR.process ((double) r, y.a1, y.a2, y.a3, lp, hp); r = q * (y.hp >= 1.0f ? (float) hp : r + y.hp * ((float) hp - r));
+        }
+        FxBlock s = b; s.l = y.l.data(); s.r = b.r != nullptr ? y.r.data() : nullptr; s.late = drive < 0 ? lat : 0;
+        if (drive < 0) { y.headL.process (y.l.data(), n); y.headR.process (y.r.data(), n); }
+        bool first = true;
+        for (int k = 0; k <= last; ++k)
+        {
+            const int id = now.slot[k]; if (id == fxOff || now.way[k] != which + 1) continue;
+            if (g != nullptr && ! first) { times (s.l, g, n); times (s.r, g, n); }
+            first = false; s.wetOnly = wetAlone (id); placeBand (k, s, c, false, false); s.wetOnly = false; if (id == fxDrive) s.late = lat;
+        }
+        const float base = b.v[wWayA + which]; if (y.level < 0.0f) y.level = std::min (1.0f, std::max (0.0f, base + b.m (fmWayA + which, 0)));
+        for (int i = 0; i < n; ++i)
+        {
+            const float to = std::min (1.0f, std::max (0.0f, base + b.m (fmWayA + which, i))); y.level += (to - y.level) * co; if (std::abs (to - y.level) < 1.0e-6f) y.level = to;
+            b.l[i] += y.level * y.l[(size_t) i]; if (b.r != nullptr) b.r[i] += y.level * y.r[(size_t) i];
+        }
+    }
+
     // --- send way: tap, high-pass, level, one module that gives its wet signal alone, added behind the last place
     void tap (const FxBlock& b, bool late) noexcept                      // late: the distortion comes behind the tap, so the send has to wait for its latency
     {
@@ -507,10 +615,12 @@ private:
     FxRouting now; bool fresh = true; Phase phase = Phase::idle; int pos = 240, hold = 0;
     State state[kNumFxModules]; FxCleaner cleaner[kNumUnits]; bool dirty[kNumUnits] {}, running[kNumUnits] {};      // dirty: lines not clean yet, wait: samples until they are
     int wait[kNumUnits] {};
-    std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR;
+    std::vector<float> lowBufL, lowBufR, duck, gap, share, subTmp, sendL, sendR, keepL, keepR, monoR, wetL, wetR, partL, partR, restL, restR, roundL, roundR, pass;
     Distortion distL, distR; Echo echoL, echoR; Space space; Reverb reverb; Reverb2 hall2; Echo2 echo2; MultiDrive multi; Crusher crush; Compressor comp; Press press; Transients trans; Eq4 eq; Phaser phaser; Flanger flanger; Chorus2 chorus2; Rotor rotor; Shifter shifter; Tremolo trem; SpectralFx spectral; Grains grains; PitchEcho pitched; RoomReverb room; BodyReverb body; ChordReverb chord; FxSlide melodyMix; float melodyCoef = 0.05f; int melodyCount = 0;                    // L and R run the same chain (identical for mono signals)
     SampleDelay subDelay, lowDelayL, lowDelayR, headL, headR, dryL, dryR, tapL, tapR;
     Lr4 xoL, xoR; float xoverCur = 150.0f, xoCoef = 0.01f, duckCur = 1.0f; int xoCount = 0; bool xoWasOn = false;
+    Band bands[kFxSlots]; Turn turns[2]; int ran = 0; const float* ranShare = nullptr;      // ran, ranShare: what the last place() ran, and its share
+    Way ways[2]; uint32_t clock = 0;                                        // clock: samples since the last reset, the grid of the ways
     Tpt2 sendHpL, sendHpR; FxGlide sendHz; float sendLvl = -1.0f; int sendCount = 0; double sa1 = 1, sa2 = 0, sa3 = 0;
 };
 }

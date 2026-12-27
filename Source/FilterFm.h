@@ -38,7 +38,7 @@ struct Side      // left or right
 
 struct Voice
 {
-    Side side[2]; drive::Late late[8]; float source[kPast] {}; double phase = 0.0, round[2] {};      // late: noise and samples behind the filters (left, right), click, sub, what enters filter 2 only (left, right)
+    Side side[2]; drive::Late late[12]; float source[kPast] {}; double phase = 0.0, round[2] {};      // late: noise and samples behind the filters (left, right), click, sub, what enters filter 2 only (left, right), sends to way A and B (left, right)
     void reset() noexcept { *this = {}; }
     void restart() noexcept { const double p = phase; reset(); phase = p; }
     // The corner of every half sample. It bends towards 20 kHz instead of running into a wall, and the source is rounded off at 5 kHz: at the doubled rate a saw at C6 leaves -49 dB of

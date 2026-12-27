@@ -882,7 +882,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     melodyL.assign (subBuf.size(), 0.0f); melodyR.assign (subBuf.size(), 0.0f); nextPpq = -1.0e9;
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
-    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f);
+    modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f); for (auto& w : wayBuf) for (auto& c : w) c.assign (subBuf.size(), 0.0f);
     seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
     { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
     setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
@@ -960,7 +960,8 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     setMelodyEcho();
     const bool haveSub = n <= (int) subBuf.size();      // (hosts with blocks > 16384: the sub is mixed into the main path instead)
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
-    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0, noteOffs, (int) std::size (noteOffs), 0 };
+    wts::SynthEngine::WayOut wayOut; for (int w = 0; w < 2; ++w) { wayOut.l[w] = wayBuf[w][0].data(); wayOut.r[w] = wayBuf[w][1].data(); }
+    wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0, noteOffs, (int) std::size (noteOffs), 0 }; fxm.ways = &wayOut;
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) { cutKept = cut || fxm.offEvents > 0; return; }              // a block without samples: the effects hear of the stop with the next one
     cutKept = false;
@@ -976,6 +977,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             b.gate = gateBuf.data(); b.drive = modDriveBuf.data(); b.echoMix = modMixBuf.data(); b.echoFb = modFbBuf.data(); b.echoTime = modTimeBuf.data(); b.space = modSpaceBuf.data(); b.revTime = modRevBuf.data();
             b.melodyL = melodyL.data(); b.melodyR = melodyR.data(); b.chord = chordEvents; b.chordEvents = fxm.chordEvents;
+            for (int w = 0; w < 2; ++w) if (wayOut.used[w]) { b.wayL[w] = wayOut.l[w]; b.wayR[w] = wayOut.r[w]; }
             b.echoModUsed = fxm.echoUsed; for (int t = 0; t < wts::kNumFxMod; ++t) b.mod[t] = t < wts::kNumOldFxMod || fxm.moreUsed ? fxMod[t] : nullptr;
             for (int k = 0; k < wts::kNumModSlots; ++k) if (pSlot[k][0]->load() > 0.5f && pSlot[k][2]->load() != 0.0f) for (int t = 0; t < wts::kNumFxMod; ++t) if ((int) pSlot[k][1]->load() == wts::kFxModTarget[t]) b.modUsed |= 1u << t;
         }

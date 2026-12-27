@@ -33,7 +33,7 @@ public:
     // l/r: in place; r may be nullptr (mono host: only the left chain runs). mode: 0 off, 1 I, 2 II, 3 I+II (9.75 Hz vibrato), 4 Ensemble (slow 3-phase).
     void process (float* l, float* r, int n, int mode, float mix, float disp, float xoverHz, const float* mixMod = nullptr) noexcept
     {
-        hzTarget = xoverHz;
+        const bool whole = ! (xoverHz > 0.0f); if (! whole) hzTarget = xoverHz;      // 0 Hz: no split, everything goes through the stage
         // Switching the stage on or off is a ~5 ms crossfade against the untouched input (the LR4 split shifts the phase, so a hard switch jumps).
         // The very first block after reset() has nothing to fade from and starts at full level.
         const bool want = isActive (mode, disp);
@@ -55,8 +55,8 @@ public:
             if (count == 0) { hzCur += (hzTarget - hzCur) * xoCoef; xl.setFreq (hzCur, sr); xr.setFreq (hzCur, sr); const float tm = std::min (1.0f, std::max (0.0f, mix + (mixMod != nullptr ? mixMod[i] : 0.0f))); if (snap) { cmCur = tm; dispCur = disp; snap = false; } cmCur += (tm - cmCur) * mixCoef; dispCur += (disp - dispCur) * mixCoef; }
             count = (count + 1) & 15;
             float lo, hiL, hiR = 0.0f, loR = 0.0f;
-            xl.process (l[i], lo, hiL);
-            if (r != nullptr) xr.process (r[i], loR, hiR);
+            if (whole) { lo = 0.0f; hiL = l[i]; if (r != nullptr) hiR = r[i]; }
+            else { xl.process (l[i], lo, hiL); if (r != nullptr) xr.process (r[i], loR, hiR); }
             float hl = hiL, hr = hiR;
             const float cm = cmCur, dsp = dispCur;
             if (dsp > 1.0e-3f)                                                          // dispersion: allpass chain, wet = disp

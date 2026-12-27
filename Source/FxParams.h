@@ -149,16 +149,17 @@ inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x
     "Filter-Effekt Ecke", "Filter-Effekt Var", "Weg A", "Weg B", "Zerre 2", "Trennfrequenz" };
 
 // Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row.
-// way: 0 main, 1 way A, 2 way B (Source/WayParams.h). The melody echo stays in the main way, wherever it is put: its notes come from the engine.
+// way: 0 main, 1 way A, 2 way B; band: what the place works on (Source/WayParams.h). The melody echo stays in the main way, wherever it is put: its notes come from the engine.
 struct FxRouting
 {
-    int slot[kFxSlots] {}, way[kFxSlots] {}, sendSrc = 0, send = fxOff;
-    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && std::equal (way, way + kFxSlots, o.way) && sendSrc == o.sendSrc && send == o.send; }
+    int slot[kFxSlots] {}, way[kFxSlots] {}, band[kFxSlots] {}, sendSrc = 0, send = fxOff;
+    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && std::equal (way, way + kFxSlots, o.way) && std::equal (band, band + kFxSlots, o.band) && sendSrc == o.sendSrc && send == o.send; }
     bool operator!= (const FxRouting& o) const noexcept { return ! (*this == o); }
     int placeOf (int module) const noexcept { for (int k = 0; k < kFxSlots; ++k) if (slot[k] == module) return k; return -1; }
     bool uses (int module) const noexcept { return module != fxOff && (send == module || placeOf (module) >= 0); }
     int wayOf (int module) const noexcept { const int k = placeOf (module); return k < 0 ? 0 : way[k]; }
-    static FxRouting from (const int* wanted, int sendSource, int sendEntry, const int* ways = nullptr) noexcept
+    int bandOf (int module) const noexcept { const int k = placeOf (module); return k < 0 ? 0 : band[k]; }
+    static FxRouting from (const int* wanted, int sendSource, int sendEntry, const int* ways = nullptr, const int* bands = nullptr) noexcept
     {
         FxRouting r; r.sendSrc = sendSource; r.send = sendSource > 0 ? fxSendModule (sendEntry) : fxOff; if (r.send == fxOff) r.sendSrc = 0;
         for (int k = 0; k < kFxSlots; ++k)
@@ -167,6 +168,7 @@ struct FxRouting
             for (int j = 0; j < k && free; ++j) free = r.slot[j] != m;
             r.slot[k] = free ? m : fxOff;
             r.way[k] = free && ways != nullptr && m != fxMelody && ways[k] > 0 && ways[k] < 3 ? ways[k] : 0;      // of an empty place it does not matter
+            r.band[k] = free && bands != nullptr && m != fxMelody && bands[k] > 0 && bands[k] < 5 ? bands[k] : 0;      // the melody echo adds its voices and leaves the rest alone
         }
         return r;
     }

@@ -28,12 +28,14 @@ struct FxBlock
     bool cut = false;                                                    // the song has just stopped or jumped (true for the first sample of the block)
     const float *melodyL = nullptr, *melodyR = nullptr;                  // the extra voices of the melody echo
     int late = 0;                                                        // samples the signal has already lost on its way here (latency of the distortion); the host makes up for them, so lines of the beat lie this much later
+    bool whole = false;                                                  // the place works on one band only: the module must not split off the bass itself
     bool wetOnly = false;                                                // in the send way: the wet signal alone, mix at full
+    const float *wayL[2] {}, *wayR[2] {};                                // what the engine sends to the ways A and B, null = nothing
     FxBlock at (int offset, int m) const noexcept
     {
         FxBlock b = *this; b.n = m; b.pos += offset; b.l += offset; if (b.r != nullptr) b.r += offset;
         for (auto& p : b.mod) if (p != nullptr) p += offset;
-        for (auto** p : { &b.gate, &b.drive, &b.echoMix, &b.echoFb, &b.echoTime, &b.space, &b.revTime, &b.melodyL, &b.melodyR }) if (*p != nullptr) *p += offset;
+        for (auto** p : { &b.gate, &b.drive, &b.echoMix, &b.echoFb, &b.echoTime, &b.space, &b.revTime, &b.melodyL, &b.melodyR, &b.wayL[0], &b.wayL[1], &b.wayR[0], &b.wayR[1] }) if (*p != nullptr) *p += offset;
         return b;
     }
     float m (int which, int i) const noexcept { return mod[which] != nullptr ? mod[which][i] : 0.0f; }
@@ -77,14 +79,15 @@ struct FxCleaner
     }
 };
 
-// Stereo split at `fx_bass_hz`: the low part goes round the effect. lo + hi = allpass (flat).
+// Stereo split at `fx_bass_hz`: the low part goes round the effect. lo + hi = allpass (flat). 0 Hz: no split at all, the effect gets everything (a place that works on one band only is split outside).
 struct FxSplit
 {
-    Lr4 l, r; FxGlide hz; float set = 0.0f; double sr = 48000.0;
+    Lr4 l, r; FxGlide hz; float set = 0.0f; double sr = 48000.0; bool whole = false;
     void prepare (double s) noexcept { sr = s; reset(); }
-    void reset() noexcept { l.reset(); r.reset(); hz.reset(); set = 0.0f; }
-    void tick (float target) noexcept { const float f = hz.step (target, fxCoef (0.02, sr, 16)); if (f != set) { set = f; l.setFreq (f, sr); r.a1 = l.a1; r.a2 = l.a2; r.a3 = l.a3; } }
-    void process (float x, float y, float& loL, float& loR, float& hiL, float& hiR) noexcept { l.process (x, loL, hiL); r.process (y, loR, hiR); }
+    void reset() noexcept { l.reset(); r.reset(); hz.reset(); set = 0.0f; whole = false; }
+    void tick (float target) noexcept { whole = ! (target > 0.0f); if (whole) return; const float f = hz.step (target, fxCoef (0.02, sr, 16)); if (f != set) { set = f; l.setFreq (f, sr); r.a1 = l.a1; r.a2 = l.a2; r.a3 = l.a3; } }
+    void at (float f) noexcept { if (f != set) { set = f; l.setFreq (f, sr); r.a1 = l.a1; r.a2 = l.a2; r.a3 = l.a3; } }      // here and now, for those who glide by themselves
+    void process (float x, float y, float& loL, float& loR, float& hiL, float& hiR) noexcept { if (whole) { loL = loR = 0.0f; hiL = x; hiR = y; return; } l.process (x, loL, hiL); r.process (y, loR, hiR); }
 };
 // Lines of the beat grid, exact to the sample and the same for every block size. Without a running song it counts by itself.
 // The lines are numbered from the start of the song, not from the last bar the host has named: that one moves on with every bar, and the count would start again at the same number.
