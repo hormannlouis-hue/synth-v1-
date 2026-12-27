@@ -48,6 +48,7 @@ Störabstand im schlechtesten Fall, Töne von 1 bis 12 kHz, −12 bis +12 Halbt�
 ## Alte Programme
 - Alle 295 Programme bitgleich zur Basis `41a366a` (Prüfsummen, Linux).
 - **Befehle je Block** gegen die Basis, 18 Fälle: im Mittel +0,06 %, größter Ausreißer +0,47 % (zwei Unisono-Stränge, 16 Stimmen). Gemessen nach den Behebungen der Prüfung.
+- **Zeit auf Windows**, derselbe Lauf, 13 Fälle abwechselnd gemessen: im Mittel -0,3 %. Prüfsummen der Programme 0 bis 282 dort ebenfalls gleich, 283 bis 294 nur auf Linux verglichen.
 
 ## Presets „Welle 6“
 **Nachbauten gegen den Prototyp**, am fertigen Preset gemessen, Terzbänder von 100 Hz bis 8 kHz nach Pegelausgleich (`Tools/koerner_messen.py`). Ziel: im Mittel höchstens 2 dB.
@@ -62,6 +63,7 @@ Störabstand im schlechtesten Fall, Töne von 1 bis 12 kHz, −12 bis +12 Halbt�
 - **Körner sind über fünf Durchläufe gemittelt (45 Akkorde).** Jede Note beginnt an einer anderen Stelle der Aufnahme. Beim Weinglas liegen neun Akkorde des Prototyps schon 2,6 bis 3,6 dB neben neun anderen Akkorden desselben Prototyps, beim Chor 0,5 bis 0,9 dB. Über nur neun Akkorde gemessen liegt PAD Glaswolke 3,96 dB daneben, PAD Chorwolke 0,95 dB (noch ohne Hall).
 - Der Prototyp las eine einzige Aufnahme. Welche, ist nicht überliefert. Verglichen wird mit der Aufnahme, die das Plugin für die Note nimmt.
 - Alle 12 Presets mit zwei Reglersprüngen im Ton: bei 1, 17, 64 und 512 bitgleich. Presetwechsel unter gehaltenen Noten: 36 Fälle, nichts klingt weiter.
+- **Rechenzeit auf Windows** (`tempo-vergleich`, Lauf 52148822127, Stand `c8717da`), 16 Tasten, 64 Samples, schwerster Block: PAD Tenorfenster 24,1 %, alle anderen höchstens 14,8 % (PAD Erhuschleier). Ziel 35 %. Die Ergänzung danach (Stufen im Hintergrund) ändert am Motor nichts.
 - **Mod-Rad 0 auf 1**, mittlere Änderung der Teiltöne 1 bis 16: 1,4 bis 14 dB, bei PAD Glaswolke nur 0,7 dB (das Glas hat dort kaum Obertöne). In der ersten Fassung waren es bei sieben Presets unter 0,6 dB, weil das Rad ein ohnehin offenes Filter weiter öffnete.
 
 ## Unabhängige Prüfung
