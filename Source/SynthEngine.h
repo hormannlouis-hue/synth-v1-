@@ -4,6 +4,7 @@
 #include "DcBlock.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "Shaper.h"
+#include "NoteDrive.h"
 #include "Wavetable.h"
 #include "SvfFilter.h"
 #include "Adsr.h"
@@ -281,11 +282,12 @@ public:
                 h[(j - 1) / 2] = ((j % 4 == 1) ? 1.0 : -1.0) / (3.14159265358979323846 * (double) j) * w; tot += 2.0 * h[(j - 1) / 2];
             }
             for (int k = 0; k < kOsK; ++k) osK[k] = (float) (h[k] / tot);
-            osCentre = (float) (0.5 / tot);
+            osCentre = (float) (0.5 / tot); halfBand.centre = osCentre; for (int k = 0; k < kOsK; ++k) halfBand.side[k] = osK[k];
         }
         xoverCur = std::max (20.0f, target.sideMonoHz); sideLr.setFreq (xoverCur, sr); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
         fastCoef = (float) std::exp (-6.9078 / (0.003 * sr));                                // steal fade
         accMemDecay = (float) std::exp (-(double) kControlPeriod / (0.25 * sr));
+        dcCoef8 = (float) (1.0 - std::exp (-6.283185307179586 * 8.0 / sr));
         velCoef = (float) (1.0 - std::exp (-1.0 / (0.0025 * sr)));                           // 2.5 ms velocity smoothing
         spcBank.prepare (sr);
         reset();
@@ -319,6 +321,7 @@ public:
         beatPos = 0.0; quietBeats = 1.0e9; transportOn = false; transportClock = 0; for (int m = 0; m < kNumMovers; ++m) { moverPos[m] = 0.0; moverOut[m] = moverHeld[m] = 0.0f; } fxReverbTime = 0.0f;
         for (int k = 0; k < kNumHyParams; ++k) hyCur[k] = hyPrev[k] = target.hy[(size_t) k];
         for (int k = 0; k < 4; ++k) { warpKind[k] = target.hy.pick (kWarpSlot[k], kNumWarpKinds); warpGate[k] = warpGatePrev[k] = warpKind[k] != 0 ? 1.0f : 0.0f; }
+        for (auto& w : wayStates) w.reset(); stepWays (true);
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
@@ -825,7 +828,7 @@ private:
         v.age = ++ageCounter;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
         v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;   // (+ voice variance below)
-        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
+        if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
         v.ampEnv.gateOn (target.attackCurve == 1); v.fltEnv.gateOn (target.fltAttackCurve == 0 ? target.attackCurve == 1 : target.fltAttackCurve == 2);
@@ -856,7 +859,7 @@ private:
     {
         const EchoSeeds own (*this, isEcho (v)); if (isEcho (v)) echoSlot[indexOf (v) - kNumVoices].swap = true;
         resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
-        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
+        v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
         if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
         startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed) { evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
@@ -1242,6 +1245,7 @@ private:
                 const int want = target.hy.pick (kWarpSlot[k], kNumWarpKinds); if (warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f) warpKind[k] = want;      // one tick at rest first: the doubled rate runs 7 samples late
                 warpGatePrev[k] = warpGate[k]; warpGate[k] = want == warpKind[k] && want != 0 ? std::min (1.0f, warpGate[k] + gateStep) : std::max (0.0f, warpGate[k] - gateStep);
             }
+            stepWays (false);
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f;
             const bool otherSpread = spread2In.changed (unison2Cur, o2SprCur, o2PanCur, o2DetCur); if (otherSpread) side2 = 0.0f;
             if (otherSpread) for (int u = 0; u < unison2Cur; ++u)
@@ -1386,7 +1390,7 @@ private:
         unsigned serial = 0; bool hasRight = false;
         double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
         float syncV = 1.0f, ampA = 1.0f, ampStep = 0.0f, panLA = 1.0f, panRA = 1.0f, panLStep = 0.0f, panRStep = 0.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, subLvl = 0.0f, clickV = 0.0f; bool subOn = false;
-        AdsrCoefs aCoef, fCoef;
+        AdsrCoefs aCoef, fCoef; drive::Setting drv;
         bool panOn = false, warpOn = false, pmOn = false, syncOn = false, ringOn = false, osOn = false;
         // oscillator 2: everything ramps linearly over the tick (previous -> current value incl. matrix)
         bool o2On = false, o2Pm = false, o2Ring = false, o2Sync = false, o2Os = false; WavetableSet::Mip mip2 { 0, 1.0f };
@@ -1478,7 +1482,7 @@ private:
             r.ph = ph0; r.phS = (ph1 - ph0) * (double) k;                                                     // the partner turns the phase of partial 1: read that much earlier, so the note does not sway in pitch
         };
         tick.wdA = unitOf (widthPrev + v.modPrev.width); tick.wdB = unitOf (widthCur + v.mod.width); tick.tdA_ = driftWas (v); tick.tdB_ = driftNow (v);
-        if (tick.stereo && ! v.stereoOn) { v.filterR = v.filter; v.f2R = v.f2; v.stereoOn = true; }
+        if (tick.stereo && ! v.stereoOn) { v.filterR = v.filter; v.f2R = v.f2; if (waysOn) { auto& w = wayStates[(size_t) indexOf (v)]; w.drv[1] = w.drv[0]; } v.stereoOn = true; }
         else if (! tick.stereo) v.stereoOn = false;
         // the start of this tick is the end of the last one
         tick.incA = (double) v.hzOf (v.pitchPrev + 2.0f * bendPrev, midiToHz) / sr; tick.incB = (double) v.hzOf (v.pitchCur + 2.0f * bendCur, midiToHz) / sr;
@@ -1653,6 +1657,7 @@ private:
                 tick.spcSet.partials = target.spc.saving ? 64 : spec::kMaxPartials; tick.spcSet.mode = target.spc.mode;
             }
         }
+        if (waysOn && vsKind != 0) setupDrive (v, tick);
     }
 
     // The steepest place of every read over the tick. At the doubled rate a slope of 2 is free: up to there the table stays as bright as without shapers.
@@ -1707,6 +1712,96 @@ private:
     };
     Stretch stretches[kAllVoices]; VoiceFilterBank filterBank;
 
+    // ---- order "Hybrid 1": drive per note, further filters, ways. They run beside the old path (runFilters, gainVoice), which stays as it is while `waysOn` is false.
+    struct WayState      // of one voice
+    {
+        drive::Channel drv[2]; drive::Late late[6];      // late: noise and samples behind the filters (left, right), click, sub
+        void reset() noexcept { for (auto& d : drv) d.reset(); for (auto& l : late) l.reset(); }
+    };
+    std::vector<WayState> wayStates = std::vector<WayState> ((size_t) kAllVoices); drive::HalfBand halfBand;
+    bool waysOn = false; int vsFill = 0, vsKind = 0, vsPlace = vpBetween; float vsGate = 0.0f, vsGatePrev = 0.0f, hpGate = 0.0f, hpGatePrev = 0.0f, hpFor = 0.0f, hpTo = 4.3219f, hpOct = 4.3219f, dcCoef8 = 0.001f; drive::Setting hpSet;
+
+    // Once per control tick: kind and place of the drive only change while it is silent; its 15 samples of delay fade in and out with it
+    void stepWays (bool now) noexcept
+    {
+        const int kind = target.hy.pick (hVsType, kNumVoiceDrives), place = target.hy.pick (hVsPos, kNumVoiceDrivePlaces); const float step = (float) ((double) kControlPeriod / (0.012 * sr));
+        const bool same = kind == vsKind && (place == vsPlace || kind == 0), rest = vsGate <= 0.0f && vsGatePrev <= 0.0f;
+        if (now) { vsFill = 0; vsKind = kind; vsPlace = place; vsGate = vsGatePrev = kind != 0 ? 1.0f : 0.0f; }
+        else if (! same && rest) { vsKind = kind; vsPlace = place; vsFill = 1; for (auto& w : wayStates) { for (auto& d : w.drv) d.resetDrive(); for (auto& l : w.late) l.reset(); } }      // this tick and the next one run unheard and fill the delays
+        else if (vsFill > 0) --vsFill;
+        else { vsGatePrev = vsGate; vsGate = same && kind != 0 ? std::min (1.0f, vsGate + step) : std::max (0.0f, vsGate - step); }
+        // The high-pass has a gate of its own, slower than its lowest corner needs to be noticed: what still swings in it when it is turned down to 20 Hz fades out
+        // and the corner glides in octaves, as the cutoff does (in Hz the way up from 20 would be over in a tick).
+        if (hpFor != target.hy[hVsHp]) { hpFor = target.hy[hVsHp]; hpTo = std::log2 (std::max (20.0f, hpFor)); }
+        hpOct = now || std::abs (hpTo - hpOct) < 1.0e-4f ? hpTo : hpOct + (hpTo - hpOct) * cutoffCoef;
+        const bool wanted = hpTo > 4.3226f, hpWas = hpSet.hpOn; hpGatePrev = now ? (wanted ? 1.0f : 0.0f) : hpGate;
+        hpGate = now ? hpGatePrev : (wanted ? std::min (1.0f, hpGate + 0.3f * step) : std::max (0.0f, hpGate - 0.3f * step)); hpSet.hpOn = hpGate > 0.0f || hpGatePrev > 0.0f;
+        if (hpSet.hpOn && ! hpWas) for (auto& w : wayStates) for (auto& d : w.drv) d.resetHighpass();
+        if (hpSet.hpOn)
+        {
+            auto share = [] (float g) { return (double) (g * g * (3.0f - 2.0f * g)); }; hpSet.hp = share (hpGatePrev); hpSet.hpS = (share (hpGate) - hpSet.hp) / (double) kControlPeriod;
+            const double g = std::tan (3.14159265358979323846 * std::exp2 ((double) hpOct) / sr); hpSet.k[0] = 1.84775907; hpSet.k[1] = 0.76536686; for (int q = 0; q < 2; ++q) { hpSet.c1[2 * q] = g; hpSet.c1[2 * q + 1] = 1.0 / (1.0 + g * (g + hpSet.k[q])); }
+        }
+        waysOn = vsKind != 0 || hpSet.hpOn;
+    }
+
+    // How strong the sources are with their knobs as they stand (rms): what the level match of the drive starts from
+    double sourceRms (const Tick& tick, bool end) const noexcept
+    {
+        auto sq = [] (float x) { return (double) x * (double) x; }; const float k = end ? (float) kControlPeriod : 0.0f;
+        double e = sq (end ? o1Cur : o1Prev) * (double) pinned1->powerAt ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k);
+        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); }
+        if (tick.o3On && target.osc3Route == 0) e += sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
+        if (tick.spcOn && ! target.spc.post) e += 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
+        if (! target.noisePost) e += 0.1 * sq (noiseCur);
+        return std::sqrt (std::max (e, 1.0e-4));
+    }
+    void setupDrive (const Voice& v, Tick& tick) const noexcept
+    {
+        drive::Setting& d = tick.drv; d.kind = vsKind;
+        auto unit = [] (float x) { return (double) std::min (1.0f, std::max (0.0f, x)); }; constexpr double k = 1.0 / (double) kControlPeriod;
+        const double a0 = unit (hyPrev[hVsAmt] + v.modPrev.hy[hmVsAmt]), a1 = unit (hyCur[hVsAmt] + v.mod.hy[hmVsAmt]), b0 = unit (hyPrev[hVsBias]), b1 = unit (hyCur[hVsBias]), m0 = unit (hyPrev[hVsMix]), m1 = unit (hyCur[hVsMix]);
+        const double g0 = drive::factorOf (a0), g1 = a1 == a0 ? g0 : drive::factorOf (a1), o0 = drive::matchOf (vsKind, a0, b0, sourceRms (tick, false)), o1 = drive::matchOf (vsKind, a1, b1, sourceRms (tick, true));
+        d.g = g0; d.gS = (g1 - g0) * k; d.b = drive::biasOf (vsKind, b0); d.bS = (drive::biasOf (vsKind, b1) - d.b) * k; d.out = o0; d.outS = (o1 - o0) * k; d.mix = m0; d.mixS = (m1 - m0) * k;
+    }
+    // The drive at its place. The high-pass sits behind both filters wherever the drive is, so it can stay when the drive moves.
+    void driveVoice (Voice& v, int from, int to, int tickPos) noexcept
+    {
+        const int at = indexOf (v), n = to - from, first = tickPos + from; const Tick& tick = ticks[at]; WayState& w = wayStates[(size_t) at]; const float g0 = vsGatePrev, gS = (vsGate - vsGatePrev) / (float) kControlPeriod;
+        for (int ch = 0; ch < (tick.stereo ? 2 : 1); ++ch)
+        {
+            float* io = stretches[at].io[ch] + from;
+            float dry[kControlPeriod]; const bool fades = vsGatePrev < 1.0f || vsGate < 1.0f; if (fades) std::copy (io, io + n, dry);
+            w.drv[ch].run (tick.drv, halfBand, dcCoef8, io, first, n);
+            if (fades) for (int i = 0; i < n; ++i) { const float g = g0 + gS * (float) (first + i); io[i] = (1.0f - g) * dry[i] + g * io[i]; }
+        }
+    }
+    void lateRun (const Voice& v, int line, float* io, int from, int to, int tickPos) noexcept
+    {
+        const float gS = (vsGate - vsGatePrev) / (float) kControlPeriod; wayStates[(size_t) indexOf (v)].late[line].run (io + from, to - from, vsGatePrev + gS * (float) (tickPos + from), gS);
+    }
+    void lateSides (const Voice& v, int from, int to, int tickPos) noexcept
+    {
+        Stretch& s = stretches[indexOf (v)]; for (int ch = 0; ch < 2; ++ch) { lateRun (v, ch, s.noise[ch], from, to, tickPos); lateRun (v, 2 + ch, s.spec[ch], from, to, tickPos); }
+        lateRun (v, 4, s.click, from, to, tickPos); lateRun (v, 5, s.sub, from, to, tickPos);
+    }
+    // runFilters with something before, between or behind the filters
+    void runWays (Voice* const* list, int n, int from, int to, int tickPos) noexcept
+    {
+        const auto mode = target.filterMode == 1 ? Svf::Highpass : (target.filterMode == 2 ? Svf::Bandpass : Svf::Lowpass);
+        auto drives = [&] { if (vsKind != 0) for (int k = 0; k < n; ++k) driveVoice (*list[k], from, to, tickPos); };
+        auto fill = [&] (bool alone)
+        {
+            filterBank.clear();
+            for (int k = 0; k < n; ++k) { Voice& v = *list[k]; const int at = indexOf (v), type = alone ? (int) Filter2::Off : v.f2Type; float (*io)[kControlPeriod] = stretches[at].io; filterBank.add (v.filter, v.f2, type, io[0]); if (ticks[at].stereo) filterBank.add (v.filterR, v.f2R, type, io[1]); }
+        };
+        if (vsPlace == vpBefore) drives();
+        if (vsPlace == vpBetween) { fill (true); filterBank.process (mode, from, to); drives(); fill (false); filterBank.processSecond (from, to); }
+        else { fill (false); filterBank.process (mode, from, to); }
+        if (vsPlace == vpBehind) drives();
+        if (hpSet.hpOn) for (int k = 0; k < n; ++k) { const int at = indexOf (*list[k]); for (int ch = 0; ch < (ticks[at].stereo ? 2 : 1); ++ch) wayStates[(size_t) at].drv[ch].highpass (hpSet, stretches[at].io[ch] + from, tickPos + from, to - from); }
+    }
+
     void renderVoices (Voice* vs, int count, int m, int tickPos, bool hasRight) noexcept
     {
         Voice* list[kNumVoices]; int n = 0;
@@ -1714,7 +1809,8 @@ private:
         {
             Voice& v = vs[k]; if (! v.active) continue;
             const Tick& tick = tickOf (v, hasRight); Stretch& s = stretches[indexOf (v)]; float amp[kControlPeriod], wtM[kControlPeriod];
-            s.hasNoise = s.hasSpec = s.hasClick = s.hasSub = false;
+            s.hasNoise = s.hasSpec = s.hasClick = s.hasSub = false; const bool waits = waysOn && vsKind != 0;
+            if (waits) { s.hasNoise = s.hasSpec = s.hasClick = s.hasSub = true; for (auto& c : s.noise) for (auto& x : c) x = 0.0f; for (auto& c : s.spec) for (auto& x : c) x = 0.0f; for (auto& x : s.click) x = 0.0f; for (auto& x : s.sub) x = 0.0f; }
             const bool queued = v.pending; int i = 0; bool starts = false;
             for (; i < m && ! starts; ++i) { amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i); starts = queued && amp[i] < 1.0e-4f; }
             if (starts) { renderSplit (v, s, amp, wtM, i - 1, m, tickPos, hasRight); continue; }
@@ -1722,7 +1818,7 @@ private:
             list[n++] = &v;
         }
         filterVoices (list, n, 0, m, 0, tickPos);
-        for (int k = 0; k < n; ++k) { const int at = indexOf (*list[k]); gainVoice (ticks[at], stretches[at], 0, m, tickPos, hasRight); }
+        for (int k = 0; k < n; ++k) { const int at = indexOf (*list[k]); if (waysOn && vsKind != 0) lateSides (*list[k], 0, m, tickPos); gainVoice (ticks[at], stretches[at], 0, m, tickPos, hasRight); }
         for (int k = 0; k < count; ++k) if (vs[k].active) { vs[k].filter.sanitize(); if (vs[k].stereoOn) vs[k].filterR.sanitize(); }
     }
 
@@ -1730,13 +1826,13 @@ private:
     void renderSplit (Voice& v, Stretch& s, float* amp, float* wtM, int at, int m, int tickPos, bool hasRight) noexcept
     {
         Tick& tick = ticks[indexOf (v)]; Voice* const one[1] { &v };
-        sourceVoice (v, tick, s, amp, wtM, 0, at, tickPos); filterVoices (one, 1, 0, at, 0, tickPos); gainVoice (tick, s, 0, at, tickPos, hasRight);
+        sourceVoice (v, tick, s, amp, wtM, 0, at, tickPos); filterVoices (one, 1, 0, at, 0, tickPos); if (waysOn && vsKind != 0) lateSides (v, 0, at, tickPos); gainVoice (tick, s, 0, at, tickPos, hasRight);
         clockAt = sampleClock + (uint64_t) at;
         beginPending (v);
         clockAt = sampleClock;
         setupTick (v, tick);                                          // `serial` stays 0: the routes are looked at again with the next stretch
         for (int i = at + 1; i < m; ++i) { amp[i] = v.ampEnv.next (tick.aCoef, fastCoef); wtM[i] = tick.wtMA + tick.wtMStep * (float) (tickPos + i); }
-        sourceVoice (v, tick, s, amp, wtM, at, m, tickPos); filterVoices (one, 1, at, m, at + 1, tickPos); gainVoice (tick, s, at, m, tickPos, hasRight);      // the envelopes of the new note move from the next sample on
+        sourceVoice (v, tick, s, amp, wtM, at, m, tickPos); filterVoices (one, 1, at, m, at + 1, tickPos); if (waysOn && vsKind != 0) lateSides (v, at, m, tickPos); gainVoice (tick, s, at, m, tickPos, hasRight);      // the envelopes of the new note move from the next sample on
     }
 
     // Filters: envelope and coefficients (every fltEnvStep samples), then filter 1 and 2 of all voices in `list`. envFrom: first sample at which the envelopes move.
@@ -1756,16 +1852,17 @@ private:
             }
             if (onGrid && moved)                                      // the last sample of this piece is the first one with the new coefficients
             {
-                runFilters (list, n, done, end - 1); done = end - 1;
+                runFilters (list, n, done, end - 1, tickPos); done = end - 1;
                 for (int k = 0; k < n; ++k) if (list[k]->fltEnv.value() != list[k]->envAtFilter) setFilter (*list[k]);      // a resting envelope costs nothing
             }
             i = end;
         }
-        runFilters (list, n, done, to);
+        runFilters (list, n, done, to, tickPos);
     }
-    void runFilters (Voice* const* list, int n, int from, int to) noexcept
+    void runFilters (Voice* const* list, int n, int from, int to, int tickPos) noexcept
     {
         if (to <= from) return;
+        if (waysOn) { runWays (list, n, from, to, tickPos); return; }
         filterBank.clear();
         for (int k = 0; k < n; ++k)
         {

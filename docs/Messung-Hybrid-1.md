@@ -57,3 +57,31 @@ Die Tabellen brauchen beim Bauen länger, weil ihr Pegel hinter jeder Kennlinie 
 - **Reihenfolge:** Die Phasenarten kommen hinter `osc_warp` und PM, die Formarten vor Ring. So springt beim Einschalten nichts.
 - **Pegel:** Statt einer festen Tabelle je Art wird der Pegel je Tabellenbild und Tonhöhe gemessen. Die feste Tabelle lag bis 2,3 LU daneben.
 - **Hohe Noten:** Pulsbreite, Schief und Sync mit Fenster enden dort, wo die Kurve einen Viertelzyklus je Sample steil wird. Sonst lagen die Störtöne bei C7 zwischen -9 und -31 dB.
+
+## Stufe 3: Zerre je Note
+### Mischtöne im Akkord
+Dreiklang C3, Es3, G3 gegen die Summe der drei Einzelnoten. Ziel unter -70 dB.
+
+| | Faktor 6 | Faktor 24 |
+|---|---|---|
+| ohne Zerre (Grenze des Aufbaus) | -137,9 dB | |
+| Röhre | -137,8 | -138,0 |
+| Band | -138,0 | -138,1 |
+| Diode | -137,8 | -137,9 |
+| Hart | -138,0 | -138,0 |
+| zum Vergleich: Zerre hinter der Summe | -5,1 | |
+
+### Störtöne
+Sägezahn C5, Faktor 24, ungefiltert: Röhre -55,4 dB (Plan -58, erlaubt -55), Hart -54,7 dB (Plan -56, erlaubt -53). Hinter einem Filter bei 3 kHz mit Faktor 6 bleiben alle vier Arten von C3 bis C6 bei höchstens -70,0 dB.
+
+### Lautheit, Gleichanteil, Laufzeit
+- Lautheit gegen das unverzerrte Signal, Faktor 1 bis 24, Schieflage 0 und 0,7, C2 bis C5, Ziel ±1 LU: Röhre -0,85 bis +0,79, Band -0,85 bis +0,73, Diode -0,86 bis +0,85, Hart -0,85 bis +0,86.
+- Gleichanteil bei voller Schieflage: -95,4 dB gegen den Klang.
+- Gemeldete Latenz: unverändert 38 Samples. Sub, Rauschen und Klick laufen um dieselben 15 Samples später wie die Zerre.
+- Hochpass bei 110 Hz: höchstens 0,03 dB neben der Rechnung. Der Sub geht außen herum.
+
+### Rechenzeit
+Zusätzlich je Stimme: Röhre 0,21 %, Band 0,14 %, Diode 0,28 %, Hart 0,16 %, Röhre in Stereo 0,34 %, Hochpass allein 0,06 %.
+
+### Entscheidungen
+- **Hochpass:** sitzt immer ganz hinten und wirkt auch ohne Zerre. So springt nichts, wenn die Zerre den Ort wechselt.

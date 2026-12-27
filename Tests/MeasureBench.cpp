@@ -551,6 +551,7 @@ static const HybridCase kHybridCases[] = {
     { "doubled rate alone", "o1_w1=1,o1_w1a=0" }, { "bent to the middle", "o1_w1=1,o1_w1a=0.7" }, { "pulse width", "o1_w1=3,o1_w1a=0.7" }, { "skew", "o1_w1=4,o1_w1a=0.7" }, { "mirror", "o1_w1=5,o1_w1a=0.7" }, { "flip", "o1_w1=6,o1_w1a=0.4" }, { "steps", "o1_w1=7,o1_w1a=0.5" },
     { "sync with window", "o1_w1=8,o1_w1a=0.5" }, { "reorder", "o1_w1=9,o1_w1a=0.7" }, { "sine folder", "o1_w1=10,o1_w1a=0.6" }, { "triangle folder", "o1_w1=11,o1_w1a=0.6" }, { "tube", "o1_w1=12,o1_w1a=0.6" }, { "hard", "o1_w1=13,o1_w1a=0.6" }, { "darker", "o1_w1=14,o1_w1a=0.6" }, { "brighter", "o1_w1=15,o1_w1a=0.6" },
     { "bent and folded", "o1_w1=1,o1_w1a=0.7,o1_w2=10,o1_w2a=0.5" }, { "oscillator 2, bent and folded", "o2_w1=1,o2_w1a=0.7,o2_w2=10,o2_w2a=0.5", "osc2_level=0.7,osc2_table=1,osc2_semi=7" }, { "unison 7, bent and folded", "o1_w1=1,o1_w1a=0.7,o1_w2=10,o1_w2a=0.5", "unison=6,detune=20,spread=0.6" },
+    { "note drive, tube", "vs_type=1,vs_amt=0.56" }, { "note drive, tape", "vs_type=2,vs_amt=0.56" }, { "note drive, diode", "vs_type=3,vs_amt=0.56" }, { "note drive, hard", "vs_type=4,vs_amt=0.56" }, { "note drive, tube, stereo", "vs_type=1,vs_amt=0.56", "unison=1,detune=12,spread=0.6" }, { "high-pass alone", "vs_hp=110" },
 };
 static void hybridCostReport (int runs, const std::string& only)
 {

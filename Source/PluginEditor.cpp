@@ -1404,7 +1404,7 @@ static const DetailTile kTilesWays[] = {          // drive per note (6), then th
 static const char* switchOf (const String& id)
 {
     static const char* const pairs[][2] = { { "o1_w1a", "o1_w1" }, { "o1_w2a", "o1_w2" }, { "o2_w1a", "o2_w1" }, { "o2_w2a", "o2_w2" }, { "o1_morph", "o1_tbl_b" }, { "f1_var", "f1_ext" }, { "f2_var", "f2_ext" }, { "flt_bal", "flt_route" },
-                                            { "vs_amt", "vs_type" }, { "vs_bias", "vs_type" }, { "vs_mix", "vs_type" }, { "vs_pos", "vs_type" }, { "vs_hp", "vs_type" } };
+                                            { "vs_amt", "vs_type" }, { "vs_bias", "vs_type" }, { "vs_mix", "vs_type" }, { "vs_pos", "vs_type" } };      // the high-pass is off at 20 Hz by itself
     for (auto& p : pairs) if (id == p[0]) return p[1];
     return nullptr;
 }

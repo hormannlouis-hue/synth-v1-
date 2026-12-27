@@ -103,7 +103,7 @@ static void silentWhileOff()
 {
     // everything that belongs to a function that is off may stand anywhere; connections to the new targets change nothing then
     Settings wild, routed; for (const char* id : { "o1_w1a", "o1_w2a", "o2_w1a", "o2_w2a", "vs_amt", "vs_bias", "o1_morph", "f1_var", "f2_var", "flt_bal" }) wild.push_back ({ id, 0.83f });
-    wild.push_back ({ "vs_mix", 0.3f }); wild.push_back ({ "vs_hp", 200.0f }); wild.push_back ({ "vs_pos", 2.0f });
+    wild.push_back ({ "vs_mix", 0.3f }); wild.push_back ({ "vs_pos", 2.0f });
     static const char* const slots[][3] = { { "m8_src", "m8_dst", "m8_amt" }, { "m9_src", "m9_dst", "m9_amt" }, { "m10_src", "m10_dst", "m10_amt" }, { "m11_src", "m11_dst", "m11_amt" }, { "m12_src", "m12_dst", "m12_amt" }, { "m13_src", "m13_dst", "m13_amt" }, { "m14_src", "m14_dst", "m14_amt" }, { "m15_src", "m15_dst", "m15_amt" }, { "m16_src", "m16_dst", "m16_amt" } };
     for (int k = 0; k < 9; ++k) { routed.push_back ({ slots[k][0], 3.0f }); routed.push_back ({ slots[k][1], (float) (64 + k) }); routed.push_back ({ slots[k][2], 0.9f }); }
     int differs[2] {}; for (int prog : { 0, 40, 135, 219, 262 })
@@ -189,9 +189,80 @@ static void shaperSwitch()
     }
 }
 
+// ------------------------------------------------ step 3: drive per note
+static Settings driven (int kind, float amount, const Settings& more = {}) { return with (with (kSteady, { { "vs_type", (float) kind }, { "vs_amt", amount } }), more); }
+static const float kSix = (float) (std::log2 (6.0) / std::log2 (24.0));      // factor 6, the listening example
+static void driveNotes()
+{
+    // What a chord has beyond its notes played one by one, 0.35 s of it: the drive may not make any
+    const int notes[3] { 48, 51, 55 };
+    auto between = [&] (const Settings& s)
+    {
+        std::vector<Ev> chord; Vec sum; for (int n : notes) { chord.push_back ({ 0.0, n, 100 }); auto p = make (s); const auto o = render (*p, { { 0.0, n, 100 } }, 0.5, 512); if (sum.empty()) sum = o.l; else for (size_t i = 0; i < sum.size(); ++i) sum[i] += o.l[i]; }
+        auto p = make (s); const auto o = render (*p, chord, 0.5, 512); Vec d (sum.size()); for (size_t i = 0; i < d.size(); ++i) d[i] = o.l[i] - sum[i]; return db (fxtest::rms (d, 7200, 24000) / fxtest::rms (o.l, 7200, 24000));
+    };
+    const Settings quiet { { "out_trim", -24 } }; const double plain = between (with (kSteady, quiet));
+    for (int k = 1; k < kNumVoiceDrives; ++k) { const double a = between (driven (k, kSix, quiet)), b = between (driven (k, 1.0f, with (quiet, { { "vs_bias", 0.6f }, { "cutoff", 3000 } }))); report (a < -70.0 && b < -70.0, "%s: C3 Eb3 G3 against the three notes one by one: %.1f dB at factor 6, %.1f dB at factor 24 (limit -70, without the drive %.1f)", hyn::drive[k], a, b, plain); }
+    const double summed = between (with (kSteady, with (quiet, { { "drive", 0.6f } }))); report (summed > -40.0, "the same measure on the drive behind the voices, which is meant to mix: %.1f dB (the measure hears it)", summed);
+}
+static void driveAlias()
+{
+    // docs/Hybrid-Plan.md 4.2: factor 24, saw, C5. The other notes and kinds are measured, their goals follow from the same table of the prototype.
+    const double tube = residue (driven (vdTube, 1.0f), 72), hard = residue (driven (vdHard, 1.0f), 72); report (tube <= -55.0 && hard <= -53.0, "factor 24, saw at C5: residue tube %.1f dB (goal -58 + 3), hard %.1f dB (goal -56 + 3)", tube, hard);
+    for (int k = 1; k < kNumVoiceDrives; ++k) { double r[3]; int i = 0; for (int n : { 48, 60, 84 }) r[i++] = residue (driven (k, kSix, { { "cutoff", 3000 } }), n); report (std::max ({ r[0], r[1], r[2] }) < -60.0, "%s, factor 6 behind a filter at 3 kHz: residue C3 %.1f, C4 %.1f, C6 %.1f dB", hyn::drive[k], r[0], r[1], r[2]); }
+}
+static void driveLevel (int from, int to)
+{
+    for (int k = from; k < to; ++k)
+    {
+        double lo = 99, hi = -99; for (float pos : { 0.0f, 0.667f }) for (int note : { 36, 48, 60, 72 }) { const Settings base = with (kSteady, { { "wt_pos", pos } }); const double ref = loudness (base, note); for (float a : { 0.0f, 0.25f, kSix, 1.0f }) for (float bias : { 0.0f, 0.7f })
+        { const double d = loudness (with (base, { { "vs_type", (float) k }, { "vs_amt", a }, { "vs_bias", bias } }), note) - ref; lo = std::min (lo, d); hi = std::max (hi, d); } }
+        report (lo > -1.0 && hi < 1.0, "%s: as loud as without it, sine and saw, C2 to C5, factor 1 to 24, bias 0 and 0.7 (%+.2f .. %+.2f LU)", hyn::drive[k], lo, hi);
+    }
+}
+static void driveLate()
+{
+    // Below its limit the hard curve is a straight line: the whole voice has to come 15 samples later and otherwise as it was, whatever goes around the drive
+    const Settings base = with (kSteady, { { "wt_pos", 0.0f }, { "osc1_level", 0.5f }, { "sub_level", 0.4f }, { "noise_level", 0.3f }, { "noise_post", 1 }, { "click_level", 0.5f }, { "click_pre_flt", 0 }, { "amp_a", 0.001f } }), on { { "vs_type", vdHard }, { "vs_amt", 0.0f }, { "vs_mix", 0.0f } };
+    const std::vector<Ev> ev { { 0.0, 45, 100 } }; auto a = make (base), b = make (with (base, on)); const auto x = render (*a, ev, 0.5, 512), y = render (*b, ev, 0.5, 512);
+    auto late = [&] (int from, int to) { double e = 0, all = 0; for (int i = from; i < to; ++i) { const double d = (double) y.l[(size_t) (i + drive::kLate)] - (double) x.l[(size_t) i]; e += d * d; all += (double) x.l[(size_t) i] * (double) x.l[(size_t) i]; } return 10.0 * std::log10 (e / all + 1.0e-20); };
+    const double hold = late (9600, 23000), start = late (0, 2400); report (hold < -45.0 && start < -25.0, "sub, noise and click behind the filters keep their place beside the drive: held %.1f dB, first 50 ms %.1f dB off the sound 15 samples earlier", hold, start);
+    double worst = -200; for (int k = 1; k < kNumVoiceDrives; ++k) { auto p = make (driven (k, 0.6f, { { "vs_bias", 1.0f } })); const auto o = render (*p, { { 0.0, 57, 100 } }, 0.6, 512); double m = 0; for (int i = 9600; i < 28800; ++i) m += (double) o.l[(size_t) i]; worst = std::max (worst, (double) db ((float) (std::abs (m) / 19200.0) / fxtest::rms (o.l, 9600, 28800))); }
+    report (worst < -40.0, "full bias leaves no offset behind (%.1f dB against the sound)", worst);
+    auto p = make ({}); report (p->getLatencySamples() == 38, "the plugin still reports %d samples", p->getLatencySamples());
+}
+static void driveHighpass()
+{
+    auto level = [] (const Settings& s, int note) { auto p = make (s); return db (fxtest::rms (render (*p, { { 0.0, note, 100 } }, 0.6, 512).l, 9600, 28800)); };
+    const Settings sine = with (kSteady, { { "wt_pos", 0.0f } }); auto hz = [] (int n) { return (float) (440.0 * std::exp2 ((n - 69) / 12.0)); };
+    double off = 0; for (int n : { 24, 33, 45, 57, 69 }) { const double r = (double) hz (n) / 110.0, want = -10.0 * std::log10 (1.0 + std::pow (r, -8.0)), got = (double) (level (with (sine, { { "vs_hp", 110.0f } }), n) - level (sine, n)); off = std::max (off, std::abs (got - want)); }
+    report (off < 0.5, "high-pass at 110 Hz, without a drive: 24 dB per octave from C1 to A4 (at most %.2f dB off)", off);
+    const Settings both = with (sine, { { "sub_level", 0.6f } }); const double sub = (double) level (with (both, { { "vs_hp", 400.0f } }), 33), alone = (double) level (with (both, { { "osc1_level", 0.0f } }), 33); report (std::abs (sub - alone) < 0.3, "the sub goes around it: A1 with the high-pass at 400 Hz %.1f dB, the sub alone %.1f dB", sub, alone);
+}
+static const Settings kDriven[] = { { { "vs_type", vdTube }, { "vs_amt", kSix }, { "vs_bias", 0.3f }, { "cutoff", 500 }, { "flt_env_amt", 0.5f }, { "flt_d", 0.3f }, { "unison", 1 }, { "detune", 12 }, { "spread", 0.6f }, { "f2_type", 1 }, { "f2_cutoff", 6000 }, { "vs_hp", 90 } },
+                                    { { "vs_type", vdHard }, { "vs_amt", 0.8f }, { "vs_pos", vpBefore }, { "vs_mix", 0.6f }, { "noise_level", 0.4f }, { "noise_post", 1 }, { "sub_level", 0.5f }, { "click_level", 0.6f }, { "click_pre_flt", 0 }, { "cutoff", 1500 }, { "resonance", 0.6f }, { "osc2_level", 0.6f }, { "osc2_table", 1 }, { "osc2_semi", 7 } },
+                                    { { "vs_type", vdDiode }, { "vs_amt", 0.4f }, { "vs_pos", vpBehind }, { "vs_bias", 0.8f }, { "voice_width", 0.7f }, { "f2_type", 3 }, { "f2_cutoff", 2500 }, { "f2_res", 0.5f }, { "spc_level", 0.5f }, { "spc_model", 1 }, { "spc_route", 1 }, { "m1_src", 3 }, { "m1_dst", 68 }, { "m1_amt", 0.8f } } };
+static const char* const kDrivenNames[] = { "tube between two filters, unison, high-pass", "hard in front, sub, noise and click around it", "diode behind both, moved by the matrix" };
+template <int K> static void driveEverywhere() { everywhere (kDrivenNames[K], kDriven[K]); }
+static void driveTorn()
+{
+    const Settings base = with (kSteady, { { "wt_pos", 0.0f }, { "vs_type", vdTube }, { "vs_amt", kSix }, { "sub_level", 0.3f } });
+    std::vector<Settings> way; for (float a = 0.05f; a < 0.99f; a += 0.1f) way.push_back ({ { "vs_amt", a } });
+    torn ("drive: amount torn from 0 to 1", base, { { "vs_amt", 0.0f } }, { { "vs_amt", 1.0f } }, 3.0, 45, way);
+    torn ("drive: bias torn", base, { { "vs_bias", 0.0f } }, { { "vs_bias", 1.0f } }); torn ("drive: mix torn", base, { { "vs_mix", 0.0f } }, { { "vs_mix", 1.0f } });
+    torn ("high-pass torn from 20 to 400 Hz", base, { { "vs_hp", 20.0f } }, { { "vs_hp", 400.0f } });
+}
+static void driveSwitch()
+{
+    const Settings base = with (kSteady, { { "wt_pos", 0.0f }, { "vs_amt", kSix }, { "sub_level", 0.3f }, { "f2_type", 1 }, { "f2_cutoff", 3000 }, { "cutoff", 4000 } });
+    torn ("drive switched on and off", base, { { "vs_type", 0.0f } }, { { "vs_type", vdTube } }); torn ("drive: tube and hard", base, { { "vs_type", vdTube } }, { { "vs_type", vdHard } });
+    torn ("drive: in front of and behind the filters", with (base, { { "vs_type", vdTape } }), { { "vs_pos", vpBefore } }, { { "vs_pos", vpBehind } }); torn ("drive: between and behind", with (base, { { "vs_type", vdDiode } }), { { "vs_pos", vpBetween } }, { { "vs_pos", vpBehind } });
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
-                              { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables } };
+                              { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
+                              { driveNotes }, { driveAlias }, { [] { driveLevel (1, 3); } }, { [] { driveLevel (3, 5); } }, { driveLate }, { driveHighpass }, { driveEverywhere<0> }, { driveEverywhere<1> }, { driveEverywhere<2> }, { driveTorn }, { driveSwitch } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

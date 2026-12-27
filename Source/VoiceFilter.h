@@ -17,6 +17,27 @@ public:
     void clear() noexcept { count = 0; }
     void add (Svf& a, Filter2& b, int type, float* samples) noexcept { lanes[count++] = { &a, &b, type, samples }; }
 
+    // Filter 2 alone, for sounds where something sits between the filters. Filter 1 alone is a lane of type Off.
+    void processSecond (int from, int to) noexcept
+    {
+        if (to <= from) return;
+        for (int type = 1; type <= Filter2::SallenKeyV2; ++type)
+        {
+            int n = 0; for (int k = 0; k < count; ++k) if (lanes[k].type == type) pick[n++] = &lanes[k];
+            if ((n & 1) != 0) pick[n] = nullptr;
+            const int pairs = (n + 1) / 2;
+            for (int p = 0; p < pairs; ++p) load (p, pick[2 * p], pick[2 * p + 1], type, from, to);
+            switch (type)
+            {
+                case Filter2::Ladder:    runSecond<Filter2::Ladder> (pairs, to - from); break;
+                case Filter2::SallenKey: runSecond<Filter2::SallenKey> (pairs, to - from); break;
+                case Filter2::LadderV2:  runSecond<Filter2::LadderV2> (pairs, to - from); break;
+                default:                 runSecond<Filter2::SallenKeyV2> (pairs, to - from); break;
+            }
+            for (int p = 0; p < pairs; ++p) { store (p, 0, *pick[2 * p], from, to); if (pick[2 * p + 1] != nullptr) store (p, 1, *pick[2 * p + 1], from, to); }
+        }
+    }
+
     void process (Svf::Mode mode, int from, int to) noexcept
     {
         if (to <= from) return;
@@ -119,6 +140,11 @@ private:
                 if constexpr (T != Filter2::Off) y = stage<T> (second[p], y.rounded());
                 y.toFloats (at);
             }
+    }
+
+    template <int T> void runSecond (int pairs, int n) noexcept
+    {
+        for (int i = 0; i < n; ++i) for (int p = 0; p < pairs; ++p) { float* const at = io[p] + 2 * i; stage<T> (second[p], D2::fromFloats (at)).toFloats (at); }
     }
 
     static D2 drive (Second& g, D2 x) noexcept      // Filter2::driveV2

@@ -504,3 +504,12 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - **Falle beim Messen:** `unison` ist eine Liste, 0 heißt eine Stimme. Mit 1 misst man die Auslöschung zweier Stimmen (scheinbar 5,7 LU Pegelfehler).
 - Umklappen knickt bei gerissener Stärke bis 5,3 dB stärker als im ruhigen Klang: Die Kante läuft der Phase entgegen. Eigene Grenze im neuen Test (6 statt 3 dB).
 - Alle 283 Prüfsummen gleich.
+
+### Stufe 3: Zerre je Note
+- `Source/NoteDrive.h` (vier Kennlinien, doppelte Rate und Stammfunktion, Hochpass 24 dB). Zustand je Stimme in `WayState`, Ablauf in `SynthEngine::runWays`. Der alte Weg `runFilters` ist unverändert und läuft, solange `waysOn` falsch ist.
+- **Beweis:** Den neuen Weg für alle Programme erzwungen, ohne etwas einzuschalten: alle 283 Prüfsummen gleich. Danach zurückgesetzt.
+- **Falle:** Ein Filter gegen Gleichanteil hinter der Zerre dreht die Phase tiefer Töne (gemessen -28 dB Abstand zum Original). Der Gleichanteil wird deshalb aus Ausgang minus Eingang gesucht (-53,9 dB).
+- **Falle:** Kleine Werte nur am Ende eines 16er-Rasters auf null setzen, nie am Blockende. Sonst hängt der Klang von der Blockgröße ab.
+- **Falle:** Eine Eckfrequenz gleitet in Oktaven, nicht in Hz. Der Hochpass knackte beim Reißen von 20 auf 400 Hz mit +17 dB, jetzt +1,2 dB.
+- `WTSYNTH_HOST_BLOCKS` steht jetzt bei 156. Neue Teile laufen sonst alle nacheinander in `host_rest` (zuletzt 175 s).
+- Alle 283 Prüfsummen gleich.
