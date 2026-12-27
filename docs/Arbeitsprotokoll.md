@@ -632,6 +632,15 @@ Eine Runde, fünf Funde, alle behoben. Tabelle in `docs/Messung-Hybrid-2.md`, �
 - **Falle Ziehen unter Windows:** Der Fenstertest zog auch am Knopf „Als Melodie“. JUCE startet dabei ein echtes Ziehen in einem eigenen Thread und wartet beim Programmende ohne Grenze darauf (`juce_DragAndDrop_windows.cpp`, `~ThreadPoolHolder`). `host_114` hing deshalb auf der Windows-CI, auf Linux nicht. Der Test lässt den Knopf jetzt aus, wie schon den MIDI-Knopf der Melodieseite. Ein neuer Knopf zum Herausziehen muss dort in `hands()` dazu.
 - ctest hat in der CI jetzt `--timeout 1200` je Test (längster gemessen: `host_38_0` auf Windows, 410 s). Ohne Angabe hing ein Test 80 Minuten, ohne rot zu werden.
 
+### Nachtrag 27.12.: Wettlauf im Test der eigenen Tabellen
+Am Ende von Hybrid 2 war ein Test offen, jetzt ist er behoben. Am Plugin ändert sich nichts, nur `Tests/TableTest.cpp`.
+- **Offen war:** `host_246` (`stepsBack`, „until the new one is ready the old one goes on“) war in der Windows-CI zu `3afafb6` rot, Linux grün. pluginval und das Artifact fielen dort deshalb aus.
+- **Ursache, belegt:** Der Test verglich direkt nach `ownTableFromFormula` mit der alten Tabelle. Ist der Arbeiter schon fertig, tauscht `syncWavetable` am Ende von `fillPlace` sofort, und das ist richtig so. Mit künstlich 60 ms Vorsprung für den Arbeiter wird genau diese Zeile auch auf Linux rot.
+- **Behoben:** `Hold` in `TableTest.cpp` hält den Arbeiter in einem eigenen Auftrag an. Der Test hört jetzt auch hin (Teilton 3): Die alte Tabelle klingt weiter, solange die neue nicht fertig ist, ebenso solange nur ihre Stufen fehlen, danach klingt die neue.
+- **Gegenprobe:** grün bei schnellem Arbeiter (er ist immer vorher fertig) und bei langsamem (300 ms je Auftrag). Rot, wenn der Platz beim Auftrag geleert wird, und rot, wenn der Oszillator beim Warten schon auf eine andere Tabelle wechselt.
+- **Dasselbe Muster gab es noch einmal**, in `playing`: „drawn by hand: not built while the page waits“, ebenfalls rot bei schnellem Arbeiter, ebenso behoben. „a block while a table is being made“ meldete immer ok und prüft jetzt, dass der Block zurückkommt, während der Arbeiter steht. Sonst nichts gefunden in `KornTest`, `TableTest` und den in Hybrid 2 geänderten Teilen der übrigen Tests.
+- **Falle:** Nie direkt nach einem Auftrag an einen Hintergrund-Thread prüfen, dass er noch nicht fertig ist. Anhalten, prüfen, freigeben.
+
 ### Stand am Ende von Hybrid 2
 
 **Offen, muss vor Hybrid 3 gelöst sein**

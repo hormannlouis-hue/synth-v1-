@@ -6,6 +6,8 @@
 #include "TableTest.h"
 #include "ArtSignals.h"
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <random>
 
 namespace tabletest
@@ -15,6 +17,28 @@ static double part (const own::OwnTable& t, int frame, int h) { return own::leve
 static own::OwnTablePtr made (const char* text) { std::string e; int at = 0; auto t = own::fromFormula (text, e, at); if (t == nullptr) std::printf ("    [info] %s: %s\n", text, e.c_str()); return t; }
 static void poll (WTSynthProcessor& p) { ((juce::Timer&) p).timerCallback(); }
 static bool wait (WTSynthProcessor& p) { for (int k = 0; k < 4000 && p.tablesBusy(); ++k) { juce::Thread::sleep (2); poll (p); } return ! p.tablesBusy(); }
+// The two workers in the background, private in the processor: an explicit instantiation may name them
+template <class Tag, typename Tag::Type Member> struct Reach { friend typename Tag::Type reach (Tag) { return Member; } };
+struct Tables { using Type = own::TableMaker WTSynthProcessor::*; friend Type reach (Tables); };
+struct Sets { using Type = own::SetMaker WTSynthProcessor::*; friend Type reach (Sets); };
+template struct Reach<Tables, &WTSynthProcessor::tableMaker>;
+template struct Reach<Sets, &WTSynthProcessor::setMaker>;
+// Holds one of them: it stands in a job of its own until it is let go. So a test sees what happens meanwhile, however fast the machine is.
+class Hold
+{
+public:
+    template <class M> explicit Hold (M& maker)
+    {
+        maker.drop (kPlace); maker.ask (kPlace, "held by a test", [g = gate] (std::string&) { std::unique_lock<std::mutex> l (g->lock); g->here = true; g->turn.notify_all(); g->turn.wait (l, [&g] { return g->open; }); typename M::Done nothing; return nothing.table; });
+        std::unique_lock<std::mutex> l (gate->lock); if (! gate->turn.wait_for (l, std::chrono::seconds (60), [this] { return gate->here; })) report (false, "the worker did not take the job that holds it");
+    }
+    ~Hold() { letGo(); }
+    void letGo() { { const std::lock_guard<std::mutex> l (gate->lock); gate->open = true; } gate->turn.notify_all(); }
+private:
+    static constexpr int kPlace = 4;      // the place of the preset, and none of the three oscillators: nobody asks for it here
+    struct Gate { std::mutex lock; std::condition_variable turn; bool here = false, open = false; };
+    std::shared_ptr<Gate> gate = std::make_shared<Gate>();
+};
 static double tone (const Vec& x, double hz, size_t from, size_t n) { double re = 0, im = 0; for (size_t i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2.0 * fxtest::kPi * (double) i / (double) n), a = 2.0 * fxtest::kPi * hz * (double) i / 48000.0; re += w * x[from + i] * std::cos (a); im += w * x[from + i] * std::sin (a); } return 4.0 / (double) n * std::sqrt (re * re + im * im); }
 
 // ------------------------------------------------ formulas
@@ -108,7 +132,13 @@ static void inProjects()
 static void stepsBack()
 {
     auto p = make ({}); auto own1 = [&p] { return p->apvts.getRawParameterValue ("o1_own")->load(); }; juce::String err; int at = 0; p->commitEdit(); const int depth = p->undoDepth(); p->ownTableFromFormula (0, "sin(2*pi*w)", err, at); wait (*p); p->commitEdit(); const auto sine = p->ownPlace (0).table; report (sine != nullptr && own1() == 1.0f && p->undoDepth() == depth + 1, "a formula is one step (%d)", p->undoDepth() - depth);
-    p->ownTableFromFormula (0, "sign(x)", err, at); report (p->ownPlace (0).table == sine, "until the new one is ready the old one goes on"); wait (*p); const auto square = p->ownPlace (0).table; report (square != nullptr && square != sine && ! (*square == *sine), "then it is exchanged");
+    auto third = [&p] { const auto x = render (*p, { { 0, 45, 100 } }, 0.5, 512); p->reset(); return db ((float) (tone (x.l, 330.0, 9600, 9600) / tone (x.l, 110.0, 9600, 9600))); };      // partial 3: a sine has none, a square a third of the first
+    {
+        Hold worker ((*p).*reach (Tables())), levels ((*p).*reach (Sets())); p->ownTableFromFormula (0, "sign(x)", err, at); bool old = true; for (int k = 0; k < 5; ++k) { poll (*p); old = old && p->ownPlace (0).table == sine && p->tablesBusy(); } const double before = third(); report (old && before < -60.0, "until the new one is ready the old one goes on (partial 3 at %.0f dB)", before);
+        worker.letGo(); for (int k = 0; k < 4000 && p->ownPlace (0).table == sine; ++k) { juce::Thread::sleep (2); poll (*p); } for (int k = 0; k < 5; ++k) poll (*p); const double between = third(); report (p->ownPlace (0).table != nullptr && p->ownPlace (0).table != sine && p->tablesBusy() && between < -60.0, "and it sounds on until the levels of the new one are there too (partial 3 at %.0f dB)", between);
+        levels.letGo(); wait (*p); const double after = third(); report (after > -12.0 && after < -7.0, "then the new one sounds (partial 3 at %.0f dB)", after);
+    }
+    const auto square = p->ownPlace (0).table; report (square != nullptr && square != sine && ! (*square == *sine), "then it is exchanged");
     report (! p->ownTableFromFormula (0, "sin(2*pi*", err, at) && err.isNotEmpty() && p->ownPlace (0).table == square, "a mistake: \"%s\" at %d, the old table stays", err.toRawUTF8(), at + 1); p->ownTableFromFormula (0, "x*0", err, at); wait (*p); report (p->ownPlace (0).table == square && p->takeTableProblem().isNotEmpty(), "a formula that is silent: said, and the old table stays");
     p->undo(); wait (*p); p->undo(); wait (*p); const auto one = p->ownPlace (0).table; report (one != nullptr && *one == *sine, "undo brings the sine back"); p->undo(); wait (*p); report (p->ownPlace (0).table == nullptr && own1() == 0.0f, "and once more: empty, the list plays"); p->redo(); wait (*p); report (p->ownPlace (0).table != nullptr && *p->ownPlace (0).table == *sine && own1() == 1.0f, "redo brings it again"); p->redo(); wait (*p); report (p->ownPlace (0).table != nullptr && *p->ownPlace (0).table == *square, "and the next one");
     p->ownTableFromBars (1, { {} }); report (own1() == 2.0f, "a place nobody plays is taken by oscillator 1"); p->ownTableFromFormula (1, "sin(4*pi*w)", err, at); wait (*p); report (own1() == 2.0f, "one that is played stays where it is"); p->clearOwnTable (1); report (p->ownPlace (1).table == nullptr, "emptied");
@@ -129,10 +159,10 @@ static void playing()
         if (blk == 512) first = o; else for (size_t i = 0; i < o.l.size(); ++i) most = std::max ({ most, std::abs (o.l[i] - first.l[i]), std::abs (o.r[i] - first.r[i]) });
     }
     report (most == 0.0f && stuck == 0, "tables exchanged under held notes: difference between block sizes %.2g, %d of 4 go on sounding", most, stuck);
-    auto live = make ({}); juce::String err; int at = 0; live->ownTableFromFormula (0, "sin(1000*pi*w)*cosh(tan(x*0.1)) + 0.001*x", err, at); juce::AudioBuffer<float> b (2, 64); const auto t0 = std::chrono::steady_clock::now(); { juce::MidiBuffer m; live->processBlock (b, m); } const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count(); report (true, "a block while a table is being made took %.2f ms", ms);
+    auto live = make ({}); juce::String err; int at = 0; Hold atWork ((*live).*reach (Tables())); live->ownTableFromFormula (0, "sin(1000*pi*w)*cosh(tan(x*0.1)) + 0.001*x", err, at); juce::AudioBuffer<float> b (2, 64); const auto t0 = std::chrono::steady_clock::now(); { juce::MidiBuffer m; live->processBlock (b, m); } const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count(); report (live->tablesBusy() && live->ownPlace (0).table == nullptr, "a block comes back while the table is still being made (%.2f ms)", ms); atWork.letGo();
     auto ex = make ({}); ex->ownTableFromFormula (0, "sign(x)*(1 - y) + y*x + 0.0001*rand", err, at); ex->setNonRealtime (true); report (! ex->tablesBusy() && ex->ownPlace (0).table != nullptr && ex->ownTablePlays (0), "an export that starts at once has the table");
     // the set for the oscillator is worked out in the background too: until it lies ready the old table plays, and the page does not stand still
-    auto page = make ({}); page->setNonRealtime (false); page->ownTableFromBars (0, page->barsOfOscillator (0, 2)); const bool early = page->ownTablePlays (0), busy = page->tablesBusy(); const bool came = wait (*page) && page->ownTablePlays (0); report (! early && busy && came, "drawn by hand: not built while the page waits (%d, %d), there a moment later (%d)", early ? 1 : 0, busy ? 1 : 0, came ? 1 : 0);
+    auto page = make ({}); page->setNonRealtime (false); Hold levels ((*page).*reach (Sets())); page->ownTableFromBars (0, page->barsOfOscillator (0, 2)); for (int k = 0; k < 5; ++k) poll (*page); const bool early = page->ownTablePlays (0), busy = page->tablesBusy(); levels.letGo(); const bool came = wait (*page) && page->ownTablePlays (0); report (! early && busy && came, "drawn by hand: not built while the page waits (%d, %d), there a moment later (%d)", early ? 1 : 0, busy ? 1 : 0, came ? 1 : 0);
     juce::MemoryBlock drawn; page->getStateInformation (drawn); auto loaded = make ({}); loaded->setStateInformation (drawn.getData(), (int) drawn.getSize()); report (loaded->ownTablePlays (0) && ! loaded->tablesBusy(), "a loaded project plays its table from the first sample");
     auto save = make ({}); save->ownTableFromFormula (0, "sign(x)*(1 - y) + y*x + 0.0002*rand", err, at); juce::MemoryBlock m; save->getStateInformation (m); auto back = std::make_unique<WTSynthProcessor>(); back->setStateInformation (m.getData(), (int) m.getSize()); report (back->ownPlace (0).table != nullptr, "so has a project that is saved at once");
 }
