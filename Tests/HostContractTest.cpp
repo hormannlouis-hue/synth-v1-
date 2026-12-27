@@ -11,6 +11,8 @@
 #include "FxTest.h"
 #include "FixTest.h"
 #include "HybridTest.h"
+#include "KornTest.h"
+#include "TableTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -385,6 +387,10 @@ int main (int argc, char** argv)
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fixtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fixtest::run (k, check); std::printf ("fix parts %d, failures %d\n", fixtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "hybrid")    // order "Hybrid 1": one part, or all of them
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < hybridtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) hybridtest::run (k, check); std::printf ("hybrid parts %d, failures %d\n", hybridtest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "korn")    // order "Hybrid 2": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < korntest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) korntest::run (k, check); std::printf ("korn parts %d, failures %d\n", korntest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "table")    // own wavetables, likewise
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < tabletest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) tabletest::run (k, check); std::printf ("table parts %d, failures %d\n", tabletest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -600,9 +606,9 @@ int main (int argc, char** argv)
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[14] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways" };
+        const char* names[16] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways", "detail_korn", "detail_table" };
         bool allOk = true;
-        for (int pg = 2; pg <= 15; ++pg)
+        for (int pg = 2; pg <= WTSynthProcessor::kLastPage; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -2381,6 +2387,8 @@ int main (int argc, char** argv)
     for (int k = 0; k < uitest::count(); ++k) if (block()) uitest::run (k);
     for (int k = 0; k < fixtest::count(); ++k) if (block()) fixtest::run (k, check);
     for (int k = 0; k < hybridtest::count(); ++k) if (block()) hybridtest::run (k, check);
+    for (int k = 0; k < korntest::count(); ++k) if (block()) korntest::run (k, check);
+    for (int k = 0; k < tabletest::count(); ++k) if (block()) tabletest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

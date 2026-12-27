@@ -7,7 +7,13 @@ namespace
 {
 bool sameSlots (const std::array<WTSynthProcessor::SoundSlot, 2>& a, const std::array<WTSynthProcessor::SoundSlot, 2>& b)
 {
-    for (int k = 0; k < 2; ++k) if (a[(size_t) k].key != b[(size_t) k].key || a[(size_t) k].sound != b[(size_t) k].sound) return false;
+    for (int k = 0; k < 2; ++k) if (a[(size_t) k].key != b[(size_t) k].key || a[(size_t) k].sound != b[(size_t) k].sound || a[(size_t) k].takes != b[(size_t) k].takes || a[(size_t) k].cuts != b[(size_t) k].cuts) return false;
+    return true;
+}
+bool samePlaces (const std::array<WTSynthProcessor::OwnPlace, WTSynthProcessor::kOwnPlaces>& a, const std::array<WTSynthProcessor::OwnPlace, WTSynthProcessor::kOwnPlaces>& b)      // what was asked for, not whether it is ready yet
+{
+    auto id = [] (const WTSynthProcessor::OwnPlace& p) { return p.next.isNotEmpty() ? p.next : p.source; };
+    for (size_t k = 0; k < a.size(); ++k) if (id (a[k]) != id (b[k]) || (id (a[k]).isEmpty() && a[k].table != b[k].table)) return false;
     return true;
 }
 bool sameRoom (const WTSynthProcessor::Room& a, const WTSynthProcessor::Room& b) { return a.key == b.key && a.sound == b.sound && a.take[0] == b.take[0] && a.take[1] == b.take[1]; }
@@ -56,7 +62,7 @@ void WTSynthProcessor::forgetIfReplaced()
 WTSynthProcessor::Side WTSynthProcessor::look() const
 {
     Side s;
-    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; }
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; s.places = places; }
     s.room = room(); s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
     s.level = { diceLevelPending(), levelJobCategory, levelJobClass };
     return s;
@@ -84,7 +90,7 @@ WTSynthProcessor::Edit::~Edit() { if (--p.editDepth == 0) p.commitEdit(); }
 bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
 {
     for (const auto& c : s.changes) if (! juce::exactlyEqual (c.before, getParameters()[c.index]->getValue())) return true;
-    return ! sameSlots (s.before.slots, now.slots) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
+    return ! sameSlots (s.before.slots, now.slots) || ! samePlaces (s.before.places, now.places) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
 }
 
 void WTSynthProcessor::commitEdit (bool dragged)
@@ -126,6 +132,7 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     const juce::ScopedValueSetter<bool> inside (applying, true); const Mute quiet (*this);
     if (s.replaced) invalidateRelevel();
     if (! sameSlots (now.slots, to.slots) && ! sameSlots (s.before.slots, s.after.slots)) setSlots (to.slots);
+    if (! samePlaces (now.places, to.places) && ! samePlaces (s.before.places, s.after.places)) setPlaces (to.places);
     const bool roomMoves = ! sameRoom (s.before.room, s.after.room);
     bool effects = roomMoves;
     for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (const auto& f : wts::kFxParams) effects = effects || q->paramID == f.id;
@@ -136,7 +143,7 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     }
     if (s.before.program != s.after.program) { currentProgram = to.program; updateHostDisplay(); }
     if (s.before.category != s.after.category || s.before.cls != s.after.cls) { diceCategory = to.category; diceClass = to.cls; }
-    syncWavetable();
+    syncWavetable (false);
     if (s.replaced && to.level.pending && diceLevel) diceRelevel (to.level.category, to.level.cls);
 }
 

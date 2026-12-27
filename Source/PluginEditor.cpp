@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Formula.h"
 #include "Shaper.h"
 #include "FactoryPresets.h"
 #include "BinaryData.h"
@@ -178,7 +179,8 @@ const MoveTarget kMoveTargets[] = {
     { "rev2_size", 47, 0, "Hall 2 Gr\xc3\xb6\xc3\x9f" "e" }, { "rev2_shim", 48, 0, "Hall 2 Shimmer" }, { "echo2_age", 49, 0, "Echo 2 Alter" }, { "crush_rate", 51, 0, "Crusher Rate" }, { "crush_bits", 52, 0, "Crusher Bits" }, { "phaser_freq", 53, 0, "Phaser Mitte" },
     { "flang_depth", 54, 0, "Flanger Tiefe" }, { "rotor_speed", 55, 0, "Rotor Tempo" }, { "fshift_hz", 56, 0, "Frequenzversatz" }, { "trem_depth", 57, 0, "Tremolo Tiefe" }, { "body_morph", 59, 0, "K\xc3\xb6rper: A wird B" }, { "chord_mix", 60, 0, "Akkordhall" },
     { "o1_w1a", 64, 0, "Osz 1 Verformer 1" }, { "o1_w2a", 65, 0, "Osz 1 Verformer 2" }, { "o2_w1a", 66, 0, "Osz 2 Verformer 1" }, { "o2_w2a", 67, 0, "Osz 2 Verformer 2" }, { "vs_amt", 68, 0, "Zerre je Note" },
-    { "f1_var", 69, 0, "Filter 1 Var" }, { "f2_var", 70, 0, "Filter 2 Var" }, { "flt_bal", 71, 0, "Filter-Balance" }, { "o1_morph", 72, 0, "Tabelle A wird B" }, { "noise_level", 86, 0, "Rauschen" } };
+    { "f1_var", 69, 0, "Filter 1 Var" }, { "f2_var", 70, 0, "Filter 2 Var" }, { "flt_bal", 71, 0, "Filter-Balance" }, { "o1_morph", 72, 0, "Tabelle A wird B" }, { "noise_level", 86, 0, "Rauschen" },
+    { "korn_level", 73, 0, "K\xc3\xb6rner: Pegel" }, { "korn_semi", 74, 0, "K\xc3\xb6rner: Tonh\xc3\xb6he" }, { "korn_pos", 75, 0, "K\xc3\xb6rner: Position" }, { "korn_size", 76, 0, "K\xc3\xb6rner: Gr\xc3\xb6\xc3\x9f" "e" }, { "korn_dens", 77, 0, "K\xc3\xb6rner: Dichte" }, { "korn_spray", 78, 0, "K\xc3\xb6rner: Streuung" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -596,7 +598,7 @@ struct WaveDisplay final : Display
     std::vector<float> values() const override
     {
         if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f, bare() };
-        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), v ("osc2_table"), v ("osc2_pw"), bare() };
+        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), proc.ownTablePlays (1) ? 1.0f : v ("osc2_table"), v ("osc2_pw"), bare() };
     }
     float bare() const { const int k = roundToInt (v ("o_fund")), route = roundToInt (v ("osc2_route")); return k < wts::kNumFundOff && (k & (1 << osc)) != 0 && (osc == 0 || (route != 1 && route != 2)) ? 1.0f : 0.0f; }      // the wave without its fundamental
     void paint (Graphics& g) override
@@ -1847,6 +1849,8 @@ struct SoundTab final : Component, Live
         choose = std::make_unique<PencilButton> (as, [this] { return u8 (browsing ? "Regler zeigen" : "Kl\xc3\xa4nge zeigen"); }, [this] { browse (! browsing); }); add (*choose, { 664, 54, 130, 34 }, "browse");
         undo = std::make_unique<PencilButton> (as, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { proc.diceUndo(); proc.soundMessage = {}; repaint(); }); add (*undo, { 798, 54, 126, 34 }, "undo");
         for (int i = 0; i < WTSynthProcessor::kNumStarts; ++i) { starts[i] = std::make_unique<PencilButton> (as, [i] { return u8 (WTSynthProcessor::startName (i)); }, [this, i] { proc.applyStart (i); proc.soundMessage = u8 (WTSynthProcessor::startName (i)) + u8 (": der ganze Klang ist neu eingestellt. \"Zur\xc3\xbc" "ck\" holt den alten."); proc.soundTrouble = false; repaint(); }); starts[i]->row = true; add (*starts[i], { 96 + 138 * i, 482, 134, 36 }, "start" + String (i)); }
+        keep = std::make_unique<PencilButton> (as, [this] { return proc.keepsOriginals() ? u8 ("Original: ja") : u8 ("Original: nein"); }, [this] { proc.setKeepOriginals (! proc.keepsOriginals()); proc.soundMessage = proc.keepsOriginals() ? u8 ("Originale werden mit dem Projekt gespeichert: K\xc3\xb6rner, Band und Scheiben spielen die Aufnahme selbst.") : u8 ("Originale bleiben drau\xc3\x9f" "en: Das Projekt wird kleiner, K\xc3\xb6rner, Band und Scheiben spielen nach dem \xc3\x96" "ffnen den Nachbau."); proc.soundTrouble = false; repaint(); });
+        add (*keep, { 806, 516, 118, 30 }, "keepOriginal"); keep->fontHeight = 17.0f;
         pair = std::make_unique<PencilButton> (as, [] { return u8 ("Klangpaar w\xc3\xbcrfeln"); }, [this] { proc.rollPair(); browser.refresh(); repaint(); }); add (*pair, { 36, 512, 190, 34 }, "pair");
         browser.onPick = [this] (const String& key) { proc.pickSound (slot, key); repaint(); }; addChildComponent (browser); browser.setBounds (36, 92, 888, 414); browser.setComponentID ("browser");
         setInterceptsMouseClicks (false, true); browse (false);
@@ -1856,7 +1860,7 @@ struct SoundTab final : Component, Live
     void browse (bool on)
     {
         browsing = on; if (on) browser.refresh(); browser.setVisible (on); pair->setVisible (on); picture->setVisible (! on);
-        for (auto& t : tiles) t.w->setVisible (! on); for (auto& s : starts) s->setVisible (! on); picture->look(); repaint();
+        for (auto& t : tiles) t.w->setVisible (! on); for (auto& s : starts) s->setVisible (! on); keep->setVisible (! on); picture->look(); repaint();
     }
     static const char* kinds() { return "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac"; }
     static bool wanted (const String& f) { return File (f).hasFileExtension ("wav;aif;aiff;flac;ogg;mp3;m4a;aac;wma;mp4"); }
@@ -1882,7 +1886,19 @@ struct SoundTab final : Component, Live
             else { text (u8 (t.t.label), t.r.withHeight (20), 16.0f, Justification::centredLeft); if (t.t.kind == 0) text (valueOf (t.t.id, t.w->param), { t.r.getX() + 125, t.r.getY() + 19, 52, 26 }, 14.0f, Justification::centredLeft); }
         }
         text ("Start:", { 36, 482, 58, 36 }, 20.0f, Justification::centredLeft);
-        text (u8 ("Ein Start stellt den ganzen Klang neu ein; von dort aus verbiegen."), { 96, 520, 828, 22 }, 16.0f, Justification::centredLeft);
+        text (usedBy(), { 36, 520, 764, 22 }, 16.0f, Justification::centredLeft);
+    }
+    String usedBy() const                                              // who plays the two sounds right now
+    {
+        const auto v = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); }; String out;
+        for (int k = 0; k < 2; ++k)
+        {
+            const auto s = proc.soundSlot (k); if (s.sound == nullptr) continue; StringArray who; const int src = roundToInt (v ("korn_src"));
+            if (v ("spc_level") > 0.0f && (k == 0 || v ("spc_morph") > 0.0f)) who.add ("Teiltonmotor (diese Seite)"); if (v ("korn_level") > 0.0f && (src == wts::ksBoth || src == k || (k == 0 && src >= wts::kNumKornSources))) { const int m = roundToInt (v ("korn_mode")); who.add (u8 (wts::kon::mode[m < wts::kNumKornModes ? m : 0])); }
+            for (int o = 0; o < 3; ++o) if (const int place = roundToInt (v (o == 0 ? "o1_own" : o == 1 ? "o2_own" : "o3_own")) - 1; place >= 0 && place < WTSynthProcessor::kOwnPlaces) if (const auto t = proc.ownPlace (place).table; t != nullptr && t->kind == wts::own::kSound && u8 (t->name.c_str()) == s.name) who.add ("Tabelle (Osz " + String (o + 1) + ")");
+            out << (out.isEmpty() ? "" : "     ") << (k == 0 ? "A" : "B") << u8 (" klingt in: ") << (who.isEmpty() ? u8 ("nichts, Pegel aufdrehen oder Seite K\xc3\xb6rner") : who.joinIntoString (", "));
+        }
+        return out.isEmpty() ? u8 ("Ein Start stellt den ganzen Klang neu ein; von dort aus verbiegen.") : out;
     }
     static String valueOf (const String& id, const RangedAudioParameter& p)
     {
@@ -1893,10 +1909,12 @@ struct SoundTab final : Component, Live
     }
     struct Tile { DetailTile t; Rectangle<int> r; ParamWidget* w; };
     WTSynthProcessor& proc; const Assets& assets; SoundBrowser browser; std::unique_ptr<SoundPicture> picture; std::vector<Tile> tiles; OwnedArray<Component> owned;
-    std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false; PageList list;
+    std::unique_ptr<PencilButton> slotBtn[2], load, choose, undo, pair, keep, starts[WTSynthProcessor::kNumStarts]; std::unique_ptr<FileChooser> chooser; int slot = 0; bool browsing = false; PageList list;
 };
 
 #include "PluginEditorFx.h"
+#include "PluginEditorKorn.h"
+#include "PluginEditorTable.h"
 
 struct DetailPage final : Component, Live
 {
@@ -1904,8 +1922,8 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays) };
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0 };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -1939,13 +1957,13 @@ struct DetailPage final : Component, Live
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
         // Two rows: the groups, below them the tabs of the group. The page numbers are saved with the project: a new tab gets a new number and its place in its group here.
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege" };
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle" };
         static const char* const groupNames[kGroups] = { "Quellen", "Filter", "Bewegung", "Effekte", "Spiel" };
         for (int k = 0; k < kGroups; ++k)
         {
             groups[k] = std::make_unique<PencilButton> (as, [this, k] { return String (k == groupOf (tab) ? "* " : "") + groupNames[k]; }, [this, k] { goPage (3 + lastOf[k]); }, kPaper);
             addAndMakeVisible (*groups[k]); groups[k]->setBounds (206 + k * 118, 2, 116, 27); groups[k]->setComponentID ("group" + String (k)); groups[k]->fontHeight = 19.0f; lastOf[k] = kOrder[k][0];
-            for (int i = 0; i < 4 && kOrder[k][i] >= 0; ++i)
+            for (int i = 0; i < kPerGroup && kOrder[k][i] >= 0; ++i)
             {
                 const int t = kOrder[k][i]; tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
                 addChildComponent (*tabs[t]); tabs[t]->setBounds (206 + i * 118, 28, 116, 27); tabs[t]->setComponentID ("tab" + String (t)); tabs[t]->fontHeight = 19.0f;
@@ -1953,6 +1971,8 @@ struct DetailPage final : Component, Live
         }
         sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
         fx = std::make_unique<FxTab> (p, as); addChildComponent (*fx); fx->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); fx->toBack(); fx->setComponentID ("fxTab");
+        korn = std::make_unique<KornTab> (p, as, [this] { goPage (3 + kSoundTab); }); addChildComponent (*korn); korn->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); korn->toBack(); korn->setComponentID ("kornTab");
+        table = std::make_unique<TableTab> (p, as); addChildComponent (*table); table->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); table->toBack(); table->setComponentID ("tableTab");
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         slotPager = std::make_unique<PencilButton> (as, [this] { return u8 (slotPage == 0 ? "Verbindungen 9-16 \xe2\x86\x92" : "\xe2\x86\x90 Verbindungen 1-8"); }, [this] { slotPage ^= 1; setTab (tab); });
         addChildComponent (*slotPager); slotPager->setBounds (410, 434, 220, 36);
@@ -1980,7 +2000,7 @@ struct DetailPage final : Component, Live
         tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
         for (auto& it : items) it.w_->setVisible (it.page == t && (t != kMoveTab || it.sub == moveView));
         for (size_t i = 0; i < slotW.size(); ++i) slotW[i]->setVisible (t == kModTab && (int) (i / 32) == slotPage);      // four controls per connection
-        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show();
+        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
         for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab);
@@ -1988,7 +2008,7 @@ struct DetailPage final : Component, Live
         repaint();
     }
     struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; };
-    static constexpr int kGroups = 5, kOrder[kGroups][4] = { { 0, 6, 10, 8 }, { 1, 11, 12, -1 }, { 2, 7, -1, -1 }, { 9, -1, -1, -1 }, { 3, 4, 5, -1 } };
+    static constexpr int kGroups = 5, kPerGroup = 6, kOrder[kGroups][kPerGroup] = { { 0, 6, 10, 8, 13, 14 }, { 1, 11, 12, -1, -1, -1 }, { 2, 7, -1, -1, -1, -1 }, { 9, -1, -1, -1, -1, -1 }, { 3, 4, 5, -1, -1, -1 } };
     static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
     bool idle (const Item& it) const { return it.sw != nullptr && it.sw->load() < 0.5f; }      // its function is off
     void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
@@ -2014,7 +2034,7 @@ struct DetailPage final : Component, Live
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
-        if (tab == kSoundTab || tab == kFxTab) return;
+        if (tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return;
         if (tab == kOsc2Tab)
         {
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
@@ -2075,13 +2095,13 @@ struct DetailPage final : Component, Live
                 "", "", "",
                 "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt.",
-                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass." };
+                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "" };
             if (tab != 0) pen.note (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 13, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
+    static constexpr int kTabs = 15, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers

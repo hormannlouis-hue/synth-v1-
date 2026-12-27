@@ -15,6 +15,7 @@
 #include "VoiceFilter.h"
 #include "Motion.h"
 #include "SpectralVoice.h"
+#include "KornVoice.h"
 #include "MelodyEcho.h"
 #include <array>
 #include <atomic>
@@ -54,6 +55,7 @@ struct SpectralParams
 struct Params
 {
     HyValues hy;               // Hybrid 1 (Source/HybridParams.h)
+    KoValues ko;               // Hybrid 2 (Source/KornParams.h)
     float wtPos = 0.667f;      // 0..1 morph across frames
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
     float cutoffHz = 12000.0f;
@@ -212,6 +214,7 @@ public:
     static constexpr float kAccentVel = 112.0f / 127.0f;   // sequencer accent = velocity 120; bass 100, stabs 80, normal melody 88
     static constexpr int kMaxHeld = 16;
     static constexpr float kVoiceGain = 0.3f;
+    static constexpr float kKornGain = 2.0f;        // the raw sounds stand at the same level as the models
     static constexpr float kSpectralGain = 2.0f;    // the models are stored at rms 0.25: level 1 = as loud as oscillator 1
     static constexpr float kTimbreDb = 5.0f;        // wanted rms movement of the partial levels at timbre_drift 1 (docs/Messung-Kern-2.md, section 1)
     static constexpr float kTimbrePitch = 0.01f, kTimbreFine2 = 0.015f;   // semitones per unit of the walk: the note +-2 ct, oscillator 2 against it +-3 ct (as a modulator half of that)
@@ -266,6 +269,25 @@ public:
         const Voice* last = nullptr; for (auto& v : voices) if (v.active && v.spcLive && (last == nullptr || v.age > last->age)) last = &v;
         return last != nullptr ? spcVoices[(size_t) (last - &voices[0])].seconds() : -1.0;
     }
+    // Source "Körner": the sound itself, two places again. Nothing is copied and nobody waits: the audio thread takes a new sound over at a control tick, once nothing reads the old one any more.
+    // What it might still read stays in `rawKept`. Several writers exclude each other in the processor.
+    void setRaw (int slot, std::shared_ptr<const korn::RawSound> sound, std::vector<float> cuts)
+    {
+        std::unique_ptr<const korn::RawSlot> s; if (sound != nullptr && ! sound->zones.empty()) s = std::make_unique<const korn::RawSlot> (korn::RawSlot { std::move (sound), std::move (cuts) });
+        const korn::RawSlot* const p = s.get(); if (s != nullptr) rawKept[slot].push_back (std::move (s)); rawNext[slot].store (p); tidyRaw (slot);
+    }
+    void tidyRaw (int slot)      // lets go of what the audio thread has given back
+    {
+        const korn::RawSlot* const p = rawNext[slot].load(); auto& kept = rawKept[slot]; if (kept.empty()) return; const korn::RawSlot *const wanted = rawWait[slot].load(), *const read = rawNow[slot].load();      // in this order: the audio thread fills `now` before it empties `wait`
+        kept.erase (std::remove_if (kept.begin(), kept.end(), [&] (auto& k) { return k.get() != p && k.get() != wanted && k.get() != read; }), kept.end());
+    }
+    const korn::RawSlot* raw (int slot) const noexcept { return rawNext[slot].load(); }      // for the thread that calls setRaw
+    int kornPlaces (int slot, float* at, float* loud, int most) const noexcept      // for the display: what the voice that was started last reads in one sound
+    {
+        const Voice* last = nullptr; for (auto& v : voices) if (v.active && v.kornLive && (last == nullptr || v.age > last->age)) last = &v;
+        return last != nullptr ? kornVoices[(size_t) (last - &voices[0])].places (slot, at, loud, most) : 0;
+    }
+    int activeGrains() const noexcept { int n = 0; for (int i = 0; i < kAllVoices; ++i) { const Voice& v = i < kNumVoices ? voices[i] : echoVoices[i - kNumVoices]; if (v.active && v.kornLive) n += kornVoices[(size_t) i].grains(); } return n; }      // for tests
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
     void prepare (double sampleRate) noexcept
@@ -311,7 +333,7 @@ public:
         noiseCur = target.noiseLevel; noiseColCur = target.noiseColor; noiseHpCur = std::max (20.0f, target.noiseHp); preSatCur = target.preSat; resCompCur = target.svfResComp;
         o2LvlCur = o2LvlPrev = target.osc2Level; o2PosCur = o2PosPrev = target.osc2Pos; o2PwCur = o2PwPrev = target.osc2Pw; o2PitCur = o2PitPrev = target.osc2Semi + 0.01f * target.osc2Fine;
         o3LvlCur = o3LvlPrev = target.osc3Level; o3PosCur = o3PosPrev = target.osc3Pos; o3PitCur = o3PitPrev = target.osc3Semi + 0.01f * target.osc3Fine; pmAmtCur = pmAmtPrev = target.pmEnvAmt;
-        o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; o1Cur = o1Prev = target.osc1Level; for (int k = 0; k < SpectralParams::kNumValues; ++k) spcCur[k] = target.spc.v[k]; spcPrevLevel = target.spc.v[0]; vSprCur = vSprPrev = target.voiceSpread;
+        o2DetCur = target.osc2Detune; o2SprCur = target.osc2Spread; o2PanCur = target.osc2Pan; widthCur = widthPrev = target.voiceWidth; o1Cur = o1Prev = target.osc1Level; for (int k = 0; k < SpectralParams::kNumValues; ++k) spcCur[k] = target.spc.v[k]; spcPrevLevel = target.spc.v[0]; kornCur = kornPrev = target.ko[koLevel]; kornAny = true; kornHeard = kornRouted = false; for (auto& k : kornVoices) k.clear(); vSprCur = vSprPrev = target.voiceSpread;
         envOctCur = target.filterEnvOct;
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
@@ -419,10 +441,10 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
-        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false;
+        float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false, kornLive = false, kornReady = false;
         float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
         float dampFor = -1.0f, menv = 0.0f; double damp = 0.0;
         // what the last tick worked out (see Once); a new voice and another sample rate start without
@@ -475,7 +497,7 @@ private:
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
         v.clickAge = 0; v.clickRng = 0x9E3779B9u ^ (uint32_t) (ageCounter * 2654435761u + 12345u);
         v.pk0 = v.pk1 = v.pk2 = 0.0f;
-        v.spcLive = false;
+        v.spcLive = v.kornLive = v.kornReady = false;
         v.rng3 = v.seed * 1664525u + 0x3C6EF372u; v.lp3 = v.lp3b = v.nz3 = 0.0f;
         v.noiseRng = v.seed ^ 0xA511E9B3u; v.noiseRng2 = v.seed * 1664525u + 0x6C8E9CF5u;
         for (auto& c : v.npk) for (auto& x : c) x = 0.0f;
@@ -720,7 +742,7 @@ private:
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
         v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
-        if (modTop > kOldModTargets) for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]];
+        if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; }
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
         {
@@ -873,6 +895,7 @@ private:
         v.menvDecay = false; if (fresh) v.menv = 0.0f;                                   // mod envelope: attack from the current value on a same-key retrigger
         v.pmDecay = false; if (fresh) startPmEnv (v);
         else if (v.spcLive) spcVoices[(size_t) indexOf (v)].restart();      // a sounding voice: the recording starts anew, its partials glide there
+        if (! fresh && v.kornLive) { kornVoices[(size_t) indexOf (v)].restart(); v.kornReady = false; }
         v.lfoAge = 0;
         if (fresh) { v.lfoFade1 = lfoGainAt (0, target.lfo1DelayMs, target.lfo1FadeMs); v.lfoFade2 = lfoGainAt (0, target.lfo2DelayMs, target.lfo2FadeMs); }
         if (lfo1PerVoice())
@@ -1223,8 +1246,8 @@ private:
             if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
             widthRouted = false; for (int k = 0; k < kNumModSlots; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
-            spcWideRouted = false; modTop = kOldModTargets;
-            for (int k = 0; k < kNumModSlots; ++k) for (const int to : { slotDepth[k] != 0.0f ? slotKey[k] >> 8 & 255 : 0, fadeDepth[k] != 0.0f ? fadeKey[k] >> 8 & 255 : 0 }) { spcWideRouted = spcWideRouted || to == 42; if (to >= kOldModTargets) modTop = kNumModTargets; }
+            spcWideRouted = kornRouted = false; modTop = kOldModTargets;
+            for (int k = 0; k < kNumModSlots; ++k) for (const int to : { slotDepth[k] != 0.0f ? slotKey[k] >> 8 & 255 : 0, fadeDepth[k] != 0.0f ? fadeKey[k] >> 8 & 255 : 0 }) { spcWideRouted = spcWideRouted || to == 42; if (to >= kOldModTargets) { modTop = kNumModTargets; kornRouted = kornRouted || to == kKoModTarget[kmoLevel]; } }
             advanceMovers();
             float acc[kNumModTargets];
             accumulateGlobal (acc);
@@ -1350,6 +1373,7 @@ private:
         };
         for (auto& v : voices) tickVoice (v);
         const bool answering = echoesSound(); if (answering) for (auto& v : echoVoices) { v.accMem *= accMemDecay; if (v.active) tickVoice (v); }
+        if (! kornRests()) stepKorn();
         { const Voice* last = nullptr; for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v; if (last != nullptr) for (int m = 0; m < kNumMovers; ++m) moverHeld[m] = last->mv[m]; }
         ampCoef = ampKept.at (target.amp, sr, target.envDecayShape);
         if (answering) { auto soft = target.amp; soft.attack = std::max (soft.attack, kEchoAttack); ampCoefEcho = echoKept.at (soft, sr, target.envDecayShape); }
@@ -1435,7 +1459,7 @@ private:
         double incA = 0, incB = 0, incStep = 0; bool mute[kMaxUnison] {}; WavetableSet::Mip mip[kMaxUnison] {};
         float wdA = 0.0f, wdB = 0.0f, tdA_ = 0.0f, tdB_ = 0.0f;       // width and timbre drift with the matrix, start and end of the tick (a note that starts inside the block brings its own)
         bool widthOn = false, o2Stereo = false, spcWide = false, stereo = false;
-        bool spcOn = false, o1Off = false, o1Scaled = false; float sL0 = 0.0f, sLS = 0.0f, o1L = 1.0f, o1LS = 0.0f; spec::Settings spcSet; double spcRatio = 1.0;
+        bool spcOn = false, o1Off = false, o1Scaled = false; float sL0 = 0.0f, sLS = 0.0f, o1L = 1.0f, o1LS = 0.0f; spec::Settings spcSet; double spcRatio = 1.0; bool kornOn = false; float kL0 = 0.0f, kLS = 0.0f;
         double o2U[kMaxUnison2] { 1, 1, 1, 1, 1 }; float norm2 = 1.0f;
         Image img, imgS; double apA[3] {};
         shaper::Set sh1, sh2; WavetableSet::Mip shMip1[kMaxUnison][shaper::kMaxTracks] {}, shMip2[shaper::kMaxTracks] {};      // shapers of both oscillators, mip level of every read
@@ -1476,7 +1500,7 @@ private:
         tick.widthOn = hasRight && (widthPrev > 0.0f || widthCur > 0.0f || widthRouted); tick.o2Stereo = hasRight && o2Wide && (target.osc2Route == 0 || target.osc2Route == 3);
         const bool spcHere = pinnedA != nullptr || pinnedB != nullptr;
         tick.spcWide = hasRight && spcHere && (spcCur[SpectralParams::width] > 0.0f || spcWideRouted) && (spcCur[0] > 0.0f || spcPrevLevel > 0.0f || v.mod.spc[0] != 0.0f || v.modPrev.spc[0] != 0.0f);
-        tick.stereo = hasRight && ((unisonCur > 1 && spreadCur > 1.0e-4f) || tick.widthOn || tick.o2Stereo || tick.spcWide);
+        tick.stereo = hasRight && ((unisonCur > 1 && spreadCur > 1.0e-4f) || tick.widthOn || tick.o2Stereo || tick.spcWide || kornHeard);
         tick.norm2 = unison2Cur > 1 ? (target.osc2Route == 3 ? std::pow ((float) unison2Cur, -0.8f) : 1.0f / std::sqrt ((float) unison2Cur)) : 1.0f;      // synced copies share their period and add up more than free ones
     }
 
@@ -1699,7 +1723,54 @@ private:
                 tick.spcSet.partials = target.spc.saving ? 64 : spec::kMaxPartials; tick.spcSet.mode = target.spc.mode;
             }
         }
+        tick.kornOn = kornHeard;
+        if (kornHeard)
+        {
+            if (! v.kornReady) kornTick (v, true); auto level = [] (float x) { return std::min (1.0f, std::max (0.0f, x)) * kKornGain; };
+            const float l0 = level (kornPrev + v.modPrev.ko[kmoLevel]), l1 = level (kornCur + v.mod.ko[kmoLevel]); tick.kL0 = l0; tick.kLS = (l1 - l0) / (float) kControlPeriod;
+        }
         if (waysOn && vsKind != 0) setupDrive (v, tick);
+    }
+    // ---- source "Körner" (order "Hybrid 2"). Knobs are taken over at the control tick only, so it does not matter where in a tick the host moves them.
+    bool kornRests() const noexcept { return ! kornAny && kornCur == 0.0f && kornPrev == 0.0f && target.ko[koLevel] == 0.0f && ! kornRouted && rawNext[0].load() == rawNow[0].load() && rawNext[1].load() == rawNow[1].load(); }
+    void stepKorn() noexcept
+    {
+        const auto& ko = target.ko; kornPrev = kornCur; kornCur += (ko[koLevel] - kornCur) * smoothCoef; if (std::abs (ko[koLevel] - kornCur) < 1.0e-5f) kornCur = ko[koLevel];
+        kornAny = kornCur > 0.0f || kornPrev > 0.0f || kornRouted; auto each = [this] (auto&& f) { for (int i = 0; i < kAllVoices; ++i) { Voice& v = i < kNumVoices ? voices[i] : echoVoices[i - kNumVoices]; if (v.active && v.kornLive) f (v, kornVoices[(size_t) i]); } };
+        if (! kornAny) each ([] (Voice& v, korn::Voice& k) { k.clear(); v.kornLive = v.kornReady = false; });
+        for (int s = 0; s < 2; ++s)
+        {
+            const auto* next = rawNext[s].load(); const auto* old = rawNow[s].load(); kornNow.leaving[s] = false;
+            if (next != old)
+            {
+                const korn::RawSound* const a = kornNow.sound[s]; bool busy = false; if (a != nullptr) each ([&] (Voice&, korn::Voice& k) { busy = busy || k.reads (s); });
+                do { next = rawNext[s].load(); rawWait[s].store (next); } while (next != rawNext[s].load());      // from here on nobody gives it back
+                if (busy && (next == nullptr || next->sound.get() != a)) kornNow.leaving[s] = true;
+                else { rawNow[s].store (next); kornNow.sound[s] = next != nullptr ? next->sound.get() : nullptr; kornNow.cuts[s] = next != nullptr ? next->cuts.data() : nullptr; kornNow.numCuts[s] = next != nullptr ? (int) next->cuts.size() : 0; }
+                rawWait[s].store (nullptr);
+            }
+        }
+        korn::Shared& k = kornNow; k.mode = ko.pick (koMode, kNumKornModes); k.src = ko.pick (koSrc, kNumKornSources); k.loop = ko.pick (koBandLoop, kNumTapeLoops); k.slices = kSlicesOf[ko.pick (koSlices, (int) std::size (kSlicesOf))];
+        k.pos = ko[koPos]; k.scan = ko[koScan]; k.sizeMs = ko[koSize]; k.dens = ko[koDens]; k.spray = ko[koSpray]; k.ptch = ko[koPtch]; k.oct = ko[koOct]; k.rev = ko[koRev]; k.width = ko[koWidth]; k.shape = ko[koShape]; k.a = ko[koBandA]; k.b = ko[koBandB]; k.xfMs = ko[koBandXf];
+        k.sr = sr; kornShift = ko[koSemi] + 0.01f * ko[koFine]; kornHeard = kornAny && (k.src == ksBoth ? k.sound[0] != nullptr || k.sound[1] != nullptr : k.sound[k.src] != nullptr);
+        static constexpr double beats[kNumGrainSyncs] { 0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 }; const double q = beats[ko.pick (koSync, kNumGrainSyncs)]; k.syncSec = q * samplesPerBeat / sr; k.gridAt = -1;
+        if (q > 0.0) { const double line = std::floor (beatPos / q); for (int j = 0; j < 2; ++j) { const double at = std::floor (((line + j) * q - beatPos) * samplesPerBeat + 0.5); if (at >= 0.0 && at < (double) kControlPeriod) { k.gridAt = (int) at; break; } } }
+        if (! kornHeard) return;
+        int all = kAllVoices; each ([&] (Voice&, korn::Voice& x) { all += std::max (0, x.grains() - 1); });      // every voice keeps one place for itself; a second one may begin inside a tick
+        each ([&] (Voice& v, korn::Voice& x) { const bool own = x.grains() == 0, room = all < korn::kGrainsAll - kAllVoices; if (! own && room) ++all; kornTick (v, own || room); });
+    }
+    void kornTick (Voice& v, bool allowed) noexcept      // the voice for this tick: at the control tick, or when its note begins
+    {
+        korn::Voice& k = kornVoices[(size_t) indexOf (v)]; if (! v.kornLive) { k.start (v.seed ^ 0x6B6F726Eu); v.kornLive = true; } v.kornReady = true;
+        const double add = (double) (kornShift + v.mod.ko[kmoPitch]), drift = driftFactor (v, 2, 29u);
+        k.tick (kornNow, { v.mod.ko[kmoPos], v.mod.ko[kmoSize], v.mod.ko[kmoDens], v.mod.ko[kmoSpray] }, (double) midiToHz (v.pitchCur + 2.0f * bendCur) * std::exp2 (add / 12.0) * drift,
+                std::exp2 (((double) (v.pitchCur - v.pitchGl + 2.0f * bendCur) + add) / 12.0) * drift, v.note, allowed);
+    }
+    // One stretch of it, at the level of the oscillators
+    void kornVoice (Voice& v, const Tick& tick, float* l, float* r, int a, int b, int tickPos) noexcept
+    {
+        for (int i = a; i < b; ++i) l[i] = r[i] = 0.0f; kornVoices[(size_t) indexOf (v)].process (kornNow, l + a, r + a, b - a, tickPos + a);
+        for (int i = a; i < b; ++i) { const float g = tick.kL0 + tick.kLS * (float) (tickPos + i); l[i] *= g; r[i] *= g; } if (! tick.stereo) for (int i = a; i < b; ++i) l[i] = 0.5f * (l[i] + r[i]);
     }
 
     // The steepest place of every read over the tick. At the doubled rate a slope of 2 is free: up to there the table stays as bright as without shapers.
@@ -1797,7 +1868,7 @@ private:
         void resetOnly2() noexcept { for (auto& d : drv2) d.reset(); satX[0] = satX[1] = 0.0; satF[0] = satF[1] = Filter2::fastTanhInt (0.0); }
     };
     // Ways: how much of every source goes into filter 1 (and from there on, in series), into filter 2 only, and past both filters. They glide together within 12 ms.
-    enum { bsO1, bsO2, bsO3, bsSpc, bsNoise, bsClick, kBusSources }; enum { btFirst, btSecond, btPast, kBusTargets };
+    enum { bsO1, bsO2, bsO3, bsSpc, bsNoise, bsKorn, bsClick, kBusSources }; enum { btFirst, btSecond, btPast, kBusTargets };
     struct Buses
     {
         float g[kBusSources][kBusTargets] {}, series = 1.0f;
@@ -1811,7 +1882,7 @@ private:
         Buses b; const bool beside = ways && target.hy.pick (hFltRoute, kNumFilterRoutes) == 1; b.series = beside ? 0.0f : 1.0f; static constexpr HyP which[] { hWayO1, hWayO2, hWayO3, hWaySpc, hWayNoise };
         for (int k = 0; k < kBusSources; ++k)
         {
-            int way = ways && k < bsClick ? target.hy.pick (which[k], kNumSourceWays) : (int) wyAsBefore; if (way == wyAsBefore) way = (k == bsSpc && target.spc.post) || (k == bsNoise && target.noisePost) ? wyDirect : wyBoth;
+            int way = ways && k < bsKorn ? target.hy.pick (which[k], kNumSourceWays) : ways && k == bsKorn ? target.ko.pick (koWay, kNumSourceWays) : (int) wyAsBefore; if (way == wyAsBefore) way = (k == bsSpc && target.spc.post) || (k == bsNoise && target.noisePost) ? wyDirect : wyBoth;
             b.g[k][btFirst] = way == wyFilter1 || way == wyBoth ? 1.0f : 0.0f; b.g[k][btSecond] = way == wyFilter2 || (way == wyBoth && beside) ? 1.0f : 0.0f; b.g[k][btPast] = way == wyDirect ? 1.0f : 0.0f;      // in series what enters filter 1 goes on through filter 2
         }
         return b;
@@ -1847,8 +1918,8 @@ private:
     bool waysOn = false; int vsFill = 0, vsKind = 0, vsPlace = vpBetween; float vsGate = 0.0f, vsGatePrev = 0.0f, hpGate = 0.0f, hpGatePrev = 0.0f, hpFor = 0.0f, hpTo = 4.3219f, hpOct = 4.3219f, dcCoef8 = 0.001f; drive::Setting hpSet;
 
     // Knobs, gates and ways of the hybrid controls, once per control tick. While all of them are off and nothing moves, one more step would change nothing: a sound without them skips it.
-    HyValues restFor; bool rests = false, restPost = false, restNoisePost = false;
-    bool hybridRests() const noexcept { return rests && restPost == target.spc.post && restNoisePost == target.noisePost && std::memcmp (restFor.data(), target.hy.data(), sizeof (float) * (size_t) kNumHyParams) == 0; }
+    HyValues restFor; bool rests = false, restPost = false, restNoisePost = false; float restKornWay = 0.0f;
+    bool hybridRests() const noexcept { return rests && restKornWay == target.ko[koWay] && restPost == target.spc.post && restNoisePost == target.noisePost && std::memcmp (restFor.data(), target.hy.data(), sizeof (float) * (size_t) kNumHyParams) == 0; }
     void stepHybrid() noexcept
     {
         auto snap = [this] (float& x, float to) { x += (to - x) * smoothCoef; if (std::abs (to - x) < 1.0e-5f) x = to; }; bool still = true;
@@ -1870,7 +1941,7 @@ private:
         rests = still && ! waysOn && vsKind == 0 && vsFill == 0 && vsGate <= 0.0f && vsGatePrev <= 0.0f && hpOct == hpTo && subSlot.kind[subSlot.side] == 0 && ! subSlot.fading()
                 && target.hy.pick (hVsType, kNumVoiceDrives) == 0 && target.hy.pick (hOFund, kNumFundOff) == 0 && target.hy.pick (hF1Ext, kNumFilterKinds) == 0 && target.hy.pick (hF2Ext, kNumFilterKinds) == 0 && target.hy.pick (hSubExt, kNumSubKinds) == 0;
         for (const HyP w : kWarpSlot) rests = rests && target.hy.pick (w, kNumWarpKinds) == 0;
-        restFor = target.hy; restPost = target.spc.post; restNoisePost = target.noisePost;
+        restFor = target.hy; restKornWay = target.ko[koWay]; restPost = target.spc.post; restNoisePost = target.noisePost;
     }
     // Once per control tick: kind and place of the drive only change while it is silent; its 15 samples of delay fade in and out with it
     void stepWays (bool now) noexcept
@@ -1942,6 +2013,7 @@ private:
         if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += part (bsO2, true) * sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); if (fundOn[1]) { const double sn = std::sin (3.14159265 * w); e -= (e - before2) * sq (end ? fundGate[1] : fundGatePrev[1]) * (target.osc2Pulse ? std::min (1.0, 0.2026424 * sn * sn / std::max (1.0e-3, w * (1.0 - w))) : (double) pinned2->fundamentalAt (tick.o2P + tick.o2PS * k)); } }
         if (tick.o3On && target.osc3Route == 0) e += part (bsO3, true) * sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
         if (tick.spcOn) e += part (bsSpc, ! target.spc.post) * 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
+        if (tick.kornOn) e += part (bsKorn, true) * 0.1 * sq ((tick.kL0 + tick.kLS * k) / kKornGain);
         e += part (bsNoise, ! target.noisePost) * 0.1 * sq (tick.nzL + tick.nzS * k);
         return std::sqrt (std::max (e, 1.0e-4));
     }
@@ -2411,6 +2483,7 @@ private:
                 else { const float h = amp[i] * velG[i] * kVoiceGain * gain[i]; s.spec[0][i] = spL * h; s.spec[1][i] = spR * h; }
             }
         }
+        if (tick.kornOn) { float kl[N], kr[N]; kornVoice (v, tick, kl, kr, a, b, tickPos); for (int i = a; i < b; ++i) { oscL[i] += kl[i]; oscR[i] += kr[i]; } }
 
         const float satAmt = std::min (1.0f, std::max (0.0f, preSatCur));
         if (satAmt > 1.0e-5f)                                         // saturation of the oscillator sum, before noise and click
@@ -2524,6 +2597,15 @@ private:
                 const float g = tick.sL0 + tick.sLS * (float) (tickPos + i), h = amp[i] * velG[i] * kVoiceGain * gain[i]; x[0] *= g; x[1] *= g; if (! tick.stereo) x[0] = 0.5f * (x[0] + x[1]);
                 for (int ch = 0; ch < channels; ++ch) { s.io[ch][i] += x[ch] * part (bsSpc, btFirst, i); if (only2On) s.only2[ch][i] += x[ch] * part (bsSpc, btSecond, i); }
                 s.spec[0][i] = x[0] * h * part (bsSpc, btPast, i); s.spec[1][i] = x[1] * h * part (bsSpc, btPast, i);
+            }
+        }
+        if (tick.kornOn)      // past the filters it goes the way of the samples
+        {
+            float x[2][kControlPeriod]; kornVoice (v, tick, x[0], x[1], a, b, tickPos); if (! s.hasSpec) { s.hasSpec = true; for (auto& c : s.spec) for (auto& y : c) y = 0.0f; }
+            for (int i = a; i < b; ++i)
+            {
+                const float h = amp[i] * velG[i] * kVoiceGain * gain[i]; for (int ch = 0; ch < channels; ++ch) { s.io[ch][i] += x[ch][i] * part (bsKorn, btFirst, i); if (only2On) s.only2[ch][i] += x[ch][i] * part (bsKorn, btSecond, i); }
+                s.spec[0][i] += x[0][i] * h * part (bsKorn, btPast, i); s.spec[1][i] += x[1][i] * h * part (bsKorn, btPast, i);
             }
         }
         const float satAmt = std::min (1.0f, std::max (0.0f, preSatCur));
@@ -2826,6 +2908,13 @@ private:
     ActiveIdx tableChanges { 0 }; int pinnedLast[7] { -9, -9, -9, -9, -9, -9, -9 };      // a set can be rebuilt and published twice between two blocks and then has its old index
     ActiveIdx wtRead { kNotReading }, wt2Read { kNotReading }, wt3Read { kNotReading }, spcRead[2] { { kNotReading }, { kNotReading } }, spcIdx[2] { { -1 }, { -1 } };
     spec::Sound spcSets[2][2]; const spec::Sound *pinnedA = nullptr, *pinnedB = nullptr;
+    std::vector<korn::Voice> kornVoices { (size_t) kAllVoices }; korn::Shared kornNow; float kornCur = 0.0f, kornPrev = 0.0f, kornShift = 0.0f; bool kornAny = false, kornHeard = false, kornRouted = false;
+    struct RawPlace                                          // like Idx: an engine can be moved while nobody plays it
+    {
+        std::atomic<const korn::RawSlot*> v { nullptr }; RawPlace() = default; RawPlace (const RawPlace& o) noexcept : v (o.v.load()) {} RawPlace& operator= (const RawPlace& o) noexcept { v.store (o.v.load()); return *this; }
+        const korn::RawSlot* load() const noexcept { return v.load(); } void store (const korn::RawSlot* p) noexcept { v.store (p); }
+    };
+    RawPlace rawNext[2], rawNow[2], rawWait[2]; std::vector<std::shared_ptr<const korn::RawSlot>> rawKept[2];
     std::vector<spec::Voice> spcVoices { (size_t) kAllVoices }; spec::NoiseBank spcBank;      // on the heap: 13 KB per voice
     float spcCur[SpectralParams::kNumValues] {}, spcPrevLevel = 0.0f, o1Cur = 1.0f, o1Prev = 1.0f; bool spcWideRouted = false;
     const WavetableSet *pinned1 = nullptr, *pinned2 = nullptr, *pinned3 = nullptr;       // valid during render()

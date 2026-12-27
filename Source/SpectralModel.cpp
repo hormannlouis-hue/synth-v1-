@@ -290,6 +290,7 @@ bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& inf
     std::vector<double> f0, conf; trackPitch (x, f0, conf); if (stop (prog, 0.2f)) return cancelled();
     std::vector<double> sure; for (size_t i = 0; i < f0.size(); ++i) if (conf[i] > 0.5) sure.push_back (f0[i]);
     double root = sure.empty() ? 220.0 : median (sure); if (opt.rootHint > 0.0) { if (sure.empty() || std::abs (std::log2 (root / opt.rootHint)) > 0.5) root = opt.rootHint; }
+    if (opt.rootFixed > 0.0) root = opt.rootFixed;
     f0 = cleanPitch (f0, conf, root);
     out.frames = (int) x.size() / kHop + 1; out.rootHz = (float) root; { auto c = conf; out.conf = (float) median (c); } info.conf = out.conf;
 

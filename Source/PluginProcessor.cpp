@@ -208,6 +208,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 String name = "(frei " + String (t) + ")";
                 for (int k = 0; k < wts::kNumFxMod; ++k) if (wts::kFxModTarget[k] == t) name = String::fromUTF8 (wts::kFxModNames[k]);
                 for (int k = 0; k < wts::kNumHyMod; ++k) if (wts::kHyModTarget[k] == t) name = wts::kHyModNames[k];
+                for (int k = 0; k < wts::kNumKoMod; ++k) if (wts::kKoModTarget[k] == t) name = wts::kKoModNames[k];
                 dstNames.add (name);
             }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
@@ -388,6 +389,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         for (int i = 0, n = names.size(); i < wts::kTableSpare; ++i) names.add ("(frei " + String (n + i) + ")");
         layout.add (std::make_unique<AudioParameterChoice> (ParameterID { d.id, 1 }, d.name, names, 0));
     }
+    for (const auto& d : wts::kKoParams) fromTable (d);         // Hybrid 2 (Source/KornParams.h)
     return layout;
 }
 
@@ -398,6 +400,7 @@ WTSynthProcessor::WTSynthProcessor()
     for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
     for (int k = 0; k < wts::kNumFxParams; ++k) pFx[k] = apvts.getRawParameterValue (wts::kFxParams[k].id);
     for (int k = 0; k < wts::kNumHyParams; ++k) pHybrid[k] = apvts.getRawParameterValue (wts::kHyParams[k].id);
+    for (int k = 0; k < wts::kNumKoParams; ++k) pKorn[k] = apvts.getRawParameterValue (wts::kKoParams[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
     watchGestures();
     pMaster = apvts.getRawParameterValue ("master");
@@ -494,12 +497,12 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo1DelayMs = pLfo1Delay->load(); p.lfo1FadeMs = pLfo1Fade->load(); p.lfo2DelayMs = pLfo2Delay->load(); p.lfo2FadeMs = pLfo2Fade->load();
     p.driftMode = (int) pDriftMode->load(); p.voiceVar = pVoiceVar->load();
     p.svfResComp = pCore[cSvfResComp]->load();
-    p.osc2Level = pCore[cOsc2Level]->load(); p.osc2Pulse = (int) pCore[cOsc2Table]->load() == 0; p.osc2Pos = pCore[cOsc2Pos]->load();
+    p.osc2Level = pCore[cOsc2Level]->load(); p.osc2Pulse = (int) pCore[cOsc2Table]->load() == 0 && (ownMask.load() & 2) == 0; p.osc2Pos = pCore[cOsc2Pos]->load();
     p.osc2Semi = pCore[cOsc2Semi]->load(); p.osc2Fine = pCore[cOsc2Fine]->load(); p.osc2Phase = pCore[cOsc2Phase]->load(); p.osc2Pw = pCore[cOsc2Pw]->load(); p.osc2Route = (int) pCore[cOsc2Route]->load();
     p.fltEnvStep = pCore[cFltEnvFine]->load() > 0.5f ? 2 : 16; p.fltAttackCurve = (int) pCore[cFltAttackCurve]->load(); p.envDecayShape = pCore[cEnvDecayShape]->load();
     p.phaseMode = (int) pCore[cPhaseMode]->load(); p.phaseAngle = pCore[cPhaseAngle]->load() / 360.0f;
     p.timbreDrift = pCore[cTimbreDrift]->load(); p.timbreRate = pCore[cTimbreRate]->load();
-    p.osc3Level = pCore[cOsc3Level]->load(); p.osc3Noise = (int) pCore[cOsc3Table]->load() == 0; p.osc3Pos = pCore[cOsc3Pos]->load(); p.osc3Semi = pCore[cOsc3Semi]->load(); p.osc3Fine = pCore[cOsc3Fine]->load(); p.osc3Route = (int) pCore[cOsc3Route]->load();
+    p.osc3Level = pCore[cOsc3Level]->load(); p.osc3Noise = (int) pCore[cOsc3Table]->load() == 0 && (ownMask.load() & 4) == 0; p.osc3Pos = pCore[cOsc3Pos]->load(); p.osc3Semi = pCore[cOsc3Semi]->load(); p.osc3Fine = pCore[cOsc3Fine]->load(); p.osc3Route = (int) pCore[cOsc3Route]->load();
     p.pmEnvAmt = pCore[cPmEnvAmt]->load(); p.pmEnvAttackMs = pCore[cPmEnvA]->load(); p.pmEnvDecayMs = pCore[cPmEnvD]->load();
     p.osc2Unison = (int) pCore[cOsc2Unison]->load(); p.osc2Detune = pCore[cOsc2Detune]->load(); p.osc2Spread = pCore[cOsc2Spread]->load(); p.osc2Pan = pCore[cOsc2Pan]->load();
     p.voiceWidth = pCore[cVoiceWidth]->load(); p.voiceSpread = pCore[cVoiceSpread]->load();
@@ -519,6 +522,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
     for (int k = 0; k < wts::kNumHyParams; ++k) p.hy[(size_t) k] = pHybrid[k]->load();
+    for (int k = 0; k < wts::kNumKoParams; ++k) p.ko[(size_t) k] = pKorn[k]->load();
     readMovement (p);
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
@@ -587,25 +591,38 @@ juce::File WTSynthProcessor::writeMidiExport() const
     return f;
 }
 
+// The slices one after the other, where they lie in the sound. The loop becomes 1, 2, 4 .. 64 beats, whichever is nearest at the tempo of the host: dropped into a pattern it fits the grid.
+juce::File WTSynthProcessor::writeSliceExport() const
+{
+    const int src = (int) pKorn[wts::koSrc]->load() == wts::ksB ? 1 : 0, n = (int) pKorn[wts::koSlices]->load(); const auto raw = rawSound (src); if (raw == nullptr) return {};
+    std::vector<float> cuts; if (n > 0 && n < (int) std::size (wts::kSlicesOf)) for (int k = 0; k < wts::kSlicesOf[n]; ++k) cuts.push_back ((float) k / (float) wts::kSlicesOf[n]); else cuts = sliceCuts (src);
+    if (cuts.empty()) return {};
+    const double bpm = juce::jlimit (20.0, 400.0, (double) hostBpm.load()), beats = std::exp2 (juce::jlimit (0.0, 6.0, (double) std::round (std::log2 (juce::jmax (0.01, raw->zones[raw->zones.size() / 2].seconds * bpm / 60.0)))));
+    const auto bytes = wts::sliceMidiFile (cuts, beats, bpm, wts::kFirstSliceNote); auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("WTSynthDev"); dir.createDirectory();
+    auto f = dir.getChildFile ("WTSynth_Scheiben.mid"); return f.replaceWithData (bytes.data(), bytes.size()) ? f : juce::File();
+}
+
 // index as in the choice "Wavetable": 0 classic, 1..30 generated, then the bank Core
 static constexpr int kNumAllTables = 1 + wts::wtgen::kNumTables + wts::wtgen::kNumCore;
-static void buildTable (int index, wts::WavetableSet& set)      // message thread, index >= 1
+int WTSynthProcessor::numListTables() { return kNumAllTables - 1; }
+void WTSynthProcessor::buildListTable (int index, wts::WavetableSet& set)      // message thread, index >= 1
 {
     std::vector<float> frames;
     if (index <= wts::wtgen::kNumTables) { wts::wtgen::generate (index - 1, wts::wtgen::kDefaultSeed, frames); set.buildFromFrames (frames.data(), wts::wtgen::kFrames); }
     else { const int n = wts::wtgen::generateCore (index - 1 - wts::wtgen::kNumTables, frames); set.buildFromFrames (frames.data(), n, true); }
 }
 
+void WTSynthProcessor::buildInto (const Built& b, wts::WavetableSet& set) { if (b.own != nullptr) wts::own::build (*b.own, set); else if (b.index == 0) set.buildClassic(); else buildListTable (b.index, set); }
+
 void WTSynthProcessor::selectWavetable (int index)
 {
-    index = std::max (0, std::min (index, kNumAllTables - 1));
-    if (index == wtBuilt) return;
+    const Built now = wanted (0, std::max (0, std::min (index, kNumAllTables - 1)));
+    if (now == wtBuilt) return;
     engine.waitUntilUnread (0);
     auto& spare = engine.spareWavetables();                 // the set the audio thread is NOT reading
-    if (index == 0) spare.buildClassic();
-    else buildTable (index, spare);
+    buildInto (now, spare);
     engine.publishSpareWavetables();
-    wtBuilt = index;
+    wtBuilt = now;
     uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
@@ -617,8 +634,8 @@ void WTSynthProcessor::selectTablePair (int b)
     if (b == 0) engine.dropPair();
     else
     {
-        wts::WavetableSet second (b == 1); if (b != 1 && b - 1 != wtBuilt) buildTable (b - 1, second);
-        engine.buildPair (engine.activeWavetables(), b - 1 == wtBuilt ? engine.activeWavetables() : second);
+        wts::WavetableSet second (b == 1); if (b != 1 && b - 1 != wtBuilt.index) buildListTable (b - 1, second);
+        engine.buildPair (engine.activeWavetables(), b - 1 == wtBuilt.index ? engine.activeWavetables() : second);
     }
     pairBuiltA = wtBuilt; pairBuiltB = b; uiTableVersion.fetch_add (1, std::memory_order_release);
 }
@@ -640,52 +657,94 @@ void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames
 void WTSynthProcessor::selectWavetable2 (int index, bool inUse)
 {
     index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // now as in selectWavetable: 0 = classic
-    if (index == wt2Built || (! inUse && index != 0)) return;
-    if (index == 0) engine.useClassicWavetables2();
+    const Built now = wanted (1, index);
+    if (now == wt2Built || (! inUse && now.index != 0)) return;
+    if (now.index == 0) engine.useClassicWavetables2();
     else
     {
         engine.waitUntilUnread (1);
-        buildTable (index, engine.spareWavetables2());
+        buildInto (now, engine.spareWavetables2());
         engine.publishSpareWavetables2();
     }
-    wt2Built = index; uiTableVersion.fetch_add (1, std::memory_order_release);
+    wt2Built = now; uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
 void WTSynthProcessor::selectWavetable3 (int index, bool inUse)
 {
     index = std::max (0, std::min (index - 1, kNumAllTables - 1));      // noise needs no table: the classic set stays
-    if (index == wt3Built || (! inUse && index != 0)) return;
-    if (index == 0) engine.useClassicWavetables3();
+    const Built now = wanted (2, index);
+    if (now == wt3Built || (! inUse && now.index != 0)) return;
+    if (now.index == 0) engine.useClassicWavetables3();
     else
     {
         engine.waitUntilUnread (2);
-        buildTable (index, engine.spareWavetables3());
+        buildInto (now, engine.spareWavetables3());
         engine.publishSpareWavetables3();
     }
-    wt3Built = index;
+    wt3Built = now;
 }
 
-void WTSynthProcessor::syncWavetable()
+void WTSynthProcessor::syncWavetable (bool wait)
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);           // the timer of the message thread and a host thread (prepareToPlay, state) may get here together; never the audio thread
-    selectWavetable ((int) (pWtTable->load() + 0.5f)); selectTablePair ((int) (pHybrid[wts::hO1TblB]->load() + 0.5f));
+    serveTables (wait || isNonRealtime()); selectWavetable ((int) (pWtTable->load() + 0.5f)); selectTablePair ((int) (pHybrid[wts::hO1TblB]->load() + 0.5f));
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
     selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
     bool used3 = pCore[cOsc3Level]->load() > 0.0f; for (auto& sl : pSlot) used3 = used3 || (int) sl[1]->load() == 27;
     selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3);
-    syncSounds();
+    ownMask.store ((wtBuilt.own != nullptr ? 1 : 0) | (wt2Built.own != nullptr ? 2 : 0) | (wt3Built.own != nullptr ? 4 : 0));
+    syncSounds (wait);
     updateFollow();
 }
 
 // ------------------------------------------------ second engine: sounds of the two slots
-void WTSynthProcessor::syncSounds()          // under buildMutex
+void WTSynthProcessor::syncSounds (bool wait)          // under buildMutex
 {
     bool changed = false;
     for (size_t k = 0; k < 2; ++k)
         if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; (k == 0 ? bodyTables.a : bodyTables.b) = wts::modalTableOf (slots[k].sound.get()); changed = true; }
     if (changed) fx.setBody (bodyTables);                              // the body reverb rings with the partials of the same two sounds
+    serveKorn (wait || isNonRealtime());
 }
+// ------------------------------------------------ source "Körner": the sounds themselves
+bool WTSynthProcessor::kornWanted() const noexcept
+{
+    bool on = pKorn[wts::koLevel]->load() > 0.0f || uiWantsRaw.load(); for (auto& sl : pSlot) on = on || (int) sl[1]->load() == wts::kKoModTarget[wts::kmoLevel];
+    return on;
+}
+void WTSynthProcessor::serveKorn (bool now)
+{
+    const bool wanted = kornWanted() || isNonRealtime();          // a mixdown: the level may still be automated from zero
+    for (size_t k = 0; k < 2; ++k)
+    {
+        engine.tidyRaw ((int) k); const wts::RawStore::Job job { slots[k].sound, slots[k].takes }; const bool same = rawGiven[k] == job;
+        if (same && cutsGiven[k] == slots[k].cuts) continue;      // the engine has it
+        wts::RawStore::Raw r; if (! wanted && ! same) { if (engine.raw ((int) k) != nullptr) engine.setRaw ((int) k, nullptr, {}); rawMaker.serve ((int) k, {}, false, r); rawGiven[k] = {}; cutsGiven[k].clear(); continue; }
+        if (! rawMaker.serve ((int) k, job, now, r)) { if (engine.raw ((int) k) != nullptr) engine.setRaw ((int) k, nullptr, {}); rawGiven[k] = {}; cutsGiven[k].clear(); continue; }      // rather nothing for a moment than the sound of before
+        engine.setRaw ((int) k, r, slots[k].cuts); rawGiven[k] = job; cutsGiven[k] = slots[k].cuts;
+    }
+}
+std::shared_ptr<const wts::korn::RawSound> WTSynthProcessor::rawSound (int slot) const
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex); const auto* r = engine.raw (slot); return r != nullptr ? r->sound : nullptr;
+}
+std::vector<float> WTSynthProcessor::sliceCuts (int slot) const
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex); if (! slots[(size_t) slot].cuts.empty()) return slots[(size_t) slot].cuts;
+    const auto r = rawSound (slot); return r != nullptr ? r->zones[r->zones.size() / 2].strikes : std::vector<float>();
+}
+static std::vector<float> tidyCuts (std::vector<float> c)      // sorted, the first one at the beginning, none closer than a five-hundredth of the length
+{
+    c.erase (std::remove_if (c.begin(), c.end(), [] (float v) { return ! (v >= 0.0f && v < 1.0f); }), c.end()); std::sort (c.begin(), c.end());
+    std::vector<float> out; for (float v : c) if (out.empty() || (v - out.back() >= 0.002f && (int) out.size() < wts::korn::kMaxStrikes)) out.push_back (v);
+    return out;
+}
+void WTSynthProcessor::setSliceCuts (int slot, std::vector<float> cuts)
+{
+    const Edit step (*this); const std::lock_guard<std::recursive_mutex> only (buildMutex); auto next = slots; next[(size_t) slot].cuts = tidyCuts (std::move (cuts)); setSlots (next);
+}
+void WTSynthProcessor::setKeepOriginals (bool on) { keepOriginals = on; updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); }
 // A project keeps kMaxRecordings: the oldest one that no slot plays goes (undo can still bring it back). buildMutex is held.
 void WTSynthProcessor::makeRoomForRecording()
 {
@@ -697,14 +756,14 @@ void WTSynthProcessor::makeRoomForRecording()
 }
 void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
     for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
-        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) { makeRoomForRecording(); own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack }); }
-    syncSounds();
+        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) { makeRoomForRecording(); own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack, a.takes }); }
+    syncSounds (false);
 }
 WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, const juce::String& name)
 {
     SoundSlot r; r.key = key; r.name = name; if (key.isEmpty()) return r;
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
-    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; r.oldAttack = o.oldAttack; } return r; }
+    if (key.startsWith ("own:")) { for (auto& o : own) if (o.key == key) { r.name = o.name; r.sound = o.sound; r.oldAttack = o.oldAttack; r.takes = o.takes; } return r; }
     wts::LibraryEntry e; if (lib->find (key, e)) { r.name = e.name; r.sound = lib->load (key); }
     if (r.name.isEmpty()) r.name = key;
     return r;
@@ -731,14 +790,17 @@ void WTSynthProcessor::rollPair()
     if (m < 0.2f || m > 0.8f) if (auto* prm = apvts.getParameter ("spc_morph")) { prm->beginChangeGesture(); prm->setValueNotifyingHost (0.5f); prm->endChangeGesture(); }
     soundTrouble = false; soundMessage = a.name + juce::String (juce::CharPointer_UTF8 (" \xe2\x86\x94 ")) + b->name;
 }
-void WTSynthProcessor::addRecording (int slot, const juce::String& name, wts::SoundPtr s)
+void WTSynthProcessor::addRecording (int slot, const juce::String& name, wts::SoundPtr s, wts::OriginalsPtr takes)
 {
     if (s == nullptr) return;
     const Edit step (*this);
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
     Recording r; r.key = "own:" + juce::Uuid().toString().substring (0, 12); r.name = name; r.packed = wts::packSound (*s); r.sound = std::move (s);
     makeRoomForRecording();
+    bool tooMuch = false;
+    if (takes != nullptr && keepOriginals) { size_t all = (size_t) takes->packed.length(); for (auto& o : own) if (o.takes != nullptr) all += (size_t) o.takes->packed.length(); tooMuch = all > (size_t) kMaxPacked; if (! tooMuch) r.takes = std::move (takes); }
     own.push_back (r); chooseSound (slot, r.key);
+    if (tooMuch) soundMessage = juce::String (juce::CharPointer_UTF8 ("Die Originale im Projekt sind zusammen schon 12 MB gro\xc3\x9f. K\xc3\xb6rner, Band und Scheiben nehmen hier den Nachbau."));
 }
 void WTSynthProcessor::loadRecording (const juce::Array<juce::File>& files, int slot) { soundMessage = {}; soundTrouble = false; loader.start (files, slot); }
 void WTSynthProcessor::soundPoll()
@@ -748,7 +810,7 @@ void WTSynthProcessor::soundPoll()
     if (r.cancelled) { soundTrouble = false; soundMessage = "Abgebrochen."; return; }
     if (! r.ok) { soundTrouble = true; soundMessage = r.error; return; }
     const Edit step (*this);          // the recording and, if nothing of it would be heard, the start around it
-    addRecording (r.slot, r.name, r.sound);
+    addRecording (r.slot, r.name, r.sound, r.takes); const auto noRoom = soundMessage;
     const bool silent = pCore[cSpcLevel]->load() < 0.001f; if (silent) applyStart (0);          // nothing of it would be heard yet: begin as close to the recording as possible
     soundTrouble = r.poorFit; soundMessage = r.note;
     if (r.note.isEmpty())
@@ -757,6 +819,7 @@ void WTSynthProcessor::soundPoll()
         if (r.cutFront + r.cutBack > 0.05) soundMessage << de (", Stille davor und danach abgeschnitten");
         soundMessage << ". " << (silent ? de ("Klang steht auf Nat\xc3\xbcrlich, \"Zur\xc3\xbc" "ck\" holt den alten Klang.") : juce::String());
     }
+    if (noRoom.isNotEmpty()) { soundTrouble = true; soundMessage = noRoom; }
 }
 const char* WTSynthProcessor::startName (int k) { static const char* const n[kNumStarts] = { "Nat\xc3\xbcrlich", "Bass", "Lead", "Fl\xc3\xa4" "che", "Glas", "Hauch" }; return n[juce::jlimit (0, kNumStarts - 1, k)]; }
 void WTSynthProcessor::applyStart (int which)
@@ -783,10 +846,10 @@ void WTSynthProcessor::applyStart (int which)
     diceCategory = which == 1 ? 1 : 10; diceClass = which == 1 ? wts::dice::kClsBass : which == 2 ? wts::dice::kClsLead : wts::dice::kClsPad;
 }
 
-void WTSynthProcessor::regenerateIfNeeded()
+void WTSynthProcessor::regenerateIfNeeded (bool wait)
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
-    syncWavetable();
+    syncWavetable (wait);
     const auto gs = currentGenSettings();
     if (genValid && gs == genSettings) return;
     genSettings = gs; genValid = true;
@@ -978,7 +1041,7 @@ void WTSynthProcessor::serveEffects (wts::RoomBuilder::When when)
 }
 void WTSynthProcessor::setNonRealtime (bool offline) noexcept      // a mixdown must not begin without its room
 {
-    AudioProcessor::setNonRealtime (offline); if (offline) try { serveEffects (wts::RoomBuilder::When::now); } catch (...) {}
+    AudioProcessor::setNonRealtime (offline); if (offline) try { serveEffects (wts::RoomBuilder::When::now); const std::lock_guard<std::recursive_mutex> only (buildMutex); serveKorn (true); regenerateIfNeeded (true); } catch (...) {}
 }
 
 // ------------------------------------------------ "Eigener Raum"
@@ -1129,6 +1192,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     for (const char* id : kCoreIds) if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));   // core rebuild: neutral
     for (const auto& d : wts::kFxParams) if (! staysOnPresetChange (d.id)) set (d.id, d.def);                          // effect section: the old chain
     for (const auto& d : wts::kHyParams) set (d.id, d.def);
+    for (const auto& d : wts::kKoParams) set (d.id, d.def);
     for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
@@ -1179,6 +1243,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("target", diceTargetCls.load(), nullptr);
         const std::lock_guard<std::recursive_mutex> only (buildMutex);
         if (auto old = extra.getChildWithName ("Spectral"); old.isValid()) extra.removeChild (old, nullptr);
+        serveTables (true); writeTables (extra);      // a table that is just being made belongs to the project
         if (auto old = extra.getChildWithName ("Room"); old.isValid()) extra.removeChild (old, nullptr);
         if (const auto rr = room(); rr.key.isNotEmpty() || rr.take[0] != nullptr || rr.take[1] != nullptr)      // "Eigener Raum": the sound by its id, recordings whole
         {
@@ -1186,11 +1251,11 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
             for (int k = 0; k < 2; ++k) if (rr.take[k] != nullptr) { juce::ValueTree c ("Take"); c.setProperty ("side", k, nullptr); c.setProperty ("name", rr.takeName[k], nullptr); c.setProperty ("data", wts::packRoomTake (*rr.take[k]), nullptr); t.appendChild (c, nullptr); }
             extra.appendChild (t, nullptr);
         }
-        if (! own.empty() || ! slots[0].empty() || ! slots[1].empty())          // second engine: the sounds of the slots, own recordings with their whole model
+        if (! own.empty() || ! slots[0].empty() || ! slots[1].empty() || ! keepOriginals)          // second engine: the sounds of the slots, own recordings with their whole model
         {
-            juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr);
-            for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); sp.appendChild (t, nullptr); }
-            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); if (! r.oldAttack) t.setProperty ("an", kAnalysisVersion, nullptr); sp.appendChild (t, nullptr); }
+            juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr); if (! keepOriginals) sp.setProperty ("orig", 0, nullptr);
+            for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); if (! slots[(size_t) k].cuts.empty()) { juce::StringArray c; for (float v : slots[(size_t) k].cuts) c.add (juce::String (v, 6)); t.setProperty ("cuts", c.joinIntoString (" "), nullptr); } sp.appendChild (t, nullptr); }
+            for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); if (! r.oldAttack) t.setProperty ("an", kAnalysisVersion, nullptr); if (r.takes != nullptr && keepOriginals) t.setProperty ("orig", r.takes->packed, nullptr); sp.appendChild (t, nullptr); }
             extra.appendChild (sp, nullptr);
         }
     }
@@ -1237,9 +1302,12 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         {
             Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString(); r.oldAttack = (int) t.getProperty ("an", 1) < 2;
             if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
+            if (const auto o = t["orig"].toString(); r.sound != nullptr && o.isNotEmpty() && o.length() <= kMaxPacked) r.takes = wts::unpackOriginals (o, r.sound->zones.size());
             if (r.sound != nullptr) own.push_back (std::move (r));
         }
         for (const auto& t : sp) if (t.hasType ("Slot") && slot < 2) next[(size_t) slot++] = slotFor (t["key"].toString().substring (0, 80), t["name"].toString().substring (0, 80));
+        slot = 0; for (const auto& t : sp) if (t.hasType ("Slot") && slot < 2) { std::vector<float> c; for (const auto& v : juce::StringArray::fromTokens (t["cuts"].toString().substring (0, 2000), " ", {})) if (v.isNotEmpty()) c.push_back (v.getFloatValue()); next[(size_t) slot++].cuts = tidyCuts (std::move (c)); }
+        keepOriginals = (int) sp.getProperty ("orig", 1) != 0;
         setSlots (next);
     }
     {   // "Eigener Raum": not in the state = none
@@ -1247,7 +1315,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
         setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
     }
-    syncWavetable();
+    readTables (tree.getChildWithName ("Extra")); syncWavetable (false);
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
@@ -1276,7 +1344,7 @@ int WTSynthProcessor::programCategory (int program) const
 void WTSynthProcessor::applyFactory (int index)
 {
     const auto& fp = wts::kFactoryPresets[index];
-    setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });                        // own recordings stay in the project (page "Aufnahme"), whatever preset is chosen
+    setPresetTable (fp.table); setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });                        // own recordings stay in the project (page "Aufnahme"), whatever preset is chosen
     juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
     for (auto* base : getParameters())
         if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (base))
@@ -1446,7 +1514,7 @@ void WTSynthProcessor::diceSmart()
         && (wts::kFactoryPresets[i].soundA == nullptr || lib->find (wts::kFactoryPresets[i].soundA, known))) pool.push_back (i);      // without the library file its presets are no model
     if (pool.empty()) for (int i = 0; i < wts::kNumFactoryPresets; ++i) pool.push_back (i);
     const auto& fp = wts::kFactoryPresets[pool[(size_t) rng.below ((int) pool.size())]];
-    const int cat = fp.category; setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });
+    const int cat = fp.category; setPresetTable (fp.table); setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });
     wts::dice::Values centre, cur, out; readDiceValues (cur);
     for (int i = 0; i < wts::dice::kNumSpecs; ++i)
     {
@@ -1493,6 +1561,8 @@ void WTSynthProcessor::diceSmart()
             put (id, v);
         }
     for (const auto& d : wts::kHyParams)      // shapers, drive per note, filter kinds and ways: from the archetype
+        { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
+    for (const auto& d : wts::kKoParams)      // grains and own tables likewise
         { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)          // effect chain and its modules: from the archetype
         for (const auto& d : wts::kFxParams)
@@ -1575,9 +1645,9 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
             if (auto* dst = pr.apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());   // not setValue: the APVTS raw value is updated by the listener call
     auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
     force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
-    { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); }
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); pr.setPlaces (places); }
     pr.setRoom (room()); pr.serveEffects (wts::RoomBuilder::When::now);             // and the same room, and the memory some effects need
-    pr.regenerateIfNeeded();                                 // wavetable and pattern are built here, not on the worker
+    pr.regenerateIfNeeded (true);                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;
     const bool chord = cls == wts::dice::kClsPad || cls == wts::dice::kClsSpacey || cls == wts::dice::kClsKeys;
     const bool high = wts::playsHigh (category, cls == wts::dice::kClsBass);

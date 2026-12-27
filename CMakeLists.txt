@@ -65,13 +65,13 @@ juce_add_binary_data(WTSynthAssets SOURCES
     docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
-set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp)
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp Source/RawSound.cpp Source/Formula.cpp Source/OwnTable.cpp)
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 
 target_sources(WTSynth PRIVATE
     Source/PluginProcessor.cpp
-    Source/ProcessorHistory.cpp
+    Source/ProcessorHistory.cpp Source/ProcessorTables.cpp
     Source/PluginEditor.cpp
     Source/HostFocus.cpp
     Source/SoundStore.cpp
@@ -114,7 +114,7 @@ if(WTSYNTH_BUILD_TESTS)
         target_link_options(WTSynthCoreTests PRIVATE /STACK:33554432)
     endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
-    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp Tests/HybridTest.cpp)
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp Tests/HybridTest.cpp Tests/KornTest.cpp Tests/TableTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_compile_definitions(WTSynthHostTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
@@ -171,7 +171,7 @@ if(WTSYNTH_BUILD_TESTS)
     list(JOIN WTSYNTH_CORE_PARTS "," parts)
     wtsynth_test(core_rest 1 WTSynthCoreTests except ${parts})
 
-    set(WTSYNTH_HOST_BLOCKS 200)
+    set(WTSYNTH_HOST_BLOCKS 245)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
         if(n EQUAL 38)      # all presets: by far the longest block, in five sections

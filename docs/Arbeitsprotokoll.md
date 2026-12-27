@@ -588,3 +588,24 @@ Fünf Aussagen hielten nicht, alle fünf sind behoben. Tabelle in `docs/Messung-
 - **Kamm:** 4 von 295 Messungen lagen über 2 Cent (bis 3,7), die Rechnung über 50.246 Einstellungen bleibt bei höchstens 1,04; vermutlich liegt es am Messverfahren.
 - **`vs_hp`** kommt nach Speichern und Laden bei 7 von 500 Stellungen in der letzten Rechenstelle anders zurück, im Klang höchstens 7,5e-8.
 - **Speicheranforderung im Audio-Thread:** In 5 von 114 Zufallsfällen gemeldet; zwei davon macht der eingeschaltete Arpeggiator schon seit vor Hybrid 1, zwei ließen sich nicht wiederholen, einer ist nicht untersucht.
+
+## 48. Hybrid 2: Quellen (ab 27.12.2026)
+Plan: `docs/Hybrid-Plan.md`, Abschnitt 5 mit den Nachträgen 5.5. Zahlen: `docs/Messung-Hybrid-2.md`. Stand je Zeile der Gesamtliste: `docs/Hybrid-Stand.md`. Basis: `41a366a`.
+
+### Stufen 1 bis 3: Parameter, Rohklang, Körner, Band, Scheiben
+- `Source/KornParams.h`: 25 Parameter in einem Zug hinter `kHyParams`, Ziele 73 bis 78. Reserveeinträge der Listen klingen wie Eintrag 0.
+- `Source/RawSound.*`: Rohklang mit doppelter Rate, acht Stützstellen, je Oktave eine Fassung. `RawStore` in `Source/SoundStore.*` teilt ihn zwischen Instanzen, gebaut wird im Hintergrund.
+- `Source/KornVoice.h`: Körner, Band und Scheiben je Stimme. Höchstens ein neues Korn je Stimme und Raster, die Grenze von 256 gilt am globalen Raster. So hängt nichts von der Blockgröße ab.
+- Originale im Projekt: höchstens 10 s je Aufnahme und 12 MB zusammen, eigene Prüfung neben `packRoomTake` (dort bleiben 6 s).
+- **Falle:** `SynthEngine` ist nicht mehr kopierbar, sobald ein Atomic oder `unique_ptr` dazukommt. `RenderTest` kopiert ihn, deshalb `RawPlace` und `shared_ptr`.
+- **Falle beim Messen:** Tests brauchen `WT-Synth-Klaenge.wtlib` neben dem Programm, sonst sind alle Werkklang-Presets stumm.
+- Wird `korn_level` im klingenden Ton von 0 hochgefahren, ist der Rohklang erst nach dem Bau im Hintergrund zu hören. Der Export baut ihn vorher.
+
+### Stufen 4 und 5: eigene Tabellen
+- `Source/OwnTable.*` (Tabelle aus Klang, Formel, Balken, Gefrorenem; 64 Bilder mal 512 Teiltöne als Byte und ein Satz Phasen), `Source/Formula.*` (Zerleger mit Grenzen für Länge und Tiefe), `Source/TableMaker.h` (Hintergrund), `Source/ProcessorTables.cpp` (Plätze, Projekt, Rückgängig).
+- Fünf Plätze: vier von Louis, der fünfte gehört dem Preset. Presets nennen nur den Weg (`klang:<Kennung>` oder `formel:<Text>`), die Tabelle entsteht beim Laden.
+- **Fehler gefunden und behoben:** Ein Export, der sofort nach „Rechnen“ beginnt, wartete nicht auf die Tabelle (`table 7`, vorher rot). `setNonRealtime` baut jetzt auch die Tabellen.
+- **Falle:** Einfrieren am Vergleichston messen, auf dem eingefroren wurde. Verformer klingen je Tonhöhe etwas anders (sehr leise Teiltöne bis 1,7 dB).
+- Seiten „Körner“ (`Source/PluginEditorKorn.h`) und „Tabelle“ (`Source/PluginEditorTable.h`), `uiPage` 16 und 17. Die Seite „Aufnahme“ zeigt, wo ein Klang benutzt wird.
+- Tests: `Tests/KornTest.cpp`, `Tests/TableTest.cpp`, gemeinsame Hilfen in `Tests/HybridRig.h`. `WTSYNTH_HOST_BLOCKS` steht bei 245.
+- An alten Tests geändert, ohne eine Grenze zu lockern: Zahl der Parameter (`FxTest`), Zahl und Namen der Seiten (`HostContractTest`, `UiRepaintTest.h`), gemeinsame Hilfen ausgelagert (`HybridTest`).

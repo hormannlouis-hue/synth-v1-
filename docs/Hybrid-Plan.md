@@ -200,6 +200,25 @@ Parameter: Tabelle aus 5.2 in dieser Reihenfolge, dann `o1_own, o2_own, o3_own` 
 
 ---
 
+### 5.5 Nachträge zu Hybrid 2 (27.12.2026, gelten vor 5.1 bis 5.4)
+1. **Rohklang sauber lesen.** Vier Stützstellen reichen nicht: Bei 48 kHz und 4 Halbtönen höher liegt der Störabstand für einen 9-kHz-Ton bei 32 dB, für 12 kHz bei 23 dB. Deshalb doppelte Rate, acht Stützstellen (gefensterter Sinc, Tabelle), für hohes Spielen je Oktave eine Fassung ohne die Anteile, die sich falten würden. Ziel: 60 dB bis 12 kHz bei −12 bis +12 Halbtönen. Gemessene Wahl in `docs/Messung-Hybrid-2.md`.
+2. **Formeln in der üblichen Schreibweise**, damit fremde Formeln passen (ersetzt `f(x, z)` aus 5.3):
+   - Welle: `x` −1 bis 1, `w` 0 bis 1 im Zyklus, `y` 0 bis 1 und `z` −1 bis 1 über die 64 Bilder.
+   - Teiltöne: Kommt `q` vor (Nummer des Teiltons, 1 bis 512), beschreibt die Formel Pegel statt Welle.
+   - Dazu `? :`, Vergleiche, `%`, `tan asin acos atan sinh cosh ln log2 log10 sqrt rint`, `rand` mit festem Startwert.
+   - Nicht: Phasenformeln, Sprachausgabe.
+3. **Null durch null am ersten Bild:** Ist ein ganzes Bild ungültig, wird es mit y und z knapp daneben neu gerechnet. Drei Formeln sind Test und Beispiel zugleich: `atan(y*sin(2*pi*w)/(1 - y*cos(2*pi*w)))/(2*y)`, `q <= rint(y*64 + 1) ? 1/q : 0`, `(q % 2 == 1) ? (1/q)*(1 - y) : (1/q)*y`.
+4. **Grundton einer Aufnahme:** messen. Steht im Dateinamen eine Note (auch mit # oder b), entscheidet sie nur bei unsicherer Messung und nur über den Tonnamen. Die Oktavzahl zählt jedes Programm anders.
+
+Beim Bau entschieden:
+- **Fünfter Tabellenplatz „Aus dem Preset“:** Die Liste von `o1_own` bis `o3_own` hat hinter „Eigene 1 bis 4“ einen Eintrag für die Tabelle, die ein Preset mitbringt. So überschreibt ein Presetwechsel nie eine Tabelle von Louis.
+- **Klang mit mehreren Höhen als Tabelle:** genommen wird die mittlere.
+- **Scheiben** spielen immer in Originalhöhe, die Taste wählt nur die Scheibe (ab MIDI 36). Wie FL diese Taste nennt, ist ungeprüft.
+- **`korn_pos`** gilt nur für Körner. Ziel 75 verschiebt beim Band den Anfang.
+- **Einfrieren** nimmt nur Teiltöne, die auf Vielfache des Grundtons fallen. Ein Oszillator, der eine Quinte höher klingt, fehlt danach.
+
+---
+
 ## 6. Hybrid 3: Wege und Effekte
 
 ### 6.1 Drei Wege statt einer Kette

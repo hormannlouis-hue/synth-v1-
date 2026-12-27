@@ -1,0 +1,53 @@
+#pragma once
+// Own wavetables are worked out in a thread of their own (docs/Hybrid-Plan.md, section 5.3); the message thread or a host thread fetches them, the audio thread never waits.
+#include "OwnTable.h"
+#include <condition_variable>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <thread>
+
+namespace wts::own
+{
+using TableWork = std::function<OwnTablePtr (std::string& error)>;
+class TableStore      // one per process: what was made once is there at once for undo, presets and other instances
+{
+public:
+    OwnTablePtr find (const std::string& key) const { const std::lock_guard<std::mutex> l (lock); const auto i = made.find (key); return i != made.end() ? i->second : nullptr; }
+    void keep (const std::string& key, OwnTablePtr t) { const std::lock_guard<std::mutex> l (lock); if (made.size() > 200) made.erase (made.begin()); made[key] = std::move (t); }      // 33 KB each
+private:
+    mutable std::mutex lock; std::map<std::string, OwnTablePtr> made;
+};
+class TableMaker      // one per processor. One job per place, a newer one replaces it
+{
+public:
+    struct Done { bool here = false; OwnTablePtr table; std::string error; };
+    ~TableMaker() { { const std::lock_guard<std::mutex> l (lock); quit = true; } wake.notify_all(); if (worker.joinable()) worker.join(); }
+    void ask (int place, std::string key, TableWork w)
+    {
+        { const std::lock_guard<std::mutex> l (lock); auto& j = jobs[(size_t) place]; if (j.key == key) return; j = { std::move (key), std::move (w), {}, true }; if (! worker.joinable()) worker = std::thread ([this] { run(); }); }
+        wake.notify_all();
+    }
+    void drop (int place) { const std::lock_guard<std::mutex> l (lock); jobs[(size_t) place] = {}; }
+    Done fetch (int place, const std::string& key, bool now)      // now: waits for it
+    {
+        std::unique_lock<std::mutex> l (lock); auto& j = jobs[(size_t) place]; if (j.key != key) return {}; if (now) ready.wait (l, [&] { return j.done.here || j.key != key || quit; });
+        if (! j.done.here || j.key != key) return {}; const Done d = j.done; j = {}; return d;
+    }
+    bool busy() const { const std::lock_guard<std::mutex> l (lock); for (auto& j : jobs) if (j.waiting) return true; return false; }
+private:
+    struct Job { std::string key; TableWork work; Done done; bool waiting = false; };
+    void run()
+    {
+        std::unique_lock<std::mutex> l (lock);
+        for (;;)
+        {
+            wake.wait (l, [this] { if (quit) return true; for (auto& j : jobs) if (j.waiting) return true; return false; }); if (quit) return;
+            size_t k = 0; while (! jobs[k].waiting) ++k; const auto key = jobs[k].key; const auto work = jobs[k].work; l.unlock();
+            Done d; d.here = true; try { d.table = work (d.error); } catch (const std::bad_alloc&) { d.error = "Zu wenig Speicher."; }
+            l.lock(); if (jobs[k].key == key) { jobs[k].done = std::move (d); jobs[k].waiting = false; } l.unlock(); ready.notify_all(); l.lock();
+        }
+    }
+    mutable std::mutex lock; std::condition_variable wake, ready; std::thread worker; std::array<Job, 5> jobs; bool quit = false;
+};
+}

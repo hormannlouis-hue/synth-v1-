@@ -83,6 +83,7 @@ struct AnalysisOptions
     bool keepBoth = true;                            // false: keep only the better model
     double maxSeconds = kMaxSeconds;
     double rootHint = 0.0;                           // > 0: pitch is known (library script), used to resolve octave errors
+    double rootFixed = 0.0;                          // > 0: this is the pitch, whatever the tracker says (file name, when the tracker is unsure)
 };
 bool analyse (const float* mono, int n, double sampleRate, Model& out, AnalysisInfo& info, const AnalysisOptions& = {}, Progress* = nullptr);
 

@@ -14,6 +14,7 @@
 #include "Dice.h"
 #include "Loudness.h"
 #include "SoundStore.h"
+#include "TableMaker.h"
 #include <thread>
 
 class WTSynthProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -22,7 +23,7 @@ public:
     void selectWavetable (int index);   // message thread (builds into the spare set, then publishes); 0 = classic, 1..30 generated
     void selectWavetable2 (int index, bool inUse);   // the same for oscillator 2; index as in osc2_table (0 pulse, 1 classic, 2.. tables)
     void selectWavetable3 (int index, bool inUse);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
-    void syncWavetable();       // both oscillators; message thread: allocates, hands the pattern over lock-free
+    void syncWavetable (bool wait = true);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
     WTSynthProcessor();
     ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
 
@@ -58,8 +59,8 @@ public:
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
     void plugEffect (int place, int module); void pickEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-15 detail tabs (saved in the Extra tree)
-    static constexpr int kLastPage = 15;
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-17 detail tabs (saved in the Extra tree)
+    static constexpr int kLastPage = 17;
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kNumModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
@@ -78,8 +79,8 @@ public:
 
     // Second engine: two sound slots (0 = A, 1 = B). A slot holds a sound of the library file (only its id is saved) or an own recording (saved completely with the project).
     // All of it on the message thread or, for a state restore, a host thread; never the audio thread.
-    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool oldAttack = false; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
-    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; bool oldAttack = false; };        // packed: exactly what goes into the project. oldAttack: analysed before kAnalysisVersion 2, its attack can click
+    struct SoundSlot { juce::String key, name; wts::SoundPtr sound; bool oldAttack = false; wts::OriginalsPtr takes; std::vector<float> cuts; bool empty() const { return key.isEmpty(); } bool missing() const { return key.isNotEmpty() && sound == nullptr; } };
+    struct Recording { juce::String key, name, packed; wts::SoundPtr sound; bool oldAttack = false; wts::OriginalsPtr takes; };        // packed: exactly what goes into the project. oldAttack: analysed before kAnalysisVersion 2, its attack can click
     static constexpr int kAnalysisVersion = 2;                                          // saved with every recording; 2 = attack residual without seams
     static constexpr int kMaxRecordings = 4, kMaxPacked = 12 << 20;                    // as many recordings as a project keeps; the oldest one that no slot uses makes room
     SoundSlot soundSlot (int s) const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return slots[(size_t) s]; }
@@ -87,7 +88,24 @@ public:
     void chooseSound (int slot, const juce::String& key);                               // key of a library sound or a recording, empty = none
     void pickSound (int slot, const juce::String& key);                                 // the same as one step of undo, and makes sure that something of it is heard
     void rollPair();                                                                    // two sounds of the library, half way between them
-    void addRecording (int slot, const juce::String& name, wts::SoundPtr);
+    void addRecording (int slot, const juce::String& name, wts::SoundPtr, wts::OriginalsPtr = {});
+    // Source "Körner" (Hybrid 2): the sounds themselves, worked out in the background. Own recordings keep their original (16 bit, kMaxPacked for all of them together); without one the model is read.
+    // cuts of a slot: beginnings of its slices as parts of the length, moved by hand; empty = where the sound strikes.
+    bool keepsOriginals() const noexcept { return keepOriginals.load(); } void setKeepOriginals (bool);      // off: recordings that are loaded from now on, and the project, go without
+    juce::File writeSliceExport() const;                                                 // the slices in their order as a MIDI file, message thread
+    std::atomic<bool> uiWantsRaw { false };                                              // the page "Körner" is open: its picture needs the sounds even at level zero
+    bool rawBusy() const { return rawMaker.busy(); }
+    std::shared_ptr<const wts::korn::RawSound> rawSound (int slot) const;                // message thread: what the engine plays now, nullptr = none or not ready yet
+    std::vector<float> sliceCuts (int slot) const;                                       // the beginnings that count now (by hand or found)
+    void setSliceCuts (int slot, std::vector<float>);                                    // sorted, between 0 and 1, at most korn::kMaxStrikes; empty = found ones. One step of undo
+    int kornPlaces (int slot, float* at, float* loud, int most) const noexcept { return engine.kornPlaces (slot, at, loud, most); }      // for the picture only
+    int activeGrains() const noexcept { return engine.activeGrains(); }                  // for tests, between two blocks
+    // Own wavetables (Hybrid 2, Source/ProcessorTables.cpp). Places 0 to 3 belong to the user, the last one to the preset. Worked out in the background: until then the place keeps what it had.
+    static constexpr int kOwnPlaces = wts::kNumOwnTables, kPresetPlace = kOwnPlaces - 1;
+    struct OwnPlace { wts::own::OwnTablePtr table; juce::String source, next; wts::own::TableWork work; };      // next: what it waits for, empty = nothing
+    bool ownTablePlays (int osc) const noexcept { return (ownMask.load() & (1 << osc)) != 0; } OwnPlace ownPlace (int) const; bool tablesBusy() const; juce::String takeTableProblem();       // message thread
+    bool ownTableFromSound (int place, int slot); bool ownTableFromFormula (int place, const juce::String& text, juce::String& error, int& at); void freezeSound (int place); void clearOwnTable (int place);      // each one step of undo
+    void ownTableFromBars (int place, std::vector<wts::own::Bars> keys, const juce::String& name = {}); std::vector<wts::own::Bars> barsOfOscillator (int osc, int keys) const;
     void loadRecording (const juce::Array<juce::File>&, int slot);                      // analysis in the background; the result arrives through soundPoll()
     void cancelLoading() { loader.cancel(); }
     bool loadingSound() const noexcept { return loader.busy(); }
@@ -156,10 +174,15 @@ public:
     void diceSeed (uint32_t seed) noexcept { diceRngCounter = seed; }   // tests: reproducible rolls (the editor seeds from the clock)
 
 private:
-    void setSlots (const std::array<SoundSlot, 2>&); void syncSounds();     // syncSounds: hands changed sounds to the engine, under buildMutex
+    void serveKorn (bool now); bool kornWanted() const noexcept;      // under buildMutex. now: the sounds lie ready when this returns
+    void setSlots (const std::array<SoundSlot, 2>&); void syncSounds (bool wait);     // syncSounds: hands changed sounds to the engine, under buildMutex
     SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
     juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
     std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
+    std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; juce::String tableProblem;      // under buildMutex
+    void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
+    void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
+    wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
     void applyFactory (int index);
     void diceRelevel (int category, int cls);
     DiceLevelInfo measureLevel (bool high, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
@@ -177,7 +200,7 @@ private:
     DiceLevelInfo levelResult;                               // written by the worker before levelDone
     struct UndoLevel { bool pending = false; int category = -1, cls = -1; };      // a roll taken back or brought again while its level was still being measured is measured again
     struct Change { int index; float before, after, plainBefore, plainAfter; };      // a parameter: normalised, and what a float parameter holds itself
-    struct Side { std::array<SoundSlot, 2> slots; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
+    struct Side { std::array<SoundSlot, 2> slots; std::array<OwnPlace, kOwnPlaces> places; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
     struct Step { std::vector<Change> changes; Side before, after; bool replaced = false, dragged = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
     struct Gestures final : juce::AudioProcessorParameter::Listener
     {
@@ -205,7 +228,7 @@ private:
         regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later);
         if (openGestures.empty() && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) commitEdit();      // wheel, typed value
     }
-    void regenerateIfNeeded(); void setPlain (const char* id, float plain);
+    void regenerateIfNeeded (bool wait = false); void setPlain (const char* id, float plain);
     wts::Params readParams() const noexcept;
 
     wts::SynthEngine engine;
@@ -275,6 +298,7 @@ private:
         "osc1_level", "spc_level", "spc_semi", "spc_fine", "spc_pos", "spc_tempo", "spc_tone", "spc_formant", "spc_track", "spc_nature", "spc_width", "spc_stretch", "spc_evenodd", "spc_tilt", "spc_morph", "spc_route", "spc_model", "spc_saving" };
     std::atomic<float>* pCore[kNumCoreParams] {};
     std::atomic<float>* pHybrid[wts::kNumHyParams] {};
+    std::atomic<float>* pKorn[wts::kNumKoParams] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
     void readMovement (wts::Params&) const noexcept;
     void updateFollow();                                       // under buildMutex, never the audio thread
@@ -283,11 +307,13 @@ private:
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
-    int pairBuiltA = 0, pairBuiltB = 0; void selectTablePair (int b);      // oscillator 1 between two tables
-    int wt2Built = 0, wt3Built = 0; // the same for oscillators 2 and 3
+    struct Built { int index = 0; wts::own::OwnTablePtr own; bool operator== (const Built&) const = default; };      // what lies in the engine: a table of the list, or an own one
+    Built wanted (int osc, int listIndex) const { auto t = ownTableOf (osc); return t != nullptr ? Built { -1, std::move (t) } : Built { listIndex, nullptr }; } static void buildInto (const Built&, wts::WavetableSet&); std::atomic<int> ownMask { 0 };      // bit per oscillator: an own table lies there
+    Built pairBuiltA; int pairBuiltB = 0; void selectTablePair (int b);      // oscillator 1 between two tables
+    Built wt2Built, wt3Built; // the same for oscillators 2 and 3
     mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     std::atomic<std::uint32_t> uiTableVersion { 1 };
-    int wtBuilt = 0;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
+    Built wtBuilt;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
     std::vector<float> gateBuf, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
     // Paket 3 modulation

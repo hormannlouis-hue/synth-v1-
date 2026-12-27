@@ -94,6 +94,23 @@ struct Rig
     {
         if (page == 2) for (auto* k : ed->getChildren()[0]->getChildren()) if (k->isVisible() && k->getWidth() == 960) for (auto at : { juce::Point<float> (50, 75), juce::Point<float> (260, 75), juce::Point<float> (420, 75), juce::Point<float> (60, 125), juce::Point<float> (300, 165) }) { click (*k, at); same ("click at " + at.toString()); }
         if (page == 11) { auto* list = soundtest::byId (*ed, "browser"); click (*soundtest::byId (*ed, "browse"), { 10, 10 }); same ("list of sounds"); for (auto at : { juce::Point<float> (150, 15), juce::Point<float> (15, 56), juce::Point<float> (60, 56), juce::Point<float> (15, 15), juce::Point<float> (15, 56), juce::Point<float> (300, 88), juce::Point<float> (15, 88) }) { click (*list, at); same ("list, click at " + at.toString()); } if (auto* text = dynamic_cast<juce::TextEditor*> (list->getChildComponent (0))) { text->setText ("a"); same ("search"); } click (*soundtest::byId (*ed, "browse"), { 10, 10 }); same ("list of sounds closed"); }
+        if (page == 16)                                                       // "Körner": the wave of a sound under all three ways of reading, both sounds, cuts moved, set and removed
+        {
+            const auto wav = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts-ui", ".wav"); soundtest::writeWav (wav, art::artVoice (1.0, 140.0), 0.1, 0.1); for (int slot = 0; slot < 2; ++slot) { p.loadRecording ({ wav }, slot); while (p.loadingSound()) { juce::Thread::sleep (5); poll(); } } wav.deleteFile();
+            auto ready = [this] { for (int k = 0; k < 2000 && (p.rawSound (0) == nullptr || p.rawSound (1) == nullptr); ++k) { juce::Thread::sleep (5); poll(); } }; ready(); same ("the sounds are there"); auto* w = soundtest::byId (*ed, "kornPicture");
+            for (float mode : { 0.0f, 1.0f, 2.0f }) for (float src : { 0.0f, 1.0f, 2.0f })
+            {
+                set ("korn_mode", mode); set ("korn_src", src); same ("way of reading, source"); w->mouseDown (mouse (*w, { 300, 40 }, { 300, 40 })); same ("picture held"); w->mouseDrag (mouse (*w, { 380, 45 }, { 300, 40 })); same ("picture dragged"); w->mouseUp (mouse (*w, { 380, 45 }, { 300, 40 })); same ("picture let go");
+                for (float x : { 500.0f, 700.0f, 500.0f }) { w->mouseDoubleClick (mouse (*w, { x, 40 }, { x, 40 })); same ("double click"); } set ("sch_n", 2); same ("equal parts"); set ("sch_n", 0); same ("own cuts again");
+            }
+            p.chooseSound (0, {}); same ("place A is empty");
+        }
+        if (page == 17)                                                       // "Tabelle": every button once, a stroke over the bars, the places
+        {
+            auto ready = [this] { for (int k = 0; k < 4000 && p.tablesBusy(); ++k) { juce::Thread::sleep (2); poll(); } }; auto* bars = soundtest::byId (*ed, "tblBars");
+            for (const char* id : { "tblExample0", "tblExample7", "tblCompute", "tblNoFund", "tblOdd", "tblDark", "tblLight", "tblPlace1", "tblFreeze", "tblPlace2", "tblFromA", "tblPlace4", "tblPlace0", "tblClear", "tblPlace1" }) { click (*soundtest::byId (*ed, id), { 10, 10 }); same (id); ready(); same (juce::String (id) + " done"); }
+            bars->mouseDown (mouse (*bars, { 60, 60 }, { 60, 60 })); same ("bars held"); bars->mouseDrag (mouse (*bars, { 200, 90 }, { 60, 60 })); same ("bars drawn"); bars->mouseUp (mouse (*bars, { 200, 90 }, { 60, 60 })); same ("bars let go"); for (float x : { 45.0f, 150.0f, 20.0f }) { click (*bars, { x, 14 }); same ("pictures"); }
+        }
         if (page == 5) { click (*soundtest::byId (*ed, "slotPager"), { 10, 10 }); same ("connections 9-16"); movement(); }
         if (page == 10) for (const char* view : { "view1", "view2", "view0" }) { click (*soundtest::byId (*ed, view), { 10, 10 }); same (view); parameters();
             for (auto* base : p.getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (q->paramID.startsWith ("curve") || q->paramID.startsWith ("step_")) { q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.1f : 0.9f); same (q->paramID); }
@@ -148,7 +165,7 @@ struct Rig
     double rest() { double most = 0; for (int i = 0; i < 3; ++i) tick(); for (int i = 0; i < 6; ++i) most = std::max (most, tick()); return most; }
 };
 
-inline int count() { return 16; }
+inline int count() { return WTSynthProcessor::kLastPage + 1; }
 inline void run (int pg)
 {
     std::printf ("window keeps up with every change, page %d\n", pg); char m[300]; auto& home = wts::FxStore::folder(); const auto real = home; home = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts-ui", ""); juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFavouritesFile (home.getSiblingFile (home.getFileName() + ".txt"));
