@@ -29,6 +29,8 @@ Gehört hast du nur den Geister-Weg im Prototyp. Alles andere ist ungehört und 
 | PLK Glasbruch | Bitcrusher nur auf den Höhen, ungehört | |
 | ARP Regentanz | Körner im Takt neben dem Arpeggio, ungehört | |
 
+**Mono-Verlust:** Kein Preset verliert über einen ganzen Ton mehr als 6 dB. Die Anzeige wird bei PAD Morgenrot und PAD Glaswolke kurz rot. Die Liste steht in `docs/Messung-Hybrid-3.md`.
+
 ## Auftrag „Hybrid 2: Quellen“: fünf Handgriffe in FL, dann die 12 Presets
 
 Im Prototyp hast du Körner (Chor, Glas) und Tabellen aus Klängen (Baritonsax, Didgeridoo) gehört. Band, Scheiben, Formeln und Handzeichnung hat noch niemand gehört. In FL ist nichts ausprobiert.

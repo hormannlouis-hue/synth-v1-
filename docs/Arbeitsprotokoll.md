@@ -706,11 +706,12 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
 - **Falle Lautheit bei Arps:** Kurze Töne messen sich leise und bekommen viel Trim, eine gehaltene Taste ohne Arp wird dann zu laut. Längeres Gate und mehr Sustain helfen, nicht weniger Trim.
 - **Mod-Rad:** gemessen als stärkste Änderung eines von 24 Bändern im selben Ton, bei allen zwölf mindestens 3,3 dB.
 - **Rechenzeit:** Alte Presets brauchten zuerst im Mittel 2,8 % mehr Befehle als die Basis (erlaubt 2 %). Gefunden mit `callgrind`: Die Mono-Anzeige rechnete je Sample (jetzt je Block, sie ist nur Anzeige), die Verzerrung bestimmte ihren Ruhewert je Sample statt je Lauf, und die Zuspielung zu den Wegen lief auch bei Null. Danach im Mittel unter der Basis, Werte in `docs/Messung-Hybrid-3.md`.
-- **Vier Tests an den neuen Stand angepasst**, jeweils weil die Annahme nicht mehr stimmte, keine Grenze wurde gelockert:
+- **Vier Tests an den neuen Stand angepasst**, jeweils weil die Annahme nicht mehr stimmte. Zwei davon (Hall, Würfel) lassen jetzt mehr zu als vorher, darum hier mit Grund:
   - Hall in Presets (`host_30`): Hall auf einem Weg zählt über den Pegel des Wegs. „Bässe bleiben trocken“ gilt für den Hauptweg, die beiden Kicks haben ihren Hall auf Weg A.
   - Reservenummer (`host_51`): Modul 25 ist jetzt EQ 2, der Test nimmt die nächste freie.
   - Jeder Effekt ist sofort zu hören (`host_55`): „Werkzeug“ macht breiter, das hört man nur an einem breiten Klang.
-  - Würfel (`host_38_4`): Die Spitze eines Tons schwankt mit den Zufallsphasen, gemessen am Stand vor Hybrid 3 bis 9,3 dB über der Sonde. Für die Lautheit rechnete der Test schon acht Töne, für die Spitze jetzt auch: Der leiseste von acht muss unter −4,9 dBFS bleiben. Klänge ohne Zufall behalten die alte Prüfung.
+  - Würfel (`host_38_4`): Die Spitze eines Tons schwankt mit den Zufallsphasen, gemessen am Stand vor Hybrid 3 bis 9,3 dB über der Sonde. Für die Lautheit rechnete der Test schon acht Töne, für die Spitze jetzt auch: Der leiseste von acht muss unter −4,9 dBFS bleiben. Das ist weiter als vorher: Ein einzelner lauter Ton fällt nicht mehr auf. Klänge ohne Zufall behalten die alte Prüfung.
+- **PAD Randlicht** hatte 0,55 Hallanteil, der Test (`host_30`) erlaubt 0,45. Hier wurde das Preset geändert, nicht der Test.
 - **Vorlage „Schattenchor“** lag 0,3 LU über der Grenze von 4 LU, Weg A steht jetzt auf 0,7.
 
 ### Stufe 7: WT Synth FX (Kennung `Wts2`)

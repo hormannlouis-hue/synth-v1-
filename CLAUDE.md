@@ -31,6 +31,7 @@ Eintrag in `host_rest`, ein neuer Motorteil in `core_rest`. Misst er gegen die U
     build/WTSynthHostTests block 12       # nur Block 12 (zählt ab 0)
     build/WTSynthHostTests fx 2           # Effekte, Teil 2 (ohne Zahl: alle)
     build/WTSynthCoreTests_artefacts/Release/WTSynthCoreTests part osc2   # Namen: main() in Tests/CoreTest.cpp
+    build/WTSynthFxTests through          # zweites Plugin „WT Synth FX“ (dieselben Quellen mit WTSYNTH_FX=1, siehe Source/Edition.h)
 
 - Nach jeder Änderung an Motor oder Prozessor: alle ctest-Tests und pluginval mit Strictness 10 (Aufruf in `build.yml`).
   pluginval allein starten, nicht neben anderen Tests: Unter Last scheitert es auf Linux an einem eigenen Fehler (Protokoll 40 und 42).

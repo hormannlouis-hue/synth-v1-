@@ -54,3 +54,35 @@ Hub gemessen: 800 Hz geht von 100 bis 6095 Hz (3,00 Oktaven abwärts, 2,93 aufw�
 - **Alle zwölf Presets:** Spitze höchstens −5,2 dBFS bei einem Ton, −3,4 dBFS beim Vierklang. Links gegen rechts höchstens 1,3 dB. Mod-Rad: stärkste Änderung eines von 24 Bändern mindestens 3,3 dB.
 
 **Rechenzeit alter Presets**, Befehle in `processBlock` gegen die Basis (`callgrind`, 16 Stimmen, Blöcke von 64), 42 Programme über die ganze Liste verteilt: im Mittel −0,1 %, mittlerer Wert +0,8 %, höchstens +1,5 % (Programm 120), am besten −10 % (Programme 8 und 12, Presets mit Asymmetrie in der Verzerrung). Vor der Kürzung waren es im Mittel +2,8 %.
+
+## Verlust in Mono, alle 319 Presets
+Gemessen mit `WTSynthMeasure <ordner> monoloss 0 319`: drei Töne je Preset (Bässe F1, C2, G2, sonst C3, C4, C5), je 3 s gehalten und 1 s Ausklang, Leistung der Mitte gegen den Mittelwert aus L und R.
+
+- **Über den ganzen Ton gerechnet verliert kein Preset mehr als 6 dB.** Am meisten: SPC Sternstaub mit 3,2 dB.
+- **Die Anzeige neben dem Mono-Knopf** (rund 1 s geglättet) geht bei zwei Presets kurz unter −6 dB und bei zwölf weiteren kurz unter −3 dB:
+
+| Preset | tiefster Wert der Anzeige | schlechtester ganzer Ton |
+|---|---|---|
+| PAD Morgenrot | −11,5 dB (rot) | −0,9 dB |
+| PAD Glaswolke | −9,9 dB (rot) | −0,7 dB |
+| SPC Tiefenrausch | −5,8 dB (gelb) | −2,2 dB |
+| PAD Crystal Glass | −5,5 dB (gelb) | −2,7 dB |
+| SPC Sternstaub | −4,2 dB (gelb) | −3,2 dB |
+| PAD Wolkenorgel | −3,7 dB (gelb) | −2,8 dB |
+| LED Selbstlaut | −3,6 dB (gelb) | −0,7 dB |
+| SPC Glass Horizon | −3,5 dB (gelb) | −2,6 dB |
+| LED Brandung | −3,4 dB (gelb) | −0,8 dB |
+| SPC Ether Halo | −3,3 dB (gelb) | −2,3 dB |
+| FX Tension Riser | −3,3 dB (gelb) | −2,4 dB |
+| LED Stahlseil | −3,3 dB (gelb) | −1,3 dB |
+| LED Strahltriebwerk | −3,3 dB (gelb) | −2,1 dB |
+| SPC Slow Evolution | −3,2 dB (gelb) | −2,5 dB |
+
+Nur aufgelistet, nichts geändert. Gezählt sind auch leise Stellen bis 20 dB unter dem lautesten bisherigen Moment, bei weich einsetzenden Klängen also schon der Anfang. Bei PAD Morgenrot und PAD Glaswolke ist der ganze Ton fast ohne Verlust, der rote Wert dauert also nur kurz.
+
+## Stufe 7, WT Synth FX
+- **Anteil 0:** 0 Samples Unterschied zum Eingang, 38 Samples später. Geprüft mit der Voreinstellung, zehn Effekten auf Anteil 0, Mono, Mono auf Stereo, 11,6 dB über Vollaussteuerung und 44,1 kHz.
+- **Vorlagen** gegen den Eingang: −2,2 bis +3,1 LU, höchste Spitze −0,4 dBFS.
+- **Stille** bleibt bei allen Vorlagen unter −200 dBFS, nur „Schmutznebel“ rauscht mit −69 dBFS (Dither des Bitcrushers).
+- **Anschlagsucher:** 16 von 16 Kicks, höchstens 0,2 ms spät. Kein Fehlalarm bei Tremolo-Bass und Rauschen.
+- **Akkordhall:** Akkordtöne liegen 44 bis 80 dB über dem stärksten fremden Ton.
