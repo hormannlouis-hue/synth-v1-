@@ -541,8 +541,49 @@ static void findPresets()
     w.ed.reset(); wts::finder::Favourites::file() = before; dir.deleteRecursively();
 }
 
+// Findings of the independent check of this order
+static void reviewed()
+{
+    constexpr int left = juce::ModifierKeys::leftButtonModifier;
+    {   // a displaced recording brought back by undo has to survive saving and loading
+        Window w; auto& p = *w.p; const auto& all = p.library().entries();
+        if (all.empty()) std::printf ("  [info] no sound library here: recordings are not checked\n");
+        else
+        {
+            auto sound = p.library().load (all[0].id);
+            for (int i = 0; i < 4; ++i) p.addRecording (0, "Take " + juce::String (i), sound);
+            p.addRecording (1, "Other", sound); p.addRecording (0, "Take 4", sound);
+            for (int i = 0; i < 4; ++i) p.undo();
+            const auto name = p.soundSlot (0).name; juce::MemoryBlock state; p.getStateInformation (state); p.setStateInformation (state.getData(), (int) state.getSize());
+            report ((int) p.recordings().size() <= WTSynthProcessor::kMaxRecordings && p.soundSlot (0).name == name && ! p.soundSlot (0).missing() && ! p.soundSlot (1).missing(), "undo brings back a displaced recording: it is still there after saving and loading (%s, missing %d)", name.toRawUTF8(), (int) p.soundSlot (0).missing());
+        }
+    }
+    {
+        Window w; auto& p = *w.p; w.picture (kWave);
+        auto commit = [&] { ((juce::Timer&) p).timerCallback(); };
+        auto* c = showing (*w.ed, "cutoff"); auto value = [&] { auto* q = p.apvts.getParameter ("cutoff"); return q->convertFrom0to1 (q->getValue()); };
+        auto gesture = [&] (float dy, bool automation)
+        {
+            const juce::Point<float> at { 20, 20 }, to = at.translated (0, dy);
+            c->mouseDown (mouseAt (*c, at, at, left)); if (dy != 0.0f) c->mouseDrag (mouseAt (*c, to, at, left)); if (automation) w.set ("cutoff", 3000.0f);
+            c->mouseUp (mouseAt (*c, to, at, left)); static_cast<WTSynthEditor&> (*w.ed).mouseUp (mouseAt (*c, to, at, left)); commit();
+        };
+        w.set ("cutoff", 500.0f); w.set ("resonance", 0.2f); commit(); w.set ("resonance", 0.5f);
+        gesture (-30.0f, false); p.undo(); const int redo = p.redoDepth();
+        gesture (0.0f, true);                                                     // held still while the host moves the value
+        report (p.undoDepth() == 0 && p.redoDepth() == redo && std::abs (value() - 3000.0f) < 1.0f, "a click without a movement on an automated knob is no step (%d / %d, %.0f Hz)", p.undoDepth(), p.redoDepth(), value());
+        p.undoMergeMs = 450.0; gesture (-10.0f, false); gesture (-10.0f, false);
+        report (p.undoDepth() == 2, "two drags on the same knob right after each other are two steps (%d)", p.undoDepth());
+    }
+    {   // the window closes in the middle of a drag: the host gets the end of the gesture
+        struct Count final : juce::AudioProcessorParameter::Listener { int open = 0; void parameterValueChanged (int, float) override {} void parameterGestureChanged (int, bool b) override { open += b ? 1 : -1; } } count;
+        Window w; auto* q = w.p->apvts.getParameter ("cutoff"); q->addListener (&count); w.picture (kWave);
+        auto* c = showing (*w.ed, "cutoff"); c->mouseDown (mouseAt (*c, { 20, 20 }, { 20, 20 }, left)); c->mouseDrag (mouseAt (*c, { 20, -10 }, { 20, 20 }, left)); w.ed.reset();
+        report (count.open == 0, "window closed in the middle of a drag: the host gesture is ended (%d open)", count.open); q->removeListener (&count);
+    }
+}
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history }, { findPresets } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history }, { findPresets }, { reviewed } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

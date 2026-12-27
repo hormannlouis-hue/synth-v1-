@@ -656,9 +656,18 @@ void WTSynthProcessor::syncSounds()          // under buildMutex
         if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; (k == 0 ? bodyTables.a : bodyTables.b) = wts::modalTableOf (slots[k].sound.get()); changed = true; }
     if (changed) fx.setBody (bodyTables);                              // the body reverb rings with the partials of the same two sounds
 }
+// A project keeps kMaxRecordings: the oldest one that no slot plays goes (undo can still bring it back). buildMutex is held.
+void WTSynthProcessor::makeRoomForRecording()
+{
+    while ((int) own.size() >= kMaxRecordings)
+    {
+        size_t k = 0; while (k < own.size() && (own[k].key == slots[0].key || own[k].key == slots[1].key)) ++k;
+        own.erase (own.begin() + (long) std::min (k, own.size() - 1));
+    }
+}
 void WTSynthProcessor::setSlots (const std::array<SoundSlot, 2>& s) { const std::lock_guard<std::recursive_mutex> only (buildMutex); slots = s;
     for (auto& a : slots)      // undo can bring back a recording that had to make room: the project needs it again
-        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack });
+        if (a.sound != nullptr && a.key.startsWith ("own:") && std::none_of (own.begin(), own.end(), [&] (const Recording& r) { return r.key == a.key; })) { makeRoomForRecording(); own.push_back ({ a.key, a.name, wts::packSound (*a.sound), a.sound, a.oldAttack }); }
     syncSounds();
 }
 WTSynthProcessor::SoundSlot WTSynthProcessor::slotFor (const juce::String& key, const juce::String& name)
@@ -698,11 +707,7 @@ void WTSynthProcessor::addRecording (int slot, const juce::String& name, wts::So
     const Edit step (*this);
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
     Recording r; r.key = "own:" + juce::Uuid().toString().substring (0, 12); r.name = name; r.packed = wts::packSound (*s); r.sound = std::move (s);
-    while ((int) own.size() >= kMaxRecordings)
-    {
-        size_t k = 0; while (k < own.size() && (own[k].key == slots[(size_t) (1 - slot)].key || own[k].key == slots[(size_t) slot].key)) ++k;
-        own.erase (own.begin() + (long) std::min (k, own.size() - 1));
-    }
+    makeRoomForRecording();
     own.push_back (r); chooseSound (slot, r.key);
 }
 void WTSynthProcessor::loadRecording (const juce::Array<juce::File>& files, int slot) { soundMessage = {}; soundTrouble = false; loader.start (files, slot); }

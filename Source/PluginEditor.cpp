@@ -766,7 +766,7 @@ struct HistoryButtons final : Component, Live
         back.setComponentID ("undo"); again.setComponentID ("redo"); look();
     }
     static constexpr int kW = 80, kH = 46;
-    void look() override { back.setAlpha (proc.undoDepth() > 0 ? 1.0f : 0.45f); again.setAlpha (proc.redoDepth() > 0 ? 1.0f : 0.45f); }
+    void look() override { back.setAlpha (proc.undoDepth() > 0 ? 1.0f : 0.65f); again.setAlpha (proc.redoDepth() > 0 ? 1.0f : 0.65f); }
     void paint (Graphics&) override {}
     WTSynthProcessor& proc; PencilButton back, again;
 };
@@ -1107,6 +1107,7 @@ struct SoundPage final : Component, Live
         put (&search, { 232, 14, 250, 32 }); search.setFont (handFont (as, 20.0f)); search.setTextToShowWhenEmpty ("Suchen", kPaper.withAlpha (0.6f)); search.setSelectAllWhenFocused (true); search.setComponentID ("presetSearch");
         search.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); search.setColour (TextEditor::textColourId, kPaper); search.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); search.setColour (TextEditor::focusedOutlineColourId, kAmber); search.setColour (CaretComponent::caretColourId, kAmber);
         search.onTextChange = [this] { page = 0; repaint(); };
+        addMouseListener (&clickAway, true);                // a click anywhere else on this page gives the keyboard back to the host
         search.onReturnKey = [this] { leaveSearch(); }; search.onEscapeKey = [this] { search.setText ({}, false); page = 0; repaint(); leaveSearch(); };
         favBtn = std::make_unique<PencilButton> (as, [this] { return String (favouritesOnly ? "* Lieblinge" : "Lieblinge"); }, [this] { favouritesOnly = ! favouritesOnly; favourites = wts::finder::Favourites::read(); page = 0; repaint(); }, kPaper);
         put (favBtn.get(), { 492, 10, 140, 40 }); favBtn->setComponentID ("presetFavourites");
@@ -1114,6 +1115,13 @@ struct SoundPage final : Component, Live
         setInterceptsMouseClicks (true, true);
     }
     void leaveSearch() { search.leave(); }
+    struct ClickAway final : MouseListener
+    {
+        explicit ClickAway (SoundPage& o) : page (o) {}
+        void mouseDown (const MouseEvent& e) override { if (e.eventComponent != &page.search && ! page.search.isParentOf (e.eventComponent) && page.search.hasKeyboardFocus (true)) page.leaveSearch(); }
+        SoundPage& page;
+    } clickAway { *this };
+    void visibilityChanged() override { if (! isVisible()) leaveSearch(); }
     static constexpr int kCols = 4, kRows = 5, kPerPage = kCols * kRows;
     bool searching() const { return search.getText().trim().isNotEmpty() || favouritesOnly; }
     // shows the current program: its category and the page it stands on
@@ -1142,7 +1150,6 @@ struct SoundPage final : Component, Live
     static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }
     void mouseDown (const MouseEvent& e) override
     {
-        if (search.hasKeyboardFocus (true)) leaveSearch();
         for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; page = 0; favouritesOnly = false; search.setText ({}, false); repaint(); return; }
         const auto v = listed(); const int pages = pagesOf (v.size()); page = jlimit (0, pages - 1, page);
         if (pages > 1 && pagerRect().contains (e.getPosition())) { page = (page + 1) % pages; repaint(); return; }
@@ -2272,7 +2279,15 @@ WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
 
 WTSynthEditor::~WTSynthEditor() { stopTimer(); removeMouseListener (this); static_cast<WTSynthProcessor&> (processor).endEdits(); }
 // after the control under the mouse has finished its gesture: what the mouse did is one step of undo
-void WTSynthEditor::mouseUp (const juce::MouseEvent&) { static_cast<WTSynthProcessor&> (processor).commitEdit(); }
+void WTSynthEditor::mouseUp (const juce::MouseEvent& e)
+{
+    auto& proc = static_cast<WTSynthProcessor&> (processor); const bool dragged = e.mouseWasDraggedSinceMouseDown();
+    // a knob never sets a value on a plain click (a slider does only without shift): whatever moved meanwhile was automation
+    if (! dragged && e.getNumberOfClicks() < 2)
+        if (auto* w = dynamic_cast<ParamWidget*> (e.eventComponent); w != nullptr && (dynamic_cast<Knob*> (w) != nullptr || (dynamic_cast<PebbleSlider*> (w) != nullptr && e.mods.isShiftDown())))
+            proc.clickedWithoutMoving (w->param);
+    proc.commitEdit (dragged);
+}
 
 juce::StringArray WTSynthEditor::controlledParameterIds() const
 {

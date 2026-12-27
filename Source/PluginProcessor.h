@@ -129,7 +129,8 @@ public:
     // Undo and redo (Source/ProcessorHistory.cpp): everything changed by hand in the window, dice, sounds, effects, room, preset choice. Message thread.
     bool undo(); bool redo();                                // false when there is nothing to take back / bring again
     int  undoDepth() const noexcept; int redoDepth() const noexcept;
-    void commitEdit();                                       // closes the step in the making (mouse released, timer)
+    void commitEdit (bool dragged = false);                                       // closes the step in the making (mouse released, timer)
+    void clickedWithoutMoving (juce::RangedAudioParameter&);      // what the value did meanwhile was not the hand
     void endEdits();                                         // the window closes: whatever gesture was open ends here
     void chooseProgram (int);                                // a preset chosen in the window: one step
     double undoMergeMs = 450.0;                              // the same single control again within this time stays one step (tests: 0)
@@ -176,7 +177,7 @@ private:
     struct UndoLevel { bool pending = false; int category = -1, cls = -1; };      // a roll taken back or brought again while its level was still being measured is measured again
     struct Change { int index; float before, after, plainBefore, plainAfter; };      // a parameter: normalised, and what a float parameter holds itself
     struct Side { std::array<SoundSlot, 2> slots; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
-    struct Step { std::vector<Change> changes; Side before, after; bool replaced = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
+    struct Step { std::vector<Change> changes; Side before, after; bool replaced = false, dragged = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
     struct Gestures final : juce::AudioProcessorParameter::Listener
     {
         explicit Gestures (WTSynthProcessor& a) : p (a) {}
@@ -186,10 +187,10 @@ private:
     };
     struct Mute { WTSynthProcessor& p; explicit Mute (WTSynthProcessor& a) : p (a) { ++p.muted; } ~Mute() { --p.muted; } JUCE_DECLARE_NON_COPYABLE (Mute) };          // nothing in here is recorded
     struct Edit { WTSynthProcessor& p; explicit Edit (WTSynthProcessor&); ~Edit(); JUCE_DECLARE_NON_COPYABLE (Edit) };                                              // all of it is one step
-    float plainOf (int index) const; void watchGestures(); void openEdit(); void touch (int index); void markReplaced(); void levelled (float outTrim);
+    void makeRoomForRecording(); float plainOf (int index) const; void watchGestures(); void openEdit(); void touch (int index); void markReplaced(); void levelled (float outTrim);
     Side look() const; void forgetIfReplaced(); bool changedSomething (const Step&, const Side&) const; void applyStep (const Step&, bool back);
     Gestures gestures { *this }; std::unique_ptr<Step> pending; std::deque<std::unique_ptr<Step>> undoSteps, redoSteps;
-    int editDepth = 0, muted = 0, openGestures = 0, outTrimIndex = -1; bool applying = false;
+    int editDepth = 0, muted = 0, outTrimIndex = -1; std::vector<int> openGestures; bool applying = false;      // openGestures: parameters whose gesture is running
     std::atomic<std::uint32_t> historyEpoch { 0 }; std::uint32_t historySeen = 0;          // a loaded project empties the history
     void readDiceValues (wts::dice::Values&) const;
     void writeDiceValues (const wts::dice::Values&, const wts::dice::Values* before);
@@ -201,7 +202,7 @@ private:
     void timerCallback() override
     {
         regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later);
-        if (openGestures == 0 && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) commitEdit();      // wheel, typed value
+        if (openGestures.empty() && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) commitEdit();      // wheel, typed value
     }
     void regenerateIfNeeded(); void setPlain (const char* id, float plain);
     wts::Params readParams() const noexcept;

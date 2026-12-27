@@ -19,9 +19,10 @@ void setExactly (juce::AudioProcessorParameter& p, float v, float plain)
     if (auto* f = dynamic_cast<juce::AudioParameterFloat*> (&p))
     {
         if (juce::exactlyEqual (f->get(), plain)) return;
-        float up = v, down = v;
-        for (int i = 0; i < 128 && ! juce::exactlyEqual (f->convertFrom0to1 (n), plain); ++i) { if (i % 2 == 0) n = up = std::nextafter (up, 1.0f); else n = down = std::nextafter (down, 0.0f); }
-        if (! juce::exactlyEqual (f->convertFrom0to1 (n), plain)) n = v;      // no normalised value gives it (a default held as it is, 1200 Hz): one ulp off
+        auto near = [v] (auto fits) { float x = v, up = v, down = v; for (int i = 0; i < 128 && ! fits (x); ++i) { if (i % 2 == 0) x = up = std::nextafter (up, 1.0f); else x = down = std::nextafter (down, 0.0f); } return x; };
+        n = near ([&] (float x) { return juce::exactlyEqual (f->convertFrom0to1 (x), plain); });
+        // a plain value that nothing gives back (a default held as it is, 1200 Hz): then at least the normalised value the parameter showed
+        if (! juce::exactlyEqual (f->convertFrom0to1 (n), plain)) { n = near ([&] (float x) { return juce::exactlyEqual (f->convertTo0to1 (f->convertFrom0to1 (x)), v); }); if (! juce::exactlyEqual (f->convertTo0to1 (f->convertFrom0to1 (n)), v)) n = v; }
     }
     else if (juce::exactlyEqual (p.getValue(), v)) return;
     p.beginChangeGesture(); p.setValueNotifyingHost (n); p.endChangeGesture();
@@ -43,13 +44,13 @@ void WTSynthProcessor::watchGestures()
 void WTSynthProcessor::Gestures::parameterGestureChanged (int index, bool starting)
 {
     if (! juce::MessageManager::existsAndIsCurrentThread() || p.muted > 0) return;
-    if (! starting) { p.openGestures = std::max (0, p.openGestures - 1); return; }
-    p.touch (index); ++p.openGestures;
+    if (! starting) { if (auto it = std::find (p.openGestures.begin(), p.openGestures.end(), index); it != p.openGestures.end()) p.openGestures.erase (it); return; }
+    p.touch (index); p.openGestures.push_back (index);
 }
 
 void WTSynthProcessor::forgetIfReplaced()
 {
-    if (const auto now = historyEpoch.load(); now != historySeen) { historySeen = now; undoSteps.clear(); redoSteps.clear(); pending.reset(); openGestures = 0; }
+    if (const auto now = historyEpoch.load(); now != historySeen) { historySeen = now; undoSteps.clear(); redoSteps.clear(); pending.reset(); openGestures.clear(); }
 }
 
 WTSynthProcessor::Side WTSynthProcessor::look() const
@@ -86,21 +87,21 @@ bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
     return ! sameSlots (s.before.slots, now.slots) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
 }
 
-void WTSynthProcessor::commitEdit()
+void WTSynthProcessor::commitEdit (bool dragged)
 {
     forgetIfReplaced();
     if (editDepth > 0 || pending == nullptr) return;
-    auto step = std::move (pending); step->after = look();
+    auto step = std::move (pending); step->after = look(); step->dragged = dragged;
     if (! changedSomething (*step, step->after)) return;          // a click that changed nothing is no step and leaves "redo" alone
     auto& c = step->changes;
     for (auto& x : c) { x.after = getParameters()[x.index]->getValue(); x.plainAfter = plainOf (x.index); }
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
-    if (! step->replaced && c.size() == 1 && redoSteps.empty() && ! undoSteps.empty())
+    if (! step->replaced && ! dragged && c.size() == 1 && redoSteps.empty() && ! undoSteps.empty())
     {
         auto& top = *undoSteps.back();
-        if (! top.replaced && top.changes.size() == 1 && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
+        if (! top.replaced && ! top.dragged && top.changes.size() == 1 && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
         {
             top.changes[0].after = c[0].after; top.changes[0].plainAfter = c[0].plainAfter; top.time = step->time;
             if (juce::exactlyEqual (top.changes[0].before, top.changes[0].after)) undoSteps.pop_back();
@@ -162,7 +163,17 @@ int WTSynthProcessor::undoDepth() const noexcept
 }
 int WTSynthProcessor::redoDepth() const noexcept { return historyEpoch.load() != historySeen ? 0 : (int) redoSteps.size(); }
 
-void WTSynthProcessor::endEdits() { openGestures = 0; commitEdit(); }
+// the window goes away in the middle of a gesture: the host must still hear its end
+void WTSynthProcessor::endEdits()
+{
+    for (const auto open = openGestures; const int i : open) getParameters()[i]->endChangeGesture();
+    openGestures.clear(); commitEdit();
+}
+void WTSynthProcessor::clickedWithoutMoving (juce::RangedAudioParameter& q)
+{
+    if (pending == nullptr) return;
+    auto& c = pending->changes; c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return x.index == q.getParameterIndex(); }), c.end());
+}
 void WTSynthProcessor::chooseProgram (int i)
 {
     { const Edit step (*this); markReplaced(); setCurrentProgram (i); }
