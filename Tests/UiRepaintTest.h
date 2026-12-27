@@ -14,16 +14,16 @@ struct Window final : juce::CachedComponentImage                             // 
     double refresh()                                                          // paints the places that were asked for, like the window system; returns their share of the window
     {
         const auto all = comp.getLocalBounds(); if (screen.getBounds() != all) { screen = blank (all); dirty = all; }
-        juce::RectangleList<int> now; now.swapWith (dirty); now.clipTo (all); if (now.isEmpty()) return 0.0;
+        juce::RectangleList<int> now; now.swapWith (dirty); now.clipTo (all); last = now; if (now.isEmpty()) return 0.0;
         double area = 0; for (auto& r : now) { screen.clear (r); area += (double) r.getWidth() * r.getHeight(); }
         juce::Graphics g (screen); g.reduceClipRegion (now); comp.paintEntireComponent (g, true); return area / ((double) all.getWidth() * all.getHeight());
     }
-    juce::Component& comp; juce::RectangleList<int> dirty; juce::Image screen;
+    juce::Component& comp; juce::RectangleList<int> dirty, last; juce::Image screen;
 };
 
 struct Rig
 {
-    WTSynthProcessor p; std::unique_ptr<juce::AudioProcessorEditor> ed; Window* win = nullptr; int page, compared = 0, stale = 0, asked = 0, moved = 0, largest = 0; juce::Random rng { 42 }; juce::String first;
+    WTSynthProcessor p; std::unique_ptr<juce::AudioProcessorEditor> ed; Window* win = nullptr; int page, compared = 0, stale = 0, rounded = 0, asked = 0, moved = 0, largest = 0; juce::Random rng { 42 }; juce::String first;
     explicit Rig (int pg) : page (pg) { p.setPlayConfigDetails (0, 2, 48000.0, 512); p.prepareToPlay (48000.0, 512); p.setCurrentProgram (135); open (960); }
     void open (int width) { ed.reset(); p.uiPage.store (page); ed.reset (p.createEditor()); ed->setSize (width, width * 5 / 8); ed->setVisible (true); win = new Window (*ed); ed->setCachedComponentImage (win); }
     double tick() { static_cast<WTSynthEditor&> (*ed).updateNow(); return win->refresh(); }
@@ -35,8 +35,16 @@ struct Rig
         for (int y = 0; y < a.height; ++y) if (std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) != 0)
             for (int x = 0; x < a.width; ++x) { int d = 0; for (int k = 0; k < a.pixelStride; ++k) d = std::max (d, std::abs ((int) a.getPixelPointer (x, y)[k] - (int) b.getPixelPointer (x, y)[k])); most = std::max (most, d); if (d > kRound) where = where.getUnion ({ x, y, 1, 1 }); }
         if (most <= kRound) { largest = std::max (largest, most); return; }
+        if (most <= 2 * kRound && onlyRounded (where)) { ++rounded; return; }
         ++stale; const juce::String what = after + " at " + where.toString() + " by " + juce::String (most); if (first.isEmpty()) first = what; if (stale <= 6) std::printf ("    page %d, stale after %s\n", page, what.toRawUTF8());
         win->invalidateAll();
+    }
+    // JUCE steps through a scaled image from the left end of what it may draw, so the same state looks up to 8 of 255 different when only one slider is drawn (measured: knob at its left stop).
+    // That is not an old picture: the place was drawn in this very tick, and drawing the same places again changes no single bit.
+    bool onlyRounded (juce::Rectangle<int> where)
+    {
+        const auto places = win->last; if (! places.containsRectangle (where)) return false; const auto was = win->screen.createCopy(); win->dirty = places; win->refresh();
+        const juce::Image::BitmapData a (was, juce::Image::BitmapData::readOnly), b (win->screen, juce::Image::BitmapData::readOnly); for (int y = 0; y < a.height; ++y) if (std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) != 0) return false; return true;
     }
     void moves (const juce::String& after) { const auto was = win->screen.createCopy(); same (after); ++asked; const juce::Image::BitmapData a (was, juce::Image::BitmapData::readOnly), b (win->screen, juce::Image::BitmapData::readOnly); for (int y = 0; y < a.height; ++y) if (std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) != 0) { ++moved; return; } }      // the picture must also have become another one
     juce::MouseEvent mouse (juce::Component& c, juce::Point<float> at, juce::Point<float> down, bool right = false) const
@@ -176,7 +184,7 @@ inline void run (int pg)
             if (width != 960) r->open (width); r->parameters(); r->movement(); r->presets(); r->note(); if (pg == 1) r->melody(); if (pg == 11) r->sounds(); if (pg == 12) r->room();
             if (width == 960) { r->hands(); r->places(); r->label(); r->carry(); }
         }
-        std::snprintf (m, sizeof m, "page %d: %d changes, the window equals a fresh picture after each (stale: %d%s%s; rounding of scaled images at most %d of 255)", pg, r->compared, r->stale, r->stale > 0 ? ", first after " : "", r->first.toRawUTF8(), r->largest); check (r->stale == 0, m);
+        std::snprintf (m, sizeof m, "page %d: %d changes, the window equals a fresh picture after each (stale: %d%s%s; rounding of scaled images at most %d of 255, more than %d in %d pictures)", pg, r->compared, r->stale, r->stale > 0 ? ", first after " : "", r->first.toRawUTF8(), r->largest, Rig::kRound, r->rounded); check (r->stale == 0, m);
         if (r->asked > 0) { std::snprintf (m, sizeof m, "page %d: the moving picture really moves (%d of %d times)", pg, r->moved, r->asked); check (r->moved == r->asked, m); }
     }
     home.getSiblingFile (home.getFileName() + ".txt").deleteFile(); lib->useFavouritesFile (juce::File()); home.deleteRecursively(); home = real;
