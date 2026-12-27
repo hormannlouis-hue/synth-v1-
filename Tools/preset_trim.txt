@@ -310,7 +310,7 @@ BAS Keilerei 2.38
 BAS Breitwand 0.36
 LED Geisterzug 1.36
 LED Oktavbrand 3.28
-PAD Randlicht -1.6
+PAD Randlicht -1.61
 PAD Schneetreiben -2.34
 PLK Kammerflimmern 8.49
 PLK Glasbruch 5.23

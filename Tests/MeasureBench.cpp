@@ -1217,25 +1217,26 @@ static void acdReport()
 
 // ---- Mono-Summe wie der HostTest (ohne Echo/Chorus/Disperser, 0,05..0,5 s nach der Attack, kleinster Wert aus drei Noten) in Abhaengigkeit vom Hall-Mix. WT_ONLY="Name;Name" ----
 // monoloss <from> <to>: what a preset loses when the output is summed to mono, as the button "Mono" shows it (power of the middle against the mean of left and right), over whole notes as played:
-// three keys, 3 s held and 1 s after, arpeggio and song running. The worst and the mean of the three keys
+// three keys, 3 s held and 1 s after, arpeggio and song running. The worst of the three keys, that key, all three together, and the lowest reading of the display (about 1 s) on the way
 static void monoLossReport (int from, int to)
 {
     int count = 0; { auto q = std::make_unique<WTSynthProcessor>(); count = q->getNumPrograms(); }
     for (int prog = std::max (0, from); prog < std::min (count, to); ++prog)
     {
-        static const int bassN[3] = { 29, 36, 43 }, playN[3] = { 48, 60, 72 }; double worst = 100.0, mids = 0, alls = 0; int at = 0; juce::String name;
+        static const int bassN[3] = { 29, 36, 43 }, playN[3] = { 48, 60, 72 }; double worst = 100.0, shown = 100.0, mids = 0, alls = 0; int at = 0; juce::String name;
         for (int q = 0; q < 3; ++q)
         {
             auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, 512); p->prepareToPlay (kSr, 512); p->setCurrentProgram (prog); p->syncWavetable(); name = p->getProgramName (prog); FakeHead head; p->setPlayHead (&head);
-            const int note = wts::playsHigh (originOf (prog), isBass (name.toStdString())) ? playN[q] : bassN[q]; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double mid = 0, all = 0;
+            const int note = wts::playsHigh (originOf (prog), isBass (name.toStdString())) ? playN[q] : bassN[q]; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double mid = 0, all = 0, gm = 0, ga = 0, top = 0; const double keep = std::exp (-512.0 / kSr);
             for (int i = 0; i < 375 + 20; ++i)
             {
                 m.clear(); if (i == 20) m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0); if (i == 20 + 281) m.addEvent (juce::MidiMessage::noteOff (1, note), 0); p->processBlock (b, m);
-                for (int k = 0; k < 512; ++k) { const double l = b.getSample (0, k), r = b.getSample (1, k); mid += 0.25 * (l + r) * (l + r); all += 0.5 * (l * l + r * r); }
+                double bm = 0, ba = 0; for (int k = 0; k < 512; ++k) { const double l = b.getSample (0, k), r = b.getSample (1, k); bm += 0.25 * (l + r) * (l + r); ba += 0.5 * (l * l + r * r); }
+                mid += bm; all += ba; gm = gm * keep + bm; ga = ga * keep + ba; top = std::max (top, ga); if (ga > 0.01 * top) shown = std::min (shown, 10.0 * std::log10 ((gm + 1e-20) / (ga + 1e-20)));      // the reading while the sound is within 20 dB of its loudest second
             }
             p->setPlayHead (nullptr); const double loss = 10.0 * std::log10 ((mid + 1e-20) / (all + 1e-20)); if (loss < worst) { worst = loss; at = note; } mids += mid; alls += all;
         }
-        std::printf ("%d;%s;%.1f;%d;%.1f\n", prog, name.toRawUTF8(), worst, at, 10.0 * std::log10 ((mids + 1e-20) / (alls + 1e-20))); std::fflush (stdout);
+        std::printf ("%d;%s;%.1f;%d;%.1f;%.1f\n", prog, name.toRawUTF8(), worst, at, 10.0 * std::log10 ((mids + 1e-20) / (alls + 1e-20)), shown); std::fflush (stdout);
     }
 }
 static void monoReport()
