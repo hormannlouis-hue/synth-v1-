@@ -566,14 +566,25 @@ Fünf Aussagen hielten nicht, alle fünf sind behoben. Tabelle in `docs/Messung-
 - `hybridRests()` überspringt den Schritt der neuen Regler, solange alle aus sind und nichts gleitet. Kommt ein neuer Regler dazu, muss seine Ruhebedingung in `stepHybrid()`.
 - **BAS Raubtier Tiefgang** ist jetzt derselbe Klang wie BAS Raubtier samt Diode, nur mit `o_fund` statt Hochpass. Vorher fehlte die Diode, der Vergleich war dadurch schief. Nachmessen: `Tools/ofund_messen.py`.
 - Kamm und „Sync mit Fenster“: Formeln geändert, siehe Plan 4.1 und 4.3.
-- `WTSYNTH_HOST_BLOCKS` steht bei 199.
+- **Nachprüfung der Behebungen:** auf Wunsch von Louis verkürzt (27.12.). Der Prüfer hatte bis dahin 114 frische Zufallsfälle, 720 verstellte alte Programme und 150 gespeicherte Zustände durch. Keiner der schweren Fehler (Absturz, Knacken, falsche Tonhöhe, veränderte alte Klänge, Projekte, die nicht laden) ließ sich belegen. Nicht wiederholt sind die Speicherprüfung (ASan, UBSan) und der Vergleich der Blockgrößen bei Presetwechseln.
+- **Hängende Noten behoben, der Fehler war älter als Hybrid 1:** Wer zwei Noten hielt, von einem mehrstimmigen auf ein einstimmiges Preset wechselte und losließ, behielt einen Dauerton. Im einstimmigen Betrieb hörte nur Stimme 0 auf „Note aus“. Umgekehrt blieb eine Taste im Notenstapel stehen und kam später als Geisternote zurück. Test `heldAcrossModes` (hybrid 70): am alten Stand 6 von 7 Fällen rot, jetzt keiner. Alle neun Hänge-Meldungen des Prüfers sind damit weg. Danach: 222 von 222 Tests, pluginval 10 und alle 283 Prüfsummen gleich.
+- `WTSYNTH_HOST_BLOCKS` steht bei 200.
 
 ### Stand am Ende von Hybrid 1
 
 **Offen, muss vor Hybrid 2 gelöst sein**
-- Stufe 8 ist noch nicht abgeschlossen: Die fünf Behebungen sind eingebaut. Es fehlen noch der volle Testlauf, die Nachprüfung durch den unabhängigen Prüfer und die Zeitmessung auf Windows (alte Presets höchstens 2 % langsamer).
+- nichts
 
 **Bekannt, hält nichts auf**
 - **Zeittest `host_clock`, „Eigener Raum“:** wird gelegentlich rot (schwerster Block bis 1,80-mal das Mittel, Grenze 1,5). Er war schon vor Hybrid 1 rot (`15cd6c8`). Die Grenze bleibt.
   - Regel von Louis (27.12.): Wird er rot, denselben Commit einmal allein wiederholen. Zweimal rot heißt untersuchen.
+  - Angewendet bei `2551dc0`: Linux erst rot (1,69 und 1,55), in der Wiederholung desselben Commits grün.
 - **Lautheit der Nachbauten:** Sie liegen auf dem Niveau der übrigen Presets, nicht auf dem des Prototyps. Von Louis bestätigt (27.12.), Grund in Plan 12.
+- **Stimmenraub:** Der Fall ist auf der Windows-CI 6,0 % langsamer als vor Hybrid 1 (Mittel aller Fälle +1,2 %), auf Linux sind es nur 0,4 % mehr Befehle; die Ursache ist offen.
+- **Weitere alte Fälle über 2 % auf Windows:** 96 kHz +3,3 %, 16 Stimmen ohne Unisono +3,2 %, Blockgröße 17 +2,4 %.
+- **„Sync mit Fenster“ auf anderen Tabellen:** Die -49,5 dB gelten für „Classic“; bei 28 von 72 geprüften Tabellenstellen sind die Störtöne lauter, am stärksten „Morph C“ mit -25,5 dB bei Stärke 1/24.
+- **„Sync mit Fenster“ beim Durchdrehen:** Zwischen Stärke 1/24 und 1/12 ändert sich der Klang schneller als davor und danach, ohne Klick.
+- **Presetwechsel im klingenden Ton:** Danach hängt die Ausgabe ganz leicht von der Blockgröße ab (höchstens 3,7e-6), in den nachgestellten Fällen schon vor Hybrid 1 gleich.
+- **Kamm:** 4 von 295 Messungen lagen über 2 Cent (bis 3,7), die Rechnung über 50.246 Einstellungen bleibt bei höchstens 1,04; vermutlich liegt es am Messverfahren.
+- **`vs_hp`** kommt nach Speichern und Laden bei 7 von 500 Stellungen in der letzten Rechenstelle anders zurück, im Klang höchstens 7,5e-8.
+- **Speicheranforderung im Audio-Thread:** In 5 von 114 Zufallsfällen gemeldet; zwei davon macht der eingeschaltete Arpeggiator schon seit vor Hybrid 1, zwei ließen sich nicht wiederholen, einer ist nicht untersucht.

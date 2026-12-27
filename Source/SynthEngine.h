@@ -1009,7 +1009,8 @@ private:
 
     void noteOff (int note) noexcept
     {
-        if (target.voiceMode != 0) { monoNoteOff (note); return; }
+        // The voice mode may have changed since the key went down (another preset): in mono the other voices still have to let go of theirs, and in poly the stack must not keep a key for later
+        const bool mono = target.voiceMode != 0; if (mono) monoNoteOff (note); else removeHeld (note);
         for (auto& v : voices)
         {
             if (v.pending && v.pendingNote == note)
@@ -1017,6 +1018,7 @@ private:
                 if (sustainPedal) v.pendingSustained = true;               // pedal keeps it: sounds once the slot is free
                 else v.pending = false;                                    // released before it ever sounded
             }
+            if (mono && &v == &voices[0]) continue;                        // done above
             if (v.active && v.gate && ! v.sustained && v.note == note)
             {
                 if (sustainPedal) v.sustained = true;                      // hold until pedal up

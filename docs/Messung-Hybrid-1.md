@@ -176,7 +176,9 @@ Verglichen ist das fertige Preset, wie es im Plugin lädt, mit den Noten der Hö
 - **Growl:** Der Prototyp hat drei Bausteine hintereinander (Biegen, Sync, Falter), hier gibt es zwei Verformer. Den dritten ersetzt eine leichte Diode je Note vor dem Filter.
 
 ### Rechenzeit
-Schwerster Block mit 16 Tasten, 64 Samples, 48 kHz, auf der Maschine hier (Ziel 35 % gilt für die Windows-CI):
+**Windows-CI** (dort gilt das Ziel von 35 %): schwerster Block höchstens **17,7 %** (PAD Doppelbelichtung), im Lauf davor höchstens 27,6 % (PLK Papierschwalbe).
+
+Schwerster Block mit 16 Tasten, 64 Samples, 48 kHz, auf der Maschine hier, Stand Stufe 7:
 
 | Preset | schwerster Block | Mittel |
 |---|---|---|
@@ -200,11 +202,14 @@ Ein frischer Agent hat versucht, die Ergebnisse zu widerlegen: 440 zufällige Ei
 | Fund | vorher | jetzt |
 |---|---|---|
 | 1. Ausgabe hing von der Blockgröße ab (Bias bewegt sich, Zerre geht an, Filter unter Hüllkurve) | bis 1,2e-4 Unterschied | bitgleich in 114 Fällen (Blöcke 1, 17, 64, 512) |
-| 2. Alte Presets langsamer, Windows-CI, Mittel über 13 Fälle | +3,6 % | Windows noch offen; auf Linux +1,3 % im Mittel über sechs Fälle, einzelne bis +3,0 % (Blockgröße 17) |
+| 2. Alte Presets langsamer, Windows-CI, Mittel über 13 Fälle | +3,6 % | **+1,2 %** (Ziel höchstens 2 %) |
 | 3. BAS Raubtier Tiefgang: Spitze minus Lautheit A1 / Basslinie (Ziel 10,6 / 11,9 dB) | 12,3 / 12,1 dB | 10,6 / 11,0 dB |
 | 4. Sync mit Fenster: Störtöne im schlechtesten Fall, Stärke 0,005 bis 0,5, C4 und C5 | -34,0 dB (bei 0,005) | -49,5 dB (bei 0,5) |
 | 5. Kamm mit Dämpfung 1 bis 20 kHz, A1 bis C7 (Ziel 2 Cent) | bis 26,2 Cent | höchstens 1,05 Cent |
 
 - **Zu 2:** Kleine Funktionen, die neuer Code mitbenutzt, bettete der Compiler nicht mehr ein (`WTS_INLINE` erzwingt es). Dazu kamen genullte Zwischenspeicher und Schritte für ausgeschaltete Regler.
+- **Einzelne Fälle liegen über 2 %** (Windows-CI, Lauf 52118100456, Streuung zwischen zwei Runden 2 bis 6 %): Stimmenraub +6,0 %, 96 kHz +3,3 %, 16 Stimmen ohne Unisono +3,2 %, Blockgröße 17 +2,4 %. Beim Stimmenraub sind es auf Linux nur 0,4 % mehr Befehle. Woher der Rest kommt, ist offen.
 - **Zu 5:** gilt, wo der Kamm mindestens 10 ms nachklingt (171 von 180 Fällen). Darunter ist es ein Klopfen ohne Tonhöhe.
+- **Zu 4:** gilt für die Tabelle „Classic“. Auf anderen Tabellen sind die Störtöne zum Teil lauter (28 von 72 geprüften Stellen, „Morph C“ bis -25,5 dB).
+- **Nachprüfung:** auf Wunsch von Louis verkürzt. Bestätigt sind Blockgröße (alle neuen Funktionen), alte Klänge (283 Programme, 720 verstellte, 150 gespeicherte Zustände bitgleich), BAS Raubtier Tiefgang (10,58 / 11,04 dB mit eigener Messung) und der Kamm (gerechnet höchstens 1,04 Cent). Dabei fiel ein älterer Fehler auf, hängende Noten beim Wechsel auf ein einstimmiges Preset. Er ist behoben.
 - **Vom Prüfer nicht geschafft:** Rückgängig, Zahleneingabe und Feineinstellung von Hand bedienen, Quelltextvergleich gegen GPL-Projekte.

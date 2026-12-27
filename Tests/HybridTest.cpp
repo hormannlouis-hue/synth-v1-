@@ -595,6 +595,28 @@ static void syncGentle()
     report (worst < -45.0, "windowed sync from 0.005 to 0.5, C4 and C5: residue at most %.1f dB (amount %.3f, note %d)", worst, where, key);
 }
 
+// Keys held while the voice mode changes (a preset change does that): every one of them has to end when it is let go
+static void heldAcrossModes()
+{
+    struct Step { int key = -1, vel = 0, mode = -1, prog = -1, pedal = -1; };
+    auto on = [] (int key) { Step s; s.key = key; s.vel = 100; return s; }; auto off = [] (int key) { Step s; s.key = key; return s; };
+    auto mode = [] (int m) { Step s; s.mode = m; return s; }; auto prog = [] (int k) { Step s; s.prog = k; return s; }; auto pedal = [] (int k) { Step s; s.pedal = k; return s; };
+    std::vector<Step> salvo; for (int k = 0; k < 20; ++k) salvo.push_back (on (40 + k)); salvo.push_back (mode (1)); for (int k = 0; k < 20; ++k) salvo.push_back (off (40 + k));      // more keys than voices: some still wait for theirs
+    const std::pair<const char*, std::vector<Step>> cases[] {
+        { "poly to mono", { on (60), on (64), mode (1), off (60), off (64) } }, { "poly to legato, a new key on top", { on (60), on (64), on (67), mode (2), on (48), off (64), off (67), off (60), off (48) } },
+        { "poly to mono with the pedal", { pedal (127), on (60), on (64), mode (1), off (60), off (64), pedal (0) } }, { "20 keys, poly to mono", salvo },
+        { "mono to poly and back", { mode (1), on (60), mode (0), off (60), mode (1), on (64), off (64) } }, { "program 0 to 48", { on (60), on (64), prog (48), off (60), off (64) } }, { "program 48 to 0", { prog (48), on (60), on (64), prog (0), off (64), off (60) } } };
+    int hang = 0; for (auto& [name, steps] : cases)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); p->setCurrentProgram (0); p->syncWavetable(); p->prepareToPlay (48000.0, 256); juce::AudioBuffer<float> b (2, 256); float loud = 0, late = 0;
+        auto play = [&] (juce::MidiBuffer m, int blocks) { float most = 0; for (int k = 0; k < blocks; ++k) { p->processBlock (b, m); m.clear(); most = std::max (most, b.getMagnitude (0, 256)); } return most; };
+        for (auto& s : steps) { juce::MidiBuffer m; if (s.prog >= 0) { p->setCurrentProgram (s.prog); p->syncWavetable(); } if (s.mode >= 0) set (*p, "voice_mode", (float) s.mode); if (s.pedal >= 0) m.addEvent (juce::MidiMessage::controllerEvent (1, 64, s.pedal), 0);
+                                if (s.key >= 0) m.addEvent (s.vel > 0 ? juce::MidiMessage::noteOn (1, s.key, (juce::uint8) s.vel) : juce::MidiMessage::noteOff (1, s.key), 0); loud = std::max (loud, play (m, s.vel > 0 && steps.size() > 30 ? 1 : 20)); }
+        play ({}, 750); late = play ({}, 40); const bool ok = loud > 0.01f && late < 1.0e-4f; if (! ok) { ++hang; std::printf ("    %s: %.4f while played, still %.4f four seconds after the last key\n", name, loud, late); }
+    }
+    report (hang == 0, "keys held across a change of the voice mode all end when let go: %d of %d cases keep sounding", hang, (int) std::size (cases));
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
@@ -604,7 +626,7 @@ static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { 
                               { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch },
                               { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> },
                               { fundGone }, { fundWithSub }, { fundTorn }, { fundEverywhere<0> }, { fundEverywhere<1> },
-                              { presetRules }, { blocksTurned }, { blocksKinds }, { blocksDice<0> }, { blocksDice<1> }, { blocksDice<2> }, { blocksDice<3> }, { combDamped }, { syncGentle } };
+                              { presetRules }, { blocksTurned }, { blocksKinds }, { blocksDice<0> }, { blocksDice<1> }, { blocksDice<2> }, { blocksDice<3> }, { combDamped }, { syncGentle }, { heldAcrossModes } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
