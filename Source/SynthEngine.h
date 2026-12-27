@@ -1718,6 +1718,7 @@ private:
         alignas (16) float io[2][kControlPeriod], vg[kControlPeriod];                    // in front of, later behind the filters (left or mono, right); voice gain
         alignas (16) float noise[2][kControlPeriod], spec[2][kControlPeriod], click[kControlPeriod], sub[kControlPeriod];
         bool hasNoise, hasSpec, hasClick, hasSub;
+        alignas (16) float only2[2][kControlPeriod];                                     // ways: what goes to filter 2 without filter 1
     };
     Stretch stretches[kAllVoices]; VoiceFilterBank filterBank;
 
@@ -1726,8 +1727,46 @@ private:
     {
         drive::Channel drv[2]; drive::Late late[6];      // late: noise and samples behind the filters (left, right), click, sub
         ext::State ext[2][2]; ext::Coefs extWas[2][2], extNow[2][2]; bool extFresh[2][2] { { true, true }, { true, true } };      // further filter kinds: [filter 1 or 2][side of the fade]
-        void reset() noexcept { for (auto& d : drv) d.reset(); for (auto& l : late) l.reset(); for (auto& f : extFresh) f[0] = f[1] = true; }
+        drive::Channel drv2[2]; double satX[2] {}, satF[2] {}, apX[3] {}, apY[3] {};      // ways: drive and saturation of what goes to filter 2 only, width of oscillator 3 on its own
+        void reset() noexcept { for (auto& d : drv) d.reset(); for (auto& l : late) l.reset(); for (auto& f : extFresh) f[0] = f[1] = true; for (double& x : apX) x = 0.0; for (double& x : apY) x = 0.0; resetOnly2(); }
+        void resetOnly2() noexcept { for (auto& d : drv2) d.reset(); satX[0] = satX[1] = 0.0; satF[0] = satF[1] = Filter2::fastTanhInt (0.0); }
     };
+    // Ways: how much of every source goes into filter 1 (and from there on, in series), into filter 2 only, and past both filters. They glide together within 12 ms.
+    enum { bsO1, bsO2, bsO3, bsSpc, bsNoise, bsClick, kBusSources }; enum { btFirst, btSecond, btPast, kBusTargets };
+    struct Buses
+    {
+        float g[kBusSources][kBusTargets] {}, series = 1.0f;
+        bool operator== (const Buses& o) const noexcept { if (series != o.series) return false; for (int k = 0; k < kBusSources; ++k) for (int t = 0; t < kBusTargets; ++t) if (g[k][t] != o.g[k][t]) return false; return true; }
+        static Buses between (const Buses& a, const Buses& b, float x) noexcept { if (x >= 1.0f) return b; const float w = x * x * (3.0f - 2.0f * x); Buses r; for (int k = 0; k < kBusSources; ++k) for (int t = 0; t < kBusTargets; ++t) r.g[k][t] = a.g[k][t] + (b.g[k][t] - a.g[k][t]) * w; r.series = a.series + (b.series - a.series) * w; return r; }
+        bool second() const noexcept { for (auto& k : g) if (k[btSecond] != 0.0f) return true; return false; }
+    };
+    Buses busFrom, busTo, busPrev, busNow; float busT = 1.0f; bool busOn = false, only2On = false;
+    Buses busesFor (bool ways) const noexcept
+    {
+        Buses b; const bool beside = ways && target.hy.pick (hFltRoute, kNumFilterRoutes) == 1; b.series = beside ? 0.0f : 1.0f; static constexpr HyP which[] { hWayO1, hWayO2, hWayO3, hWaySpc, hWayNoise };
+        for (int k = 0; k < kBusSources; ++k)
+        {
+            int way = ways && k < bsClick ? target.hy.pick (which[k], kNumSourceWays) : (int) wyAsBefore; if (way == wyAsBefore) way = (k == bsSpc && target.spc.post) || (k == bsNoise && target.noisePost) ? wyDirect : wyBoth;
+            b.g[k][btFirst] = way == wyFilter1 || way == wyBoth ? 1.0f : 0.0f; b.g[k][btSecond] = way == wyFilter2 || (way == wyBoth && beside) ? 1.0f : 0.0f; b.g[k][btPast] = way == wyDirect ? 1.0f : 0.0f;      // in series what enters filter 1 goes on through filter 2
+        }
+        return b;
+    }
+    // Returns whether anything goes another way than before
+    bool stepBuses (bool now, float step) noexcept
+    {
+        const Buses plain = busesFor (false), want = busesFor (true); const bool other = ! (want == plain), was = busOn, had2 = only2On;
+        if (now || (! was && ! other)) { busT = 1.0f; busFrom = busTo = busPrev = busNow = now ? want : plain; busOn = other; only2On = busOn && busNow.second(); return other; }
+        busPrev = busNow; if (busT >= 1.0f && ! (want == busTo)) { busFrom = busTo; busTo = want; busT = 0.0f; }
+        else busT = std::min (1.0f, busT + step);
+        busNow = Buses::between (busFrom, busTo, busT); busOn = other || busT < 1.0f || ! (busPrev == busNow); only2On = busOn && (busPrev.second() || busNow.second());
+        if (only2On && ! had2) for (auto& w : wayStates) w.resetOnly2();
+        if (busOn != was)      // the width of oscillator 3 splits off and comes back: the all-passes are linear, so the sum goes on without a step
+        {
+            auto back = [this] (Voice& v) { WayState& w = wayStates[(size_t) indexOf (v)]; for (int k = 0; k < 3; ++k) { if (! busOn) { v.apX[k] += w.apX[k]; v.apY[k] += w.apY[k]; } w.apX[k] = w.apY[k] = 0.0; } }; for (auto& v : voices) back (v); for (auto& v : echoVoices) back (v);
+        }
+        return other;
+    }
+    static float across (const Buses& a, const Buses& b, int source, int to, int i) noexcept { return a.g[source][to] + (b.g[source][to] - a.g[source][to]) * ((float) i / (float) kControlPeriod); }
     // Which kind a filter is, and what it was: another kind fades in over 5 ms, both run meanwhile
     struct ExtSlot
     {
@@ -1737,7 +1776,7 @@ private:
         bool on() const noexcept { return kind[side] != 0 || (fading() && kind[1 - side] != 0); }
         bool usesOld() const noexcept { return kind[side] == 0 || (fading() && kind[1 - side] == 0); }
     };
-    static constexpr int kExtThru = kNumFilterKinds; ExtSlot extSlots[2]; std::vector<float> combMem; int combMask = 0; float compGate = 0.0f, compGatePrev = 0.0f, extIn[kAllVoices][2][kControlPeriod] {};
+    static constexpr int kExtThru = kNumFilterKinds; ExtSlot extSlots[2]; std::vector<float> combMem; int combMask = 0; float compGate = 0.0f, compGatePrev = 0.0f, extIn[kAllVoices][2][kControlPeriod] {}, extOut1[kAllVoices][2][kControlPeriod] {};
     float* combOf (int voice, int slot) noexcept { return combMem.data() + (size_t) (2 * voice + slot) * 2 * (size_t) (combMask + 1); }
     std::vector<WayState> wayStates = std::vector<WayState> ((size_t) kAllVoices); drive::HalfBand halfBand;
     bool waysOn = false; int vsFill = 0, vsKind = 0, vsPlace = vpBetween; float vsGate = 0.0f, vsGatePrev = 0.0f, hpGate = 0.0f, hpGatePrev = 0.0f, hpFor = 0.0f, hpTo = 4.3219f, hpOct = 4.3219f, dcCoef8 = 0.001f; drive::Setting hpSet;
@@ -1745,10 +1784,11 @@ private:
     // Once per control tick: kind and place of the drive only change while it is silent; its 15 samples of delay fade in and out with it
     void stepWays (bool now) noexcept
     {
-        const int kind = target.hy.pick (hVsType, kNumVoiceDrives), place = target.hy.pick (hVsPos, kNumVoiceDrivePlaces); const float step = (float) ((double) kControlPeriod / (0.012 * sr));
+        const int kind = target.hy.pick (hVsType, kNumVoiceDrives), wanted1 = target.hy.pick (hVsPos, kNumVoiceDrivePlaces); const float step = (float) ((double) kControlPeriod / (0.012 * sr));
+        const int place = wanted1 == vpBetween && target.hy.pick (hFltRoute, kNumFilterRoutes) == 1 ? (int) vpBehind : wanted1; const bool passes = stepBuses (now, step);      // side by side there is no "between"
         const bool same = kind == vsKind && (place == vsPlace || kind == 0), rest = vsGate <= 0.0f && vsGatePrev <= 0.0f;
         if (now) { vsFill = 0; vsKind = kind; vsPlace = place; vsGate = vsGatePrev = kind != 0 ? 1.0f : 0.0f; }
-        else if (! same && rest) { vsKind = kind; vsPlace = place; vsFill = 1; for (auto& w : wayStates) { for (auto& d : w.drv) d.resetDrive(); for (auto& l : w.late) l.reset(); } }      // this tick and the next one run unheard and fill the delays
+        else if (! same && rest) { vsKind = kind; vsPlace = place; vsFill = 1; for (auto& w : wayStates) { for (auto& d : w.drv) d.resetDrive(); for (auto& d : w.drv2) d.resetDrive(); for (auto& l : w.late) l.reset(); } }      // this tick and the next one run unheard and fill the delays
         else if (vsFill > 0) --vsFill;
         else { vsGatePrev = vsGate; vsGate = same && kind != 0 ? std::min (1.0f, vsGate + step) : std::max (0.0f, vsGate - step); }
         // The high-pass has a gate of its own, slower than its lowest corner needs to be noticed: what still swings in it when it is turned down to 20 Hz fades out
@@ -1778,8 +1818,8 @@ private:
             anyExt = anyExt || e.on();
         }
         // The level match of the resonance (svf_res_comp) sits in the gain of the whole voice; as soon as filter 1 is another one it moves to the output of the old one
-        const bool moves = extSlots[0].on(); compGatePrev = now ? (moves ? 1.0f : 0.0f) : compGate; compGate = now ? compGatePrev : (moves ? std::min (1.0f, compGate + quick) : std::max (0.0f, compGate - quick));
-        waysOn = vsKind != 0 || hpSet.hpOn || anyExt || compGate > 0.0f || compGatePrev > 0.0f;
+        const bool moves = extSlots[0].on() || passes; compGatePrev = now ? (moves ? 1.0f : 0.0f) : compGate; compGate = now ? compGatePrev : (moves ? std::min (1.0f, compGate + quick) : std::max (0.0f, compGate - quick));
+        waysOn = vsKind != 0 || hpSet.hpOn || anyExt || busOn || compGate > 0.0f || compGatePrev > 0.0f;
     }
     // Coefficients of the further kinds for the end of this tick, once per tick after setFilter(). They depend on the voice as it stands there, so a note that begins makes its own.
     void makeExt (Voice& v, int slot, int side, ext::Coefs& to) noexcept
@@ -1797,11 +1837,12 @@ private:
     double sourceRms (const Tick& tick, bool end) const noexcept
     {
         auto sq = [] (float x) { return (double) x * (double) x; }; const float k = end ? (float) kControlPeriod : 0.0f;
-        double e = sq (end ? o1Cur : o1Prev) * (double) pinned1->powerAt ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k);
-        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); }
-        if (tick.o3On && target.osc3Route == 0) e += sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
-        if (tick.spcOn && ! target.spc.post) e += 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
-        if (! target.noisePost) e += 0.1 * sq (noiseCur);
+        auto part = [this, end, &sq] (int source, bool otherwise) { if (! busOn) return otherwise ? 1.0 : 0.0; const auto& g = (end ? busNow : busPrev).g[source]; return sq (std::max (g[btFirst], g[btSecond])); };
+        double e = part (bsO1, true) * sq (end ? o1Cur : o1Prev) * (double) pinned1->powerAt ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k);
+        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += part (bsO2, true) * sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); }
+        if (tick.o3On && target.osc3Route == 0) e += part (bsO3, true) * sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
+        if (tick.spcOn) e += part (bsSpc, ! target.spc.post) * 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
+        e += part (bsNoise, ! target.noisePost) * 0.1 * sq (noiseCur);
         return std::sqrt (std::max (e, 1.0e-4));
     }
     void setupDrive (const Voice& v, Tick& tick) const noexcept
@@ -1813,14 +1854,14 @@ private:
         d.g = g0; d.gS = (g1 - g0) * k; d.b = drive::biasOf (vsKind, b0); d.bS = (drive::biasOf (vsKind, b1) - d.b) * k; d.out = o0; d.outS = (o1 - o0) * k; d.mix = m0; d.mixS = (m1 - m0) * k;
     }
     // The drive at its place. The high-pass sits behind both filters wherever the drive is, so it can stay when the drive moves.
-    void driveVoice (Voice& v, int from, int to, int tickPos) noexcept
+    void driveVoice (Voice& v, int from, int to, int tickPos, bool only2 = false) noexcept
     {
         const int at = indexOf (v), n = to - from, first = tickPos + from; const Tick& tick = ticks[at]; WayState& w = wayStates[(size_t) at]; const float g0 = vsGatePrev, gS = (vsGate - vsGatePrev) / (float) kControlPeriod;
         for (int ch = 0; ch < (tick.stereo ? 2 : 1); ++ch)
         {
-            float* io = stretches[at].io[ch] + from;
+            float* io = (only2 ? stretches[at].only2 : stretches[at].io)[ch] + from;
             float dry[kControlPeriod]; const bool fades = vsGatePrev < 1.0f || vsGate < 1.0f; if (fades) std::copy (io, io + n, dry);
-            w.drv[ch].run (tick.drv, halfBand, dcCoef8, io, first, n);
+            (only2 ? w.drv2 : w.drv)[ch].run (tick.drv, halfBand, dcCoef8, io, first, n);
             if (fades) for (int i = 0; i < n; ++i) { const float g = g0 + gS * (float) (first + i); io[i] = (1.0f - g) * dry[i] + g * io[i]; }
         }
     }
@@ -1870,16 +1911,28 @@ private:
             filterBank.clear();
             for (int k = 0; k < n; ++k) { Voice& v = *list[k]; const int at = indexOf (v), type = alone ? (int) Filter2::Off : v.f2Type; float (*io)[kControlPeriod] = stretches[at].io; filterBank.add (v.filter, v.f2, type, io[0]); if (ticks[at].stereo) filterBank.add (v.filterR, v.f2R, type, io[1]); }
         };
-        if (vsPlace == vpBefore) drives();
-        if (vsPlace == vpBetween || extSlots[0].on() || extSlots[1].on() || compGatePrev > 0.0f || compGate > 0.0f)
+        if (vsPlace == vpBefore) { drives(); if (only2On && vsKind != 0) for (int k = 0; k < n; ++k) driveVoice (*list[k], from, to, tickPos, true); }
+        if (busOn || vsPlace == vpBetween || extSlots[0].on() || extSlots[1].on() || compGatePrev > 0.0f || compGate > 0.0f)
         {
             throughSlot (0, list, n, from, to, tickPos, [&]
             {
                 fill (true); filterBank.process (mode, from, to);
                 for (int k = 0; k < n; ++k) { const int at = indexOf (*list[k]); const Tick& t = ticks[at]; if (t.compOn) for (int ch = 0; ch < (t.stereo ? 2 : 1); ++ch) for (int i = from; i < to; ++i) stretches[at].io[ch][i] *= t.compF + t.compFS * (float) (tickPos + i); }
             });
+            const float s0 = busPrev.series, sS = (busNow.series - s0) / (float) kControlPeriod; const bool beside = busOn && (s0 != 1.0f || busNow.series != 1.0f);
+            if (busOn) for (int k = 0; k < n; ++k)      // in series the output of filter 1 goes on into filter 2, together with what enters there
+            {
+                const int at = indexOf (*list[k]); Stretch& st = stretches[at];
+                for (int ch = 0; ch < (ticks[at].stereo ? 2 : 1); ++ch) for (int i = from; i < to; ++i) { const float y = st.io[ch][i]; if (beside) { extOut1[at][ch][i] = y; st.io[ch][i] = (s0 + sS * (float) (tickPos + i)) * y; } if (only2On) st.io[ch][i] += st.only2[ch][i]; }
+            }
             if (vsPlace == vpBetween) drives();
             throughSlot (1, list, n, from, to, tickPos, [&] { fill (false); filterBank.processSecond (from, to); });
+            if (beside) for (int k = 0; k < n; ++k)     // side by side: equal power between the two
+            {
+                const Voice& v = *list[k]; const int at = indexOf (v); auto angle = [] (float x) { return 1.57079633f * std::min (1.0f, std::max (0.0f, x)); }; const float b0 = angle (hyPrev[hFltBal] + v.modPrev.hy[hmBal]), b1 = angle (hyCur[hFltBal] + v.mod.hy[hmBal]), s1 = busNow.series;
+                const float p0 = (1.0f - s0) * std::cos (b0), pS = ((1.0f - s1) * std::cos (b1) - p0) / (float) kControlPeriod, q0 = s0 + (1.0f - s0) * std::sin (b0), qS = (s1 + (1.0f - s1) * std::sin (b1) - q0) / (float) kControlPeriod;
+                for (int ch = 0; ch < (ticks[at].stereo ? 2 : 1); ++ch) { float* io = stretches[at].io[ch]; const float* first = extOut1[at][ch]; for (int i = from; i < to; ++i) { const float x = (float) (tickPos + i); io[i] = (p0 + pS * x) * first[i] + (q0 + qS * x) * io[i]; } }
+            }
         }
         else { fill (false); filterBank.process (mode, from, to); }
         if (vsPlace == vpBehind) drives();
@@ -2192,7 +2245,9 @@ private:
         }
 
         if (tick.o1Scaled) for (int i = a; i < b; ++i) { const float g = tick.o1L + tick.o1LS * (float) (tickPos + i); oscL[i] *= g; oscR[i] *= g; }
-        if (tick.o3On && target.osc3Route == 0) for (int i = a; i < b; ++i) { oscL[i] += o3s[i][0] * o3Lv[i]; if (stereo) oscR[i] += o3s[i][0] * o3Lv[i]; }      // in front of the width stage, so it takes part in the image of oscillator 1
+        float own2[2][N], own3[2][N]; const bool mix3 = tick.o3On && target.osc3Route == 0;      // ways: oscillators 2 and 3 on their own
+        if (busOn) for (int i = a; i < b; ++i) { own2[0][i] = own2[1][i] = 0.0f; own3[0][i] = own3[1][i] = mix3 ? o3s[i][0] * o3Lv[i] : 0.0f; }
+        else if (mix3) for (int i = a; i < b; ++i) { oscL[i] += o3s[i][0] * o3Lv[i]; if (stereo) oscR[i] += o3s[i][0] * o3Lv[i]; }      // in front of the width stage, so it takes part in the image of oscillator 1
         if (tick.widthOn)                                             // side = all-pass of the middle (the mono sum keeps its spectrum), then oscillator 1 turns to one side
             for (int i = a; i < b; ++i)
             {
@@ -2202,6 +2257,17 @@ private:
                 const float sd = (float) x * (img.k + imgS.k * tk), n = img.n + imgS.n * tk, l = oscL[i] * n + sd, r = oscR[i] * n - sd, c = img.c1 + imgS.c1 * tk, s1 = img.s1 + imgS.s1 * tk;
                 oscL[i] = c * l + s1 * r; oscR[i] = c * r - s1 * l;
             }
+        if (tick.widthOn && busOn)                                    // the same for oscillator 3, which has a way of its own
+        {
+            WayState& w = wayStates[(size_t) indexOf (v)];
+            for (int i = a; i < b; ++i)
+            {
+                const Image &img = tick.img, &imgS = tick.imgS; const float tk = (float) (tickPos + i); double x = (double) own3[0][i];
+                for (int j = 0; j < 3; ++j) { const double y = tick.apA[j] * (x - w.apY[j]) + w.apX[j]; w.apX[j] = x; w.apY[j] = y; x = y; }
+                const float sd = (float) x * (img.k + imgS.k * tk), n = img.n + imgS.n * tk, l = own3[0][i] * n + sd, r = own3[1][i] * n - sd, c = img.c1 + imgS.c1 * tk, s1 = img.s1 + imgS.s1 * tk;
+                own3[0][i] = c * l + s1 * r; own3[1][i] = c * r - s1 * l;
+            }
+        }
         if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring)                // mix (with or without sync): after the unison sum of oscillator 1, its level does not depend on the number of oscillators
             for (int i = a; i < b; ++i)
             {
@@ -2209,7 +2275,8 @@ private:
                 auto half = [&] (int ch, const float* in) noexcept { return o2Os ? decimate (v.os2H[ch], w, in[0], in[1]) : in[0]; };
                 float oL = half (0, tick.o2Stereo ? o2side[0][i] : o2s[i]), oR = tick.o2Stereo ? half (1, o2side[1][i]) : oL;
                 if (tick.widthOn) { const float c = tick.img.c2 + tick.imgS.c2 * tk, s2 = tick.img.s2 + tick.imgS.s2 * tk, l = c * oL - s2 * oR; oR = c * oR + s2 * oL; oL = l; }
-                if (tick.ripOn) { const float g = tick.bal1 + tick.bal1S * tk; oscL[i] *= g; oscR[i] *= g; }
+                if (tick.ripOn) { const float g = tick.bal1 + tick.bal1S * tk; oscL[i] *= g; oscR[i] *= g; if (busOn) { own3[0][i] *= g; own3[1][i] *= g; } }
+                if (busOn) { own2[0][i] = oL * o2Lv[i]; own2[1][i] = oR * o2Lv[i]; continue; }
                 oscL[i] += oL * o2Lv[i]; if (stereo) oscR[i] += oR * o2Lv[i];
             }
         if (osOn || o2Os) v.osW = osW0 + 2u * (unsigned) (b - a);
@@ -2222,6 +2289,8 @@ private:
             gain[i] = tick.ampA + tick.ampStep * (float) (tickPos + i); s.vg[i] = amp[i] * velG[i] * kVoiceGain * tick.resGain * gain[i];
         }
         if (tick.compOn) for (int i = a; i < b; ++i) s.vg[i] *= tick.compV + tick.compVS * (float) (tickPos + i);
+
+        if (busOn) { sendSources (v, tick, s, amp, velS, velG, gain, inc, own2, own3, a, b, tickPos); subVoice (v, tick, s, amp, velG, inc, a, b); return; }
 
         if (tick.spcOn)                                               // second engine: beside oscillator 1, or behind the filters
         {
@@ -2275,6 +2344,11 @@ private:
                 else s.click[i] = nz * tick.clickV * kVoiceGain * velS[i] * fade;
             }
         }
+        subVoice (v, tick, s, amp, velG, inc, a, b);
+    }
+    void subVoice (Voice& v, const Tick& tick, Stretch& s, const float* amp, const float* velG, const double* inc, int a, int b) noexcept
+    {
+        constexpr double kTurn = 6.283185307179586;
         if (tick.subOn)                                               // sub: after the filter, own level, mono, shaped by the amp envelope only
         {
             const double subRatio = target.subOctDown >= 2 ? 0.25 : (target.subOctDown == 1 ? 0.5 : 1.0); const float subW = std::min (1.0f, std::max (0.0f, subWaveCur));
@@ -2293,6 +2367,59 @@ private:
                 s.sub[i] = sv * (amp[i] * velG[i] * tick.subLvl);
                 v.subPhase += inc[i] * subRatio; v.subPhase -= std::floor (v.subPhase);
             }
+        }
+    }
+    // Ways: every source into filter 1, into filter 2 only, and past both. io holds oscillator 1 alone when this begins. What passes takes the place of noise behind the filters.
+    void sendSources (Voice& v, const Tick& tick, Stretch& s, const float* amp, const float* velS, const float* velG, const float* gain, const double* inc, const float (*own2)[kControlPeriod], const float (*own3)[kControlPeriod], int a, int b, int tickPos) noexcept
+    {
+        const int channels = tick.stereo ? 2 : 1; WayState& w = wayStates[(size_t) indexOf (v)]; float past[2][kControlPeriod]; auto part = [this, tickPos] (int source, int to, int i) { return across (busPrev, busNow, source, to, tickPos + i); };
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = a; i < b; ++i)
+            {
+                const float x1 = s.io[ch][i], x2 = own2[ch][i], x3 = own3[ch][i];
+                s.io[ch][i] = x1 * part (bsO1, btFirst, i) + x2 * part (bsO2, btFirst, i) + x3 * part (bsO3, btFirst, i);
+                s.only2[ch][i] = only2On ? x1 * part (bsO1, btSecond, i) + x2 * part (bsO2, btSecond, i) + x3 * part (bsO3, btSecond, i) : 0.0f;
+                past[ch][i] = x1 * part (bsO1, btPast, i) + x2 * part (bsO2, btPast, i) + x3 * part (bsO3, btPast, i);
+            }
+        if (tick.spcOn)
+        {
+            spec::Voice& player = spcVoices[(size_t) indexOf (v)]; spec::Settings set = tick.spcSet; if (! s.hasSpec) { s.hasSpec = true; for (auto& c : s.spec) for (auto& x : c) x = 0.0f; }
+            for (int i = a; i < b; ++i)
+            {
+                float x[2] { 0.0f, 0.0f }; set.hz = (float) (inc[i] * tick.spcRatio); player.next (pinnedA, pinnedB, set, spcBank, sr, x[0], x[1]);
+                const float g = tick.sL0 + tick.sLS * (float) (tickPos + i), h = amp[i] * velG[i] * kVoiceGain * gain[i]; x[0] *= g; x[1] *= g; if (! tick.stereo) x[0] = 0.5f * (x[0] + x[1]);
+                for (int ch = 0; ch < channels; ++ch) { s.io[ch][i] += x[ch] * part (bsSpc, btFirst, i); if (only2On) s.only2[ch][i] += x[ch] * part (bsSpc, btSecond, i); }
+                s.spec[0][i] = x[0] * h * part (bsSpc, btPast, i); s.spec[1][i] = x[1] * h * part (bsSpc, btPast, i);
+            }
+        }
+        const float satAmt = std::min (1.0f, std::max (0.0f, preSatCur));
+        if (satAmt > 1.0e-5f)
+            for (int ch = 0; ch < channels; ++ch) { saturate (tick, satAmt, s.io[ch], v.satX[ch], v.satF[ch], a, b); if (only2On) saturate (tick, satAmt, s.only2[ch], w.satX[ch], w.satF[ch], a, b); }
+        const float noiseLvl = std::min (1.0f, std::max (0.0f, noiseCur));
+        if (noiseLvl > 1.0e-5f)
+            for (int i = a; i < b; ++i)                               // both sides draw from one generator: sample by sample
+                for (int ch = 0; ch < channels; ++ch) { const float x = noiseSample (v, ch) * noiseLvl; s.io[ch][i] += x * part (bsNoise, btFirst, i); if (only2On) s.only2[ch][i] += x * part (bsNoise, btSecond, i); past[ch][i] += x * part (bsNoise, btPast, i); }
+        const int clickSamples = std::max (1, (int) (0.001 * (double) std::max (5.0f, std::min (25.0f, target.clickMs)) * sr));
+        if (tick.clickV > 1.0e-4f && v.clickAge < clickSamples)       // as before: in front of whatever filters the way "both" meets, or behind them
+        {
+            if (! target.clickPre && ! s.hasClick) { s.hasClick = true; for (auto& x : s.click) x = 0.0f; }
+            for (int i = a; i < b && v.clickAge < clickSamples; ++i, ++v.clickAge)
+            {
+                const float x = clickNoise (v) * tick.clickV * std::exp (-6.9078f * (float) v.clickAge / (float) clickSamples);
+                if (target.clickPre) for (int ch = 0; ch < channels; ++ch) { s.io[ch][i] += x * part (bsClick, btFirst, i); if (only2On) s.only2[ch][i] += x * part (bsClick, btSecond, i); }
+                else s.click[i] = x * kVoiceGain * velS[i];
+            }
+        }
+        s.hasNoise = true; for (int i = a; i < b; ++i) { s.noise[0][i] = past[0][i] * s.vg[i]; s.noise[1][i] = tick.stereo ? past[1][i] * s.vg[i] : 0.0f; }
+    }
+    // The saturation of the oscillator sum (pre_sat), as in sourceVoice()
+    void saturate (const Tick& tick, float amount, float* io, double& lastX, double& lastF, int a, int b) const noexcept
+    {
+        const double g = 1.0 + 3.0 * (double) amount, norm = 1.0 / std::sqrt (g), dc = tick.satBias != 0.0 ? Filter2::fastTanh (tick.satBias) : 0.0; const float mix = std::min (1.0f, amount * 10.0f);
+        for (int i = a; i < b; ++i)
+        {
+            const float x = io[i]; const double u = g * (double) x + tick.satBias, F = Filter2::fastTanhInt (u), du = u - lastX, y = (target.preSatAdaa && std::abs (du) > 1.0e-5) ? (F - lastF) / du : Filter2::fastTanh (target.preSatAdaa ? 0.5 * (u + lastX) : u);
+            lastX = u; lastF = F; io[i] = x + mix * ((float) ((y - dc) * norm) - x);
         }
     }
     static constexpr double kRingRatios[4] { 0.5, 1.5, 2.0, 3.0 };

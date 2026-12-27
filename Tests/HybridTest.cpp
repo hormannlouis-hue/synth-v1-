@@ -332,12 +332,76 @@ static void kindTorn (int from, int to)
     }
 }
 
+// ------------------------------------------------ step 5: ways
+static const Settings kPair { { "wt_pos", 0.0f }, { "mod_key_cut", 0 }, { "f2_key", 0 }, { "f1_ext", fkBell }, { "cutoff", 700 }, { "resonance", 0.8f }, { "f1_var", 0.5f }, { "f2_ext", fkHigh24 }, { "f2_cutoff", 1000 }, { "f2_res", 0.3f }, { "f2_var", 0.0f } };
+static void wayLevels()
+{
+    // A sine through the plugin against the answers of the two filters, put together the way the switches say
+    const Settings sine = with (with (kSteady, kThin), kPair); Settings bare = with (sine, { { "f1_ext", 0 }, { "f2_ext", 0 }, { "f2_type", 0 }, { "cutoff", 20000 }, { "resonance", 0.0f } }); double worst = 0; juce::String where;
+    const struct { const char* name; float route, way, bal; } cases[] { { "series, as before", 0, wyAsBefore, 0.5f }, { "series, filter 1", 0, wyFilter1, 0.5f }, { "series, filter 2", 0, wyFilter2, 0.5f }, { "series, both", 0, wyBoth, 0.5f }, { "series, past", 0, wyDirect, 0.5f }, { "beside, balance 0", 1, 0, 0 }, { "beside, balance 0.5", 1, 0, 0.5f },
+                                                                         { "beside, balance 1", 1, 0, 1 }, { "beside, filter 1", 1, wyFilter1, 0.3f }, { "beside, filter 2", 1, wyFilter2, 0.3f }, { "beside, past", 1, wyDirect, 0.3f } };
+    for (int note : { 57, 76, 88 })
+    {
+        const double hz = 440.0 * std::exp2 ((note - 69) / 12.0), open = (double) level (with (bare, { { "way_o1", wyDirect } }), note); ext::Coefs a, b; ext::make (a, fkBell, std::log2 (700.0), 0.8, 0.5, note, 48000.0); ext::make (b, fkHigh24, std::log2 (1000.0), 0.3, 0.0, note, 48000.0);
+        const std::complex<double> h1 = ext::answer (fkBell, a, hz, 48000.0), h2 = ext::answer (fkHigh24, b, hz, 48000.0);
+        for (auto& c : cases)
+        {
+            const double k1 = std::cos (0.5 * kPi * c.bal), k2 = std::sin (0.5 * kPi * c.bal); const int way = (int) c.way; std::complex<double> want;
+            if (way == wyDirect) want = 1.0; else if (c.route == 0) want = way == wyFilter2 ? h2 : h1 * h2; else want = (way == wyFilter2 ? 0.0 : k1) * h1 + (way == wyFilter1 ? 0.0 : k2) * h2;
+            const double got = (double) level (with (sine, { { "flt_route", c.route }, { "way_o1", c.way }, { "flt_bal", c.bal } }), note) - open, off = std::abs (got - 20.0 * std::log10 (std::abs (want))); if (20.0 * std::log10 (std::abs (want)) > -45.0 && off > worst) { worst = off; where = juce::String (c.name) + ", note " + juce::String (note); }
+        }
+    }
+    report (worst < 0.1, "eleven ways through two filters are as loud as their answers say (at most %.3f dB off: %s)", worst, where.toRawUTF8());
+}
+static void waySources()
+{
+    // Every source on its own, both filters shut: past them it is as loud as with the filters open; "modulator only" is silent; the others are held back
+    struct Source { const char* name; Settings on; const char* way; }; const Source all[] {
+        { "oscillator 1", { { "osc1_level", 0.5f } }, "way_o1" }, { "oscillator 2", { { "osc1_level", 0 }, { "osc2_table", 1 }, { "osc2_level", 0.5f } }, "way_o2" }, { "oscillator 3", { { "osc1_level", 0 }, { "osc3_level", 0.5f } }, "way_o3" }, { "noise", { { "osc1_level", 0 }, { "noise_level", 0.5f } }, "way_noise" } };
+    for (auto& src : all)
+    {
+        const float held = std::string (src.way) == "way_noise" ? 28.0f : 60.0f;      // white noise keeps the share of its band below 20 Hz: 10 log (25 / 24000) = -30 dB
+        const Settings open = with (with (kSteady, { { "cutoff", 20000 }, { "resonance", 0 }, { "f2_type", 0 }, { "svf_res_comp", 0 } }), src.on), shut = with (open, { { "f1_ext", fkLow24 }, { "f2_ext", fkLow24 }, { "f1_var", 0 }, { "f2_var", 0 }, { "cutoff", 20 }, { "f2_cutoff", 20 } });
+        const float full = level (with (open, { { src.way, wyDirect } }), 57), past = level (with (shut, { { src.way, wyDirect } }), 57), mute = level (with (open, { { src.way, wyModOnly } }), 57), f1 = level (with (shut, { { src.way, wyFilter1 } }), 57), f2 = level (with (shut, { { src.way, wyFilter2 } }), 57);
+        report (full > -60.0f && std::abs (past - full) < 0.05f && mute < -120.0f && f1 < full - held && f2 < full - held, "%s: past the shut filters %.2f dB (open %.2f), modulator only %.0f, through filter 1 %.0f, through filter 2 %.0f", src.name, past, full, mute, f1, f2);
+    }
+    // the resonance compensation of filter 1 must not touch what goes past it
+    const Settings base = with (kSteady, { { "wt_pos", 0.0f }, { "way_o1", wyDirect }, { "svf_res_comp", 1 }, { "cutoff", 900 } }); const float a = level (with (base, { { "resonance", 0 } }), 57), b = level (with (base, { { "resonance", 0.95f } }), 57);
+    report (std::abs (a - b) < 0.01f, "resonance compensation stays with filter 1: past it %.2f dB at resonance 0, %.2f at 0.95", a, b);
+    // naming the old way changes nothing, not even a bit
+    int differs = 0; for (int prog : { 0, 40, 135, 219, 262 }) { Stereo o[2]; for (int k : { 0, 1 }) { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (prog); const bool sp = p->apvts.getRawParameterValue ("spc_route")->load() > 0.5f, no = p->apvts.getRawParameterValue ("noise_post")->load() > 0.5f; if (k == 1) putAll (*p, { { "way_o1", wyBoth }, { "way_o2", wyBoth }, { "way_o3", wyBoth }, { "way_spc", (float) (sp ? wyDirect : wyBoth) }, { "way_noise", (float) (no ? wyDirect : wyBoth) } }); p->syncWavetable(); p->prepareToPlay (48000.0, 512); o[k] = render (*p, kSong, 0.45, 512); } differs += ! (o[0] == o[1]); }
+    report (differs == 0, "the old way under its new name: %d of five programs differ", differs);
+}
+static void wayNeutral()
+{
+    // The new way of mixing against the old one: one silent source is sent elsewhere, so every other one takes the new way without being meant to change
+    double worst = -200; for (int k = 0; k < 4; ++k)
+    {
+        const Settings many = with (kSteady, { { "osc2_table", 1 }, { "osc2_level", 0.4f }, { "osc3_level", 0.4f }, { "spc_level", 0 }, { "noise_level", 0.2f }, { "noise_post", (float) (k & 1) }, { "cutoff", 1500 }, { "resonance", 0.6f }, { "svf_res_comp", 0 }, { "f2_type", 1 }, { "f2_cutoff", 3000 }, { "unison", 1 }, { "spread", 0.8f }, { "detune", 12 }, { "voice_width", k >= 2 ? 0.7f : 0.0f }, { "pre_sat", 0.4f }, { "sub_level", 0.3f }, { "click_level", 0.5f } });
+        auto a = make (many), b = make (with (many, { { "way_spc", wyFilter2 } })); const auto x = render (*a, kSong, 0.45, 512), y = render (*b, kSong, 0.45, 512); double e = 0, t = 0; for (size_t i = 0; i < x.l.size(); ++i) { e += std::pow ((double) x.l[i] - y.l[i], 2) + std::pow ((double) x.r[i] - y.r[i], 2); t += std::pow ((double) x.l[i], 2) + std::pow ((double) x.r[i], 2); } worst = std::max (worst, 10.0 * std::log10 (e / t + 1.0e-20));
+    }
+    report (worst < -100.0, "all sources through the new mixing differ from the old by %.1f dB", worst);
+}
+static const Settings kWays[] = { { { "flt_route", 1 }, { "flt_bal", 0.4f }, { "f1_ext", fkVowel }, { "cutoff", 900 }, { "resonance", 0.6f }, { "f2_ext", fkCombBright }, { "f2_res", 0.6f }, { "f2_cutoff", 6000 }, { "vs_type", vdTube }, { "vs_amt", 0.4f }, { "m1_src", 3 }, { "m1_dst", 71 }, { "m1_amt", 0.8f } },
+                                  { { "way_o1", wyFilter2 }, { "osc2_table", 1 }, { "osc2_level", 0.6f }, { "way_o2", wyDirect }, { "osc3_level", 0.5f }, { "way_o3", wyFilter1 }, { "noise_level", 0.3f }, { "way_noise", wyDirect }, { "voice_width", 0.7f }, { "cutoff", 700 }, { "resonance", 0.7f }, { "svf_res_comp", 1 }, { "f2_type", 1 }, { "f2_cutoff", 1500 }, { "vs_type", vdHard }, { "vs_amt", 0.4f }, { "vs_pos", vpBefore }, { "pre_sat", 0.5f }, { "vs_hp", 110 } },
+                                  { { "unison", 1 }, { "spread", 0.9f }, { "detune", 15 }, { "way_o1", wyFilter1 }, { "flt_route", 1 }, { "flt_bal", 0.6f }, { "noise_level", 0.4f }, { "way_noise", wyFilter2 }, { "f2_type", 2 }, { "f2_cutoff", 2500 }, { "cutoff", 800 }, { "resonance", 0.5f }, { "sub_level", 0.5f }, { "click_level", 0.6f }, { "click_pre_flt", 1 } } };
+template <int K> static void wayEverywhere() { static const char* const names[] { "side by side, balance moved, tube", "each source its own way, hard drive first", "stereo, noise to filter 2" }; everywhere (names[K], kWays[K]); }
+static void waySwitch()
+{
+    const Settings base = with (kSteady, with (kPair, { { "osc1_level", 0.5f } })); auto go = [&] (const char* what, const Settings& more, const Settings& a, const Settings& b) { torn (what, with (base, more), a, b); };
+    go ("series and side by side", {}, { { "flt_route", 0 } }, { { "flt_route", 1 } }); go ("oscillator 1: as before and past", {}, { { "way_o1", 0 } }, { { "way_o1", wyDirect } }); go ("oscillator 1: past and filter 2", {}, { { "way_o1", wyDirect } }, { { "way_o1", wyFilter2 } }); go ("oscillator 1: filter 1 and modulator only", {}, { { "way_o1", wyFilter1 } }, { { "way_o1", wyModOnly } });
+    go ("oscillator 1 past, the old filter 1 with compensation", { { "f1_ext", 0 }, { "svf_res_comp", 1 } }, { { "way_o1", 0 } }, { { "way_o1", wyDirect } }); go ("balance", { { "flt_route", 1 } }, { { "flt_bal", 0 } }, { { "flt_bal", 1 } });
+    go ("oscillator 3 leaves the width", { { "osc1_level", 0 }, { "osc3_level", 0.5f }, { "osc3_table", 0 }, { "osc3_pos", 0 }, { "voice_width", 0.8f } }, { { "way_o3", 0 } }, { { "way_o3", wyDirect } });
+    go ("side by side with a drive between", { { "vs_type", vdTube }, { "vs_amt", 0.3f } }, { { "flt_route", 0 } }, { { "flt_route", 1 } }); go ("past the drive and through it", { { "vs_type", vdTube }, { "vs_amt", 0.3f }, { "vs_pos", vpBefore } }, { { "way_o1", wyFilter2 } }, { { "way_o1", wyDirect } });
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
                               { driveNotes }, { driveAlias }, { [] { driveLevel (1, 3); } }, { [] { driveLevel (3, 5); } }, { driveLate }, { driveHighpass }, { driveEverywhere<0> }, { driveEverywhere<1> }, { driveEverywhere<2> }, { driveTorn }, { driveSwitch },
                               { kindAnswers }, { kindComb }, { kindDiffusor }, { kindDiode }, { kindEverywhere<0> }, { kindEverywhere<1> }, { kindEverywhere<2> }, { kindEverywhere<3> }, { kindEverywhere<4> }, { kindEverywhere<5> }, { kindEverywhere<6> },
-                              { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } } };      // sampler and ring are rough on purpose
+                              { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } },      // sampler and ring are rough on purpose
+                              { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

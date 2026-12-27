@@ -554,6 +554,7 @@ static const HybridCase kHybridCases[] = {
     { "note drive, tube", "vs_type=1,vs_amt=0.56" }, { "note drive, tape", "vs_type=2,vs_amt=0.56" }, { "note drive, diode", "vs_type=3,vs_amt=0.56" }, { "note drive, hard", "vs_type=4,vs_amt=0.56" }, { "note drive, tube, stereo", "vs_type=1,vs_amt=0.56", "unison=1,detune=12,spread=0.6" }, { "high-pass alone", "vs_hp=110" },
     { "notch", "f1_ext=1" }, { "bell", "f1_ext=2" }, { "low-pass 24 dB", "f1_ext=3" }, { "high-pass 24 dB", "f1_ext=4" }, { "band-pass 24 dB", "f1_ext=5" }, { "morph", "f1_ext=6" }, { "comb", "f1_ext=7" }, { "diffusor, 28 stages", "f1_ext=9,f1_var=0.545" }, { "vowel", "f1_ext=10" }, { "diode", "f1_ext=11" },
     { "phaser", "f1_ext=12" }, { "sampler", "f1_ext=13" }, { "ring", "f1_ext=14" },
+    { "side by side", "flt_route=1" }, { "one source past the filters", "way_o1=4" }, { "three sources, three ways", "way_o1=1,way_o2=2,way_o3=4", "osc2_level=0.5,osc3_level=0.5" },
 };
 static void hybridCostReport (int runs, const std::string& only)
 {

@@ -116,3 +116,15 @@ Zusätzlich je Stimme in Prozent eines Kerns:
 | Diffusor, 28 Stufen | 0,276 |
 
 Hochpass 24 und Bandpass 24 sind nicht einzeln gemessen. Sie rechnen mit derselben Struktur wie Tiefpass 24.
+
+## Stufe 5: Wege durch die Filter
+- **Pegel:** elf Wege durch beide Filter, jeder höchstens 0,004 dB neben der Rechnung. „Nur Modulator“ ist stumm (-294 dB).
+- **An geschlossenen Filtern vorbei:** „Direkt“ kommt gleich laut an wie der Klang ohne Filter.
+- **Wie bisher:** Der alte Weg unter seinem neuen Namen klingt bitgleich. Über den neuen Mischweg gerechnet weicht er um -144,0 dB ab.
+- **Umschalten** im klingenden Ton: 12 ms Gleiten, kein Knick über dem ruhigen Klang (0,0 dB).
+- **Rechenzeit** zusätzlich je Stimme: nebeneinander 0,048 %, eine Quelle an den Filtern vorbei 0,035 %, drei Quellen auf drei Wegen 0,031 %.
+
+### Entscheidungen
+- **In Reihe** heißt „Filter 1“: dort eintreten und weiter durch Filter 2, also dasselbe wie „Beide“. „Filter 2“ überspringt Filter 1.
+- **Direkt** geht auch an der Zerre und am Hochpass vorbei und wird um deren 15 Samples Laufzeit verzögert.
+- **Zerre „Zwischen den Filtern“** wirkt bei zwei Filtern nebeneinander wie „Hinter Filter 2“, denn ein Dazwischen gibt es dort nicht.

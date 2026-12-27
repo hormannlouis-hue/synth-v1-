@@ -521,3 +521,14 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - **Falle:** Die Resonanz-Kompensation muss gleitend an den Ausgang von Filter 1 wandern, nicht in Stufen je Raster.
 - **Zeittest:** `host_clock` war im Gesamtlauf einmal rot (Eigener Raum, schwerster Block 1,67-mal das Mittel, Grenze 1,5). Zur selben Zeit lief ein zweiter Bau auf der Maschine. Danach allein dreimal grün. Zeittests brauchen die Maschine für sich.
 - Alle 283 Prüfsummen gleich.
+
+### Stufe 5: Wege durch die Filter
+- `busesFor` rechnet aus Reihe/Nebeneinander und den fünf Wegen, was in Filter 1, in Filter 2 und an beiden vorbei geht. `stepBuses` lässt die Anteile gleiten. Balance mit gleicher Leistung.
+- **Falle:** Das Rauschen beider Kanäle kommt aus einem Generator. Je Kanal statt je Sample gezogen, hing der Klang von der Blockgröße ab (-14 dB Abweichung).
+- **Falle:** Die Resonanz-Kompensation darf nur Quellen zählen, die in die Filter gehen, sonst ändert eine direkte Quelle den Pegel der übrigen.
+- `WTSYNTH_HOST_BLOCKS` steht bei 178.
+- Alle 283 Prüfsummen gleich.
+- **CI von Stufe 3 (`261b6dc`):** Windows grün, Linux 177 von 178. Rot war `host_clock`, „Eigener Raum“: schwerster Block 1,80- und 1,67-mal das Mittel, Grenze 1,5.
+  - Nachgemessen: fünfmal in Ruhe höchstens 1,36. Dieselbe Prüfung war schon bei `15cd6c8` rot (1,80), also vor Hybrid 1. Am Modul und an seinem Test hat sich seitdem nichts geändert.
+  - Vermutung: Schwankung der CI-Maschine. Nicht bewiesen. Die Grenze bleibt.
+  - Der rote Lauf am Ende von Stufe 4 hier (1,67) kann dieselbe Ursache haben. Der parallele Bau war nur meine erste Erklärung.
