@@ -32,6 +32,7 @@ struct StepClock
     }
     void end (double spq) noexcept
     {
+        if (s1 <= s0) return;      // a block without samples: the next one is still compared with the last real one, and what that one left behind (tempo rising inside it) is still made up for
         covered = std::max (covered, before (s1, spq));
         next = (double) s1 / spq; span = (double) (s1 - s0) / spq; have = true;
     }

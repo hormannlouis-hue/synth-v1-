@@ -23,6 +23,8 @@ struct Host
     std::function<double (double)> bpm = [] (double) { return 120.0; };          // tempo at a place (quarters)
     std::function<double (double, int)> jump;                                     // where the block with this number starts instead (loop, jump)
     std::function<double (int)> wobble;                                           // added to the reported place, in samples
+    int empty = 0;                                                                // a block without samples in front of every block with a number that this divides
+    bool inside = false;                                                          // the tempo goes on changing inside a block, the host reports the one at its beginning
 };
 struct Take
 {
@@ -44,9 +46,12 @@ template <typename F> Take play (const Host& h, double quarters, F&& drive)
         const double b = h.bpm (q), from = h.jump ? h.jump (q, block) : q;
         const bool jumped = std::abs (from - q) > 1.0e-9; q = from;
         const double spq = h.sr * 60.0 / b;
-        drive (q + (h.wobble ? h.wobble (block) / spq : 0.0), b, h.block, [&] (int at, int st, int note) { t.event (q + at / spq, st, note); });
+        const double place = q + (h.wobble ? h.wobble (block) / spq : 0.0);
+        if (h.empty > 0 && block % h.empty == 0) drive (place, b, 0, [&] (int, int st, int note) { t.event (q, st, note); });
+        drive (place, b, h.block, [&] (int at, int st, int note) { t.event (q + at / spq, st, note); });
         if (jumped) { t.jumps.push_back (q); for (auto& n : t.notes) if (n.off < 0 && n.on < q - 1.0e-9) ++t.openAfterJump; }
-        q += h.block / spq; ++block;
+        if (h.inside) for (int i = 0; i < 64; ++i) q += h.block / 64.0 / (h.sr * 60.0 / h.bpm (q)); else q += h.block / spq;
+        ++block;
     }
     return t;
 }
@@ -56,7 +61,7 @@ static Take arpTake (const Host& h, const ArpParams& ap, double quarters)
     auto t = play (h, quarters, [&] (double ppq, double bpm, int n, auto&& emit)
     {
         ArpEvent in[3] = { { 1, { 0x90, 60, 100 } }, { 1, { 0x90, 64, 100 } }, { 1, { 0x90, 67, 100 } } }, out[256];
-        const int no = a.process (ap, true, ppq, bpm, h.sr, n, in, first ? 3 : 0, out, 256); first = false;
+        const int no = a.process (ap, true, ppq, bpm, h.sr, n, in, first && n > 0 ? 3 : 0, out, 256); first = first && n == 0;      // the keys come behind the first step, never in an empty block
         for (int i = 0; i < no; ++i) emit (out[i].sample, out[i].d[0], out[i].d[1]);
     });
     // the end: release, so that what still sounds is closed
@@ -154,6 +159,64 @@ static void jumpsAndLoops()
         const Take a = arpTake (h, ap, 24.0); rounds = 0; const Take s = seqTake (h, pat, 24.0);
         report (! a.jumps.empty() && a.openAfterJump == 0 && a.hanging == 0, "arp, %s, blocks of %d: %zu jumps, %d notes still open after one, %d hanging", c.name, block, a.jumps.size(), a.openAfterJump, a.hanging);
         report (! s.jumps.empty() && s.openAfterJump == 0 && s.hanging == 0, "melody, %s, blocks of %d: %zu jumps, %d notes still open after one, %d hanging", c.name, block, s.jumps.size(), s.openAfterJump, s.hanging);
+    }
+}
+// a block without samples (some hosts send one for events alone) changes nothing: not the notes, not the steps, not what counts as a jump
+static void emptyBlocks()
+{
+    std::string why; ArpParams ap; ap.on = true; ap.gate = 1.05f;
+    auto ramp = [] (double q) { return 90.0 + 90.0 * (0.5 - 0.5 * std::cos (q)); };        // 90 to 180 BPM and back, all the time
+    for (int every : { 1, 20, 100 }) for (int block : { 64, 512, 4096 }) for (bool moving : { false, true })
+    {
+        Host plain; plain.block = block; if (moving) { plain.bpm = ramp; plain.inside = true; }
+        Host h = plain; h.empty = every;
+        int bad = 0, notes = 0, hanging = 0;
+        for (int prof = 0; prof < numProfiles(); ++prof)
+        {
+            const GenPattern pat = makePattern (prof, 7 + prof, 1234); const Take a = seqTake (plain, pat, 48.0), b = seqTake (h, pat, 48.0);
+            bad += same (b, a, 47.0, 1.0e-9, why) ? 0 : 1; notes += (int) b.notes.size(); hanging += b.hanging;
+        }
+        report (bad == 0 && hanging == 0 && notes > 0, "melody, empty block in front of every %d. of %d samples, tempo %s: %d of %d profiles differ, %d notes, %d hanging %s", every, block, moving ? "moving" : "fixed", bad, numProfiles(), notes, hanging, bad ? why.c_str() : "");
+        const Take a = arpTake (plain, ap, 48.0), b = arpTake (h, ap, 48.0); const bool ok = same (b, a, 47.0, 1.0e-9, why);
+        report (ok && b.hanging == 0 && b.doubled == a.doubled, "arp, the same: %zu notes (%zu without), %d hanging %s", b.notes.size(), a.notes.size(), b.hanging, ok ? "" : why.c_str());
+    }
+    // a loop or a jump right behind an empty block, or in it, still ends everything
+    struct Case { const char* name; double by; }; const GenPattern pat = makePattern (0, 7, 1234);
+    for (const Case& c : { Case { "back by 4 quarters", -4.0 }, Case { "on by 7.3 quarters", 7.3 }, Case { "back by a 32nd", -0.125 } }) for (int block : { 64, 512 }) for (bool emptyMoved : { false, true })
+        for (int who = 0; who < 2; ++who)
+        {
+            PatternExchange ex; ex.writeSlot() = pat; ex.publish(); Sequencer s; Arpeggiator a; a.reset(); int open = 0, atJump = 0; double q = 0.0; const double spq = 24000.0;
+            auto step = [&] (double ppq, int n, bool first) { int ons = 0;      // the notes still open that began before this block
+                if (who == 0) { SeqEvent out[256]; const int no = s.process (ex, true, true, true, ppq, 120.0, 48000.0, n, 1.0f, out, 256); for (int i = 0; i < no; ++i) { const int st = out[i].data[0] & 0xF0; if (st == 0x90) ++ons; else if (st == 0x80 && open > 0) --open; else if (st == 0x80) --ons; } }
+                else { ArpEvent in[1] = { { 0, { 0x90, 60, 100 } } }, out[256]; const int no = a.process (ap, true, ppq, 120.0, 48000.0, n, in, first ? 1 : 0, out, 256); for (int i = 0; i < no; ++i) { const int st = out[i].d[0] & 0xF0; if (st == 0x90) ++ons; else if (st == 0x80 && open > 0) --open; else if (st == 0x80) --ons; } }
+                const int before = open; open += ons; return before; };
+            bool first = true; while (q < 9.0 || open == 0) { step (q, block, first); first = false; q += block / spq; }
+            atJump = open; if (! emptyMoved) step (q, 0, false);
+            const bool kept = open == atJump; q += c.by; if (emptyMoved) step (q, 0, false);
+            const int left = step (q, block, false);
+            report (atJump > 0 && kept && left == 0, "%s, %s %s an empty block, blocks of %d: %d notes sounding, %d left of them", who == 0 ? "melody" : "arp", c.name, emptyMoved ? "in" : "right behind", block, atJump, left);
+        }
+    for (int why2 = 0; why2 < 3; ++why2)      // the sequencer alone: off, stop or no place any more, said by an empty block
+    {
+        PatternExchange ex; ex.writeSlot() = pat; ex.publish(); Sequencer s; int open = 0; double q = 0.0; SeqEvent out[256];
+        auto step = [&] (bool on, bool rolling, bool place, int n) { const int no = s.process (ex, on, rolling, place, q, 120.0, 48000.0, n, 1.0f, out, 256); for (int i = 0; i < no; ++i) { const int st = out[i].data[0] & 0xF0; open += st == 0x90 ? 1 : st == 0x80 ? -1 : 0; } q += n / 24000.0; };
+        while (q < 9.0 || open == 0) step (true, true, true, 512);
+        const int before = open; step (why2 != 0, why2 != 1, why2 != 2, 0);
+        report (before > 0 && open == 0, "melody, %s in an empty block: %d notes sounding, %d after it", why2 == 0 ? "off" : why2 == 1 ? "stop" : "no place", before, open);
+    }
+    // through the plugin: the generator (arpeggiator) goes off, or the host stops, in the empty block itself
+    struct Head : juce::AudioPlayHead { double ppq = 0; bool on = true; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (120.0); i.setPpqPosition (ppq); i.setIsPlaying (on); return i; } };
+    for (int who = 0; who < 2; ++who) for (int how = 0; how < 3; ++how)
+    {
+        if (who == 1 && how == 1) continue;        // the arpeggiator goes on with its own clock when the host stops: held keys play on
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); Head head; p->setPlayHead (&head);
+        auto set = [&] (const char* id, float v) { auto* q = p->apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        auto run = [&] (int n, bool key) { juce::AudioBuffer<float> b (2, n); juce::MidiBuffer m; if (key) m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0); p->processBlock (b, m); if (head.on) head.ppq += n / 24000.0; return n > 0 ? b.getMagnitude (0, n) : 0.0f; };
+        set (who == 0 ? "gen_on" : "arp_on", 1.0f); if (who == 1) { set ("arp_gate", 1.0f); set ("arp_rate", 0.0f); }
+        float loud = 0.0f; for (int k = 0; k < 40 || loud < 0.01f; ++k) { loud = run (512, k == 0 && who == 1); if (k > 2000) break; }
+        if (how == 0) set (who == 0 ? "gen_on" : "arp_on", 0.0f); else if (how == 1) { set ("gen_on", 0.0f); head.on = false; } else { run (0, false); set (who == 0 ? "gen_on" : "arp_on", 0.0f); }
+        run (0, false); float last = 0.0f; for (int k = 0; k < 600; ++k) last = run (512, false);
+        report (loud >= 0.01f && last < 1.0e-4f, "%s, %s in an empty block: level %.3f, %.6f after 6 s", who == 0 ? "melody" : "arp", how == 0 ? "off" : how == 1 ? "off and stop" : "off in the second of two", loud, last); p->setPlayHead (nullptr);
     }
 }
 
@@ -590,7 +653,7 @@ static void reviewed()
     }
 }
 struct Part { void (*run)(); };
-static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history }, { findPresets }, { reviewed } };
+static const Part parts[] = { { arpTempo }, { melodyTempo }, { wobble }, { jumpsAndLoops }, { bassRates }, { sendDucking }, { aaSwitch }, { frozenHall }, { reportedTail }, { topPictures }, { fineAndTyped }, { history }, { findPresets }, { reviewed }, { emptyBlocks } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

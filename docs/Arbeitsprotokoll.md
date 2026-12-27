@@ -478,5 +478,14 @@ Hob den Halt aus Abschnitt 44 nur dafür auf. Keine neuen Klänge, Effekte, Klan
 - **C2** Alte Filter-2-Typen mit Drive: 16 aktive Presets (33, 45, 55, 97, 100, 112, 116, 125 bis 128, 131 bis 133, 146, 148), 8 im Archiv (89, 90, 93, 95, 98, 106, 121, 122). Ohne Effekte, Drift und Unisono bei C1 bis C5 liegt das Aliasing von altem und neuem Typ meist innerhalb weniger dB, schlechtester Wert etwa -47 dB bei beiden. Nichts geändert.
   - **Falle beim Messen:** Bei Sync ist der Grundton schwach; die Teiltonlage aus der gespielten Note nehmen, nicht aus der Spitzensuche.
 - **Unabhängige Prüfung:** Ein frischer Agent fand: 1 ulp bei Körperklang-Vorlagen nach Rückgängig, eine zurückgeholte Aufnahme ging beim Laden verloren, ein Klick auf einen automatisierten Regler erzeugte einen Schritt, zwei Züge wurden einer, die Host-Geste blieb beim Fensterschließen offen, Ausklang bei eigenen Einstellungen zu kurz. Alle behoben (`fix 13`, `fix 8`).
-- **Offen:** Ein Block mit 0 Samples beendet Melodienoten (war schon so). Ein Host, der `setCurrentProgram` außerhalb des Oberflächen-Threads ruft, würde den Verlauf stören (vermutet, bei VST3 nicht der Fall).
+- **Offen:** Ein Host, der `setCurrentProgram` außerhalb des Oberflächen-Threads ruft, würde den Verlauf stören (vermutet, bei VST3 nicht der Fall).
+- **Nachtrag (Abschnitt 47):** Blöcke mit 0 Samples beenden keine Melodienoten mehr.
 - **Halt nach diesem Auftrag.**
+
+## 47. Hybrid 1: Klangkern (ab 27.12.2026)
+Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybrid-1.md`.
+
+### Vorab: leere Blöcke
+- **Melodie:** Ein Block mit 0 Samples beendete alle klingenden Noten und setzte die Uhr zurück. Gemessen (Profil 0, 512er-Blöcke, leerer Block vor jedem 20.): Note 573 ms → 110 ms. Jetzt kehrt `Sequencer::process` bei laufendem Lied sofort zurück. **Nur** wenn an, laufend und mit Position: Sonst bleiben Noten hängen, wenn der Generator genau im leeren Block ausgeht, denn danach ruft `processBlock` den Sequencer nicht mehr auf.
+- **Arpeggiator:** zeigte einen eigenen Fehler. Steigt das Tempo innerhalb eines Blocks und folgt ein leerer, gingen Schritte verloren (190 statt 192 bei 4096er-Blöcken): `StepClock::end` hielt das vom vorigen Block Übriggelassene für erledigt und nahm 0 Samples als Maß für den nächsten Sprung. Leere Blöcke lassen die Uhr jetzt stehen.
+- Test: `WTSynthHostTests fix 14`, am alten Stand rot (26 Zeilen), jetzt grün. Alle 283 Prüfsummen gleich.

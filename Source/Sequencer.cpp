@@ -139,6 +139,7 @@ void Sequencer::scan (const GenPattern& pat, double fromQ, long long s0, long lo
 int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sr,
                         int n, float buildup, SeqEvent* out, int maxOut, bool autoBuild) noexcept
 {
+    if (n <= 0 && enabled && playing && havePpq) return 0;      // a block without samples in the running song: no time passes, so neither notes nor clock are touched. Off, stopped or without a place it still ends everything (below), because the next block may not come here
     Pending pend[kMaxPending]; int np = 0;
     const double spq = sr * 60.0 / std::max (1.0, bpm);
     const bool run = enabled && playing && havePpq && bpm > 1.0 && n > 0;
