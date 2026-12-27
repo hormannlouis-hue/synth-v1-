@@ -395,13 +395,73 @@ static void waySwitch()
     go ("side by side with a drive between", { { "vs_type", vdTube }, { "vs_amt", 0.3f } }, { { "flt_route", 0 } }, { { "flt_route", 1 } }); go ("past the drive and through it", { { "vs_type", vdTube }, { "vs_amt", 0.3f }, { "vs_pos", vpBefore } }, { { "way_o1", wyFilter2 } }, { { "way_o1", wyDirect } });
 }
 
+// ------------------------------------------------ step 6: sub shapes, unison stack, table A>B, noise level
+static double partial (const Vec& x, double hz, int from = 9600, int n = 24000) { std::complex<double> h = 0; for (int i = 0; i < n; ++i) h += (double) x[(size_t) (from + i)] * (0.5 - 0.5 * std::cos (2.0 * kPi * i / n)) * std::polar (1.0, -2.0 * kPi * hz * i / 48000.0); return 4.0 * std::abs (h) / n; }
+static void subShapes()
+{
+    const Settings base = with (kSteady, { { "osc1_level", 0 }, { "sub_level", 0.6f }, { "sub_oct", 2 } }); const float sine = level (base, 45);
+    for (int k = 1; k < kNumSubKinds; ++k)
+    {
+        // level, then what is no partial of the note (C4: high for a sub), by taking the partials out
+        const Settings s = with (base, { { "sub_ext", (float) k } }); const float same = level (s, 45) - sine; auto p = make (s); const auto o = render (*p, { { 0.0, 60, 100 } }, 0.8, 512); const double f0 = 261.6255653; double all = 0, tones = 0; for (int i = 9600; i < 33600; ++i) all += std::pow ((double) o.l[(size_t) i], 2) * std::pow (0.5 - 0.5 * std::cos (2.0 * kPi * (i - 9600) / 24000.0), 2) / 24000.0;
+        double strong[4] {}; for (int h = 1; h * f0 < 23000.0; ++h) { const double a = partial (o.l, h * f0); tones += 0.5 * a * a * 0.375; if (h < 4) strong[h] = a; }
+        const double rest = 10.0 * std::log10 (std::max (1.0e-12, (all - tones) / all)); report (std::abs (same) < 0.3f && rest < -40.0, "sub %s: %+.2f dB against the sine, %.1f dB beside its partials at C4 (second %.0f dB, third %.0f dB)", hyn::sub[k], same, rest, 20.0 * std::log10 (strong[2] / strong[1] + 1.0e-9), 20.0 * std::log10 (strong[3] / strong[1] + 1.0e-9));
+    }
+    torn ("sub: sine and saw", with (base, { { "sub_wave", 0 } }), { { "sub_ext", 0 } }, { { "sub_ext", skSaw } }); torn ("sub: triangle and pulse", base, { { "sub_ext", skTriangle } }, { { "sub_ext", skPulse } });
+}
+// loudness over three seconds: detuned copies beat, the loudest moment says little
+static double longLoudness (const Settings& s, int note) { auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 3.2, 512); double e = 0; int n = 0; for (int at = 9600; at + 19200 <= (int) o.l.size(); at += 9600, ++n) e += std::pow (10.0, 0.1 * loud::momentaryMaxLu (o.l.data() + at, o.r.data() + at, 19200)); return 10.0 * std::log10 (e / n); }
+static void stackLevel()
+{
+    double lo = 9, hi = -9; juce::String where; int wrong = 0; static const double semis[kNumUniStacks][7] { {}, { 12, 0, 0, 0, 12 }, { 12, 7, 0, 7, 12 }, { 0, 0, -12, 0, 0 }, { 0, 0, -24, 0, 0 } };
+    for (int k = 1; k < kNumUniStacks; ++k) for (int voices : { 2, 3, 5, 7 }) for (int note : { 36, 48, 60 })
+    {
+        const Settings base = with (kSteady, { { "unison", (float) (voices - 1) }, { "detune", 25 } }); const double d = longLoudness (with (base, { { "uni_stack", (float) k } }), note) - longLoudness (base, note); if (d < lo) lo = d; if (d > hi) { hi = d; where = juce::String (hyn::stack[k]) + ", " + juce::String (voices) + " voices, note " + juce::String (note); }
+    }
+    for (int k = 1; k < kNumUniStacks; ++k)      // the intervals of five sines
+    {
+        auto p = make (with (kSteady, { { "wt_pos", 0.0f }, { "unison", 4 }, { "detune", 0 }, { "uni_stack", (float) k } })); const auto o = render (*p, { { 0.0, 69, 100 } }, 0.8, 512); std::map<int, int> count; for (int u = 0; u < 5; ++u) ++count[(int) semis[k][u]];
+        for (int st : { -24, -12, 0, 7, 12 }) { const bool there = partial (o.l, 440.0 * std::exp2 (st / 12.0)) > 1.0e-3; wrong += there != (count.count (st) > 0); }
+    }
+    report (wrong == 0, "unison stack: the intervals are there and no others (%d wrong)", wrong); report (lo > -1.0 && hi < 1.0, "unison stack: as loud as without it (%+.2f .. %+.2f LU, highest: %s)", lo, hi, where.toRawUTF8());
+    for (int k : { usOctave, usFifthOctave, usMiddle24 }) torn ("unison stack comes and goes", with (kSteady, { { "wt_pos", 0.0f }, { "unison", 2 } }), { { "uni_stack", 0 } }, { { "uni_stack", (float) k } });
+}
+static void morphLine()
+{
+    // Partials 1 to 16 on the way from A to B, against the straight line between their two ends. The goal: nowhere more than 1 dB below it.
+    double worst = 0, before = 0; juce::String where; int rand = 1; const int last = dynamic_cast<juce::AudioParameterChoice*> (std::make_unique<WTSynthProcessor>()->apvts.getParameter ("wt_table"))->choices.size() - 1;
+    for (int pair = 0; pair < 10; ++pair)
+    {
+        rand = (rand * 48271) % 2147483647; const int a = pair == 0 ? 0 : 1 + rand % last; rand = (int) (((long long) rand * 48271) % 2147483647); const int b = 1 + (rand & 0xffff) % last; const float pos = 0.1f + 0.2f * (float) (pair % 5);
+        std::vector<std::array<double, 17>> at; for (float m : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f }) { auto p = make (with (kSteady, { { "wt_table", (float) a }, { "o1_tbl_b", (float) (b + 1) }, { "o1_morph", m }, { "wt_pos", pos } })); const auto o = render (*p, { { 0.0, 48, 100 } }, 0.72, 512); std::array<double, 17> v {}; for (int h = 1; h <= 16; ++h) v[(size_t) h] = partial (o.l, 130.8127827 * h); at.push_back (v); }
+        double top = 0; for (auto& v : at) for (double x : v) top = std::max (top, x);
+        for (int k = 1; k < 4; ++k) for (int h = 1; h <= 16; ++h) { const double line = at[0][(size_t) h] + (at[4][(size_t) h] - at[0][(size_t) h]) * 0.25 * k; if (line < top * 1.0e-3) continue; const double under = 20.0 * std::log10 (line / at[(size_t) k][(size_t) h]); if (under > worst) { worst = under; where = "tables " + juce::String (a) + " and " + juce::String (b) + ", partial " + juce::String (h); } }
+    }
+    juce::ignoreUnused (before); report (worst < 1.0, "table A to B, ten pairs: no partial of 1 to 16 falls more than %.2f dB below the line between its ends (limit 1; %s)", worst, where.toRawUTF8());
+    // the ends are the tables themselves: same partials as the table alone
+    double off = 0; for (int t : { 0, 5, 12, 20, last }) { const Settings s = with (kSteady, { { "wt_table", (float) t }, { "wt_pos", t == 0 ? 0.667f : 0.0f } }); auto p = make (s), q = make (with (s, { { "o1_tbl_b", 3 }, { "o1_morph", 0 } })), r = make (with (kSteady, { { "wt_table", 2 }, { "o1_tbl_b", (float) (t + 1) }, { "o1_morph", 1 }, { "wt_pos", t == 0 ? 0.667f : 0.0f } }));
+        const auto x = render (*p, { { 0.0, 48, 100 } }, 0.72, 512), y = render (*q, { { 0.0, 48, 100 } }, 0.72, 512), z = render (*r, { { 0.0, 48, 100 } }, 0.72, 512); double top = 0; for (int h = 1; h <= 16; ++h) top = std::max (top, partial (x.l, 130.8127827 * h)); for (int h = 1; h <= 16; ++h) { const double w = partial (x.l, 130.8127827 * h); if (w > 0.01 * top) for (auto* o : { &y, &z }) off = std::max (off, std::abs (20.0 * std::log10 (partial (o->l, 130.8127827 * h) / w))); } }
+    report (off < 0.5, "at both ends of the way stand the tables themselves (partials at most %.2f dB off)", off);
+    torn ("A to B torn", with (kSteady, { { "wt_table", 3 }, { "o1_tbl_b", 9 } }), { { "o1_morph", 0 } }, { { "o1_morph", 1 } });
+}
+static void noiseTarget()
+{
+    const Settings base = with (kSteady, { { "osc1_level", 0 }, { "cutoff", 20000 }, { "m1_src", 13 }, { "m1_dst", (float) htNoise }, { "m1_amt", 0.5f } }); auto p = make (with (base, { { "env3_a", 0.001f }, { "env3_d", 0.1f }, { "env3_s", 0 } })); const auto o = render (*p, { { 0.0, 57, 100 } }, 1.0, 512);
+    const float early = db (fxtest::rms (o.l, 200, 2000)), late = db (fxtest::rms (o.l, 40000, 48000)); report (early > -60.0f && late < early - 40.0f, "noise level as a target: envelope 3 opens it for a moment (%.1f dB, later %.1f dB)", early, late);
+}
+static const Settings kMore[] = { { { "wt_table", 4 }, { "o1_tbl_b", 11 }, { "o1_morph", 0.3f }, { "m1_src", 3 }, { "m1_dst", 72 }, { "m1_amt", 0.9f }, { "unison", 4 }, { "spread", 0.8f }, { "detune", 14 }, { "uni_stack", usFifthOctave }, { "sub_level", 0.5f }, { "sub_ext", skTriangle }, { "timbre_drift", 0.6f } },
+                                 { { "wt_table", 0 }, { "o1_tbl_b", 7 }, { "o1_morph", 0.6f }, { "o1_w1", wkBendIn }, { "o1_w1a", 0.5f }, { "o1_w2", wkSineFold }, { "o1_w2a", 0.4f }, { "timbre_drift", 0.5f }, { "sub_level", 0.4f }, { "sub_ext", skPulse }, { "vs_type", vdTube }, { "vs_amt", 0.3f }, { "m1_src", 13 }, { "m1_dst", 86 }, { "m1_amt", 0.6f } },
+                                 { { "wt_table", 6 }, { "o1_tbl_b", 1 }, { "o1_morph", 0.5f }, { "osc2_level", 0.5f }, { "osc2_route", 3 }, { "sync_ratio", 2.3f }, { "unison", 2 }, { "uni_stack", usMiddle12 }, { "fund_remove", 1 } } };
+template <int K> static void moreEverywhere() { static const char* const names[] { "A to B, stack of seven semitones and an octave, triangle sub", "A to B through shapers and drive, noise by envelope", "A to B in the sync path, middle an octave down" }; everywhere (names[K], kMore[K]); }
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
                               { driveNotes }, { driveAlias }, { [] { driveLevel (1, 3); } }, { [] { driveLevel (3, 5); } }, { driveLate }, { driveHighpass }, { driveEverywhere<0> }, { driveEverywhere<1> }, { driveEverywhere<2> }, { driveTorn }, { driveSwitch },
                               { kindAnswers }, { kindComb }, { kindDiffusor }, { kindDiode }, { kindEverywhere<0> }, { kindEverywhere<1> }, { kindEverywhere<2> }, { kindEverywhere<3> }, { kindEverywhere<4> }, { kindEverywhere<5> }, { kindEverywhere<6> },
                               { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } },      // sampler and ring are rough on purpose
-                              { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch } };
+                              { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch },
+                              { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

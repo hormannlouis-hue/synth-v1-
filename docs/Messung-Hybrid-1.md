@@ -128,3 +128,10 @@ Hochpass 24 und Bandpass 24 sind nicht einzeln gemessen. Sie rechnen mit derselb
 - **In Reihe** heißt „Filter 1“: dort eintreten und weiter durch Filter 2, also dasselbe wie „Beide“. „Filter 2“ überspringt Filter 1.
 - **Direkt** geht auch an der Zerre und am Hochpass vorbei und wird um deren 15 Samples Laufzeit verzögert.
 - **Zerre „Zwischen den Filtern“** wirkt bei zwei Filtern nebeneinander wie „Hinter Filter 2“, denn ein Dazwischen gibt es dort nicht.
+
+## Stufe 6: Ergänzungen
+- **Sub-Formen** (C4, Anteil neben den Teiltönen): Dreieck -72,6 dB, weiches Rechteck -77,5 dB, Säge -45,7 dB, Puls -46,4 dB. Der Pegel liegt höchstens 0,07 dB neben dem Sinus.
+- **Unisono-Stapel:** Intervalle stimmen, die Lautheit liegt zwischen -0,25 und +0,41 LU neben dem einfachen Unisono. Ohne Ausgleich waren es bis +4,25 LU.
+- **Tabelle A wird B:** zehn Paare, der Pegel sinkt unterwegs um 0,00 dB unter die Verbindungslinie (Ziel höchstens 1 dB). Beide Enden klingen wie die Tabelle allein (0,00 dB).
+- **Ziel „Rauschpegel“** wirkt auf das Rauschen jeder Stimme.
+- **Rechenzeit** zusätzlich je Stimme: A wird B 0,039 %, mit sieben Unisono-Stimmen 0,235 %, Sub Dreieck 0,025 %.

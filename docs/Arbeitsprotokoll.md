@@ -532,3 +532,12 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
   - Nachgemessen: fünfmal in Ruhe höchstens 1,36. Dieselbe Prüfung war schon bei `15cd6c8` rot (1,80), also vor Hybrid 1. Am Modul und an seinem Test hat sich seitdem nichts geändert.
   - Vermutung: Schwankung der CI-Maschine. Nicht bewiesen. Die Grenze bleibt.
   - Der rote Lauf am Ende von Stufe 4 hier (1,67) kann dieselbe Ursache haben. Der parallele Bau war nur meine erste Erklärung.
+
+### Stufe 6: Ergänzungen
+- `WavetableSet::buildAligned` baut A und B neu auf: Beträge der Teiltöne auf einem gemeinsamen Satz Phasen, 64 Bilder. Deshalb löscht sich beim Überblenden nichts aus. Gebaut wird nur, wenn B gewählt ist, und nicht im Audio-Thread.
+- **Falle:** Säge und Puls des Subs brauchen eine geglättete Kante über vier Samples (`smoothEdge`). Mit der einfachen Korrektur waren es bei C4 nur -36,5 dB.
+- **Falle:** Oktaven im Unisono-Stapel sind fürs Ohr lauter als gleiche Energie sagt. `stackLevel` gleicht nach der BS.1770-Kurve aus.
+- **Falle:** Wer den Stapel im klingenden Ton umschaltet, ließ Frequenz und Pegel der Kopien springen (Knick bis +21,9 dB über dem ruhigen Klang, im Gesamtlauf aufgefallen). Jetzt gleiten beide, eine Oktave in 12 ms (höchstens -8,0 dB).
+- `Tools/hybrid_vergleich.py` vergleicht Lautheit und Terzbänder zweier Aufnahmen, `WTSynthMeasure <ordner> notes …` spielt eine Notendatei durch das Plugin.
+- `WTSYNTH_HOST_BLOCKS` steht bei 185.
+- Alle 283 Prüfsummen gleich.

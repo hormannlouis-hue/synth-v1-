@@ -586,7 +586,7 @@ struct WaveDisplay final : Display
     WaveDisplay (WTSynthProcessor& p, const Assets& a, int oscillator = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), osc (oscillator), line (onPaper ? kInk : kPaper) {}
     std::vector<const char*> ids() const override
     {
-        if (osc == 0) return { "wt_pos", "o1_w1", "o1_w1a", "o1_w2", "o1_w2a" };
+        if (osc == 0) return { "wt_pos", "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o1_morph", "o1_tbl_b" };
         return { "osc2_pos", "osc2_table", "osc2_pw", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a" };
     }
     float live (const char* id, int target) const
@@ -595,14 +595,14 @@ struct WaveDisplay final : Display
     }
     std::vector<float> values() const override
     {
-        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2) };
+        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f };
         return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), v ("osc2_table"), v ("osc2_pw") };
     }
     void paint (Graphics& g) override
     {
         frame (g);
         const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(), pos = now[0];
-        if (now[1] != copied) { proc.copyDisplayTable (points, frames, osc); copied = now[1]; }
+        const float between = osc == 0 ? now[6] : 0.0f; if (now[1] != copied || between != copiedAt) { proc.copyDisplayTable (points, frames, osc, between); copied = now[1]; copiedAt = between; }
         constexpr int N = WTSynthProcessor::kDisplayPoints;
         const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
         auto at = [&] (int i) { const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)]; return a + (b - a) * fr; };
@@ -633,7 +633,7 @@ struct WaveDisplay final : Display
         if (forms) { const float k = (float) std::sqrt (was / jmax (1.0e-6, is)); for (auto& p : out) p.y = (p.y - (float) mean) * k; }
         return out;
     }
-    WTSynthProcessor& proc; const int osc; const Colour line; std::vector<float> points; int frames = 0; float copied = -1.0f;
+    WTSynthProcessor& proc; const int osc; const Colour line; std::vector<float> points; int frames = 0; float copied = -1.0f, copiedAt = -1.0f;
 };
 
 // The curve of filter 1 as it sounds: with its resonance compensation and, while a note sounds, where the matrix has moved cutoff and resonance.

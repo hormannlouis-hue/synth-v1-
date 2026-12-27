@@ -32,6 +32,9 @@ public:
     // levels). Allocates: message thread only, never on a set that the audio thread is reading.
     // keepLevels: the frames already have their final level (bank Core), no gain per table.
     void buildFromFrames (const float* frames, int nFrames, bool keepLevels = false);
+    // The partials of `from` over one fixed set of phases (all sines) and 64 frames: two tables made this way can be mixed without any partial cancelling (o1_tbl_b)
+    void buildAligned (const WavetableSet& from);
+    void release() { data = {}; dataNF = {}; formOf = {}; numFrames = 0; }      // message thread, never on a set that is being read
     int numFrames = kNumFrames;
     // Teil E (Neon review): one gain per table, applied identically to every frame, level and the no-fundamental copy.
     // Reference = unweighted median RMS of the C2/C3 levels over all frames; the factor is capped to +-6 dB.

@@ -172,6 +172,23 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
 
 namespace wts
 {
+void WavetableSet::buildAligned (const WavetableSet& from)
+{
+    constexpr int N = kFrameSize, F = kMaxFrames; const double pi = 3.14159265358979323846; std::vector<double> mag ((size_t) (from.numFrames * (N / 2)), 0.0); std::vector<std::complex<double>> spec ((size_t) N); std::vector<float> frames ((size_t) (F * N));
+    const int top = std::min (maxHarmonics[0], N / 2 - 1);
+    for (int f = 0; f < from.numFrames; ++f)
+    {
+        const float* t = from.table (f, 0); for (int n = 0; n < N; ++n) spec[(size_t) n] = (double) t[n]; fft (spec, false);
+        for (int h = 1; h <= top; ++h) { const double x = (double) h / (double) (top + 1); mag[(size_t) (f * (N / 2) + h)] = std::abs (spec[(size_t) h]) / std::max (0.05, std::sin (pi * x) / (pi * x)); }      // level 0 has its window already, buildFromFrames() puts it on again
+    }
+    for (int f = 0; f < F; ++f)
+    {
+        const double at = (double) f / (double) (F - 1) * (double) (from.numFrames - 1); const int a = std::min ((int) at, from.numFrames - 2); const double w = at - (double) a; std::fill (spec.begin(), spec.end(), std::complex<double>());
+        for (int h = 1; h <= top; ++h) { const double *m = mag.data() + a * (N / 2), v = m[h] + (m[N / 2 + h] - m[h]) * w; spec[(size_t) h] = { 0.0, -v }; spec[(size_t) (N - h)] = { 0.0, v }; }
+        fft (spec, true); for (int n = 0; n < N; ++n) frames[(size_t) (f * N + n)] = (float) (spec[(size_t) n].real() / (double) N);
+    }
+    buildFromFrames (frames.data(), F, true);
+}
 // What a shaping kind does to the level of every frame, weighted as the ear does (ITU-R BS.1770: +4 dB above 1.7 kHz, less below 38 Hz), and how much DC it adds
 void WavetableSet::measureForms()
 {

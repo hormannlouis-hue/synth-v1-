@@ -67,7 +67,7 @@ public:
     // The wave of oscillator 1 for the window: a copy of its own, so that the window never reads a table that is being rebuilt.
     static constexpr int kDisplayPoints = 161;
     std::uint32_t displayTableVersion() const noexcept { return uiTableVersion.load (std::memory_order_acquire); }      // grows when a new table is ready
-    void copyDisplayTable (std::vector<float>& points, int& frames, int osc = 0) const;                                        // frames x kDisplayPoints, message thread
+    void copyDisplayTable (std::vector<float>& points, int& frames, int osc = 0, float morph = 0.0f) const;                                        // frames x kDisplayPoints, message thread
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block
     std::atomic<float> uiBuild { 0.0f };           // effective build-up (follows the automatic ramp)
     wts::GenSettings currentGenSettings() const;   // from the parameters
@@ -283,6 +283,7 @@ private:
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
+    int pairBuiltA = 0, pairBuiltB = 0; void selectTablePair (int b);      // oscillator 1 between two tables
     int wt2Built = 0, wt3Built = 0; // the same for oscillators 2 and 3
     mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     std::atomic<std::uint32_t> uiTableVersion { 1 };

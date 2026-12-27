@@ -21,6 +21,7 @@
 #include <vector>
 #include <complex>
 #include <chrono>
+#include <fstream>
 #include <ctime>
 #include <cstring>
 #include <algorithm>
@@ -554,6 +555,7 @@ static const HybridCase kHybridCases[] = {
     { "note drive, tube", "vs_type=1,vs_amt=0.56" }, { "note drive, tape", "vs_type=2,vs_amt=0.56" }, { "note drive, diode", "vs_type=3,vs_amt=0.56" }, { "note drive, hard", "vs_type=4,vs_amt=0.56" }, { "note drive, tube, stereo", "vs_type=1,vs_amt=0.56", "unison=1,detune=12,spread=0.6" }, { "high-pass alone", "vs_hp=110" },
     { "notch", "f1_ext=1" }, { "bell", "f1_ext=2" }, { "low-pass 24 dB", "f1_ext=3" }, { "high-pass 24 dB", "f1_ext=4" }, { "band-pass 24 dB", "f1_ext=5" }, { "morph", "f1_ext=6" }, { "comb", "f1_ext=7" }, { "diffusor, 28 stages", "f1_ext=9,f1_var=0.545" }, { "vowel", "f1_ext=10" }, { "diode", "f1_ext=11" },
     { "phaser", "f1_ext=12" }, { "sampler", "f1_ext=13" }, { "ring", "f1_ext=14" },
+    { "table A to B", "wt_table=4,o1_tbl_b=11,o1_morph=0.4" }, { "table A to B, unison 7", "wt_table=4,o1_tbl_b=11,o1_morph=0.4", "unison=6,detune=12,spread=0.6" }, { "sub triangle", "sub_level=0.5,sub_ext=1" },
     { "side by side", "flt_route=1" }, { "one source past the filters", "way_o1=4" }, { "three sources, three ways", "way_o1=1,way_o2=2,way_o3=4", "osc2_level=0.5,osc3_level=0.5" },
 };
 static void hybridCostReport (int runs, const std::string& only)
@@ -570,6 +572,28 @@ static void hybridCostReport (int runs, const std::string& only)
         double sum = 0; for (double x : best) sum += x; return 100.0 * sum / (double) best.size() * 750.0;
     };
     for (auto& c : kHybridCases) { if (! only.empty() && only != c.name) continue; const double off = cost (c.base, ""), on = cost (c.base, c.set); std::printf ("hybrid;%s;without %.2f;with %.2f;per voice %+.3f %%\n", c.name, off, on, (on - off) / 16.0); std::fflush (stdout); }
+}
+
+// notes <program> <note file: start length note velocity, in seconds> <out.f32> <seconds> [k=v,...]: a preset plays a part of the heard examples (Tools/hybrid_prototyp/notes.py)
+// at 130 bpm, 48 kHz, stereo float32. Out to compare with the prototype: Tools/hybrid_vergleich.py
+static int notesReport (int program, const char* part, const char* to, double seconds, const std::string& set)
+{
+    struct Head : juce::AudioPlayHead { double ppq = 0; juce::Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (130.0); i.setPpqPosition (ppq); i.setIsPlaying (true); return i; } } head;
+    constexpr int block = 256; auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, block); p->setPlayHead (&head); p->prepareToPlay (48000.0, block); p->setCurrentProgram (program); if (! set.empty()) setList (*p, set.c_str());
+    p->syncWavetable(); p->prepareToPlay (48000.0, block); const int late = p->getLatencySamples(), total = (int) (seconds * 48000.0);
+    struct Ev { int at; juce::MidiMessage m; }; std::vector<Ev> evs; std::ifstream in (part); double t, d; int n, v;
+    while (in >> t >> d >> n >> v) { evs.push_back ({ (int) (t * 48000.0), juce::MidiMessage::noteOn (1, n, (juce::uint8) v) }); evs.push_back ({ (int) ((t + d) * 48000.0), juce::MidiMessage::noteOff (1, n) }); }
+    if (evs.empty()) { std::printf ("no notes in %s\n", part); return 2; }
+    std::stable_sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.at != b.at ? a.at < b.at : a.m.isNoteOff() && ! b.m.isNoteOff(); });
+    std::vector<float> out; juce::AudioBuffer<float> buf (2, block); size_t next = 0; double worst = 0, sum = 0; int blocks = 0;
+    for (int i = 0; i < total + late; i += block, ++blocks)
+    {
+        juce::MidiBuffer m; for (; next < evs.size() && evs[next].at < i + block; ++next) m.addEvent (evs[next].m, evs[next].at - i);
+        head.ppq = (double) i / 48000.0 * 130.0 / 60.0; const auto t0 = std::chrono::steady_clock::now(); p->processBlock (buf, m); const double e = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() * 48000.0 / block * 100.0; worst = std::max (worst, e); sum += e;
+        for (int k = 0; k < block; ++k) if (i + k >= late) { out.push_back (buf.getSample (0, k)); out.push_back (buf.getSample (1, k)); }
+    }
+    p->setPlayHead (nullptr); std::ofstream (to, std::ios::binary).write (reinterpret_cast<const char*> (out.data()), (std::streamsize) (out.size() * sizeof (float)));
+    std::printf ("notes;%d;mean %.1f %%;heaviest block %.1f %%\n", program, sum / blocks, worst); return 0;
 }
 
 // ui <uiPage> <0 at rest, 1 a note is held, 2 the melody runs> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
@@ -1704,6 +1728,7 @@ int main (int argc, char** argv)
     if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
+    if (argc > 6 && std::string (argv[2]) == "notes") return notesReport (std::atoi (argv[3]), argv[4], argv[5], std::atof (argv[6]), argc > 7 ? argv[7] : "");
     if (argc > 2 && std::string (argv[2]) == "hybrid") { hybridCostReport (argc > 3 ? std::atoi (argv[3]) : 5, argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }
     if (argc > 4 && std::string (argv[2]) == "hall2mix") { hall2MixReport (std::atoi (argv[3]), std::atoi (argv[4]), argc > 5 ? argv[5] : nullptr); return 0; }

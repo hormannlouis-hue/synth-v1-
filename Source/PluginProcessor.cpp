@@ -609,14 +609,31 @@ void WTSynthProcessor::selectWavetable (int index)
     uiTableVersion.fetch_add (1, std::memory_order_release);
 }
 
-void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames, int osc) const
+// Oscillator 1 between two tables: `b` as in o1_tbl_b (0 = off). Both are rebuilt over the same phases; the ordinary set stays what it is.
+void WTSynthProcessor::selectTablePair (int b)
+{
+    if (b < 0 || b > kNumAllTables) b = 0;                               // a spare entry
+    if (b == pairBuiltB && (b == 0 || wtBuilt == pairBuiltA)) return;
+    if (b == 0) engine.dropPair();
+    else
+    {
+        wts::WavetableSet second (b == 1); if (b != 1 && b - 1 != wtBuilt) buildTable (b - 1, second);
+        engine.buildPair (engine.activeWavetables(), b - 1 == wtBuilt ? engine.activeWavetables() : second);
+    }
+    pairBuiltA = wtBuilt; pairBuiltB = b; uiTableVersion.fetch_add (1, std::memory_order_release);
+}
+
+void WTSynthProcessor::copyDisplayTable (std::vector<float>& points, int& frames, int osc, float morph) const
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);      // no table is rebuilt meanwhile; the audio thread only reads
-    const auto& set = osc == 0 ? engine.activeWavetables() : engine.activeWavetables2();
+    const auto* pair = osc == 0 ? engine.activePair() : nullptr; const auto& set = pair != nullptr ? pair->a : (osc == 0 ? engine.activeWavetables() : engine.activeWavetables2());
     frames = set.numFrames; points.resize ((size_t) (frames * kDisplayPoints));
     for (int f = 0; f < frames; ++f)
         for (int i = 0; i < kDisplayPoints; ++i)
-            points[(size_t) (f * kDisplayPoints + i)] = wts::WavetableSet::read (set.table (f, 0), (double) i / (double) (kDisplayPoints - 1) * 0.9999);
+        {
+            const double at = (double) i / (double) (kDisplayPoints - 1) * 0.9999; float& p = points[(size_t) (f * kDisplayPoints + i)];
+            p = wts::WavetableSet::read (set.table (f, 0), at); if (pair != nullptr) p += morph * (wts::WavetableSet::read (pair->b.table (f, 0), at) - p);
+        }
 }
 
 // Oscillator 2: 0 = pulse and 1 = classic both read the shared classic set (no memory of its own), 2.. = generated tables, built only while the oscillator is in use
@@ -651,7 +668,7 @@ void WTSynthProcessor::selectWavetable3 (int index, bool inUse)
 void WTSynthProcessor::syncWavetable()
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);           // the timer of the message thread and a host thread (prepareToPlay, state) may get here together; never the audio thread
-    selectWavetable ((int) (pWtTable->load() + 0.5f));
+    selectWavetable ((int) (pWtTable->load() + 0.5f)); selectTablePair ((int) (pHybrid[wts::hO1TblB]->load() + 0.5f));
     bool used = pCore[cOsc2Level]->load() > 0.0f;                             // audible by its own level or by a matrix route to it
     for (auto& sl : pSlot) used = used || (int) sl[1]->load() == 22;
     selectWavetable2 ((int) (pCore[cOsc2Table]->load() + 0.5f), used);
