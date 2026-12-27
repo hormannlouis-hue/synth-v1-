@@ -44,6 +44,9 @@ inline double amountWithin (int kind, double a, double inc) noexcept      // inc
     const double s = std::max (1.0, 0.25 / std::max (1.0e-9, inc)); return std::min (a, kind == wkPulse ? (1.0 - 1.0 / s) / 0.95 : (kind == wkSkew ? (0.5 - 0.5 / s) / 0.48 : (s - 1.0) / 7.0));
 }
 
+// Windowed sync: the window closes first (amount 0 to 1/24), only then the wave runs faster and catches up with 1 + 7a at 1/12. Both at once would let the jump of a hard sync through, loudest at the smallest amounts.
+inline double syncFactor (double a) noexcept { return a >= 1.0 / 12.0 ? 1.0 + 7.0 * a : 1.0 + 14.0 * std::max (0.0, a - 1.0 / 24.0); }
+
 // Steepest place of a phase curve
 inline double slopeOf (int kind, double a) noexcept
 {
@@ -52,14 +55,14 @@ inline double slopeOf (int kind, double a) noexcept
         case wkBendIn: case wkBendOut: { const double k = std::max (1.0e-3, 5.0 * a); return k / (1.0 - std::exp (-k)); }
         case wkPulse:   return 1.0 / (1.0 - 0.95 * a);
         case wkSkew:    return 0.5 / (0.5 - 0.48 * a);
-        case wkSync:    return 1.0 + 7.0 * a;
+        case wkSync:    return syncFactor (a);
         case wkReorder: return 1.0 + 2.0106193 * a;
         default:        return 1.0;
     }
 }
 
 // What a kind needs to know at one amount
-struct Coefs { double c0 = 0, c1 = 0, c2 = 0, c3 = 0; };
+struct Coefs { double c0, c1, c2, c3; };      // without start values: a run holds 64 of them and is made for every stretch, shapers or not
 inline Coefs coefsOf (int kind, double a, double inc, double gain, double mean) noexcept      // inc: cycles per step at the doubled rate (only for the kinds that follow the note)
 {
     switch (kind)
@@ -71,7 +74,7 @@ inline Coefs coefsOf (int kind, double a, double inc, double gain, double mean) 
         case wkMirror:  return { a, 0, 0 };
         case wkFlip:    return { 1.0 - a, 0, 0 };
         case wkSteps:   { const double n = std::exp2 (8.0 - 6.5 * a); return { n, std::min (1.0, 10.0 * a) / n, 0 }; }
-        case wkSync:    return { 1.0 + 7.0 * a, 0.5 * std::min (1.0, 6.0 * a), 0 };
+        case wkSync:    return { syncFactor (a), 0.5 * std::min (1.0, 24.0 * a), 0 };
         case wkReorder: return { 0.16 * a, 0.08 * a, 0 };
         case wkSineFold: case wkTriFold: case wkTube: case wkHard: { const double mix = std::min (1.0, 10.0 * a); return { driveOf (kind, a), mix * gain, 1.0 - mix, mean }; }
         case wkDark:    { const double mix = std::min (1.0, 10.0 * a); return { -curve::expm1Of (-std::min (5.0, 6.283185307179586 * inc * std::exp2 (6.0 * (1.0 - a)))), mix, 0 }; }

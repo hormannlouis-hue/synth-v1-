@@ -324,7 +324,7 @@ public:
         for (int k = 0; k < kNumHyParams; ++k) hyCur[k] = hyPrev[k] = target.hy[(size_t) k];
         for (int k = 0; k < 4; ++k) { warpKind[k] = target.hy.pick (kWarpSlot[k], kNumWarpKinds); warpGate[k] = warpGatePrev[k] = warpKind[k] != 0 ? 1.0f : 0.0f; }
         for (int o = 0; o < 2; ++o) { fundOn[o] = (target.hy.pick (hOFund, kNumFundOff) & (1 << o)) != 0; fundGate[o] = fundGatePrev[o] = fundOn[o] ? 1.0f : 0.0f; }
-        stackFor = -1; for (auto& w : wayStates) w.reset(); stepWays (true);
+        stackFor = -1; for (auto& w : wayStates) w.reset(); stepWays (true); rests = false;
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
@@ -412,7 +412,7 @@ private:
         float osH[kMaxUnison][kOsHist] {}; unsigned osW = 0; bool osLive = false;                  // 2x oversampling: input history per oscillator (96 kHz samples), write index, history valid
         double sph[kMaxUnison] {}, mph[kMaxUnison] {}, rph[kMaxUnison] {}; float sdel[kMaxUnison] {};   // sync slave / PM modulator / ring carrier phases, pending sync step
         double ph2[kMaxUnison2] {}; float sdel2[kMaxUnison2] {}, os2H[2][kOsHist] {}; bool sync2Was = false, os2Live = false;                 // oscillator 2 per unison oscillator: phase, pending sync step; 2x history (left or mono, right)
-        shaper::Memory shMem1[kMaxUnison], shMem2[kMaxUnison2]; int shKind[4] {}; bool fundWas[2] {}; bool shLate1 = false, shLate2 = false, osFill = false, os2Fill = false, fresh = true;      // shapers: last arguments and filters, their kinds; the doubled rate runs because of them; its history has to be filled
+        shaper::Memory shMem1[kMaxUnison], shMem2[kMaxUnison2]; int shKind[4] {}; bool fundWas[2] {}, shUsed = false; bool shLate1 = false, shLate2 = false, osFill = false, os2Fill = false, fresh = true;      // shapers: last arguments and filters, their kinds; the doubled rate runs because of them; its history has to be filled
         double ph3 = 0.0; uint32_t rng3 = 1u; float lp3 = 0.0f, lp3b = 0.0f, nz3 = 0.0f, pmEnv = 0.0f, pmEnvPrev = 0.0f; bool pmDecay = false;      // oscillator 3: phase, noise state; envelope of the PM depths
         double apX[3] {}, apY[3] {}; int panSlot = 0;                                             // width: all-pass chain of the side signal; place in the panorama of a chord
         uint32_t clickRng = 1u; int clickAge = 1 << 30; float pk0 = 0, pk1 = 0, pk2 = 0;          // note-on noise burst: generator state, age in samples, pink filter
@@ -469,7 +469,7 @@ private:
     void resetOscExtras (Voice& v) noexcept
     {
         for (int u = 0; u < kMaxUnison; ++u) { v.sph[u] = 0.0; v.mph[u] = 0.0; v.rph[u] = 0.0; v.sdel[u] = 0.0f; }
-        for (auto& m : v.shMem1) m = {}; for (auto& m : v.shMem2) m = {}; v.fundWas[0] = v.fundWas[1] = false; v.shLate1 = v.shLate2 = v.osFill = v.os2Fill = false; v.fresh = true;
+        if (v.shUsed) { for (auto& m : v.shMem1) m = {}; for (auto& m : v.shMem2) m = {}; v.shUsed = false; } v.fundWas[0] = v.fundWas[1] = false; v.shLate1 = v.shLate2 = v.osFill = v.os2Fill = false; v.fresh = true;
         v.syncWasOn = false; v.osLive = false; v.os2Live = false; for (auto& x : v.sdel2) x = 0.0f; for (int k = 0; k < 3; ++k) v.apX[k] = v.apY[k] = 0.0; v.panSlot = freePanSlot (v);
         v.seed = (uint32_t) (ageCounter * 2246822519u + 3266489917u); v.driftT = 0.0;
         v.varOct = target.varAmt > 0.0f ? 0.15f * target.varAmt * (2.0f * hashF (v.seed, 77u, 5u) - 1.0f) : 0.0f;
@@ -697,7 +697,8 @@ private:
     }
     void accumulate (const Voice* v, float* acc, bool withFade = true) const noexcept
     {
-        for (int t = 0; t < modTop; ++t) acc[t] = 0.0f;
+        for (int t = 0; t < kOldModTargets; ++t) acc[t] = 0.0f;      // fixed lengths: with one that varies this turns into a library call, for every voice and every tick
+        if (modTop > kOldModTargets) for (int t = kOldModTargets; t < kNumModTargets; ++t) acc[t] = 0.0f;
         for (int k = 0; k < kNumModSlots; ++k)
         {
             const ModSlot& sl = target.slots[k];
@@ -1220,8 +1221,8 @@ private:
             if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
             widthRouted = false; for (int k = 0; k < kNumModSlots; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
-            spcWideRouted = false; for (int k = 0; k < kNumModSlots; ++k) spcWideRouted = spcWideRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 42) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 42);
-            modTop = kOldModTargets; for (int k = 0; k < kNumModSlots; ++k) if ((slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) >= kOldModTargets) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) >= kOldModTargets)) modTop = kNumModTargets;
+            spcWideRouted = false; modTop = kOldModTargets;
+            for (int k = 0; k < kNumModSlots; ++k) for (const int to : { slotDepth[k] != 0.0f ? slotKey[k] >> 8 & 255 : 0, fadeDepth[k] != 0.0f ? fadeKey[k] >> 8 & 255 : 0 }) { spcWideRouted = spcWideRouted || to == 42; if (to >= kOldModTargets) modTop = kNumModTargets; }
             advanceMovers();
             float acc[kNumModTargets];
             accumulateGlobal (acc);
@@ -1274,19 +1275,7 @@ private:
             o1Prev = o1Cur; snap (o1Cur, target.osc1Level); spcPrevLevel = spcCur[0]; for (int k = 0; k < SpectralParams::kNumValues; ++k) snap (spcCur[k], target.spc.v[k]);
             widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
             snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
-            for (int k = 0; k < kNumHyParams; ++k) { hyPrev[k] = hyCur[k]; snap (hyCur[k], target.hy[(size_t) k]); }
-            const float gateStep = (float) ((double) kControlPeriod / (0.012 * sr));
-            for (int k = 0; k < 4; ++k)
-            {
-                const int want = target.hy.pick (kWarpSlot[k], kNumWarpKinds); if (warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f) warpKind[k] = want;      // one tick at rest first: the doubled rate runs 7 samples late
-                warpGatePrev[k] = warpGate[k]; warpGate[k] = want == warpKind[k] && want != 0 ? std::min (1.0f, warpGate[k] + gateStep) : std::max (0.0f, warpGate[k] - gateStep);
-            }
-            for (int o = 0; o < 2; ++o)      // the fundamental goes and comes the same way
-            {
-                const bool want = (target.hy.pick (hOFund, kNumFundOff) & (1 << o)) != 0; if (fundGate[o] <= 0.0f && fundGatePrev[o] <= 0.0f) fundOn[o] = want;
-                fundGatePrev[o] = fundGate[o]; fundGate[o] = want && fundOn[o] ? std::min (1.0f, fundGate[o] + gateStep) : std::max (0.0f, fundGate[o] - gateStep);
-            }
-            stepWays (false);
+            if (! hybridRests()) stepHybrid();
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f;
             const bool otherSpread = spread2In.changed (unison2Cur, o2SprCur, o2PanCur, o2DetCur); if (otherSpread) side2 = 0.0f;
             if (otherSpread) for (int u = 0; u < unison2Cur; ++u)
@@ -1747,9 +1736,14 @@ private:
         }
         for (int u = 0; u < (o == 0 ? kMaxUnison : kMaxUnison2); ++u) (o == 0 ? v.shMem1[u] : v.shMem2[u]).fund.seed (2.0 * c / M, 2.0 * s / M);
     }
-    void setupShapers (Voice& v, Tick& tick) noexcept
+    WTS_INLINE void setupShapers (Voice& v, Tick& tick) noexcept      // the two lines that every voice runs; the work sits in makeShapers
     {
         tick.sh1.on = tick.sh2.on = tick.sh1.fund = tick.sh2.fund = false; if ((warpKind[0] | warpKind[1] | warpKind[2] | warpKind[3]) == 0 && ! fundOn[0] && ! fundOn[1]) { v.fundWas[0] = v.fundWas[1] = false; return; }
+        makeShapers (v, tick);
+    }
+    void makeShapers (Voice& v, Tick& tick) noexcept
+    {
+        v.shUsed = true;
         for (int o = 0; o < 2; ++o)
         {
             shaper::Set& set = o == 0 ? tick.sh1 : tick.sh2; const bool pulse = o == 1 && target.osc2Pulse; const WavetableSet& table = o == 0 ? *pinned1 : *pinned2;
@@ -1850,6 +1844,32 @@ private:
     std::vector<WayState> wayStates = std::vector<WayState> ((size_t) kAllVoices); drive::HalfBand halfBand;
     bool waysOn = false; int vsFill = 0, vsKind = 0, vsPlace = vpBetween; float vsGate = 0.0f, vsGatePrev = 0.0f, hpGate = 0.0f, hpGatePrev = 0.0f, hpFor = 0.0f, hpTo = 4.3219f, hpOct = 4.3219f, dcCoef8 = 0.001f; drive::Setting hpSet;
 
+    // Knobs, gates and ways of the hybrid controls, once per control tick. While all of them are off and nothing moves, one more step would change nothing: a sound without them skips it.
+    HyValues restFor; bool rests = false, restPost = false, restNoisePost = false;
+    bool hybridRests() const noexcept { return rests && restPost == target.spc.post && restNoisePost == target.noisePost && std::memcmp (restFor.data(), target.hy.data(), sizeof (float) * (size_t) kNumHyParams) == 0; }
+    void stepHybrid() noexcept
+    {
+        auto snap = [this] (float& x, float to) { x += (to - x) * smoothCoef; if (std::abs (to - x) < 1.0e-5f) x = to; }; bool still = true;
+        for (int k = 0; k < kNumHyParams; ++k) { hyPrev[k] = hyCur[k]; snap (hyCur[k], target.hy[(size_t) k]); still = still && hyPrev[k] == hyCur[k] && hyCur[k] == target.hy[(size_t) k]; }
+        const float gateStep = (float) ((double) kControlPeriod / (0.012 * sr));
+        for (int k = 0; k < 4; ++k)
+        {
+            const int want = target.hy.pick (kWarpSlot[k], kNumWarpKinds); if (warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f) warpKind[k] = want;      // one tick at rest first: the doubled rate runs 7 samples late
+            warpGatePrev[k] = warpGate[k]; warpGate[k] = want == warpKind[k] && want != 0 ? std::min (1.0f, warpGate[k] + gateStep) : std::max (0.0f, warpGate[k] - gateStep);
+        }
+        for (int o = 0; o < 2; ++o)      // the fundamental goes and comes the same way
+        {
+            const bool want = (target.hy.pick (hOFund, kNumFundOff) & (1 << o)) != 0; if (fundGate[o] <= 0.0f && fundGatePrev[o] <= 0.0f) fundOn[o] = want;
+            fundGatePrev[o] = fundGate[o]; fundGate[o] = want && fundOn[o] ? std::min (1.0f, fundGate[o] + gateStep) : std::max (0.0f, fundGate[o] - gateStep);
+        }
+        stepWays (false);
+        for (int k = 0; k < 4; ++k) still = still && warpKind[k] == 0 && warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f;
+        for (int o = 0; o < 2; ++o) still = still && ! fundOn[o] && fundGate[o] <= 0.0f && fundGatePrev[o] <= 0.0f && extSlots[o].kind[extSlots[o].side] == 0 && ! extSlots[o].fading();
+        rests = still && ! waysOn && vsKind == 0 && vsFill == 0 && vsGate <= 0.0f && vsGatePrev <= 0.0f && hpOct == hpTo && subSlot.kind[subSlot.side] == 0 && ! subSlot.fading()
+                && target.hy.pick (hVsType, kNumVoiceDrives) == 0 && target.hy.pick (hOFund, kNumFundOff) == 0 && target.hy.pick (hF1Ext, kNumFilterKinds) == 0 && target.hy.pick (hF2Ext, kNumFilterKinds) == 0 && target.hy.pick (hSubExt, kNumSubKinds) == 0;
+        for (const HyP w : kWarpSlot) rests = rests && target.hy.pick (w, kNumWarpKinds) == 0;
+        restFor = target.hy; restPost = target.spc.post; restNoisePost = target.noisePost;
+    }
     // Once per control tick: kind and place of the drive only change while it is silent; its 15 samples of delay fade in and out with it
     void stepWays (bool now) noexcept
     {
@@ -1945,7 +1965,7 @@ private:
     }
     void lateRun (const Voice& v, int line, float* io, int from, int to, int tickPos) noexcept
     {
-        const float gS = (vsGate - vsGatePrev) / (float) kControlPeriod; wayStates[(size_t) indexOf (v)].late[line].run (io + from, to - from, vsGatePrev + gS * (float) (tickPos + from), gS);
+        const float gS = (vsGate - vsGatePrev) / (float) kControlPeriod; wayStates[(size_t) indexOf (v)].late[line].run (io + from, tickPos + from, to - from, vsGatePrev, gS);
     }
     void lateSides (const Voice& v, int from, int to, int tickPos) noexcept
     {
@@ -2347,17 +2367,20 @@ private:
                 own3[0][i] = c * l + s1 * r; own3[1][i] = c * r - s1 * l;
             }
         }
-        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring)                // mix (with or without sync): after the unison sum of oscillator 1, its level does not depend on the number of oscillators
+        auto mix2 = [&] (auto apart)                                  // mix (with or without sync): after the unison sum of oscillator 1, its level does not depend on the number of oscillators. apart: the sources stay on their own
+        {
             for (int i = a; i < b; ++i)
             {
                 const float tk = (float) (tickPos + i); const unsigned w = osW0 + 2u * (unsigned) (i - a);
                 auto half = [&] (int ch, const float* in) noexcept { return o2Os ? decimate (v.os2H[ch], w, in[0], in[1]) : in[0]; };
                 float oL = half (0, tick.o2Stereo ? o2side[0][i] : o2s[i]), oR = tick.o2Stereo ? half (1, o2side[1][i]) : oL;
                 if (tick.widthOn) { const float c = tick.img.c2 + tick.imgS.c2 * tk, s2 = tick.img.s2 + tick.imgS.s2 * tk, l = c * oL - s2 * oR; oR = c * oR + s2 * oL; oL = l; }
-                if (tick.ripOn) { const float g = tick.bal1 + tick.bal1S * tk; oscL[i] *= g; oscR[i] *= g; if (busOn) { own3[0][i] *= g; own3[1][i] *= g; } }
-                if (busOn) { own2[0][i] = oL * o2Lv[i]; own2[1][i] = oR * o2Lv[i]; continue; }
-                oscL[i] += oL * o2Lv[i]; if (stereo) oscR[i] += oR * o2Lv[i];
+                if (tick.ripOn) { const float g = tick.bal1 + tick.bal1S * tk; oscL[i] *= g; oscR[i] *= g; if constexpr (decltype (apart)::value) { own3[0][i] *= g; own3[1][i] *= g; } }
+                if constexpr (decltype (apart)::value) { own2[0][i] = oL * o2Lv[i]; own2[1][i] = oR * o2Lv[i]; }
+                else { oscL[i] += oL * o2Lv[i]; if (stereo) oscR[i] += oR * o2Lv[i]; }
             }
+        };
+        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { if (busOn) mix2 (std::true_type()); else mix2 (std::false_type()); }
         if (osOn || o2Os) v.osW = osW0 + 2u * (unsigned) (b - a);
 
         float velS[N], velG[N], gain[N]; const float velAmp = target.velAmp;
@@ -2369,7 +2392,7 @@ private:
         }
         if (tick.compOn) for (int i = a; i < b; ++i) s.vg[i] *= tick.compV + tick.compVS * (float) (tickPos + i);
 
-        if (busOn) { sendSources (v, tick, s, amp, velS, velG, gain, inc, own2, own3, a, b, tickPos); subVoice (v, tick, s, amp, velG, inc, a, b, tickPos); return; }
+        if (busOn) { sendSources (v, tick, s, amp, velS, velG, gain, inc, own2, own3, a, b, tickPos); if (subSlot.on()) subVoice<true> (v, tick, s, amp, velG, inc, a, b, tickPos); else subVoice<false> (v, tick, s, amp, velG, inc, a, b, tickPos); return; }
 
         if (tick.spcOn)                                               // second engine: beside oscillator 1, or behind the filters
         {
@@ -2423,7 +2446,7 @@ private:
                 else s.click[i] = nz * tick.clickV * kVoiceGain * velS[i] * fade;
             }
         }
-        subVoice (v, tick, s, amp, velG, inc, a, b, tickPos);
+        if (subSlot.on()) subVoice<true> (v, tick, s, amp, velG, inc, a, b, tickPos); else subVoice<false> (v, tick, s, amp, velG, inc, a, b, tickPos);
     }
     // The further sub shapes: as strong (rms) as the sine, their first partial in phase with it
     // Edges over four samples (the step of a cubic B-spline): the images fall twice as fast as with polyBlep. For a step from -1 to +1 at t = 0, steps below a quarter.
@@ -2447,13 +2470,15 @@ private:
             default: { const double x = turned (-0.125); return 0.8164966f * ((x < 0.25 ? 1.5f : -0.5f) + smoothEdge (x, dt) - smoothEdge (turned (-0.375), dt)); }      // a quarter wide, without its offset
         }
     }
-    void subVoice (Voice& v, const Tick& tick, Stretch& s, const float* amp, const float* velG, const double* inc, int a, int b, int tickPos) noexcept
+    // Shaped: the sub has a shape of its own. Decided outside, so the old sub pays nothing for it.
+    template <bool Shaped> WTS_INLINE void subVoice (Voice& v, const Tick& tick, Stretch& s, const float* amp, const float* velG, const double* inc, int a, int b, int tickPos) noexcept
     {
         constexpr double kTurn = 6.283185307179586;
         if (tick.subOn)                                               // sub: after the filter, own level, mono, shaped by the amp envelope only
         {
             const double subRatio = target.subOctDown >= 2 ? 0.25 : (target.subOctDown == 1 ? 0.5 : 1.0); const float subW = std::min (1.0f, std::max (0.0f, subWaveCur));
             if (! s.hasSub) { s.hasSub = true; for (auto& x : s.sub) x = 0.0f; }
+            const float lvl = tick.subLvl; float wave[kControlPeriod];
             for (int i = a; i < b; ++i)
             {
                 const double dt = std::min (0.45, inc[i] * subRatio);
@@ -2465,14 +2490,15 @@ private:
                     sq += polyBlep (ph, dt) - polyBlep (ph + 0.5 - std::floor (ph + 0.5), dt);
                     sv = sv * (1.0f - subW) + 0.7071f * sq * subW;
                 }
-                if (subSlot.on())      // a shape of its own instead of the old one, 5 ms from one to the other
+                if constexpr (Shaped)      // a shape of its own instead of the old one, 5 ms from one to the other
                 {
                     const float w = subSlot.fadePrev + (subSlot.fade - subSlot.fadePrev) * (float) (tickPos + i) / (float) kControlPeriod, g = w * w * (3.0f - 2.0f * w); auto one = [&] (int k) { return k == 0 ? sv : subShape (k, ph, dt); };
                     sv = subSlot.fading() ? (1.0f - g) * one (subSlot.kind[1 - subSlot.side]) + g * one (subSlot.kind[subSlot.side]) : one (subSlot.kind[subSlot.side]);
                 }
-                s.sub[i] = sv * (amp[i] * velG[i] * tick.subLvl);
+                wave[i] = sv;
                 v.subPhase += inc[i] * subRatio; v.subPhase -= std::floor (v.subPhase);
             }
+            for (int i = a; i < b; ++i) s.sub[i] = wave[i] * (amp[i] * velG[i] * lvl);
         }
     }
     // Ways: every source into filter 1, into filter 2 only, and past both. io holds oscillator 1 alone when this begins. What passes takes the place of noise behind the filters.
@@ -2705,7 +2731,7 @@ private:
     {
         constexpr int N = kControlPeriod; static_assert (N <= WavetableSet::kRun);
         const int U = unisonCur; const WavetableSet& set = *pinned1; const bool nf = target.fundRemove, stereo = tick.stereo; double* ph[kMaxUnison] { &v.phase }; for (int u = 1; u < U; ++u) ph[u] = &v.uphase[u - 1];
-        if (n <= 2) { stepOscillators (v, tick, inc, wtM, l, r, n, k0, uniGain); return; }      // block size 1, the edges of a block: a run is not worth its preparation
+        if (n <= 2) { if (pinnedPair == nullptr) stepOscillators<false> (v, tick, inc, wtM, l, r, n, k0, uniGain); else stepOscillators<true> (v, tick, inc, wtM, l, r, n, k0, uniGain); return; }      // block size 1, the edges of a block: a run is not worth its preparation
         WavetableSet::Places at[kMaxUnison], partner[kMaxUnison]; double back[N]; float rip[N], ripG[N];
         if (tick.ripOn) for (int i = 0; i < n; ++i) { const float k = (float) (k0 + i); rip[i] = tick.rip1.a + tick.rip1.s * k; ripG[i] = tick.rip1.g + tick.rip1.gs * k; back[i] = tick.rip1.ph + tick.rip1.phS * (double) (k0 + i); }
         WavetableSet::runPhases (ph, tick.uRat, tick.driftMul, U, inc, n, at, tick.ripOn ? back : nullptr, tick.ripOn ? partner : nullptr);
@@ -2726,9 +2752,9 @@ private:
         if (U > 1) for (int i = 0; i < n; ++i) { l[i] *= uniGain; r[i] *= uniGain; }
     }
     // The same for one or two samples, read one at a time
-    void stepOscillators (Voice& v, const Tick& tick, const double* inc, const float* wtM, float* l, float* r, int n, int k0, float uniGain) noexcept
+    template <bool Two> void stepOscillators (Voice& v, const Tick& tick, const double* inc, const float* wtM, float* l, float* r, int n, int k0, float uniGain) noexcept
     {
-        const int U = unisonCur; const bool stereo = tick.stereo;
+        const int U = unisonCur; const bool stereo = tick.stereo, nf = target.fundRemove; const WavetableSet& set = *pinned1;
         for (int i = 0; i < n; ++i)
         {
             const float k = (float) (k0 + i), wt = wtBase + wtStep * k; float sumL = 0.0f, sumR = 0.0f, rip = 0.0f, ripG = 1.0f; double back = 0.0;
@@ -2740,8 +2766,8 @@ private:
                 if (tick.o1Off || tick.mute[u]) continue;
                 const float pos = wt + tick.wtOff[u] + wtM[i];
                 if (tick.ripOn) { q -= back; q -= std::floor (q); }
-                const float share = morphAt (tick, k0 + i); float x = readBoth (q, pos, tick.mip[u], share);
-                if (tick.ripOn) { q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0; x = ripG * x + rip * readBoth (q, pos, tick.mip[u], share); }
+                [[maybe_unused]] const float share = Two ? morphAt (tick, k0 + i) : 0.0f; auto read = [&] (double z) { if constexpr (Two) return readBoth (z, pos, tick.mip[u], share); else return set.readMorphMip (z, pos, tick.mip[u], nf); }; float x = read (q);
+                if (tick.ripOn) { q += WavetableSet::kRippleShift; if (q >= 1.0) q -= 1.0; x = ripG * x + rip * read (q); }
                 const float y = x * uW[u];
                 if (stereo) { sumL += y * gL[u]; sumR += y * gR[u]; } else sumL += y;
             }

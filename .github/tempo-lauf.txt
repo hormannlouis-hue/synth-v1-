@@ -2,3 +2,4 @@
 25.12.: zweiter Lauf, der erste brach an den Namen der Zwischendateien ab
 26.12.: Endstand mit der Korrektur für den Ratenwechsel
 27.12.: Hybrid 1 gegen seine Basis 4608c1e, dazu die 12 Presets „Welle 5“
+27.12.: Hybrid 1 nach den Behebungen der unabhängigen Prüfung

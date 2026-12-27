@@ -5,7 +5,7 @@ Ziele stehen in `docs/Hybrid-Plan.md`. Nachmessen: `WTSynthHostTests hybrid <N>`
 
 ## Stufe 1: Parameter und Ziele
 - Alle 283 Programme bitgleich zur Basis `4608c1e` (Blöcke 512, 17, 64; 48 und 96 kHz an Stichproben).
-- Rechenzeit ohne neue Funktionen: +0,4 % im Mittel über fünf Fälle, bei bis zu 3,3 % Streuung zwischen zwei Runden. Kein Unterschied nachweisbar.
+- Rechenzeit ohne neue Funktionen: Hier stand „+0,4 %, kein Unterschied nachweisbar“. Das galt nur für Stufe 1. Bis Stufe 7 kamen 2 bis 7 % dazu, siehe „Unabhängige Prüfung“.
 
 ## Stufe 2: Verformer
 ### Störtöne
@@ -88,7 +88,7 @@ Zusätzlich je Stimme: Röhre 0,21 %, Band 0,14 %, Diode 0,28 %, Hart 0,16 %, R�
 
 ## Stufe 4: Filterarten und Filterbild
 ### Genauigkeit
-- **Kamm:** A1 bis C7 höchstens 0,25 Cent neben der Note (Ziel 2 Cent). Gleichanteil -124,9 dB.
+- **Kamm:** A1 bis C7 bei offener Dämpfung höchstens 0,25 Cent neben der Note (Ziel 2 Cent). Mit Dämpfung siehe „Unabhängige Prüfung“. Gleichanteil -124,9 dB.
 - **Diffusor:** lässt den Pegel jeder Frequenz stehen, höchstens 0,020 dB daneben.
 - **Diode:** singt ab Resonanz 0,83. Bei voller Resonanz bleibt ohne Eingang ein Ton von 880 Hz mit -48,6 dB stehen.
 - **Filterbild gegen Klang:** 0,00 dB Unterschied bei den linearen Arten.
@@ -147,8 +147,10 @@ Growl mit Sub, Spitze minus Lautheit:
 
 | | Hochpass, hier | `o_fund`, hier | Hochpass, Prototyp | `o_fund`, Prototyp |
 |---|---|---|---|---|
-| gehaltenes A1 | 11,8 dB | 9,4 dB | 12,5 dB | 10,6 dB |
-| Basslinie | 12,1 dB | 9,6 dB | 13,3 dB | 11,9 dB |
+| gehaltenes A1 | 12,0 dB | 10,6 dB | 12,5 dB | 10,6 dB |
+| Basslinie | 12,5 dB | 11,0 dB | 13,3 dB | 11,9 dB |
+
+Gemessen an den fertigen Presets BAS Raubtier und BAS Raubtier Tiefgang, nachstellbar mit `Tools/ofund_messen.py`. Vorher standen hier 9,4 und 9,6 dB. Sie stammten von einer Einstellung, die es nicht als Preset gab. Ganz ohne Hochpass und ohne `o_fund` sind es 10,4 und 10,5 dB, der Grundton liegt dann aber 0,33 statt 0,08 dB neben dem Sub.
 
 - **Rechenzeit** zusätzlich je Stimme: 0,30 % beim nackten Oszillator (davon rund 0,13 %, weil er den schnellen Weg verlässt), 0,18 % neben zwei Verformern.
 - **Wo es wirkt:** hinter den Verformern und vor der Zerre „Vor den Filtern“. Oszillator 2 nur, wenn er selbst zu hören ist, nicht als Modulator.
@@ -162,13 +164,13 @@ Verglichen ist das fertige Preset, wie es im Plugin lädt, mit den Noten der Hö
 |---|---|---|---|---|
 | PLK Stromschlag | Zerre je Note | 0,50 dB | 2,6 dB | 14,7 / 14,5 dB |
 | PLK Papierschwalbe | Falter | 1,16 dB | 6,9 dB (5 kHz) | 10,2 / 9,2 dB |
-| BAS Raubtier | Growl, `vs_hp` | 0,73 dB | 3,4 dB | 12,6 / 11,9 dB |
-| BAS Raubtier Tiefgang | Growl, `o_fund` | 0,96 dB | 4,0 dB | 12,1 / 11,9 dB |
+| BAS Raubtier | Growl, `vs_hp` | 0,90 dB | 3,4 dB | 12,5 / 11,9 dB |
+| BAS Raubtier Tiefgang | Growl, `o_fund` | 1,35 dB | 4,7 dB | 11,0 / 11,9 dB |
 | BAS Zapfenstreich | Diffusor | 0,87 dB | 1,9 dB | 15,5 / 15,5 dB |
 | PLK Drahtseilakt | Saiten-Kamm | 0,93 dB | 2,7 dB | 13,0 / 12,2 dB |
 | LED Selbstlaut | Vokalfilter | 0,39 dB | 1,3 dB | 12,5 / 12,3 dB |
 
-- **Lautheit:** Das Ziel „höchstens 1 LU neben dem Prototyp“ ist **nicht erfüllt**. Die Prototypen selbst liegen zwischen -5,1 und -19,4 LUFS. Die Presets sind auf das gemeinsame Niveau aller Presets gestellt (-22,5 LU) und liegen damit 1,0 bis 18,5 LU leiser. Gleich laut wie der Prototyp hieße: Presets untereinander bis 14 LU verschieden.
+- **Lautheit:** Das Ziel „höchstens 1 LU neben dem Prototyp“ ist **nicht erfüllt**. Die Prototypen selbst liegen zwischen -5,1 und -19,4 LUFS. Die Presets sind auf das gemeinsame Niveau aller Presets gestellt (-22,5 LU) und liegen damit 1,0 bis 18,5 LU leiser. Gleich laut wie der Prototyp hieße: Presets untereinander bis 14 LU verschieden. Louis hat das bestätigt (27.12.), die Abweichung steht in Plan 12.
 - **LED Selbstlaut** ist schmaler als der Prototyp und hat 12 % Hall. Die alten Regeln für alle Leads verlangen Hall und mindestens 85 % Pegel in Mono (vorher 82 %).
 - **Falter:** Im Prototyp faltet ein Verformer die Summe aus Dreieck und Sinus darunter. Hier faltet jeder Oszillator für sich.
 - **Growl:** Der Prototyp hat drei Bausteine hintereinander (Biegen, Sync, Falter), hier gibt es zwei Verformer. Den dritten ersetzt eine leichte Diode je Note vor dem Filter.
@@ -187,3 +189,22 @@ Schwerster Block mit 16 Tasten, 64 Samples, 48 kHz, auf der Maschine hier (Ziel 
 | die übrigen sechs, einstimmig | höchstens 9,2 % | höchstens 4,0 % |
 
 Die beiden Flächen lagen zuerst bei 41,0 % und 34,5 %. Sie haben jetzt zwei statt drei Unisono-Kopien und keinen Klangfarben-Drift.
+
+## Unabhängige Prüfung
+Ein frischer Agent hat versucht, die Ergebnisse zu widerlegen: 440 zufällige Einstellungen, 700 verstellte alte Programme, 120 Läufe mit Speicherprüfung (ASan, UBSan), eigene Messungen.
+
+**Gehalten hat:** alte Programme bitgleich, Parameterliste, Latenz 38 Samples, Aus gleich Aus, Störtöne, Mischtöne (-104 dB, Ziel unter -70 dB), Stabilität, Lizenztext.
+
+**Nicht gehalten haben fünf Aussagen.** Zu 1, 4 und 5 gibt es neue Tests, die am alten Stand rot sind.
+
+| Fund | vorher | jetzt |
+|---|---|---|
+| 1. Ausgabe hing von der Blockgröße ab (Bias bewegt sich, Zerre geht an, Filter unter Hüllkurve) | bis 1,2e-4 Unterschied | bitgleich in 114 Fällen (Blöcke 1, 17, 64, 512) |
+| 2. Alte Presets langsamer, Windows-CI, Mittel über 13 Fälle | +3,6 % | Windows noch offen; auf Linux +1,3 % im Mittel über sechs Fälle, einzelne bis +3,0 % (Blockgröße 17) |
+| 3. BAS Raubtier Tiefgang: Spitze minus Lautheit A1 / Basslinie (Ziel 10,6 / 11,9 dB) | 12,3 / 12,1 dB | 10,6 / 11,0 dB |
+| 4. Sync mit Fenster: Störtöne im schlechtesten Fall, Stärke 0,005 bis 0,5, C4 und C5 | -34,0 dB (bei 0,005) | -49,5 dB (bei 0,5) |
+| 5. Kamm mit Dämpfung 1 bis 20 kHz, A1 bis C7 (Ziel 2 Cent) | bis 26,2 Cent | höchstens 1,05 Cent |
+
+- **Zu 2:** Kleine Funktionen, die neuer Code mitbenutzt, bettete der Compiler nicht mehr ein (`WTS_INLINE` erzwingt es). Dazu kamen genullte Zwischenspeicher und Schritte für ausgeschaltete Regler.
+- **Zu 5:** gilt, wo der Kamm mindestens 10 ms nachklingt (171 von 180 Fällen). Darunter ist es ein Klopfen ohne Tonhöhe.
+- **Vom Prüfer nicht geschafft:** Rückgängig, Zahleneingabe und Feineinstellung von Hand bedienen, Quelltextvergleich gegen GPL-Projekte.

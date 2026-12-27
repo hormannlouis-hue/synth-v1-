@@ -525,6 +525,76 @@ static void presetRules()
     report (worst <= -5.0 && side <= 1.5 && chord <= 0.0, "peak at most %.1f dBFS (%s, goal -5), left against right %.2f dB (%s, goal 1.5), four keys without the limiter %.1f dBFS (%s, goal 0)", worst, at.c_str(), side, sideAt.c_str(), chord, chordAt.c_str());
 }
 
+// ------------------------------------------------ found by the independent check: the block size may not matter while a control moves either
+// Largest difference between blocks of 512 and of 1, 17 and 64 samples
+static float blockMatters (const Settings& s, const Settings& base, const std::vector<Ev>& notes, const std::vector<std::pair<double, Settings>>& turns, double secs, int program = -1)
+{
+    Stereo first; float most = 0;
+    for (int blk : { 512, 1, 17, 64 })
+    {
+        std::unique_ptr<WTSynthProcessor> p; if (program < 0) p = make (s, 48000.0, blk, base);
+        else { p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setCurrentProgram (program); putAll (*p, s); p->syncWavetable(); p->prepareToPlay (48000.0, blk); settle (*p); }
+        const auto o = render (*p, notes, secs, blk, turns); if (blk == 512) { first = o; continue; }
+        for (size_t i = 0; i < o.l.size(); ++i) most = std::max ({ most, std::abs (o.l[i] - first.l[i]), std::abs (o.r[i] - first.r[i]) });
+    }
+    return most;
+}
+static void blocksTurned()
+{
+    // everything in use, then each new control jumps while two notes sound
+    const Settings full { { "o1_w1", wkBendIn }, { "o1_w1a", 0.4f }, { "o2_w1", wkSineFold }, { "o2_w1a", 0.2f }, { "osc2_level", 0.5f }, { "vs_type", vdTube }, { "vs_amt", 0.5f }, { "vs_bias", 0.2f }, { "f1_ext", fkVowel }, { "f2_ext", fkDiffusor }, { "cutoff", 2000 }, { "sub_level", 0.4f }, { "noise_level", 0.2f }, { "o1_tbl_b", 5 }, { "unison", 1 } };
+    int wrong = 0; float worst = 0; std::string at;
+    for (int k = 0; k < kNumHyParams; ++k)
+    {
+        const auto& q = kHyParams[k]; const bool list = q.kind == FxKind::choice; const float to = std::string (q.id) == "vs_hp" ? 300.0f : list ? (std::string (q.id) == "vs_type" ? 0.0f : 3.0f) : 0.9f;
+        const float d = blockMatters (full, {}, { { 0.0043, 45, 100 }, { 0.0312, 57, 80 } }, { { 0.1007, { { q.id, to } } } }, 0.2); wrong += d > 0; if (d > worst) { worst = d; at = q.id; }
+    }
+    report (wrong == 0, "a new control jumps under sounding notes: %d of %d depend on the block size (most %.2g, %s)", wrong, kNumHyParams, worst, at.c_str());
+}
+static void blocksKinds()
+{
+    int wrong = 0, count = 0; float worst = 0; std::string at; auto take = [&] (float d, const char* what, int k, int note) { ++count; wrong += d > 0; if (d > worst) { worst = d; at = std::string (what) + " " + std::to_string (k) + ", note " + std::to_string (note); } };
+    for (int k = 1; k < kNumFilterKinds; ++k) for (int note : { 31, 60 }) take (blockMatters ({ { "f1_ext", (float) k } }, {}, { { 0.1874, note, 96 }, { 0.2855, note, 0 } }, {}, 0.32), "filter", k, note);      // the start sound: its filter envelope moves the corner
+    for (int k = 1; k < kNumVoiceDrives; ++k) { take (blockMatters ({ { "vs_type", (float) k }, { "vs_amt", 0.6f }, { "vs_bias", 0.1f } }, kPlain, { { 0.0137, 45, 100 } }, { { 0.0991, { { "vs_bias", 0.9f } } } }, 0.15), "bias", k, 45);
+        take (blockMatters ({ { "vs_amt", 0.6f }, { "noise_level", 0.3f }, { "sub_level", 0.4f } }, kPlain, { { 0.0137, 45, 100 } }, { { 0.0991, { { "vs_type", (float) k } } } }, 0.15), "drive comes", k, 45); }
+    report (wrong == 0, "filters under their envelope, bias torn, drive switched: %d of %d depend on the block size (most %.2g, %s)", wrong, count, worst, at.c_str());
+}
+template <int K> static void blocksDice()
+{
+    juce::Random r (7100 + K); int wrong = 0; float worst = 0; int at = -1; constexpr int runs = 12;
+    auto any = [&r] (bool all) { Settings s; for (int k = 0; k < kNumHyParams; ++k) if (all ? r.nextFloat() < 0.4f : r.nextFloat() < 0.08f) { const auto& q = kHyParams[k]; s.push_back ({ q.id, q.kind == FxKind::choice ? (float) r.nextInt (15) : std::string (q.id) == "vs_hp" ? 20.0f + 400.0f * r.nextFloat() : r.nextFloat() }); }
+                                 if (all) for (int m = 9; m <= 12; ++m) { static char names[4][3][8]; for (int j = 0; j < 3; ++j) std::snprintf (names[m - 9][j], 8, "m%d_%s", m, j == 0 ? "src" : j == 1 ? "dst" : "amt"); s.push_back ({ names[m - 9][0], (float) (1 + r.nextInt (17)) }); s.push_back ({ names[m - 9][1], (float) (64 + r.nextInt (9)) }); s.push_back ({ names[m - 9][2], 2.0f * r.nextFloat() - 1.0f }); } return s; };
+    for (int run = 0; run < runs; ++run)
+    {
+        const int program = r.nextInt (kNumFactoryPresets + 3); const Settings s = any (true); std::vector<std::pair<double, Settings>> turns; for (int t = 0; t < 3; ++t) turns.push_back ({ 0.05 + 0.05 * t + 0.03 * r.nextFloat(), any (false) });
+        const int key = 33 + r.nextInt (36); const float d = blockMatters (s, {}, { { 0.0043, key, 100 }, { 0.0312, key + 7, 80 }, { 0.1277, key, 0 } }, turns, 0.25, program); wrong += d > 0; if (d > worst) { worst = d; at = run; }
+    }
+    report (wrong == 0, "random settings on random programs, controls jumping: %d of %d depend on the block size (most %.2g, run %d)", wrong, runs, worst, at);
+}
+
+// A comb with damping loses its tone fast, and a tone that decays is turned less by the low-pass in the loop than a steady one: its pitch from the phase of the ringing itself
+static void combDamped()
+{
+    double worst = 0; char at[80] = {}; int count = 0; constexpr int runs = 32000; std::vector<float> mem ((size_t) (2 * 8192)), x ((size_t) runs), one (16);
+    for (double sr : { 44100.0, 48000.0, 96000.0 }) for (int kind : { (int) fkCombBright, (int) fkCombHollow }) for (double cut : { 20000.0, 8000.0, 5000.0, 3000.0, 1000.0 }) for (int note : { 33, 45, 57, 69, 81, 96 })
+    {
+        ext::Coefs c; ext::make (c, kind, std::log2 (cut), 0.8, 0.5, note, sr); auto state = std::make_unique<ext::State>(); state->reset (1); std::fill (mem.begin(), mem.end(), 0.0f); const double hz = 440.0 * std::exp2 ((note - 69) / 12.0), period = sr / hz;
+        for (int i = 0; i < runs; i += 16) { for (int k = 0; k < 16; ++k) one[(size_t) k] = i + k < (int) (0.5 * period) ? 0.001f * (float) std::sin (2.0 * 3.14159265358979 * hz * (i + k) / sr) : 0.0f; ext::Runner::run (kind, *state, c, c, mem.data(), 8191, sr, one.data(), one.data(), 0, 16); std::copy (one.begin(), one.end(), x.begin() + i); }
+        // phase of the fundamental over whole turns, twice: early (when the partials above are gone) and later
+        auto phase = [&] (int from, double& size) { double re = 0, im = 0; const int len = (int) std::lround (4.0 * period); for (int i = 0; i < len; ++i) { const double w = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979 * (i + 0.5) / len), a = 2.0 * 3.14159265358979 * hz * (from + i) / sr; re += w * x[(size_t) (from + i)] * std::cos (a); im -= w * x[(size_t) (from + i)] * std::sin (a); } size = std::hypot (re, im) / len; return std::atan2 (im, re); };
+        const int first = (int) (6.0 * period), step = (int) std::lround (6.0 * period); double s0, s1; const double p0 = phase (first, s0), p1 = phase (first + step, s1); const double ring = -6.9 * c.c[0] / sr / std::log (std::abs (c.c[2]) * c.c[1] / std::abs (1.0 - (1.0 - c.c[1]) * std::polar (1.0, -2.0 * 3.14159265358979 * hz / sr))); if (ring < 0.01) continue;      // from the loss of one round: 60 dB down within 10 ms is a knock, no pitch
+        const double cents = 1200.0 * std::log2 (1.0 + std::remainder (p1 - p0, 2.0 * 3.14159265358979) / (2.0 * 3.14159265358979) * sr / step / hz); ++count;
+        if (std::abs (cents) > std::abs (worst)) { worst = cents; std::snprintf (at, sizeof at, "%s, %.0f Hz, note %d at %.1f kHz", kind == fkCombBright ? "bright" : "hollow", cut, note, sr / 1000.0); }
+    }
+    report (std::abs (worst) <= 2.0 && count > 120, "comb with damping from 1 to 20 kHz, A1 to C7: within %.2f cents where it rings for 10 ms or longer (%d of 180 combs; worst: %s)", std::abs (worst), count, at);
+}
+static void syncGentle()
+{
+    double worst = -200; float where = 0; int key = 0; const float amounts[] { 0.005f, 0.01f, 0.02f, 0.03f, 0.05f, 0.08f, 0.12f, 0.16f, 0.2f, 0.5f };
+    for (float a : amounts) for (int note : { 60, 72 }) { const double d = residue (with (kSteady, { { "o1_w1", wkSync }, { "o1_w1a", a } }), note); std::printf ("    windowed sync %.3f, note %d: %.1f dB\n", a, note, d); if (d > worst) { worst = d; where = a; key = note; } }
+    report (worst < -45.0, "windowed sync from 0.005 to 0.5, C4 and C5: residue at most %.1f dB (amount %.3f, note %d)", worst, where, key);
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
@@ -534,7 +604,7 @@ static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { 
                               { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch },
                               { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> },
                               { fundGone }, { fundWithSub }, { fundTorn }, { fundEverywhere<0> }, { fundEverywhere<1> },
-                              { presetRules } };
+                              { presetRules }, { blocksTurned }, { blocksKinds }, { blocksDice<0> }, { blocksDice<1> }, { blocksDice<2> }, { blocksDice<3> }, { combDamped }, { syncGentle } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

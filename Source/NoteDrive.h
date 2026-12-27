@@ -87,12 +87,12 @@ public:
             case vdHard:  for (int j = 0; j < 2 * n; ++j) y[j] = curve::hard (u[j + 1], u[j]); break;
             default:      for (int j = 0; j < 2 * n; ++j) y[j] = curve::tube (u[j + 1], u[j]); break;
         }
-        const double r0 = restOf (s.kind, s.b + s.bS * (double) first), r1 = s.bS == 0.0 ? r0 : restOf (s.kind, s.b + s.bS * (double) (first + n)), rS = (r1 - r0) / (double) (2 * n);      // silence stays silence
+        const double r0 = restOf (s.kind, s.b), rS = s.bS == 0.0 ? 0.0 : (restOf (s.kind, s.b + s.bS * (double) kRun) - r0) / (double) kRun;      // silence stays silence; over the whole tick, so it does not matter where a block ends
         float w[2 * P + 2 * kRun]; std::memcpy (w, shaped, sizeof shaped); float* f = w + 2 * P;
         for (int j = 0; j < 2 * n; ++j)
         {
             const double t = (double) first + 0.5 * (double) j, m = s.mix + s.mixS * t;
-            f[j] = (float) (m * (s.out + s.outS * t) * (y[j] - r0 - rS * (double) j) + (1.0 - m) * 0.5 * (dry[j + 1] + dry[j]));
+            f[j] = (float) (m * (s.out + s.outS * t) * (y[j] - (r0 + rS * t)) + (1.0 - m) * 0.5 * (dry[j + 1] + dry[j]));
         }
         last = u[2 * n]; lastDry = dry[2 * n]; std::memcpy (shaped, w + 2 * n, sizeof shaped);
         // back: the centre lies on the input samples
@@ -127,11 +127,11 @@ struct Late
 {
     float past[kLate] {};
     void reset() noexcept { *this = {}; }
-    // io becomes (1 - g) * now + g * then
-    void run (float* io, int n, float g, float gS) noexcept
+    // io becomes (1 - w) * now + w * then; w runs from g in steps of gS, counted from the start of the tick
+    void run (float* io, int first, int n, float g, float gS) noexcept
     {
         float x[kLate + kRun]; std::memcpy (x, past, sizeof past); std::memcpy (x + kLate, io, sizeof (float) * (size_t) n); std::memcpy (past, x + n, sizeof past);
-        for (int i = 0; i < n; ++i) { const float w = g + gS * (float) i; io[i] = w >= 1.0f ? x[i] : (1.0f - w) * io[i] + w * x[i]; }
+        for (int i = 0; i < n; ++i) { const float w = g + gS * (float) (first + i); io[i] = w >= 1.0f ? x[i] : (1.0f - w) * io[i] + w * x[i]; }
     }
 };
 }

@@ -58,7 +58,7 @@ Namen, Reglerbeschriftungen und Oberfläche des Vorbilds übernehmen wir nicht. 
 | 5 | Spiegel | Überblendung zur hin und zurück gelesenen Welle | |
 | 6 | Umklappen | Vorzeichenwechsel ab `1−a`, 1/64 Zyklus breit verschliffen | rau, Absicht |
 | 7 | Phasentreppe | `2^(8−6,5a)` Stufen, die erste Zehntel-Strecke aus dem Original eingeblendet | rau, Absicht |
-| 8 | Sync mit Fenster | Faktor `1+7a`, Lautstärke fällt zum Zyklusende auf null | ohne den Sprung des harten Sync |
+| 8 | Sync mit Fenster | Faktor `1+7a`, Lautstärke fällt zum Zyklusende auf null | ohne den Sprung des harten Sync. Geändert nach der Prüfung: Bis Stärke 1/24 schließt nur das Fenster, erst danach steigt der Faktor, ab 1/12 gilt `1+7a` |
 | 9 | Umordnen | `p + a·(0,16·sin 2πp + 0,08·sin 4πp)` | |
 | 10 | Sinusfalter | `sin(g·x)`, g = 1 bis 9 | Form, nicht Phase |
 | 11 | Dreieckfalter | | Form |
@@ -107,7 +107,7 @@ Namen, Reglerbeschriftungen und Oberfläche des Vorbilds übernehmen wir nicht. 
 | 13 | Abtaster | Abtastrate 500 Hz bis volle Rate | Körnung (Stufen) | Zittern |
 | 14 | Ring | Trägerfrequenz oder Verhältnis zur Taste | Anteil | Frei / Taste |
 
-- **Kamm:** Die Laufzeit des Tiefpasses und des Gleichspannungsfilters im Kreis von der Kammlänge abziehen (Formel in `hybrid.h`). Dann stimmt er auf 0,1 Cent von A2 bis C6, ohne die Korrektur des Gleichspannungsfilters lag A3 7,6 Cent daneben. Ziel im Plugin: 2 Cent bis C7. Ohne Gleichspannungsfilter im Kreis sammelt er Brummen. Speicher je Stimme und Kanal fest (8192 Werte bei 48 kHz, bei 96 kHz doppelt), beim Notenstart leeren, ohne in einem Block alles auf einmal zu schreiben (nur den benutzten Teil).
+- **Kamm:** Die Laufzeit des Tiefpasses und des Gleichspannungsfilters im Kreis von der Kammlänge abziehen (Formel in `hybrid.h`). Dann stimmt er auf 0,1 Cent von A2 bis C6, ohne die Korrektur des Gleichspannungsfilters lag A3 7,6 Cent daneben. Ziel im Plugin: 2 Cent bis C7. Die Formel gilt für einen stehenden Ton. Mit starker Dämpfung klingt er schnell ab, dann dreht der Tiefpass die Phase weniger (bis 26 Cent daneben). Im Plugin rechnet die Kammlänge das Abklingen mit ein. Ohne Gleichspannungsfilter im Kreis sammelt er Brummen. Speicher je Stimme und Kanal fest (8192 Werte bei 48 kHz, bei 96 kHz doppelt), beim Notenstart leeren, ohne in einem Block alles auf einmal zu schreiben (nur den benutzten Teil).
 - **Diffusor:** Allpässe zweiter Ordnung, Betrag flach auf 0,1 dB. Wechsel der Stufenzahl überblenden. 28 Stufen kosten 0,23 % je Stimme, deshalb stereo nur, wenn die Stimme stereo ist.
 - **Vokal:** `tan` nur auf dem Raster rechnen, sonst teuer (0,44 %).
 - **Gezupfte Saite:** Kamm hell, kurze Säge plus Rauschen (20 ms) als Anstoß. Damit die Saite nach dem Anstoß weiterklingt, muss die Lautstärke-Hüllkurve die Saite steuern und eine andere den Anstoß. Im Preset: Env 3 auf Osz-1-Pegel und auf Rauschpegel. Rauschpegel gibt es als Ziel noch nicht, es kommt dazu (86).
@@ -401,6 +401,8 @@ Zeichen: ✔ vorhanden, ◐ teilweise, ＋ kommt, ✖ nicht, mit Grund.
 
 ## 12. Startwerte der Hörbeispiele für Hybrid 1
 Jedes Beispiel wird im Plugin als Preset nachgebaut und gegen den Prototyp verglichen (gleiche Noten, `notes.py`; Lautheit auf 1 LU, mittlere Abweichung der Terzbänder von 100 Hz bis 8 kHz höchstens 2 dB). Größere Abweichungen im Bericht begründen, zum Beispiel durch die sauberen Biegeformeln aus 4.1.
+
+**Abweichung bei der Lautheit (27.12., von Louis bestätigt):** Die Nachbauten stehen auf dem Niveau der übrigen Presets (-22,5 LU), nicht auf 1 LU neben dem Prototyp. Grund: Die Prototypen liegen untereinander bis 14 LU auseinander (-5,1 bis -19,4 LUFS). Gleich laut wie dort würden die Presets beim Durchschalten springen. Die Terzbänder werden nach Pegelausgleich verglichen, ihr Ziel von 2 dB gilt weiter.
 
 | Beispiel | Aufbau im Prototyp (`hybrid.cpp`) |
 |---|---|

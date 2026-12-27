@@ -1,6 +1,33 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Effekte 2“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 1“
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
+
+## Auftrag „Hybrid 1: Klangkern“: fünf Handgriffe in FL, dann die 12 Presets
+
+Im Prototyp hast du sechs dieser Klänge gehört. Im Plugin hat noch niemand etwas davon gehört, in FL ist nichts ausprobiert.
+
+- [ ] **1. Akkord verzerren:** PLK Stromschlag laden, C-Moll-Dreiklang spielen. Dann Details > Filter > „Zerre + Wege“, „Stärke“ langsam hochdrehen. Bleibt jeder Ton klar?
+- [ ] **2. Welle verbiegen:** PLK Papierschwalbe, leise und hart anschlagen. Details > Quellen > „Verformer“: Folgt das Wellenbild? Knackt es, wenn du die Art im klingenden Ton wechselst?
+- [ ] **3. Growl vergleichen:** BAS Raubtier (wie im Prototyp) gegen BAS Raubtier Tiefgang (ohne Grundton neben dem Sub). Welcher sitzt besser im Mix?
+- [ ] **4. Filter durchklicken:** Details > Filter > „Filterarten“, zu einem eigenen Klang alle Arten durchgehen, bei Kamm und Vokal auch „Var“ drehen. Was ist brauchbar, was weg?
+- [ ] **5. Altes Projekt:** Ein Projekt von vor diesem Auftrag öffnen. Klingt es wie vorher, bleiben alle Automationen auf ihren Reglern?
+
+**Kurzurteil Welle 5** (behalten / ändern / weg):
+
+| Preset | Was es ist | Urteil |
+|---|---|---|
+| BAS Raubtier | Growl aus der Hörprobe | |
+| BAS Raubtier Tiefgang | derselbe mit „Grundton weg“ | |
+| BAS Zahnriemen | Reese, zwei Verformer in Triolen, ungehört | |
+| BAS Zapfenstreich | Diffusor aus der Hörprobe | |
+| LED Selbstlaut | Vokalfilter aus der Hörprobe | |
+| LED Klingentanz | Sync mit Fenster und Oktave darüber, ungehört | |
+| LED Doppelzunge | zwei Oszillatoren, jeder mit eigenem Filter, ungehört | |
+| PLK Stromschlag | Zerre je Note aus der Hörprobe | |
+| PLK Papierschwalbe | Falter aus der Hörprobe | |
+| PLK Drahtseilakt | Saiten-Kamm aus der Hörprobe | |
+| PAD Wandelstern | eine Tabelle wird zur anderen, ungehört | |
+| PAD Doppelbelichtung | zwei Klänge durch zwei Filter nebeneinander, ungehört | |
 
 ## Neu: Auftrag „Tempo“ (gleicher Klang, weniger Rechenzeit)
 

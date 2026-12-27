@@ -530,7 +530,7 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - Alle 283 Prüfsummen gleich.
 - **CI von Stufe 3 (`261b6dc`):** Windows grün, Linux 177 von 178. Rot war `host_clock`, „Eigener Raum“: schwerster Block 1,80- und 1,67-mal das Mittel, Grenze 1,5.
   - Nachgemessen: fünfmal in Ruhe höchstens 1,36. Dieselbe Prüfung war schon bei `15cd6c8` rot (1,80), also vor Hybrid 1. Am Modul und an seinem Test hat sich seitdem nichts geändert.
-  - Vermutung: Schwankung der CI-Maschine. Nicht bewiesen. Die Grenze bleibt.
+  - Vermutung: Schwankung der CI-Maschine. Nicht bewiesen. Die Grenze bleibt. Entscheidung von Louis (27.12.): bekannt, hält nichts auf, siehe „Stand am Ende von Hybrid 1“.
   - Der rote Lauf am Ende von Stufe 4 hier (1,67) kann dieselbe Ursache haben. Der parallele Bau war nur meine erste Erklärung.
 
 ### Stufe 6: Ergänzungen
@@ -557,3 +557,23 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - Das alte Preset „BAS Knurrhahn“ gibt es schon, der Growl heißt deshalb „BAS Raubtier“.
 - `HostContractTest`: 295 Programme, Welle 5 mit 12 ergänzt. Keine alte Grenze geändert.
 - `WTSYNTH_HOST_BLOCKS` steht bei 191.
+
+### Stufe 8: Unabhängige Prüfung
+Fünf Aussagen hielten nicht, alle fünf sind behoben. Tabelle in `docs/Messung-Hybrid-1.md`, „Unabhängige Prüfung“.
+- **Falle Blockgröße:** Wer Werte im Raster interpoliert, rechnet immer aus der absoluten Stelle im 16er-Raster (`Anfang + Schritt * Stelle`). Startwert je Teilstück plus Aufsummieren rundet je nach Blockgrenze anders. Die alten Tests prüften nur stehende Regler. Neu: jeder der 30 Regler springt im klingenden Ton, dazu 48 Zufallsfälle (`blocksTurned`, `blocksKinds`, `blocksDice`).
+- **Falle Rechenzeit:** Benutzt neuer Code eine kleine Funktion mit, bettet der Compiler sie an der alten Stelle nicht mehr ein. `WTS_INLINE` (`Source/Simd.h`) erzwingt es. Finden: `valgrind --tool=callgrind --toggle-collect='WTSynthProcessor::processBlock*' ./WTSynthMeasure <ordner> tempo 1 cpu16`. Befehle zählen ist wiederholbar, die Zeit schwankt hier um 2 bis 5 %.
+- **Falle Schleifenlänge:** Eine Schleife über kurze Felder mit veränderlicher Länge wird zum Bibliotheksaufruf (`memset`). Feste Längen lassen.
+- `hybridRests()` überspringt den Schritt der neuen Regler, solange alle aus sind und nichts gleitet. Kommt ein neuer Regler dazu, muss seine Ruhebedingung in `stepHybrid()`.
+- **BAS Raubtier Tiefgang** ist jetzt derselbe Klang wie BAS Raubtier samt Diode, nur mit `o_fund` statt Hochpass. Vorher fehlte die Diode, der Vergleich war dadurch schief. Nachmessen: `Tools/ofund_messen.py`.
+- Kamm und „Sync mit Fenster“: Formeln geändert, siehe Plan 4.1 und 4.3.
+- `WTSYNTH_HOST_BLOCKS` steht bei 199.
+
+### Stand am Ende von Hybrid 1
+
+**Offen, muss vor Hybrid 2 gelöst sein**
+- Stufe 8 ist noch nicht abgeschlossen: Die fünf Behebungen sind eingebaut. Es fehlen noch der volle Testlauf, die Nachprüfung durch den unabhängigen Prüfer und die Zeitmessung auf Windows (alte Presets höchstens 2 % langsamer).
+
+**Bekannt, hält nichts auf**
+- **Zeittest `host_clock`, „Eigener Raum“:** wird gelegentlich rot (schwerster Block bis 1,80-mal das Mittel, Grenze 1,5). Er war schon vor Hybrid 1 rot (`15cd6c8`). Die Grenze bleibt.
+  - Regel von Louis (27.12.): Wird er rot, denselben Commit einmal allein wiederholen. Zweimal rot heißt untersuchen.
+- **Lautheit der Nachbauten:** Sie liegen auf dem Niveau der übrigen Presets, nicht auf dem des Prototyps. Von Louis bestätigt (27.12.), Grund in Plan 12.

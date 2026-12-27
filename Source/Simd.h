@@ -12,6 +12,13 @@
  #define WTS_SSE2 0
 #endif
 
+// For small functions of the audio path that the compiler stops inlining as soon as a second place uses them; it costs a few percent of the whole render time
+#if defined(_MSC_VER)
+ #define WTS_INLINE __forceinline
+#else
+ #define WTS_INLINE inline __attribute__ ((always_inline))
+#endif
+
 namespace wts
 {
 // four floats at a time; plain arrays where SSE2 is missing

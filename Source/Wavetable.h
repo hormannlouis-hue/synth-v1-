@@ -43,7 +43,7 @@ public:
     double tableMedianRms = 0.0;      // before the gain (for the bench)
 
     // Smallest level whose highest harmonic * increment stays <= 0.5 (Nyquist).
-    int levelForIncrement (double cyclesPerSample) const noexcept
+    WTS_INLINE int levelForIncrement (double cyclesPerSample) const noexcept
     {
         int level = 0;
         while (level < kNumLevels - 1 && maxHarmonics[(size_t) level] * cyclesPerSample > 0.5)
@@ -55,7 +55,7 @@ public:
     // lower one. The weight falls smoothly to 0 where the lower level would stop being safe, so a pitch sweep never
     // switches levels with a jump. (log-linear in the increment between the two level thresholds.)
     struct Mip { int level; float w; };
-    Mip mipFor (double cyclesPerSample) const noexcept
+    WTS_INLINE Mip mipFor (double cyclesPerSample) const noexcept
     {
         const int L = levelForIncrement (cyclesPerSample);
         if (L >= kNumLevels - 1) return { L, 1.0f };                          // last level (fundamental only)
@@ -270,7 +270,7 @@ public:
     static constexpr double kRippleShift = 0.21;
     struct Motion { float perPos, typical, ripple, corr; };     // perPos: the liveliest place within reach (limits the walk), typical: the mean there; corr: how much of the partner adds up in phase (autocorrelation of the frame at kRippleShift), for the level match
     // level (power) of the morphed frame at `pos`: two frames with different phases dip in between; the drift takes that out again
-    float powerAt (float pos) const noexcept
+    WTS_INLINE float powerAt (float pos) const noexcept
     {
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
         const float x = pos * (float) (numFrames - 1); const int f = std::min ((int) x, numFrames - 2); const float b = x - (float) f, a = 1.0f - b;

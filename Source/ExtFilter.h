@@ -25,11 +25,19 @@ struct VowelData { static constexpr double F[5][3] { { 730, 1090, 2440 }, { 530,
 // The diode ladder: loop gain at which it starts to sing, and where it does (against the corner of one stage)
 inline constexpr double kDiodeSing = 18.3877, kDiodePlace = 1.195227;
 
-inline double combDelay (double f, double c, double dcC, double sr, bool hollow) noexcept      // the low-pass and the offset filter in the loop turn the phase: that much is taken off the length
+// Length of a comb that rings at f. The low-pass and the offset filter in the loop turn the phase: that much is taken off. A tone that dies away is turned less than a steady one: r is the size of what
+// is left of it from one sample to the next, and two rounds find it (the loop as a whole must come out as 1 for a tone that decays by r per sample).
+inline double combDelay (double f, double c, double dcC, double feedback, double sr, bool hollow) noexcept
 {
-    const double om = 2.0 * kPi * f / sr, lp = std::atan2 ((1.0 - c) * std::sin (om), 1.0 - (1.0 - c) * std::cos (om)) / om;
-    const double q = 1.0 - dcC, hp = std::atan2 (std::sin (om), 1.0 - std::cos (om)) - std::atan2 (q * std::sin (om), 1.0 - q * std::cos (om));      // phase lead of (1 - z^-1) q / (1 - q z^-1)
-    return std::max (3.0, (hollow ? 0.5 : 1.0) * sr / f - lp + hp / om);
+    const double om = 2.0 * kPi * f / sr, co = std::cos (om), si = std::sin (om), q = 1.0 - dcC, whole = (hollow ? 0.5 : 1.0) * sr / f; double length = whole, r = 1.0;
+    for (int round = 0; round < 3; ++round)
+    {
+        double turn[3], size2[3]; const double b[3] { (1.0 - c) / r, 1.0 / r, q / r };      // 1 - b z^-1 at the tone, for the low-pass, the zero and the pole of the offset filter
+        for (int k = 0; k < 3; ++k) { const double x = 1.0 - b[k] * co, y = b[k] * si; turn[k] = std::atan2 (y, x); size2[k] = x * x + y * y; }
+        length = std::max (3.0, whole + (turn[1] - turn[2] - turn[0]) / om);
+        if (round < 2) r = std::max (0.5, std::exp (0.5 * std::log (feedback * feedback * c * c * q * q * size2[1] / (size2[0] * size2[2])) / length));
+    }
+    return length;
 }
 
 inline void make (Coefs& o, int kind, double oct, double res, double var, double key, double sr) noexcept
@@ -47,7 +55,7 @@ inline void make (Coefs& o, int kind, double oct, double res, double var, double
         {
             const double hz = std::min (0.3 * sr, std::max (16.0, 440.0 * std::exp2 ((key + 48.0 * (var - 0.5) - 69.0) / 12.0)));
             c[1] = oct >= 14.25 ? 1.0 : std::max (0.02, 1.0 - std::exp (-2.0 * kPi * std::exp2 (oct) / sr)); c[3] = 1.0 - std::exp (-2.0 * kPi * 6.11 / sr);
-            c[0] = combDelay (hz, c[1], c[3], sr, kind == fkCombHollow); const double fb = std::min (0.9996, std::pow (10.0, -3.0 / (hz * 0.02 * std::pow (1000.0, res))));      // rings for 20 ms to 20 s
+            const double fb = std::min (0.9996, std::pow (10.0, -3.0 / (hz * 0.02 * std::pow (1000.0, res)))); c[0] = combDelay (hz, c[1], c[3], fb, sr, kind == fkCombHollow);      // rings for 20 ms to 20 s
             c[2] = kind == fkCombHollow ? -fb : fb; c[4] = std::pow (1.0 - fb * fb, 0.143); break;
         }
         case fkDiffusor: { const double w = 2.0 * kPi * limited (f) / sr, al = std::sin (w) / std::pow (6.0, res), a0 = 1.0 + al; c[0] = -2.0 * std::cos (w) / a0; c[1] = (1.0 - al) / a0; o.stages = 4 + (int) std::lround (44.0 * var); break; }
@@ -80,24 +88,23 @@ class Runner
 public:
     static void run (int kind, State& s, const Coefs& a, const Coefs& b, float* comb, int mask, double sr, float* l, float* r, int first, int n) noexcept
     {
-        double c[kCoefs], d[kCoefs]; for (int k = 0; k < kCoefs; ++k) { d[k] = (b.c[k] - a.c[k]) * (1.0 / (double) kRun); c[k] = a.c[k] + d[k] * (double) first; }
-        const bool still = std::equal (std::begin (a.c), std::end (a.c), std::begin (b.c));
+        Ramp c (a, b, first);
         D2 x[kRun]; for (int i = 0; i < n; ++i) x[i] = D2::of ((double) l[i], (double) r[i]);
         switch (kind)
         {
-            case fkNotch:  svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { v = v - D2::all (q[2]) * band (z, q[0], q[2], v); return v - D2::all (q[2]) * band (z + 2, q[1], q[2], v); }); break;
-            case fkBell:   svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { return D2::all (q[3]) * (v + D2::all (q[2]) * band (z, q[0], q[1], v)); }); break;
-            case fkLow24:  svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; hot (z, q[0], q[1], q[3], v, lo); D2 out; hot (z + 2, q[0], q[2], q[3], lo, out); return out; }); break;
-            case fkHigh24: svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; D2 bd = hot (z, q[0], q[1], q[3], v, lo); v = v - D2::all (q[1]) * bd - lo; bd = hot (z + 2, q[0], q[2], q[3], v, lo); return D2::all (q[5]) * (v - D2::all (q[2]) * bd - lo); }); break;
-            case fkBand24: svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; v = D2::all (q[1]) * hot (z, q[0], q[1], q[3], v, lo); return D2::all (q[4]) * hot (z + 2, q[0], q[2], q[3], v, lo); }); break;
-            case fkMorph:  svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; const D2 bd = both (z, q[0], q[1], v, lo); return D2::all (q[2]) * lo + D2::all (q[3]) * (v - D2::all (q[1]) * bd - lo); }); break;
-            case fkCombBright: case fkCombHollow: combs (s, c, d, comb, mask, x, n); break;
-            case fkDiffusor: chain (s, c, d, b.stages, sr, x, first, n, false); break;
-            case fkPhaser:   chain (s, c, d, b.stages, sr, x, first, n, true); break;
-            case fkVowel:  svfs (s, c, d, x, n, [] (const double* q, D2 v, D2* z) { D2 out = D2::all (0.05) * v; for (int j = 0; j < 3; ++j) { const double k = q[6] / (1.0 + 0.5 * j); out = out + D2::all (k * q[3 + j]) * band (z + 2 * j, q[j], k, v); } return out; }); break;
-            case fkDiode:  diode (s, c, d, still, x, n); break;
-            case fkSampler: sampler (s, c, d, x, n); break;
-            case fkRing:   ring (s, c, d, x, n); break;
+            case fkNotch:  svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { v = v - D2::all (q[2]) * band (z, q[0], q[2], v); return v - D2::all (q[2]) * band (z + 2, q[1], q[2], v); }); break;
+            case fkBell:   svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { return D2::all (q[3]) * (v + D2::all (q[2]) * band (z, q[0], q[1], v)); }); break;
+            case fkLow24:  svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; hot (z, q[0], q[1], q[3], v, lo); D2 out; hot (z + 2, q[0], q[2], q[3], lo, out); return out; }); break;
+            case fkHigh24: svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; D2 bd = hot (z, q[0], q[1], q[3], v, lo); v = v - D2::all (q[1]) * bd - lo; bd = hot (z + 2, q[0], q[2], q[3], v, lo); return D2::all (q[5]) * (v - D2::all (q[2]) * bd - lo); }); break;
+            case fkBand24: svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; v = D2::all (q[1]) * hot (z, q[0], q[1], q[3], v, lo); return D2::all (q[4]) * hot (z + 2, q[0], q[2], q[3], v, lo); }); break;
+            case fkMorph:  svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; const D2 bd = both (z, q[0], q[1], v, lo); return D2::all (q[2]) * lo + D2::all (q[3]) * (v - D2::all (q[1]) * bd - lo); }); break;
+            case fkCombBright: case fkCombHollow: combs (s, c, comb, mask, x, n); break;
+            case fkDiffusor: chain (s, c, b.stages, sr, x, first, n, false); break;
+            case fkPhaser:   chain (s, c, b.stages, sr, x, first, n, true); break;
+            case fkVowel:  svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 out = D2::all (0.05) * v; for (int j = 0; j < 3; ++j) { const double k = q[6] / (1.0 + 0.5 * j); out = out + D2::all (k * q[3 + j]) * band (z + 2 * j, q[j], k, v); } return out; }); break;
+            case fkDiode:  diode (s, c, x, n); break;
+            case fkSampler: sampler (s, c, x, n); break;
+            case fkRing:   ring (s, c, x, n); break;
             default: break;
         }
         s.fresh = false;
@@ -105,7 +112,17 @@ public:
     }
 
 private:
-    static void step (double* c, const double* d) noexcept { for (int k = 0; k < kCoefs; ++k) c[k] += d[k]; }
+    // The coefficients of one sample after the other, each from its place in the tick: added up they would depend on where a block ends
+    struct Ramp
+    {
+        double c[kCoefs], a[kCoefs], d[kCoefs]; int at; bool still;
+        Ramp (const Coefs& from, const Coefs& to, int first) noexcept : at (first), still (std::equal (std::begin (from.c), std::end (from.c), std::begin (to.c)))
+        {
+            for (int k = 0; k < kCoefs; ++k) { a[k] = from.c[k]; d[k] = (to.c[k] - from.c[k]) * (1.0 / (double) kRun); c[k] = a[k] + d[k] * (double) first; }
+        }
+        double operator[] (int k) const noexcept { return c[k]; }
+        void next() noexcept { if (still) return; const double t = (double) ++at; for (int k = 0; k < kCoefs; ++k) c[k] = a[k] + d[k] * t; }
+    };
     // state variable filter, trapezoidal: band and low-pass
     static D2 both (D2* z, double g, double k, D2 x, D2& low) noexcept
     {
@@ -118,13 +135,13 @@ private:
         D2 v1 = both (z, g, k, x, low); if (heat <= 0.0) return v1;
         const D2 h = D2::all (heat) * z[0]; z[0] = z[0] / (D2::all (1.0) + h * h * D2::all (0.1)); return v1;
     }
-    template <typename Fn> static void svfs (State& s, double* c, const double* d, D2* x, int n, Fn f) noexcept
+    template <typename Fn> static void svfs (State& s, Ramp& c, D2* x, int n, Fn f) noexcept
     {
         D2 z[6]; for (int k = 0; k < 6; ++k) z[k] = D2::load (s.z + 2 * k);
-        for (int i = 0; i < n; ++i) { x[i] = f (c, x[i], z); step (c, d); }
+        for (int i = 0; i < n; ++i) { x[i] = f (c.c, x[i], z); c.next(); }
         for (int k = 0; k < 6; ++k) z[k].store (s.z + 2 * k);
     }
-    static void combs (State& s, double* c, const double* d, float* b, int mask, D2* x, int n) noexcept
+    static void combs (State& s, Ramp& c, float* b, int mask, D2* x, int n) noexcept
     {
         D2 lp = D2::load (s.z), dc = D2::load (s.z + 2); int w = s.combAt, filled = s.combFilled;
         for (int i = 0; i < n; ++i)
@@ -134,12 +151,12 @@ private:
             const D2 y0 = at (k - 1), y1 = at (k), y2 = at (k + 1), y3 = at (k + 2), two = D2::all (2.0), three = D2::all (3.0);
             const D2 y = y1 + D2::all (0.5) * q * (y2 - y0 + q * (two * y0 - D2::all (5.0) * y1 + D2::all (4.0) * y2 - y3 + q * (three * (y1 - y2) + y3 - y0)));
             lp = lp + D2::all (c[1]) * (y - lp); dc = dc + D2::all (c[3]) * (lp - dc);
-            const D2 o = x[i] + fastTanh (D2::all (c[2]) * (lp - dc)); o.toFloats (b + 2 * w); w = (w + 1) & mask; filled = std::min (filled + 1, mask); x[i] = D2::all (c[4]) * o; step (c, d);
+            const D2 o = x[i] + fastTanh (D2::all (c[2]) * (lp - dc)); o.toFloats (b + 2 * w); w = (w + 1) & mask; filled = std::min (filled + 1, mask); x[i] = D2::all (c[4]) * o; c.next();
         }
         lp.store (s.z); dc.store (s.z + 2); s.combAt = w; s.combFilled = filled;
     }
     // Diffusor (all-passes of the second order) and phaser (first order, with feedback): another number of stages fades in over 5 ms
-    static void chain (State& s, double* c, const double* d, int want, double sr, D2* x, int first, int n, bool phaser) noexcept
+    static void chain (State& s, Ramp& c, int want, double sr, D2* x, int first, int n, bool phaser) noexcept
     {
         if (s.fresh) { s.now = s.then = want; s.fade = 1.0f; }
         else if (first == 0 && s.fade >= 1.0f && want != s.then) { s.now = s.then; s.then = want; s.fade = 0.0f; for (int k = 4 * s.now; k < 4 * s.then; ++k) s.z[k] = 0.0; }
@@ -157,26 +174,26 @@ private:
             }
             if (fades) { const D2 t = D2::all ((double) s.fade); const D2 from = s.now == few ? mid : y, to = s.then == few ? mid : y; y = from + t * (to - from); s.fade = std::min (1.0f, s.fade + inc); }
             if (phaser) { fb = y; x[i] = D2::all (0.5 * c[2]) * (in + y); } else x[i] = y;
-            step (c, d);
+            c.next();
         }
         fb.store (s.last);
     }
     // Four one-pole stages that load each other, as diodes in a row do; solved without a delay in the loop
-    static void diode (State& s, double* c, const double* d, bool still, D2* x, int n) noexcept
+    static void diode (State& s, Ramp& c, D2* x, int n) noexcept
     {
         D2 z[4]; for (int k = 0; k < 4; ++k) z[k] = D2::load (s.z + 2 * k); double g = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, q1 = 0, q2 = 0, q3 = 0, q4 = 0, loop = 0;
         for (int i = 0; i < n; ++i)
         {
-            if (i == 0 || ! still) { g = c[0]; q4 = 1.0 / (1.0 + g); b4 = g * q4; q3 = 1.0 / (1.0 + 2.0 * g - g * b4); b3 = g * q3; q2 = 1.0 / (1.0 + 2.0 * g - g * b3); b2 = g * q2; q1 = 1.0 / (1.0 + 2.0 * g - g * b2); b1 = g * q1; const double b = b1 * b2 * b3 * b4; loop = 1.0 / (1.0 + c[1] * b); }
+            if (i == 0 || ! c.still) { g = c[0]; q4 = 1.0 / (1.0 + g); b4 = g * q4; q3 = 1.0 / (1.0 + 2.0 * g - g * b4); b3 = g * q3; q2 = 1.0 / (1.0 + 2.0 * g - g * b3); b2 = g * q2; q1 = 1.0 / (1.0 + 2.0 * g - g * b2); b1 = g * q1; const double b = b1 * b2 * b3 * b4; loop = 1.0 / (1.0 + c[1] * b); }
             const D2 G = D2::all (g), a4 = z[3] * D2::all (q4), a3 = (z[2] + G * a4) * D2::all (q3), a2 = (z[1] + G * a3) * D2::all (q2), a1 = (z[0] + G * a2) * D2::all (q1);
             const D2 rest = a4 + D2::all (b4) * (a3 + D2::all (b3) * (a2 + D2::all (b2) * a1)), in = D2::all (c[2]) * x[i];
             const D2 u = fastTanh ((in - D2::all (c[1]) * rest) * D2::all (loop));                                                              // the saturation sits in the loop
             const D2 y1 = a1 + D2::all (b1) * u, y2 = a2 + D2::all (b2) * y1, y3 = a3 + D2::all (b3) * y2, y4 = a4 + D2::all (b4) * y3;
-            z[0] = y1 + y1 - z[0]; z[1] = y2 + y2 - z[1]; z[2] = y3 + y3 - z[2]; z[3] = y4 + y4 - z[3]; x[i] = D2::all (c[3] * (1.0 + c[1]) / (1.0 + 0.3 * c[1])) * y4; if (! still) step (c, d);
+            z[0] = y1 + y1 - z[0]; z[1] = y2 + y2 - z[1]; z[2] = y3 + y3 - z[2]; z[3] = y4 + y4 - z[3]; x[i] = D2::all (c[3] * (1.0 + c[1]) / (1.0 + 0.3 * c[1])) * y4; c.next();
         }
         for (int k = 0; k < 4; ++k) z[k].store (s.z + 2 * k);
     }
-    static void sampler (State& s, double* c, const double* d, D2* x, int n) noexcept
+    static void sampler (State& s, Ramp& c, D2* x, int n) noexcept
     {
         D2 last = D2::load (s.last), hold = D2::load (s.hold); if (s.fresh) s.phase = 1.0;
         for (int i = 0; i < n; ++i)
@@ -187,13 +204,13 @@ private:
                 s.phase = std::min (s.phase - 1.0, 0.999999); const D2 t = D2::all (std::min (1.0, s.phase / c[0])); hold = x[i] + t * (last - x[i]);      // the value where the clock ticks, between two samples
                 if (c[2] > 0.0) { s.rng ^= s.rng << 13; s.rng ^= s.rng >> 17; s.rng ^= s.rng << 5; s.phase -= c[2] * (double) (s.rng >> 8) / 16777216.0; }
             }
-            last = x[i]; x[i] = c[1] > 0.0 ? ((hold / D2::all (c[1])).abs() + D2::all (0.5)).whole().withSignOf (hold) * D2::all (c[1]) : hold; step (c, d);
+            last = x[i]; x[i] = c[1] > 0.0 ? ((hold / D2::all (c[1])).abs() + D2::all (0.5)).whole().withSignOf (hold) * D2::all (c[1]) : hold; c.next();
         }
         last.store (s.last); hold.store (s.hold);
     }
-    static void ring (State& s, double* c, const double* d, D2* x, int n) noexcept
+    static void ring (State& s, Ramp& c, D2* x, int n) noexcept
     {
-        for (int i = 0; i < n; ++i) { x[i] = x[i] * D2::all (1.0 - c[1] + 1.41421356 * c[1] * std::sin (2.0 * kPi * s.phase)); s.phase += c[0]; s.phase -= std::floor (s.phase); step (c, d); }
+        for (int i = 0; i < n; ++i) { x[i] = x[i] * D2::all (1.0 - c[1] + 1.41421356 * c[1] * std::sin (2.0 * kPi * s.phase)); s.phase += c[0]; s.phase -= std::floor (s.phase); c.next(); }
     }
 };
 

@@ -72,7 +72,7 @@ private:
         return x * (D2::all (27.0) + q) / (D2::all (27.0) + D2::all (9.0) * q);
     }
 
-    void load (int p, const Lane* a, const Lane* b, int type, int from, int to) noexcept
+    WTS_INLINE void load (int p, const Lane* a, const Lane* b, int type, int from, int to) noexcept
     {
         First& f = first[p]; Second& g = second[p];
         const Lane* const l[2] { a, b != nullptr ? b : a };                // a lane without a partner runs twice, the copy is thrown away
@@ -147,7 +147,7 @@ private:
         for (int i = 0; i < n; ++i) for (int p = 0; p < pairs; ++p) { float* const at = io[p] + 2 * i; stage<T> (second[p], D2::fromFloats (at)).toFloats (at); }
     }
 
-    static D2 drive (Second& g, D2 x) noexcept      // Filter2::driveV2
+    static WTS_INLINE D2 drive (Second& g, D2 x) noexcept      // Filter2::driveV2
     {
         const D2 half = D2::all (0.5), p = g.pre * x * half, z = p + g.bias, z1 = g.satP + g.bias, dz = z - z1;
         const D2 F = D2::of (Filter2::fastTanhInt (z.at (0)), Filter2::fastTanhInt (z.at (1)));
@@ -158,7 +158,7 @@ private:
         return D2::all (Filter2::kSatV) * (y - g.biasT) * g.preNorm;
     }
 
-    template <int T> static D2 stage (Second& g, D2 xin) noexcept
+    template <int T> static WTS_INLINE D2 stage (Second& g, D2 xin) noexcept
     {
         const D2 one = D2::all (1.0), two = D2::all (2.0), half = D2::all (0.5);
         if constexpr (T == Filter2::Ladder || T == Filter2::LadderV2)

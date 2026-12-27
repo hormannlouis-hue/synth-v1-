@@ -280,7 +280,7 @@ PLK Trommelkeller 9.82
 ARP Korntakt 7.63
 ARP Teiltonleiter 8.66
 BAS Raubtier -0.97
-BAS Raubtier Tiefgang -0.79
+BAS Raubtier Tiefgang -0.52
 BAS Zahnriemen 1.0
 BAS Zapfenstreich 12.16
 LED Selbstlaut -1.78
