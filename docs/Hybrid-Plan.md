@@ -126,12 +126,22 @@ Namen, Reglerbeschriftungen und Oberfläche des Vorbilds übernehmen wir nicht. 
 - **Weicher Tabellenwechsel:** `o1_tbl_b` („Aus“, dann die Liste von `wt_table`, dazu 32 Plätze Reserve), `o1_morph` 0 bis 1. Zwei Tabellen gleichzeitig lesen. Weil jede Tabelle ihre eigenen Phasen hat, löschen sich Teiltöne beim einfachen Überblenden aus. B auf die Phasen von A zu drehen genügt nicht: Sieben Tabellen (Falt-, PM- und Pulsreihen) springen selbst zwischen Nachbarbildern um mehr als 60°. Deshalb **beide** Tabellen für diesen Zweck auf einen gemeinsamen festen Phasensatz bauen (wie die Bank „Core“), beide auf 64 Bilder umgerechnet. Nur wenn `o1_tbl_b` nicht „Aus“ ist, sonst liest Oszillator 1 die alte Tabelle. Ziel: kein Teilton 1 bis 16 fällt unterwegs mehr als 1 dB unter die Verbindungslinie.
 
 ### 4.6 Parameter in dieser Reihenfolge
-`o1_w1, o1_w1a, o1_w2, o1_w2a, o2_w1, o2_w1a, o2_w2, o2_w2a, vs_type, vs_amt, vs_bias, vs_pos, vs_mix, vs_hp, f1_ext, f1_var, f2_ext, f2_var, flt_route, flt_bal, way_o1, way_o2, way_o3, way_spc, way_noise, sub_ext, uni_stack, o1_tbl_b, o1_morph` (29)
+`o1_w1, o1_w1a, o1_w2, o1_w2a, o2_w1, o2_w1a, o2_w2, o2_w2a, vs_type, vs_amt, vs_bias, vs_pos, vs_mix, vs_hp, f1_ext, f1_var, f2_ext, f2_var, flt_route, flt_bal, way_o1, way_o2, way_o3, way_spc, way_noise, sub_ext, uni_stack, o1_tbl_b, o1_morph, o_fund` (30, der letzte aus dem Nachtrag 4.8)
 
 Ziele: 64 bis 67 Stärke der vier Verformer, 68 Zerre je Note, 69 Var Filter 1, 70 Var Filter 2, 71 Balance, 72 Tabelle A wird B, 86 Rauschpegel. Die Nummern 73 bis 85 gehören den späteren Aufträgen und bekommen ihre Namen schon jetzt als „(frei …)“.
 
 ### 4.7 Presets „Welle 5“ (12)
-Vier Bässe, je drei Leads und gezupfte Klänge, zwei Flächen. Pflicht darunter: eine Stab-Taste mit Zerre je Note, ein Reese mit `vs_hp` um 110 Hz und zwei Verformern (Triolen), ein Diffusor-Bass, eine Saite, ein Vokal-Lead, eine Fläche mit Tabelle A wird B.
+Vier Bässe, je drei Leads und gezupfte Klänge, zwei Flächen. Pflicht darunter: eine Stab-Taste mit Zerre je Note, ein Reese mit `o_fund` und zwei Verformern (Triolen), ein Diffusor-Bass, eine Saite, ein Vokal-Lead, eine Fläche mit Tabelle A wird B.
+
+Seit dem Nachtrag 4.8 sind die vier Bässe: der Growl wie gehört (mit `vs_hp`), derselbe Growl mit `o_fund` zum Vergleich, der Reese mit `o_fund` und der Diffusor-Bass.
+
+### 4.8 Nachtrag: „Grundton weg“ (`o_fund`)
+Aus, Oszillator 1, Oszillator 2, Beide. Liste mit 8 Plätzen, Start Aus.
+
+- **Warum:** `vs_hp` dreht die Phase der Obertöne, zusammen mit dem Sub steigt die Spitze (Säge plus Sub bei A1: 1,04 gegen 0,59 ohne Grundton). `fund_remove` wirkt nur auf Oszillator 1 und vor den Verformern, die den Grundton neu aufbauen.
+- **Wie:** hinter den Verformern, vor den Filtern, für jede Unisono-Kopie einzeln. Das Signal wird über einen vollen Zyklus mit Sinus und Kosinus der eigenen Phase multipliziert und gemittelt, das Ergebnis geglättet abgezogen. Bei Sync gilt die Phase der Note.
+- **Ziele** (Growl mit Sub, Spitze minus Lautheit): gehaltenes A1 10,6 dB statt 12,5 dB, Basslinie 11,9 dB statt 13,3 dB, Grundton höchstens 1 dB neben dem Sub allein, Aus bitgleich.
+- **Wofür was:** `o_fund` für Bässe mit eigenem Sub. `vs_hp` für alles, was die Zerre je Note unten erzeugt.
 
 ---
 
@@ -396,7 +406,7 @@ Jedes Beispiel wird im Plugin als Preset nachgebaut und gegen den Prototyp vergl
 |---|---|
 | Zerre je Note | zwei Sägen ±6 ct, Tiefpass 500 Hz mit +3,2 Oktaven Hüllkurve (Abfall 0,3 s), Röhre Faktor 6 dahinter |
 | Falter | Dreiecknahe Welle plus Oktave tiefer, Sinusfalter Faktor 1,2 bis 1,2 + 3 + 7 × Anschlag, Hüllkurve 0,28 s, Tiefpass 9 kHz |
-| Growl | zwei Sägen −34 und +23 ct, Biegen zur Mitte und Sync mit Fenster gegenläufig, Falter Faktor 1 bis 4,2, Schritte in Achteltriolen, Hochpass 110 Hz, Sinus-Sub daneben |
+| Growl (als Preset zweimal: wie gehört mit `vs_hp` 110 Hz, dazu mit `o_fund`) | zwei Sägen −34 und +23 ct, Biegen zur Mitte und Sync mit Fenster gegenläufig, Falter Faktor 1 bis 4,2, Schritte in Achteltriolen, Hochpass 110 Hz, Sinus-Sub daneben |
 | Diffusor | 28 Stufen, Schärfe 0,9, Mitte je Note 220 / 420 / 300 / 700 Hz |
 | Saiten-Kamm | Anstoß 20 ms Säge und Rauschen, Rückkopplung 0,996, Dämpfung 0,35, rechts 4 ct höher |
 | Vokalfilter | drei Sägen ±9 ct, Vokale auf Achteln, Schärfe 7, Größe +1,5 Halbtöne |

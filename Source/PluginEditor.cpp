@@ -586,8 +586,8 @@ struct WaveDisplay final : Display
     WaveDisplay (WTSynthProcessor& p, const Assets& a, int oscillator = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), osc (oscillator), line (onPaper ? kInk : kPaper) {}
     std::vector<const char*> ids() const override
     {
-        if (osc == 0) return { "wt_pos", "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o1_morph", "o1_tbl_b" };
-        return { "osc2_pos", "osc2_table", "osc2_pw", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a" };
+        if (osc == 0) return { "wt_pos", "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o1_morph", "o1_tbl_b", "o_fund" };
+        return { "osc2_pos", "osc2_table", "osc2_pw", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "o_fund", "osc2_route" };
     }
     float live (const char* id, int target) const
     {
@@ -595,9 +595,10 @@ struct WaveDisplay final : Display
     }
     std::vector<float> values() const override
     {
-        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f };
-        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), v ("osc2_table"), v ("osc2_pw") };
+        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f, bare() };
+        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), v ("osc2_table"), v ("osc2_pw"), bare() };
     }
+    float bare() const { const int k = roundToInt (v ("o_fund")), route = roundToInt (v ("osc2_route")); return k < wts::kNumFundOff && (k & (1 << osc)) != 0 && (osc == 0 || (route != 1 && route != 2)) ? 1.0f : 0.0f; }      // the wave without its fundamental
     void paint (Graphics& g) override
     {
         frame (g);
@@ -606,7 +607,7 @@ struct WaveDisplay final : Display
         constexpr int N = WTSynthProcessor::kDisplayPoints;
         const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
         auto at = [&] (int i) { const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)]; return a + (b - a) * fr; };
-        std::vector<Point<float>> pts; auto put = [&] (float x, float y) { pts.push_back ({ 14.0f + (w - 28.0f) * x, h * 0.5f - jlimit (-1.3f, 1.3f, y) * (h * 0.36f) }); };
+        std::vector<Point<float>> pts; auto put = [&] (float x, float y) { pts.push_back ({ x, y }); };      // one cycle first, the places in the picture below
         wts::shaper::Pair kinds; for (int s = 0; s < 2; ++s) { const int k = roundToInt (now[(size_t) (2 + 2 * s)]); kinds.kind[s] = k < wts::kNumWarpKinds ? k : 0; }
         const bool pulse = osc == 1 && roundToInt (now[6]) == 0; if (pulse) for (int& k : kinds.kind) if (wts::shaper::isPhase (k)) k = 0;
         if (frames >= 2 && ! pulse && ! kinds.any()) for (int i = 0; i < N; ++i) put ((float) i / (float) (N - 1), at (i));
@@ -615,6 +616,12 @@ struct WaveDisplay final : Display
             auto read = [&] (double q) { const double x = q * (double) (N - 1); const int i = jlimit (0, N - 2, (int) x); return at (i) + (at (i + 1) - at (i)) * (float) (x - (double) i); };
             for (auto& q : shaped (kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
         }
+        if (now.back() > 0.5f && pts.size() > 2)
+        {
+            double c = 0.0, s = 0.0; for (auto& q : pts) { c += (double) q.y * wts::curve::cosTurn ((double) q.x); s += (double) q.y * wts::curve::sinTurn ((double) q.x); }
+            const double k = 2.0 / (double) pts.size(); for (auto& q : pts) q.y -= (float) (k * (c * wts::curve::cosTurn ((double) q.x) + s * wts::curve::sinTurn ((double) q.x)));
+        }
+        for (auto& q : pts) q = { 14.0f + (w - 28.0f) * q.x, h * 0.5f - jlimit (-1.3f, 1.3f, q.y) * (h * 0.36f) };
         pencilLine (g, { { 14.0f, h * 0.5f }, { w - 14.0f, h * 0.5f } }, line.withAlpha (0.25f), 0.9f, 2.0f);
         pencilLine (g, pts, line, 2.0f, 11.0f);
     }
@@ -1429,6 +1436,7 @@ static const DetailTile kTilesWays[] = {          // drive per note (6), then th
     { "way_o3", "Oszillator 3", 1 },
     { "way_spc", "Aufnahme", 1 },
     { "way_noise", "Rauschen", 1 },
+    { "o_fund", "Grundton weg", 1 },
 };
 // The switch a control belongs to: while it is off the control steps back (it stays usable)
 static const char* switchOf (const String& id)
@@ -2067,7 +2075,7 @@ struct DetailPage final : Component, Live
                 "", "", "",
                 "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt.",
-                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren." };
+                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass." };
             if (tab != 0) pen.note (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }

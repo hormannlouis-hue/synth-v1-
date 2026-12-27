@@ -142,7 +142,7 @@ inline void slopesOf (const Pair& k, const double* a, double* slope) noexcept   
 
 // Both shapers of one oscillator over a control tick: kinds, amounts and level match, all of them straight lines over its 16 samples
 struct Line { double a = 0, aS = 0, gain = 1.0, gainS = 0, mean = 0, meanS = 0; };
-struct Set { Pair k; bool on = false; Line line[2]; };
+struct Set { Pair k; bool on = false; Line line[2]; bool fund = false; double fundG = 0, fundGS = 0; };      // fund: take the fundamental out, by how much
 
 // Coefficients of a run of half steps, the same for all oscillators of a unison
 struct Run
@@ -158,7 +158,36 @@ struct Run
         }
     }
 };
-struct Memory { double u[2] { 0, 0 }, lp[2] { 0, 0 }; };      // of one oscillator: last argument of a curve, state of a filter
+// The fundamental of one oscillator, found from its own phase (o_fund): the wave times cosine and sine, averaged over the last four quarters of a turn, so that every other partial
+// averages out exactly. Every quarter a new pair of numbers, reached in a straight line over the next quarter. High notes average for 2 ms on top.
+struct Fund
+{
+    double sumC[4] {}, sumS[4] {}, c = 0, s = 0, toC = 0, toS = 0, dC = 0, dS = 0, lastC = 0, lastS = 0; int at = -1, left = 0, seen = 0;
+    void seed (double a, double b) noexcept { c = toC = a; s = toS = b; dC = dS = 0.0; left = 0; }
+    // p: phase (0..1) of the note, h: its step, x: the wave there, sr: steps per second. Returns the fundamental at this place.
+    double step (double p, double h, double x, double sr) noexcept
+    {
+        const double co = curve::cosTurn (p), si = curve::sinTurn (p), yc = x * co, ys = x * si; const int q = std::min (3, (int) (4.0 * p));
+        if (at < 0) at = q;
+        else if (q == at) { sumC[q] += 0.5 * h * (yc + lastC); sumS[q] += 0.5 * h * (ys + lastS); }
+        else
+        {
+            const double f = std::min (1.0, std::max (0.0, (p - 0.25 * (double) q) / h)), mc = yc + (lastC - yc) * f, ms = ys + (lastS - ys) * f;      // the part of this step behind the border, the values at the border
+            sumC[at] += 0.5 * h * (1.0 - f) * (lastC + mc); sumS[at] += 0.5 * h * (1.0 - f) * (lastS + ms);
+            if (++seen > 4)      // the first quarter was not a whole one
+            {
+                seen = 5; const double k = std::min (1.0, 0.25 / (h * sr * 0.002)); auto calm = [] (double v) { return std::abs (v) < 1.0e-15 ? 0.0 : v; };
+                toC = calm (toC + k * (2.0 * (sumC[0] + sumC[1] + sumC[2] + sumC[3]) - toC)); toS = calm (toS + k * (2.0 * (sumS[0] + sumS[1] + sumS[2] + sumS[3]) - toS));
+                left = std::max (1, (int) (0.25 / h)); dC = (toC - c) / (double) left; dS = (toS - s) / (double) left;
+            }
+            sumC[q] = 0.5 * h * f * (mc + yc); sumS[q] = 0.5 * h * f * (ms + ys); at = q;
+        }
+        lastC = yc; lastS = ys;
+        if (left > 0) { c += dC; s += dS; if (--left == 0) { c = toC; s = toS; } }
+        return c * co + s * si;
+    }
+};
+struct Memory { double u[2] { 0, 0 }, lp[2] { 0, 0 }; Fund fund; };      // of one oscillator: last argument of a curve, state of a filter
 
 // q[0][..]: phases; writes the phases and the factors of all reads
 inline int bendRun (const Run& r, double (*q)[kRun], double (*g)[kRun]) noexcept

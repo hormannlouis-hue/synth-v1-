@@ -85,8 +85,8 @@ static float torn (const char* what, const Settings& base, const Settings& a, co
 static void table()
 {
     auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams; int bad = 0, names = 0;
-    static const int lengths[] = { 32, 0, 32, 0, 32, 0, 32, 0, 16, 0, 0, 4, 0, 0, 32, 0, 32, 0, 8, 0, 8, 8, 8, 8, 8, 8, 8, -1, 0 }; static_assert (std::size (lengths) == kNumHyParams);
-    static const char* const ids[] = { "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "vs_type", "vs_amt", "vs_bias", "vs_pos", "vs_mix", "vs_hp", "f1_ext", "f1_var", "f2_ext", "f2_var", "flt_route", "flt_bal", "way_o1", "way_o2", "way_o3", "way_spc", "way_noise", "sub_ext", "uni_stack", "o1_tbl_b", "o1_morph" };
+    static const int lengths[] = { 32, 0, 32, 0, 32, 0, 32, 0, 16, 0, 0, 4, 0, 0, 32, 0, 32, 0, 8, 0, 8, 8, 8, 8, 8, 8, 8, -1, 0, 8 }; static_assert (std::size (lengths) == kNumHyParams);
+    static const char* const ids[] = { "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "vs_type", "vs_amt", "vs_bias", "vs_pos", "vs_mix", "vs_hp", "f1_ext", "f1_var", "f2_ext", "f2_var", "flt_route", "flt_bal", "way_o1", "way_o2", "way_o3", "way_spc", "way_noise", "sub_ext", "uni_stack", "o1_tbl_b", "o1_morph", "o_fund" };
     auto* wt = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("wt_table"));
     for (int k = 0; k < kNumHyParams; ++k)
     {
@@ -95,7 +95,7 @@ static void table()
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (q)) { std::set<juce::String> s (c->choices.begin(), c->choices.end()); names += (int) s.size() != c->choices.size(); }
     }
     auto* b = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("o1_tbl_b")); bool list = b != nullptr && b->choices[0] == "Aus"; for (int i = 0; list && i < wt->choices.size(); ++i) list = b->choices[i + 1] == wt->choices[i];
-    report (bad == 0 && names == 0 && list, "29 parameters at the very end, in the order of the plan, lists 32/32/16/4/8 long, table B names the list of wt_table behind \"Aus\" (%d wrong)", bad);
+    report (bad == 0 && names == 0 && list, "30 parameters at the very end, in the order of the plan, lists 32/32/16/4/8 long, table B names the list of wt_table behind \"Aus\" (%d wrong)", bad);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int spare = 0, named = 0; std::set<juce::String> unique (dst->choices.begin(), dst->choices.end());
     for (int t = 73; t <= 85; ++t) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
     report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 13 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), 73 to 85 stay free (%d)", named, spare);
@@ -454,6 +454,49 @@ static const Settings kMore[] = { { { "wt_table", 4 }, { "o1_tbl_b", 11 }, { "o1
                                  { { "wt_table", 6 }, { "o1_tbl_b", 1 }, { "o1_morph", 0.5f }, { "osc2_level", 0.5f }, { "osc2_route", 3 }, { "sync_ratio", 2.3f }, { "unison", 2 }, { "uni_stack", usMiddle12 }, { "fund_remove", 1 } } };
 template <int K> static void moreEverywhere() { static const char* const names[] { "A to B, stack of seven semitones and an octave, triangle sub", "A to B through shapers and drive, noise by envelope", "A to B in the sync path, middle an octave down" }; everywhere (names[K], kMore[K]); }
 
+// ------------------------------------------------ o_fund: the wave without its fundamental, behind the shapers
+static const struct { const char* name; Settings set; } kFund[] {
+    { "saw", {} }, { "bent and folded", { { "o1_w1", wkBendIn }, { "o1_w1a", 0.6f }, { "o1_w2", wkSineFold }, { "o1_w2a", 0.4f } } }, { "windowed sync", { { "o1_w1", wkSync }, { "o1_w1a", 0.5f } } },
+    { "skewed tube", { { "o1_w1", wkSkew }, { "o1_w1a", 0.7f }, { "o1_w2", wkTube }, { "o1_w2a", 0.6f } } }, { "synced to the note", { { "osc1_level", 0 }, { "osc2_level", 1 }, { "osc2_route", 3 }, { "osc2_semi", 9 }, { "osc2_table", 1 }, { "osc2_pos", 0.667f } } },
+    { "narrow pulse", { { "osc1_level", 0 }, { "osc2_level", 1 }, { "osc2_table", 0 }, { "osc2_pw", 0.2f } } } };
+static void fundGone()
+{
+    double worst = -200, start = -200, others = 0; juce::String where, whereOther, whereStart;
+    for (auto& c : kFund) for (int note : { 33, 48, 72, 96 })
+    {
+        const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0); const Settings base = with (kSteady, c.set); auto p = make (base), q = make (with (base, { { "o_fund", foBoth } }));
+        const auto x = render (*p, { { 0.0, note, 100 } }, 0.8, 512), y = render (*q, { { 0.0, note, 100 } }, 0.8, 512); const double was = partial (x.l, f0), now = partial (y.l, f0), d = 20.0 * std::log10 (now / was + 1.0e-10);
+        if (d > worst) { worst = d; where = juce::String (c.name) + ", note " + juce::String (note); }
+        const int turns = (int) std::lround (3.0 * 48000.0 / f0); const double early = 20.0 * std::log10 (partial (y.l, f0, 60, turns) / partial (x.l, f0, 60, turns) + 1.0e-10); if (early > start) { start = early; whereStart = juce::String (c.name) + ", note " + juce::String (note); }      // the first three turns: the window is blind for all other partials
+        double top = 0; for (int h = 2; h <= 10; ++h) top = std::max (top, partial (x.l, h * f0));
+        for (int h = 2; h <= 10 && h * f0 < 16000.0; ++h) { const double a = partial (x.l, h * f0); if (a < 0.03 * top) continue; const double o = std::abs (20.0 * std::log10 (partial (y.l, h * f0) / a)); if (o > others) { others = o; whereOther = juce::String (c.name) + ", note " + juce::String (note) + ", partial " + juce::String (h); } }
+    }
+    report (worst < -40.0, "fundamental away: at least %.1f dB weaker (six waves, A1 to C7; worst: %s)", -worst, where.toRawUTF8());
+    report (start < -20.0, "it is gone from the first turn on: %.1f dB weaker there (worst: %s)", -start, whereStart.toRawUTF8());
+    report (others < 0.1, "partials 2 to 10 stay as they are (%.3f dB, %s)", others, whereOther.toRawUTF8());
+}
+static void fundWithSub()
+{
+    // the reason for it: a saw next to a clean sub. The fundamental is the one of the sub alone, and the peak stays low.
+    const Settings sub { { "sub_level", 0.55f }, { "sub_wave", 0 }, { "sub_oct", 2 }, { "sub_bypass", 1 } }; const double f0 = 55.0; double off = 0; float peak[3] {};
+    for (int way = 0; way < 3; ++way)
+    {
+        const Settings base = with (with (kSteady, sub), way == 1 ? Settings { { "vs_hp", 110 } } : way == 2 ? Settings { { "o_fund", foOsc1 } } : Settings { { "osc1_level", 0 } }); auto p = make (base); const auto o = render (*p, { { 0.0, 33, 100 } }, 0.8, 512);
+        for (float x : o.l) peak[way] = std::max (peak[way], std::abs (x)); static double alone = 0; const double a = partial (o.l, f0, 9600, 48000 / 55 * 22); if (way == 0) alone = a; else if (way == 2) off = 20.0 * std::log10 (a / alone);
+    }
+    report (std::abs (off) < 1.0 && peak[2] < 0.75f * peak[1], "saw beside a sub at A1: the fundamental is the sub's (%+.2f dB, goal 1), peak %.2f instead of %.2f with the high-pass", off, peak[2], peak[1]);
+}
+static void fundTorn()
+{
+    std::vector<Settings> way; for (float a : { 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f }) way.push_back ({ { "o1_w1a", a } });      // a folder bends the wave most somewhere in between, with or without its fundamental
+    torn ("fundamental: off and on", kSteady, { { "o_fund", 0 } }, { { "o_fund", foOsc1 } }); torn ("shaper torn, for comparison", with (kSteady, { { "o1_w1", wkSineFold } }), { { "o1_w1a", 0.1f } }, { { "o1_w1a", 0.9f } }, 3.0, 45, way);
+    torn ("fundamental away, shaper torn", with (kSteady, { { "o_fund", foOsc1 }, { "o1_w1", wkSineFold } }), { { "o1_w1a", 0.1f } }, { { "o1_w1a", 0.9f } }, 3.0, 45, way);
+    torn ("fundamental away, bend torn", with (kSteady, { { "o_fund", foOsc1 }, { "o1_w1", wkBendIn } }), { { "o1_w1a", 0 } }, { { "o1_w1a", 1 } }, 3.0, 45, way);
+}
+static const Settings kFundSets[] = { { { "o_fund", foBoth }, { "unison", 4 }, { "spread", 0.8f }, { "detune", 25 }, { "o1_w1", wkBendIn }, { "o1_w1a", 0.5f }, { "o1_w2", wkSineFold }, { "o1_w2a", 0.3f }, { "osc2_level", 0.6f }, { "osc2_unison", 1 }, { "osc2_fine", 11 }, { "sub_level", 0.5f }, { "m1_src", 3 }, { "m1_dst", 64 }, { "m1_amt", 0.8f }, { "timbre_drift", 0.5f } },
+                                     { { "o_fund", foBoth }, { "osc2_level", 0.6f }, { "osc2_route", 3 }, { "osc2_semi", 7 }, { "sync_ratio", 2.3f }, { "o2_w1", wkTube }, { "o2_w1a", 0.5f }, { "vs_type", vdTube }, { "vs_amt", 0.4f }, { "vs_hp", 110 }, { "osc_warp", 0.3f } } };
+template <int K> static void fundEverywhere() { static const char* const names[] { "no fundamental, unison and two oscillators", "no fundamental, both kinds of sync" }; everywhere (names[K], kFundSets[K]); }
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
@@ -461,7 +504,8 @@ static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { 
                               { kindAnswers }, { kindComb }, { kindDiffusor }, { kindDiode }, { kindEverywhere<0> }, { kindEverywhere<1> }, { kindEverywhere<2> }, { kindEverywhere<3> }, { kindEverywhere<4> }, { kindEverywhere<5> }, { kindEverywhere<6> },
                               { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } },      // sampler and ring are rough on purpose
                               { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch },
-                              { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> } };
+                              { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> },
+                              { fundGone }, { fundWithSub }, { fundTorn }, { fundEverywhere<0> }, { fundEverywhere<1> } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

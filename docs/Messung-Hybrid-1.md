@@ -135,3 +135,20 @@ Hochpass 24 und Bandpass 24 sind nicht einzeln gemessen. Sie rechnen mit derselb
 - **Tabelle A wird B:** zehn Paare, der Pegel sinkt unterwegs um 0,00 dB unter die Verbindungslinie (Ziel höchstens 1 dB). Beide Enden klingen wie die Tabelle allein (0,00 dB).
 - **Ziel „Rauschpegel“** wirkt auf das Rauschen jeder Stimme.
 - **Rechenzeit** zusätzlich je Stimme: A wird B 0,039 %, mit sieben Unisono-Stimmen 0,235 %, Sub Dreieck 0,025 %.
+
+## Nachtrag: „Grundton weg“ (`o_fund`)
+- **Grundton:** mindestens 91,2 dB schwächer als vorher (sechs Wellen, A1 bis C7). Die Teiltöne 2 bis 10 ändern sich um höchstens 0,002 dB.
+- **Neben dem Sub** (A1): Der Grundton liegt 0,00 dB neben dem Sub allein (Ziel höchstens 1 dB), im Growl 0,04 dB.
+- **Notenstart:** Ab der ersten Umdrehung ist der Grundton mindestens 26 dB schwächer.
+- **Umschalten** im klingenden Ton: kein Knick über dem ruhigen Klang (0,0 dB).
+- **Gerissene Verformer:** 0,2 dB weniger Knick als ohne `o_fund`.
+
+Growl mit Sub, Spitze minus Lautheit:
+
+| | Hochpass, hier | `o_fund`, hier | Hochpass, Prototyp | `o_fund`, Prototyp |
+|---|---|---|---|---|
+| gehaltenes A1 | 11,8 dB | 9,4 dB | 12,5 dB | 10,6 dB |
+| Basslinie | 12,1 dB | 9,6 dB | 13,3 dB | 11,9 dB |
+
+- **Rechenzeit** zusätzlich je Stimme: 0,30 % beim nackten Oszillator (davon rund 0,13 %, weil er den schnellen Weg verlässt), 0,18 % neben zwei Verformern.
+- **Wo es wirkt:** hinter den Verformern und vor der Zerre „Vor den Filtern“. Oszillator 2 nur, wenn er selbst zu hören ist, nicht als Modulator.

@@ -541,3 +541,11 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - `Tools/hybrid_vergleich.py` vergleicht Lautheit und Terzbänder zweier Aufnahmen, `WTSynthMeasure <ordner> notes …` spielt eine Notendatei durch das Plugin.
 - `WTSYNTH_HOST_BLOCKS` steht bei 185.
 - Alle 283 Prüfsummen gleich.
+
+### Nachtrag: „Grundton weg“ (`o_fund`)
+- `wts::shaper::Fund` in `Source/Shaper.h`: vier Summen über je eine Viertelumdrehung, alle Viertel ein neues Ziel, dazwischen linear. Je Unisono-Kopie ein eigener Zustand.
+- **Falle:** Der Startwert muss mit derselben Steilheit und Tabellenstufe gerechnet werden wie der echte Weg. Eine grobe Vorschau mit 64 Punkten schätzte den Grundton eines gebogenen Falters mit 0,63 statt 0,28.
+- **Falle:** Bei Sync läuft der Verformer mit doppelter Rate, die Phase der Note muss mitlaufen.
+- Das Wellenbild zeigt die Welle ohne ihren Grundton.
+- `WTSYNTH_HOST_BLOCKS` steht bei 190.
+- Alle 283 Prüfsummen gleich.
