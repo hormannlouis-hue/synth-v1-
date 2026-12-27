@@ -11,6 +11,8 @@ Prüfsummen aller 307 Programme und 38 Effekt-Vorlagen gegen `3afafb6`:
 | nach Stufe 2 | bitgleich | bitgleich |
 | nach Stufe 3 | bitgleich | bitgleich |
 | nach Stufe 4 | bitgleich | bitgleich |
+| nach Stufe 5 | bitgleich | bitgleich |
+| nach Stufe 6 (307 alte Programme, 38 alte Vorlagen) | bitgleich | bitgleich |
 
 ## Stufe 2
 **Filter-FM, volle Tiefe (±3 Oktaven), eine Säge als Klang.** Anteil von allem unter 16 kHz, was kein Teilton der Note ist, in dB. Die Messung selbst reicht bis etwa −90 dB, so tief liegt sie auch ohne Filter-FM.
@@ -45,3 +47,10 @@ Hub gemessen: 800 Hz geht von 100 bis 6095 Hz (3,00 Oktaven abwärts, 2,93 aufw�
 - **Eigene Kennlinie:** Eine Gerade macht nur lauter (Verzerrung 1: +20,00 dB), hinzu kommt nichts über −98 dB.
 - **Filter:** Kamm C2 bis C6 auf 3 Cent genau, halber Antrieb hält den Pegel (+0,4 dB).
 - **Mono-Anzeige:** 4,70 dB bei zwei um 1,9 rad verschobenen Seiten (gerechnet 4,71).
+
+## Stufe 6
+- **LED Geisterzug:** Der Weg liegt 5,0 dB unter dem Kern, der Kern ist LED Nachtzug ohne Hall und Echo (Unterschied 0).
+- **Kicks mit Rumble** (Tunnelbau, Walzwerk): Rumble unter dem Schlag −16,5 und −14,4 dB gegen den Kick, danach 7,4 und 6,0 dB lauter als unter dem Schlag. Seiten −38 und −33 dB.
+- **Alle zwölf Presets:** Spitze höchstens −5,2 dBFS bei einem Ton, −3,4 dBFS beim Vierklang. Links gegen rechts höchstens 1,3 dB. Mod-Rad: stärkste Änderung eines von 24 Bändern mindestens 3,3 dB.
+
+**Rechenzeit alter Presets**, Befehle in `processBlock` gegen die Basis (`callgrind`, 16 Stimmen, Blöcke von 64), 42 Programme über die ganze Liste verteilt: im Mittel −0,1 %, mittlerer Wert +0,8 %, höchstens +1,5 % (Programm 120), am besten −10 % (Programme 8 und 12, Presets mit Asymmetrie in der Verzerrung). Vor der Kürzung waren es im Mittel +2,8 %.

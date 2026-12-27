@@ -1,8 +1,35 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 2“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 3“
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
 
-## Neu: Auftrag „Hybrid 2: Quellen“: fünf Handgriffe in FL, dann die 12 Presets
+## Neu: Auftrag „Hybrid 3: Wege und Effekte“: fünf Handgriffe in FL, dann die 12 Presets
+
+Gehört hast du nur den Geister-Weg im Prototyp. Alles andere ist ungehört und in FL ungeprüft.
+
+- [ ] **1. Beide Plugins in einem Projekt:** WT Synth in einen Kanal, WT Synth FX auf die Mixerspur dahinter, speichern, FL neu starten, Projekt öffnen. Sind beide da und klingen wie vorher?
+- [ ] **2. Geister-Weg:** LED Geisterzug gegen LED Nachtzug spielen. Klingt der Weg wie in der Hörprobe? Achte auf das Ping-Pong: Es ist nur durch den Hall hindurch zu hören. Dann im Synth Details > Effekte > „Wege“, Pegel von Weg A drehen.
+- [ ] **3. Kick mit Rumble:** BAS Kick Tunnelbau als Viertel bei deinem Tempo laufen lassen, einmal in Mono (Knopf oben). Steht der Kick frei, kommt der Rumble dazwischen hoch, matscht unten nichts?
+- [ ] **4. Filter schreit:** BAS Flusspferd, Mod-Rad langsam hoch. Danach in einem eigenen Klang Filter, Seite „Zerre + Wege“, „Filter-FM“ aufdrehen, Quelle und Verhältnis wechseln.
+- [ ] **5. WT Synth FX auf Vocals und einem Beat:** Vorlagen durchgehen, Akkordhall einmal mit der Tonart im Fenster und einmal mit MIDI-Noten aus einem Kanal. Kommen die Noten in FL an (Wrapper: MIDI-Eingang gleiche Portnummer)?
+
+**Kurzurteil Welle 7** (behalten / ändern / weg):
+
+| Preset | Was es ist | Urteil |
+|---|---|---|
+| BAS Kick Tunnelbau | Kick trocken, daneben rollender Hall nur auf den Tiefen, Schritte geben den Kick frei, ungehört | |
+| BAS Kick Walzwerk | dasselbe rauer, eine Hüllkurve gibt den Kick frei, ungehört | |
+| BAS Flusspferd | Growl, Oszillator bewegt das Filter, ungehört | |
+| BAS Keilerei | Growl mit Biss, breiter in den Höhen, ungehört | |
+| BAS Breitwand | breiter Bass mit „Unten schmaler“, Tiefen mono, ungehört | |
+| LED Geisterzug | LED Nachtzug trocken, daneben der Geister-Weg aus der Hörprobe | |
+| LED Oktavbrand | Lead mit „Oktave“, Band-Echo und Platte auf eigenen Wegen, ungehört | |
+| PAD Randlicht | Hall nur auf den Seiten, Mitte bleibt trocken, ungehört | |
+| PAD Schneetreiben | gefilterter Weg mit Spektral-Unschärfe, Wolke auf Weg B, ungehört | |
+| PLK Kammerflimmern | Kammfilter, Echo und Tremolo neben dem Zupfer, ungehört | |
+| PLK Glasbruch | Bitcrusher nur auf den Höhen, ungehört | |
+| ARP Regentanz | Körner im Takt neben dem Arpeggio, ungehört | |
+
+## Auftrag „Hybrid 2: Quellen“: fünf Handgriffe in FL, dann die 12 Presets
 
 Im Prototyp hast du Körner (Chor, Glas) und Tabellen aus Klängen (Baritonsax, Didgeridoo) gehört. Band, Scheiben, Formeln und Handzeichnung hat noch niemand gehört. In FL ist nichts ausprobiert.
 

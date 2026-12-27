@@ -303,3 +303,15 @@ BAS Kehlgesang 0.42
 PAD Tenorfenster -2.68
 LED Formelflug -0.05
 PAD Zahlenreihe -2.83
+BAS Kick Tunnelbau 7.57
+BAS Kick Walzwerk 0.48
+BAS Flusspferd 3.17
+BAS Keilerei 2.38
+BAS Breitwand 0.36
+LED Geisterzug 1.36
+LED Oktavbrand 3.28
+PAD Randlicht -1.6
+PAD Schneetreiben -2.34
+PLK Kammerflimmern 8.49
+PLK Glasbruch 5.23
+ARP Regentanz 4.2

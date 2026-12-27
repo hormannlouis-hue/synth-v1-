@@ -108,13 +108,14 @@ struct FxTemplateMenu final : Component
         name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
         save = std::make_unique<PencilButton> (a, [] { return String ("Speichern"); }, [this] { store(); }); save->row = true; addAndMakeVisible (*save); save->setBounds (582, 242, 110, 34); save->setComponentID ("fxSave");
         undo = std::make_unique<PencilButton> (a, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { if (proc.diceUndo()) { said = u8 ("Der letzte Schritt ist zur\xc3\xbc" "ckgenommen."); last = {}; } onLoad(); repaint(); }); undo->row = true; addAndMakeVisible (*undo); undo->setBounds (6, 242, 110, 34); undo->setComponentID ("fxUndo");
+        sheet = std::make_unique<PencilButton> (a, [this] { return ways ? u8 ("Eine Kette") : String ("Mit Wegen"); }, [this] { ways = ! ways; repaint(); }); sheet->row = true; addAndMakeVisible (*sheet); sheet->setBounds (756, 242, 128, 34); sheet->setComponentID ("fxSheet");
     }
     void refresh() { own = wts::FxStore::list(); page = jlimit (0, pages() - 1, page); ask = -1; said = {}; repaint(); }
     static constexpr int kRows = 8;
     static Rectangle<int> cell (int col, int row) { return { 2 + col * 148, 28 + row * 26, 143, 24 }; }
     int ownRows() const { return (int) own.size() > kRows ? kRows - 1 : kRows; }
     int pages() const { return jmax (1, ((int) own.size() + ownRows() - 1) / ownRows()); }
-    static int templateAt (int group, int row) { for (int k = 0; k < wts::kNumFxTemplates; ++k) if (wts::kFxTemplates[k].group == group && row-- == 0) return k; return -1; }
+    int templateAt (int group, int row) const { for (int k = ways ? wts::kFirstWayTemplate : 0; k < (ways ? wts::kNumFxTemplates : wts::kFirstWayTemplate); ++k) if (wts::kFxTemplates[k].group == group && row-- == 0) return k; return -1; }
     void store()
     {
         if (wts::FxStore::cleanName (name.getText()).isEmpty()) { said = u8 ("Erst einen Namen eintragen."); repaint(); return; }
@@ -135,8 +136,8 @@ struct FxTemplateMenu final : Component
         g.setFont (handFont (assets, 16.0f)); g.setColour (kPaper);
         if (own.empty()) g.drawFittedText (u8 ("Noch keine. Unten einen Namen eintragen und speichern."), cell (5, 0).withHeight (76).reduced (6, 2), Justification::topLeft, 4);
         if (pages() > 1) g.drawText (String (page + 1) + " / " + String (pages()) + u8 ("  weiter"), cell (5, kRows - 1).reduced (6, 0), Justification::centredLeft, false);
-        g.drawFittedText (said.isNotEmpty() ? said : u8 ("L\xc3\xa4" "dt nur die Effekte, der Klang bleibt."), { 124, 242, 246, 34 }, Justification::centredLeft, 2, 0.8f);
-        g.drawFittedText (u8 ("Eigene l\xc3\xb6schen: rechte Maustaste"), { 700, 242, 184, 34 }, Justification::centredLeft, 2, 0.8f);
+        g.drawFittedText (said.isNotEmpty() ? said : own.empty() ? u8 ("L\xc3\xa4" "dt nur die Effekte, der Klang bleibt.") : u8 ("L\xc3\xa4" "dt nur die Effekte, der Klang bleibt. Eigene l\xc3\xb6schen: rechte Maustaste"), { 124, 242, 246, 34 }, Justification::centredLeft, 2, 0.75f);
+        if (ways) g.drawFittedText (u8 ("Mit Wegen: Der Klang bleibt trocken stehen, die Effekte laufen daneben oder nur auf einem Teil davon."), cell (0, 5).withWidth (736).translated (7, 0), Justification::centredLeft, 1, 0.8f);
     }
     void mouseDown (const MouseEvent& e) override
     {
@@ -151,7 +152,7 @@ struct FxTemplateMenu final : Component
         }
         if (pages() > 1 && cell (5, kRows - 1).contains (e.getPosition())) page = (page + 1) % pages();
     }
-    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1;
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo, sheet; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1; bool ways = false;
 };
 
 struct FxTab final : Component, Live

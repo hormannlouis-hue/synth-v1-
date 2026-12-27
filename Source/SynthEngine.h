@@ -2290,11 +2290,13 @@ private:
     // ---- sends to the ways A and B of the effects (docs/Hybrid-Plan.md 6.1): single sources behind the amp envelope and in front of the filters, "sum" is the finished voice
     // as it goes to the main way. Single sources need the voice split up by source, so they switch the buses on.
     enum { wsO1, wsO2, wsO3, wsSpc, wsKorn, wsNoise, wsSum };
-    float sendCur[2][kNumWaySources] {}, sendPrev[2][kNumWaySources] {}; bool sendOn = false, sumOn = false; int wayHang[2] {}; wts::DcBlocker wayDc[2][2];
+    float sendCur[2][kNumWaySources] {}, sendPrev[2][kNumWaySources] {}; bool sendOn = false, sumOn = false, sendsRest = false; int wayHang[2] {}; wts::DcBlocker wayDc[2][2];
     float sent (int way, int source, int i) const noexcept { return sendPrev[way][source] + (sendCur[way][source] - sendPrev[way][source]) * ((float) i / (float) kControlPeriod); }
     void stepSends (bool now) noexcept
     {
         if (now) { wayHang[0] = wayHang[1] = 0; for (auto& w : wayDc) for (auto& d : w) d.reset(); }
+        static_assert ((int) wSbO1 == (int) wSaO1 + kNumWaySources); float any = 0.0f; for (int k = 0; k < 2 * kNumWaySources; ++k) any = std::max (any, target.wa.at ((WaP) (wSaO1 + k)));
+        if (any == 0.0f && sendsRest && ! now) return;                    // nobody uses the ways: nothing to glide
         bool on[2] { false, false }; sendOn = sumOn = false;
         for (int w = 0; w < 2; ++w)
         {
@@ -2306,6 +2308,7 @@ private:
             if (on[w]) wayHang[w] = (int) (0.5 * sr / (double) kControlPeriod);      // afterwards the DC filter swings out, unheard
             else if (wayHang[w] > 0 && --wayHang[w] == 0) for (auto& d : wayDc[w]) d.reset();
         }
+        sendsRest = any == 0.0f && ! on[0] && ! on[1] && wayHang[0] == 0 && wayHang[1] == 0;
     }
     void sendVoices (WayOut& out, int m, int off, int tickPos, bool hasRight, bool subApart) noexcept
     {

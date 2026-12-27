@@ -696,3 +696,24 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
 - **Zerre 2:** ohne doppelte Rate. Anders als im Plan wird nicht der trockene Anteil gemittelt, sondern nur der verzerrte mit einem festen Regal zurückgeholt. Er liegt dann 0,15 Samples neben dem trockenen, und der trockene bleibt, wie er ist. Mit gemitteltem trockenem Anteil liefen Mitte und Seiten bei „Nur Mitte“ in den Höhen auseinander (−15 dB Übersprechen, jetzt −34). Mit Schieflage liegt der Hochpass auch dahinter: C-Moll unter 60 Hz −65 dB oder besser.
 - **Verzerrung:** Sinusfalter, Gleichrichter, Nulldurchgang, Eigene Kennlinie, alle mit ADAA. Die gezeichnete Kurve (Kurve 2 aus „Bewegung“) hat eine Integraltabelle aus 256 Stücken und zwei Plätze: Eine Änderung entsteht auf dem freien und wird wie eine andere Art übergeblendet. Eine Änderung während der Blende wartet auf deren Ende, auf das Sample genau.
 - **Mono-Knopf** (`Source/MonoListen.h`): kein Parameter, nicht im Projekt, im Export wirkungslos. Auf jeder Seite oben.
+
+### Stufe 6: sechzehn Vorlagen, zwölf Presets „Welle 7“ (319 Programme)
+- **Vorlagen** hängen in `Source/FxTemplates.h` hinter den alten 38 (`kFirstWayTemplate`). Im Menü stehen sie auf einem zweiten Blatt („Mit Wegen“ / „Eine Kette“).
+- **Presets** in `Tools/gen_presets.py`, Abschnitt „wave 7“, Referenz −22,5 LU: BAS Kick Tunnelbau (Schritte geben den Kick frei), BAS Kick Walzwerk (Env 3), BAS Flusspferd und BAS Keilerei (Growls mit Filter-FM), BAS Breitwand („Unten schmaler“), LED Geisterzug, LED Oktavbrand, PAD Randlicht, PAD Schneetreiben, PLK Kammerflimmern, PLK Glasbruch, ARP Regentanz.
+- **Geister-Weg:** Der Kern von LED Geisterzug ist LED Nachtzug ohne dessen Hall und Echo, auf das Bit. Der Weg liegt 5,0 dB darunter, gemessen über eine gespielte Zeile. `way_a` steht schon am Anschlag, der Rest kommt aus `util_gain` am Ende des Wegs.
+- **Offen beim Geister-Weg:** Auf einem Weg geben Echo und Hall nur den nassen Teil ab (Plan 6.1). Das Ping-Pong ist deshalb nur durch den Hall hindurch zu hören. Ob das im Prototyp so war, lässt sich hier nicht nachprüfen, die Hörprobe liegt nicht im Repo.
+- **Kicks:** Der Rumble liegt unter dem Schlag 14 bis 17 dB unter dem Kick und kommt danach 6 bis 7 dB hoch. Er ist mono (Seiten −33 dB und besser).
+- **Falle Lautheit bei Arps:** Kurze Töne messen sich leise und bekommen viel Trim, eine gehaltene Taste ohne Arp wird dann zu laut. Längeres Gate und mehr Sustain helfen, nicht weniger Trim.
+- **Mod-Rad:** gemessen als stärkste Änderung eines von 24 Bändern im selben Ton, bei allen zwölf mindestens 3,3 dB.
+- **Rechenzeit:** Alte Presets brauchten zuerst im Mittel 2,8 % mehr Befehle als die Basis (erlaubt 2 %). Gefunden mit `callgrind`: Die Mono-Anzeige rechnete je Sample (jetzt je Block, sie ist nur Anzeige), die Verzerrung bestimmte ihren Ruhewert je Sample statt je Lauf, und die Zuspielung zu den Wegen lief auch bei Null. Danach im Mittel unter der Basis, Werte in `docs/Messung-Hybrid-3.md`.
+- **Vier Tests an den neuen Stand angepasst**, jeweils weil die Annahme nicht mehr stimmte, keine Grenze wurde gelockert:
+  - Hall in Presets (`host_30`): Hall auf einem Weg zählt über den Pegel des Wegs. „Bässe bleiben trocken“ gilt für den Hauptweg, die beiden Kicks haben ihren Hall auf Weg A.
+  - Reservenummer (`host_51`): Modul 25 ist jetzt EQ 2, der Test nimmt die nächste freie.
+  - Jeder Effekt ist sofort zu hören (`host_55`): „Werkzeug“ macht breiter, das hört man nur an einem breiten Klang.
+  - Würfel (`host_38_4`): Die Spitze eines Tons schwankt mit den Zufallsphasen, gemessen am Stand vor Hybrid 3 bis 9,3 dB über der Sonde. Für die Lautheit rechnete der Test schon acht Töne, für die Spitze jetzt auch: Der leiseste von acht muss unter −4,9 dBFS bleiben. Klänge ohne Zufall behalten die alte Prüfung.
+- **Vorlage „Schattenchor“** lag 0,3 LU über der Grenze von 4 LU, Weg A steht jetzt auf 0,7.
+
+### Bekannt, hält nichts auf
+- Würfel: Einzelne Töne können lauter werden als die Sonde gemessen hat (gemessen bis −1,6 dBFS Spitze, der Limiter fängt es ab). Grund sind die zufälligen Startphasen, das war schon vor Hybrid 3 so.
+- `body_decay` verliert in der Voreinstellung beim Speichern eine Stelle (Unterschied −138 dB). Stammt aus der Zeit vor Hybrid 3.
+- „Bass trocken“ der Verzerrung ohne Bandwahl dreht die Phase gegen den sauberen Sub, bis 7,6 dB bei A2. Das ist alter Klang und bleibt, damit alte Projekte gleich klingen. Mit Bandwahl tritt es nicht auf.

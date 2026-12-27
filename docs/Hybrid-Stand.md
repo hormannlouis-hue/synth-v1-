@@ -85,7 +85,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 6.4 Anschlag auf Ecke und Abklingen | kommt in Hybrid 4 | Abklingzeit als Ziel 85; Ecke vorhanden |
 | 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören |
 | 6.5 Chaos, Klangkarten | kommt in Hybrid 4 | Drift und „Lebendig“ vorhanden |
-| 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5 und 6 fertig, Welle 7 und 8 in Hybrid 3 und 4 |
+| 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5, 6 und 7 fertig, Welle 8 in Hybrid 4 |
 | 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
 | 8.2 Sechs Hebel | teils fertig (214d1e9) | Einfrieren und Filter als Effekt fertig, `poly_max` in Hybrid 4 |
 
@@ -101,4 +101,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Oszillator bewegt Filter 1 (`f1_fm`, Plan 6.5 A) | fertig, ungehört |
 | Zerre je Note „Oktave“ (Plan 6.5 B) | fertig, ungehört |
 | „Unten schmaler“ (`uni_low`, Plan 6.5 C) | fertig, ungehört |
+| Sechzehn Vorlagen mit Wegen (Plan 6.2) | fertig (Stufe 6), ungehört bis auf den Geister-Weg |
+| Presets „Welle 7“ | fertig (Stufe 6), ungehört; LED Geisterzug ist dem gehörten Prototyp nachgebaut |
+| Mono-Knopf (Plan 6.5 D) | fertig (Stufe 5) |
 | WT Synth FX (Plan 6.3) | kommt in Hybrid 3 |

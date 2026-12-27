@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6", "Welle 7"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -1016,6 +1016,69 @@ t6("PAD Zahlenreihe", None, "q <= rint(y*64 + 1) ? 1/q : 0", chain("space", "hal
 _w6 = [p for p in presets if p[1] == W6]
 assert len(_w6) == 12 and len(TABLES) == 6 and sum(p[2].get("korn_level", 0) > 0 for p in _w6) == 6
 
+# --------------------------------------------------------------------------------------- wave 7 (docs/Hybrid-Plan.md 6.4 to 6.6): 12 presets of the ways, the bands, the new modules and the additions to the voice
+# "LED Geisterzug" is rebuilt from an example Louis has heard as a prototype. Everything else is not heard by anybody yet.
+W7 = 19
+FXM.update(filter=22, tool=23, drive2=24, eq2=25)
+MAIN, WA, WB = 0, 1, 2
+ALL, HIGHS, LOWS, MIDDLE, SIDES = range(5)
+FFH, FFV, TWA, TWB, ZR2, SPLIT, FM = 79, 80, 81, 82, 83, 84, 87      # targets
+VOCT = 5
+def ways(*rows):
+    d = {f"fx_slot{i}": 0 for i in range(6)}
+    for i, (what, way, *band) in enumerate(rows):
+        d[f"fx_slot{i}"] = FXM[what]
+        if way: d[f"fx_way{i}"] = way
+        if band: d[f"fx_band{i}"] = band[0]
+    return d
+def zr2(kind, amt, hp=150, bias=0.0, mix=1.0, gain=0.0): return dict(zr2_type=kind, zr2_amt=amt, zr2_hp=hp, zr2_bias=bias, zr2_mix=mix, zr2_gain=gain)
+def tool(**kw): return {"util_" + k: v for k, v in kw.items()}
+def w7(name, *more, base=CLEAN, **kw): mk(W7, name, base, **{**{k: v for m in more for k, v in m.items()}, **kw})
+
+# ---- kicks (C2): a sine with a steep fall and a click, dry in the main way. Way A: reverb of the lows only, driven, in the middle, and out of the way of the next stroke
+_kick = dict(wt_pos=0.0, phase_mode=1, unison=0, voice_mode=1, osc1_level=0.95, cutoff=14000, resonance=0.0, vel_amp=0.4, sa_sum=1, way_a_hp=20, fx_split=140)
+w7("BAS Kick Tunnelbau", _kick, ways(("hall", WA, LOWS), ("drive2", WA), ("tool", WA)), hall2(HALL, 0.5, 1.5, pre=0, low=20, er=0.15, mod=0.1, lo=1.3, hi=1500), zr2(VTUBE, 0.45, hp=30), tool(mono=400, lp=260, gain=6),
+   pitch_env_amt=36, pitch_env_ms=34, click_level=0.35, click_ms=6, **env(0.001, 0.30, 0.0, 0.08), way_a=0.8, **steps("1/16", [-1, -0.35, 0.0, 0.1], 0.35),
+   **slots((ST, TWA, 1.0), (WH, ZR2, 0.5), (VEL, 6, 0.2), MOT(HTIME, 0.35), MOT(SPLIT, 0.25)))      # the rumble rolls on the three sixteenths behind every beat
+w7("BAS Kick Walzwerk", _kick, ways(("hall", WA, LOWS), ("drive2", WA), ("tool", WA), ("drive", MAIN, HIGHS)), hall2(ROOM, 0.5, 1.6, pre=0, low=20, er=0.3, mod=0.0, lo=1.6, hi=1200), zr2(VDIODE, 0.6, hp=35, bias=0.2), tool(mono=400, lp=420, gain=11.5), dirt(TUBE, 0.35),
+   pitch_env_amt=30, pitch_env_ms=55, click_level=0.25, click_ms=9, **env(0.001, 0.42, 0.0, 0.1), way_a=0.58, **env34(3, 0.001, 0.20, 0.0, 0.1),
+   **slots((E3, TWA, -1.0), (WH, ZR2, 0.4), (VEL, 6, 0.2), MOT(SPLIT, 0.35), MOT(HTIME, 0.3)))      # here the kick itself holds the rumble down and lets it come up behind it
+
+# ---- growls (C2): an oscillator shouts at the filter
+_schrei = dict(voice_mode=1, unison=0, vel_amp=0.3, sub_level=0.55, sub_oct=2, sub_bypass=1, side_mono_hz=110, vs_hp=100)
+w7("BAS Flusspferd", _schrei, ways(("drive2", MAIN, HIGHS), ("phaser", MAIN, HIGHS), ("comp", MAIN)), zr2(VDIODE, 0.35, hp=200), phaser(0.5, 0.25, 0.7, 0.4), comp(0.6, -18, 4, 10, 100, 130), fx_split=300, glide=0.03, osc1_level=0.9, cutoff=480, resonance=0.30, f1_fm=0.25, f1_fm_src=0, f1_fm_ratio=1,
+   vs_type=VDIODE, vs_pos=BEHIND, vs_amt=0.3, vs_bias=0.2, **env(0.005, 0.4, 1.0, 0.15), **steps("1/8T", [0.1, 0.8, 0.4, 1.0, 0.0, 0.55, 0.9, 0.2, 0.65, 0.35, 1.0, 0.5], 0.25),
+   **slots((ST, FM, 0.6), (ST, 7, 0.45), (WH, 7, 0.5), (WH, ZR2, 0.6), (WH, FM, 0.2), MOT(VSA, 0.4), MOT(8, 0.3)))
+w7("BAS Keilerei", _schrei, ways(("drive2", MAIN, HIGHS), ("space", MAIN, HIGHS)), zr2(VTAPE, 0.35, hp=200), chor(1, 0.35, 0.5, 0.5), glide=0.05, fx_split=350, osc1_level=0.85, osc2_level=0.35, osc2_table=1, osc2_pos=0.667, osc2_semi=7, osc2_fine=4, cutoff=380, resonance=0.42,
+   f1_fm=0.35, f1_fm_src=2, vs_type=VTUBE, vs_pos=BEHIND, vs_amt=0.35, **env(0.006, 0.5, 0.95, 0.18), **curve(1, "1/2", 0, (0, -0.9, 0.3), (0.3, 0.9, -0.4), (0.55, -0.2), (0.75, 0.7, 0.2), (1, -0.9)),
+   **slots((C1, 7, 0.42), (C1, FM, 0.35), (WH, FM, 0.4), (WH, 7, 0.2), MOT(ZR2, 0.45), MOT(POS2, -0.4)))      # the fifth in oscillator 2 moves the filter: a rough, uneven roar
+
+# ---- a wide bass (C2): the detune gets narrower the lower the key
+w7("BAS Breitwand", ways(("space", MAIN, HIGHS), ("tool", MAIN)), chor(1, 0.35, 0.35, 0.6), tool(mono=110, width=130), voice_mode=1, glide=0.02, fx_split=300, unison=4, detune=22, spread=0.85, uni_low=1, osc1_level=0.85, osc2_level=0.35, osc2_table=1, osc2_pos=0.667, osc2_semi=-12, sub_level=0.5, sub_oct=2, sub_bypass=1,
+   side_mono_hz=110, vel_amp=0.4, cutoff=620, resonance=0.12, flt_env_amt=1.6, **flt(0.002, 0.5, 0.35, 0.2), **env(0.004, 0.8, 0.9, 0.18), vs_type=VTAPE, vs_pos=BEHIND, vs_amt=0.25, vs_hp=70, lfo2_rate=0.2, **slots(WHEEL1, (L2, 7, 0.12), (VEL, 7, 0.2), MOT(VSA, 0.4), MOT(4, 0.3)))
+
+# ---- leads (C4)
+_zug = {k: v for k, v in next(p for p in presets if p[0] == "LED Nachtzug")[2].items() if not k.startswith(("reverb_", "echo_"))}
+w7("LED Geisterzug", ways(("shift", WA), ("echo", WA), ("hall", WA), ("tool", WA)), shifter(1.0, 0, 7), echo2(DIGITAL, 0.5, 3, 0.45, 4500, 350), hall2(HALL, 0.5, 3.2, low=300), tool(gain=1), base=_zug, echo_mode=1, sa_sum=1, way_a=1.0, way_a_hp=150)      # the core dry, the ghost beside it 5 dB below
+w7("LED Oktavbrand", ways(("echo", WA), ("hall", WB)), echo2(TAPE, 0.5, 4, 0.35, 5000, 350, 4), hall2(PLATE, 0.5, 1.6, low=280), VIBSET, sa_sum=1, sb_sum=1, way_a=0.30, way_b=0.30, way_a_hp=250, way_b_hp=300, unison=0, voice_mode=2, glide=0.05, osc1_level=0.9, vs_type=VOCT, vs_pos=BEHIND, vs_amt=0.35, vs_mix=0.8,
+   cutoff=3800, resonance=0.12, menv_a=2, menv_d=500, **env(0.005, 0.6, 0.88, 0.2), **slots(VIB, (MENV, 7, 0.25), (VEL, 7, 0.2), (WH, VSA, 0.6), MOT(7, 0.2), MOT(TWA, 0.4)))      # one voice, sung an octave above itself
+
+# ---- pads (C4)
+w7("PAD Randlicht", ways(("hall", MAIN, SIDES), ("space", MAIN, HIGHS)), hall2(HALL, 0.55, 3.6, low=240), chor(1, 0.25, 0.3, 0.5), fx_split=700, wt_table=t1("Bowed String"), wt_pos=0.4, unison=2, detune=9, spread=0.7, uni_rand_phase=1, osc2_level=0.55, osc2_table=t2("Analog Warmth"), osc2_pos=0.4, osc2_semi=-12, osc2_fine=-5, osc2_unison=1, osc2_detune=8, osc2_spread=0.6,
+   cutoff=2600, resonance=0.1, timbre_drift=0.0, lfo2_rate=0.09, **env(0.4, 1.5, 0.9, 1.7), **slots((L2, POS, 0.35), (L2, 7, 0.12), (VEL, 7, 0.15), (WH, 7, -1.0), (WH, POS, 0.4), MOT(POS2, 0.5), MOT(HTIME, 0.4)))      # the middle stays dry and near, only the edges ring
+w7("PAD Schneetreiben", ways(("filter", WA), ("spek", WA), ("hall", WB), ("space", MAIN)), dict(ffx_kind=5, ffx_hz=2600, ffx_res=0.35, ffx_mix=1), spek(0.5, 1, amt=0.4, time=4.0, tilt=-0.5), hall2(CLOUD, 0.5, 4.0, low=260), chor(1, 0.25, 0.25, 0.5), sa_noise=1, sa_sum=0.4, sb_sum=1, way_a=0.7, way_b=0.4, way_a_hp=700, way_b_hp=250,
+   wt_table=t1("Tilt Open"), wt_pos=0.35, unison=2, detune=8, spread=0.6, uni_rand_phase=1, noise_level=0.10, noise_color=0.5, noise_hp=1500, cutoff=2200, resonance=0.08, timbre_drift=0.0, lfo2_rate=0.13, **env(0.5, 1.5, 0.9, 1.8), **slots((L2, FFH, 0.4), (L2, POS, 0.3), (VEL, 7, 0.15), WHEEL1, MOT(TWA, 0.3), MOT(NOI, 0.3)))      # noise drifts past the chord on a way of its own
+
+# ---- plucked and an arp (C4)
+w7("PLK Kammerflimmern", ways(("filter", WA), ("echo", WA), ("trem", WA), ("hall", WB)), dict(ffx_kind=KCOMB, ffx_hz=7000, ffx_res=0.75, ffx_var=0.5, ffx_mix=1), echo2(DIGITAL, 0.5, 3, 0.5, 6500, 300), tremolo(0.6, 4, 1), hall2(PLATE, 0.5, 1.4, low=280), echo_mode=1, sa_sum=1, sb_sum=1, way_a=1.0, way_b=0.5, way_a_hp=220, way_b_hp=280,
+   wt_table=t1("Harmonic Stack"), wt_pos=0.25, unison=0, phase_mode=2, cutoff=1200, resonance=0.15, **env34(3, 0.001, 0.3, 0.05, 0.2), **env(0.001, 0.6, 0.1, 0.25), voice_spread=0.3, **slots((E3, 7, 0.35), (E3, 7, 0.3, VEL), (RND, FFV, 0.25), WHEEL1, (WH, POS, 0.5), MOT(FFV, 0.4), MOT(TWA, 0.4)))      # every echo answers through a comb that is tuned a little differently
+w7("PLK Glasbruch", ways(("crush", MAIN, HIGHS), ("hall", WA)), crush(0.45, 7, 14000), hall2(ROOM, 0.5, 1.1, low=260), fx_split=2500, sa_sum=1, way_a=0.65, way_a_hp=280, wt_pos=0.0, unison=0, phase_mode=1, osc2_level=0.35, osc2_table=1, osc2_pos=0.667, osc2_semi=12, osc2_fine=3, cutoff=1500, resonance=0.25,
+   f1_fm=0.05, f1_fm_src=0, f1_fm_ratio=3, **env34(3, 0.001, 0.22, 0.0, 0.2), **env(0.001, 0.7, 0.08, 0.3), voice_spread=0.35, **slots((E3, FM, 0.55), (E3, FM, 0.4, VEL), (E3, 7, 0.3), WHEEL1, (WH, FM, 0.4), (WH, 22, 0.5), MOT(FM, 0.3), MOT(TWA, 0.4)))      # the sine shakes the filter for a fifth of a second: a bell that splinters
+w7("ARP Regentanz", arp(2, 2, 0.85, 54, 2), ways(("grains", WA), ("trem", WA), ("hall", WB)), grain(0.5, 80, 14, sync=3, spray=0.08, rev=0.25, fb=0.15, oct=0.4), tremolo(0.7, 2, 1), hall2(PLATE, 0.5, 1.5, low=280), sa_sum=1, sb_sum=1, way_a=0.55, way_b=0.25, way_a_hp=250, way_b_hp=300, unison=1, detune=6, spread=0.5,
+   cutoff=1900, resonance=0.2, **env34(3, 0.001, 0.18, 0.05, 0.1), **env(0.002, 0.6, 0.45, 0.12), **steps("1/8", [0.0, 0.5, 0.2, 0.8, 0.35, 1.0, 0.1, 0.65], 0.2), **slots((E3, 7, 0.3), (ST, 7, 0.25), (VEL, 7, 0.2), WHEEL1, (WH, 8, 0.5), MOT(TWA, 0.35), MOT(GDENS, 0.35)))      # the rain keeps the beat beside a dry arpeggio
+_w7 = [p for p in presets if p[1] == W7]
+assert len(_w7) == 12 and all(any(k.startswith("fx_way") or k.startswith("fx_band") for k in p[2]) for p in _w7)
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -1027,7 +1090,7 @@ src = open(os.path.join(ROOT, 'Source', 'PluginProcessor.cpp')).read()
 ids = set(re.findall(r'ParameterID \{ "([a-z0-9_]+)"', src)) | set(re.findall(r'(?:lfoMs|unit) \("([a-z0-9_]+)"', src)) | {f"{a}_{s}" for a in ("amp", "flt") for s in "adsr"} | {f"m{k}_{s}" for k in range(1, 17) for s in ("src", "dst", "amt", "via")} \
     | set(re.findall(r'(?:choice|rate|range) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
     | {f"c{k}_x{i}" for k in (1, 2) for i in range(2, 16)} | {f"c{k}_{a}{i}" for k in (1, 2) for a in "yb" for i in range(1, 17)} | {f"st_v{i}" for i in range(1, 33)} \
-    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read() + open(os.path.join(ROOT, 'Source', 'KornParams.h')).read()))
+    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read() + open(os.path.join(ROOT, 'Source', 'KornParams.h')).read() + open(os.path.join(ROOT, 'Source', 'WayParams.h')).read())) | {f"fx_{a}{k}" for a in ("slot", "way", "band") for k in range(10)}
 names = set()
 out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory presets (Paket 4): parameter overrides on top of the parameter defaults.',
        '#include "FactoryPresets.h"', 'namespace wts', '{', 'namespace', '{']

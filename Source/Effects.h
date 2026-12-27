@@ -168,10 +168,11 @@ private:
         auto up = o.processSamplesUp (blk);
         float* u = up.getChannelPointer (0);
         const int sh = fold ? 2 : 1;
-        auto one = [&] (int md, PathState& s2, float in, float gi, float gci) noexcept
+        const float b0 = 0.6f * biasAmt; auto zeroOf = [&] (int md) { return b0 != 0.0f || md >= 9 ? shapeOf (md, b0) : 0.0f; };
+        const float zeroNew = zeroOf (mode), zeroOld = stOld != nullptr ? zeroOf (oldMode) : 0.0f;      // what the shaper makes of silence, the same for the whole run
+        auto one = [&] (int md, PathState& s2, float in, float gi, float gci, float sb) noexcept
         {
             const bool adaa = aaOn == 1 && md != 1 && force == 0;       // Hard has no closed-form antiderivative here: oversampling only (the editor shows this)
-            const float b0 = 0.6f * biasAmt, sb = b0 != 0.0f || md >= 9 ? shapeOf (md, b0) : 0.0f;
             const float arg = in * gi + b0 + fbAmt * s2.yPrev;
             float y;
             if (md >= 3) y = (float) s2.dirt.run (md - 3, (double) arg, drawn);                    // always with antialiasing
@@ -187,8 +188,8 @@ private:
         for (int j = 0; j < (m << sh); ++j)
         {
             const int i = j >> sh; const float in = u[j];
-            float wet = one (mode, stA, in, g[i], gc[i]);
-            if (blendW != nullptr && stOld != nullptr && blendW[i] < 1.0f) { const float wo = one (oldMode, *stOld, in, g[i], gc[i]); wet = wo + (wet - wo) * blendW[i]; }
+            float wet = one (mode, stA, in, g[i], gc[i], zeroNew);
+            if (blendW != nullptr && stOld != nullptr && blendW[i] < 1.0f) { const float wo = one (oldMode, *stOld, in, g[i], gc[i], zeroOld); wet = wo + (wet - wo) * blendW[i]; }
             u[j] = in + (wet - in) * w[i];
         }
         o.processSamplesDown (blk);

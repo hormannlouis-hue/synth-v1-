@@ -547,12 +547,84 @@ static void newPictures()
     report (there, "the switch \"Mono\" stands on every page and reacts to a click"); report (hit.empty(), "it covers no other control (%s)", hit.c_str());
 }
 
+// ------------------------------------------------ step 6: the templates with ways, the 12 presets "Welle 7"
+static int wave7() { for (int k = 0; k < kNumFactoryPresets; ++k) if (std::string (kPresetCategories[kFactoryPresets[k].category]) == "Welle 7") return 3 + k; return -1; }
+static int programOf (const char* name) { for (int k = 0; k < kNumFactoryPresets; ++k) if (std::string (kFactoryPresets[k].name) == name) return 3 + k; return -1; }
+static Stereo fromProgram (int program, const Settings& s, const std::vector<Ev>& notes, double secs)
+{
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program); putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 } }); putAll (*p, s); p->syncWavetable(); settle (*p); return render (*p, notes, secs, 512);
+}
+static double levelOf (const Stereo& o, double from, double to) { double e = 1e-15; const size_t a = (size_t) (from * 48000.0), b = std::min (o.l.size(), (size_t) (to * 48000.0)); for (size_t i = a; i < b; ++i) e += (double) o.l[i] * o.l[i] + (double) o.r[i] * o.r[i]; return 10.0 * std::log10 (e / (double) (2 * (b - a))); }
+static Stereo minus (const Stereo& a, const Stereo& b) { Stereo d = a; for (size_t i = 0; i < d.l.size(); ++i) { d.l[i] -= b.l[i]; d.r[i] -= b.r[i]; } return d; }
+static void wave7Rules()
+{
+    const int first = wave7(); int count = 0, plainOnes = 0, silent = 0, dead = 0; double worst = -200, side = 0, chord = -200, wheelLeast = 200; std::string at, sideAt, chordAt, wheelAt;
+    for (int k = first - 3; k < kNumFactoryPresets; ++k)
+    {
+        const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 7") continue; ++count; const std::string n = fp.name, kind = n.substr (0, 3); const int key = kind == "BAS" ? 36 : 60;
+        auto has = [&] (const char* id) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return 0.0f; };
+        bool wheel = false, motion = false, moves = has ("flt_env_amt") > 0; for (int q = 1; q <= 16; ++q) { const auto id = "m" + std::to_string (q); const int src = (int) has ((id + "_src").c_str()); wheel |= src == 8; motion |= src == 10; moves |= src >= 2 && src != 8 && src != 9 && src != 10; } plainOnes += ! (wheel && motion && moves);
+        auto peakOf = [] (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); };
+        const std::vector<Ev> one { { 0.0, key, 110 }, { 3.0, key, 0 } }; const auto a = fromProgram (3 + k, { { "arp_on", 0 } }, one, 4.0); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; }
+        const double pk = peakOf (a), lr = std::abs (10.0 * std::log10 (l / r)); silent += pk < -40.0; if (pk > worst) { worst = pk; at = n; } if (lr > side) { side = lr; sideAt = n; }
+        // the wheel: how much of the sound changes, as energy of the difference in loudness over 24 bands would hide a pure change of level, so level and spectrum are both looked at
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); double lev[2][24]; for (int up : { 0, 1 }) { p->setCurrentProgram (3 + k); putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 }, { "arp_on", 0 } }); p->syncWavetable(); settle (*p); juce::AudioBuffer<float> b (2, 512); Vec x; for (int q = 0; q < 200; ++q) { juce::MidiBuffer m; if (q == 0) { m.addEvent (juce::MidiMessage::controllerEvent (1, 1, up * 127), 0); } if (q == 12) m.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 110), 0); p->processBlock (b, m); if (q >= 12) x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); }
+            for (int band = 0; band < 24; ++band) { const double f = 40.0 * std::exp2 (band * 8.0 / 23.0), w = std::tan (kPi * f / 48000.0), q = 0.35, g = 1.0 / (1.0 + w * (w + q)); double s1 = 0, s2 = 0, e = 1e-9; for (float v : x) { const double v3 = v - s2, v1 = g * s1 + w * g * v3, v2 = s2 + w * v1; s1 = 2 * v1 - s1; s2 = 2 * v2 - s2; e += v1 * v1; } lev[up][band] = 10.0 * std::log10 (e); } }
+        double top = -200; for (int b = 0; b < 24; ++b) top = std::max ({ top, lev[0][b], lev[1][b] }); double moved = 0; for (int b = 0; b < 24; ++b) if (std::max (lev[0][b], lev[1][b]) > top - 30.0) moved = std::max (moved, std::abs (lev[1][b] - lev[0][b])); if (moved < wheelLeast) { wheelLeast = moved; wheelAt = n; }
+        double cp = -200; if (key == 60) { cp = peakOf (fromProgram (3 + k, {}, { { 0.0, 48, 110 }, { 0.0, 55, 110 }, { 0.0, 60, 110 }, { 0.0, 64, 110 } }, 3.0)); if (cp > chord) { chord = cp; chordAt = n; } }
+        // what the effects do: without the ways and the bands it is another sound
+        const auto dry = fromProgram (3 + k, { { "arp_on", 0 }, { "way_a", 0 }, { "way_b", 0 }, { "sa_sum", 0 }, { "sb_sum", 0 }, { "sa_noise", 0 }, { "fx_on0", 0 }, { "fx_on1", 0 }, { "fx_on2", 0 }, { "fx_on3", 0 } }, one, 4.0); const double share = levelOf (minus (a, dry), 0.0, 4.0) - levelOf (dry, 0.0, 4.0); dead += share < -15.0;
+        std::printf ("    %-24s peak %.1f dBFS, left/right %.2f dB, wheel moves a band by %.1f dB, effects %+.1f dB against the dry sound, four keys or arp %.1f dBFS\n", n.c_str(), pk, lr, moved, share, cp);
+    }
+    report (count == 12 && plainOnes == 0 && silent == 0, "presets \"Welle 7\": %d, %d without wheel, Motion or a movement of its own, %d silent", count, plainOnes, silent);
+    report (dead == 0 && wheelLeast >= 3.0, "%d whose effects are hardly there; the wheel moves at least one strong band by %.1f dB or more (%s, goal 3)", dead, wheelLeast, wheelAt.c_str());
+    report (worst <= -5.0 && side <= 1.5 && chord <= 0.0, "peak at most %.1f dBFS (%s, goal -5), left against right %.2f dB (%s, goal 1.5), four keys without the limiter %.1f dBFS (%s, goal 0)", worst, at.c_str(), side, sideAt.c_str(), chord, chordAt.c_str());
+}
+// The ghost beside "LED Nachtzug": the core is the old preset without its hall and echo, bit for bit, the way lies 5 dB below it
+static void ghostWay()
+{
+    const int ghost = programOf ("LED Geisterzug"), train = programOf ("LED Nachtzug"); const std::vector<Ev> line { { 0.0, 60, 100 }, { 0.45, 60, 0 }, { 0.5, 63, 100 }, { 0.95, 63, 0 }, { 1.0, 67, 100 }, { 1.9, 67, 0 }, { 2.0, 65, 100 }, { 3.4, 65, 0 } };
+    const auto whole = fromProgram (ghost, {}, line, 5.0), core = fromProgram (ghost, { { "way_a", 0 } }, line, 5.0);
+    auto trimOf = [] (int program) { const auto& fp = kFactoryPresets[program - 3]; for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == "out_trim") return fp.params[q].v; return 0.0f; };
+    const auto old = fromProgram (train, { { "reverb_mix", 0 }, { "echo_mix", 0 }, { "fx_on0", 0 }, { "out_trim", trimOf (ghost) } }, line, 5.0); float most = 0; for (size_t i = 0; i < core.l.size(); ++i) most = std::max ({ most, std::abs (core.l[i] - old.l[i]), std::abs (core.r[i] - old.r[i]) });
+    const double below = levelOf (minus (whole, core), 0.0, 5.0) - levelOf (core, 0.0, 5.0); report (most < 1.0e-6f && std::abs (below + 5.0) <= 0.5, "the core is \"LED Nachtzug\" without hall and echo (difference %.2g), the ghost %+.1f dB against it (wanted -5)", most, below);
+    auto silence = [&] (const Stereo& o) { return levelOf (o, 4.4, 5.0); }; report (silence (whole) > silence (core) + 20.0, "after the last note the ghost goes on alone (%.1f dB, core %.1f)", silence (whole), silence (core));
+}
+// The kicks: four on the floor at 120. The stroke stands free, the rumble comes up behind it, deep and in the middle
+static void kicks()
+{
+    for (const char* name : { "BAS Kick Tunnelbau", "BAS Kick Walzwerk" })
+    {
+        std::vector<Ev> four; for (int k = 0; k < 8; ++k) { four.push_back ({ k * 0.5, 31, 110 }); four.push_back ({ k * 0.5 + 0.2, 31, 0 }); }
+        const auto all = fromProgram (programOf (name), {}, four, 4.0), dry = fromProgram (programOf (name), { { "way_a", 0 }, { "sa_sum", 0 } }, four, 4.0), roll = minus (all, dry); double on = -200, off = -200, kick = -200;
+        for (int k = 4; k < 8; ++k) { const double t = k * 0.5; on = std::max (on, levelOf (roll, t + 0.01, t + 0.07)); off = std::max (off, levelOf (roll, t + 0.25, t + 0.45)); kick = std::max (kick, levelOf (dry, t + 0.01, t + 0.07)); }
+        double m = 1e-15, s = 1e-15, low = 1e-15, sum = 1e-15, z = 0, z2 = 0; const double c = 1.0 - std::exp (-2.0 * kPi * 200.0 / 48000.0); for (size_t i = 96000; i < roll.l.size(); ++i) { const double mid = 0.5 * (roll.l[i] + roll.r[i]), sd = 0.5 * (roll.l[i] - roll.r[i]); m += mid * mid; s += sd * sd; z += c * (mid - z); z2 += c * (z - z2); low += z2 * z2; sum += mid * mid; }
+        report (on <= kick - 12.0 && off >= on + 6.0 && off >= kick - 16.0, "%s: under the stroke the rumble lies %.1f dB below the kick (goal -12), between the strokes it is %+.1f dB louder than there and %.1f dB below the kick", name, on - kick, off - on, off - kick);
+        report (10 * std::log10 (s / m) < -30.0 && 10 * std::log10 (low / sum) > -6.0, "%s: the rumble is mono (sides %.0f dB) and deep (%.1f dB of it under 200 Hz)", name, 10 * std::log10 (s / m), 10 * std::log10 (low / sum));
+    }
+}
+template <int Q> static void wave7Play()
+{
+    const int first = wave7(); float most = 0; int hang = 0, mute = 0; std::string at;
+    for (int k = Q * 3; k < Q * 3 + 3; ++k)
+    {
+        const int program = first + k; const std::vector<Ev> song { { 0.0, 48, 100 }, { 0.021, 55, 90 }, { 0.053, 60, 110 }, { 0.31, 48, 0 }, { 0.35, 41, 100 } }; const float d = blockMatters ({}, {}, song, { { 0.1503, { { "macro_motion", 0.8f } } }, { 0.2507, { { "way_a", 0.3f }, { "fx_split", 900 } } } }, 0.45, program); if (d > most) { most = d; at = kFactoryPresets[program - 3].name; }
+        for (int to : { 48, 283, first + (k + 5) % 12 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); p->setCurrentProgram (program); p->syncWavetable(); juce::AudioBuffer<float> b (2, 256); auto play = [&] (juce::MidiBuffer m, int blocks) { float x = 0; for (int q = 0; q < blocks; ++q) { p->processBlock (b, m); m.clear(); x = std::max (x, b.getMagnitude (0, 256)); } return x; };
+            auto keys = [] (bool down) { juce::MidiBuffer m; for (int q : { 48, 55, 60 }) m.addEvent (down ? juce::MidiMessage::noteOn (1, q, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, q), 0); return m; }; mute += play (keys (true), 60) < 0.002f; p->setCurrentProgram (to); p->syncWavetable(); play ({}, 40); play (keys (false), 1); play ({}, 5200); hang += play ({}, 20) > 1.0e-4f;
+        }
+    }
+    report (most == 0.0f, "three presets with moving controls: largest difference between block sizes %.2g (%s)", most, at.c_str()); report (hang == 0 && mute == 0, "keys held over a change of preset, then let go: %d of 9 go on sounding, %d silent from the start", hang, mute);
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { routing }, { carried }, { silentWhileOff },
                               { fmCorner }, { fmLate }, { fmAlias }, { fmSources }, { fmTorn }, { octave }, { narrower }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { voiceBlocks<0> }, { voiceBlocks<1> }, { voiceBlocks<2> }, { voiceBlocks<3> }, { heldVoice },
                               { wayImpulse }, { wayArrives }, { wayWet }, { waysEverywhere<0> }, { waysEverywhere<1> }, { waysEverywhere<2> }, { wayTorn }, { wayBlocks<0> }, { wayBlocks<1> }, { wayBlocks<2> }, { wayBlocks<3> }, { heldWays }, { wayTail },
                               { bandFlat }, { bandSub }, { bandWorks }, { bandsEverywhere<0> }, { bandsEverywhere<1> }, { bandTorn }, { bandBlocks<0> }, { bandBlocks<1> }, { bandBlocks<2> }, { bandBlocks<3> }, { heldBands }, { effectPage },
-                              { curves }, { filterModule }, { toolModule }, { drive2Module }, { eq2Module }, { newEverywhere<0> }, { newEverywhere<1> }, { newTorn<0> }, { newTorn<1> }, { newTorn<2> }, { newBlocks<0> }, { newBlocks<1> }, { newBlocks<2> }, { newBlocks<3> }, { heldNew }, { monoSwitch }, { newPictures } };
+                              { curves }, { filterModule }, { toolModule }, { drive2Module }, { eq2Module }, { newEverywhere<0> }, { newEverywhere<1> }, { newTorn<0> }, { newTorn<1> }, { newTorn<2> }, { newBlocks<0> }, { newBlocks<1> }, { newBlocks<2> }, { newBlocks<3> }, { heldNew }, { monoSwitch }, { newPictures },
+                              { wave7Rules }, { ghostWay }, { kicks }, { wave7Play<0> }, { wave7Play<1> }, { wave7Play<2> }, { wave7Play<3> } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
