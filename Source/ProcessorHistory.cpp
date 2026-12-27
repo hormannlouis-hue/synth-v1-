@@ -44,7 +44,7 @@ float WTSynthProcessor::plainOf (int index) const
 void WTSynthProcessor::watchGestures()
 {
     for (auto* p : getParameters()) p->addListener (&gestures);
-    outTrimIndex = apvts.getParameter ("out_trim")->getParameterIndex();
+    if (auto* p = apvts.getParameter ("out_trim")) outTrimIndex = p->getParameterIndex();
 }
 
 void WTSynthProcessor::Gestures::parameterGestureChanged (int index, bool starting)

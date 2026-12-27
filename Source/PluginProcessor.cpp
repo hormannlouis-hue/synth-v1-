@@ -38,7 +38,11 @@ static float moveDataDefault (int k)            // an even up and down (three po
 juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayout()
 {
     using namespace juce;
-    AudioProcessorValueTreeState::ParameterLayout layout;
+    struct Kept      // WT Synth FX has the effects alone
+    {
+        AudioProcessorValueTreeState::ParameterLayout all;
+        void add (std::unique_ptr<RangedAudioParameter> p) { if (! wts::kFxEdition || wts::belongsToFx (p->paramID)) all.add (std::move (p)); }
+    } layout;
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "master", 1 }, "Master",
                 NormalisableRange<float> (-48.0f, 6.0f, 0.01f, 2.5f), -6.0f,
                 AudioParameterFloatAttributes().withLabel ("dB")));
@@ -392,84 +396,97 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     }
     for (const auto& d : wts::kKoParams) fromTable (d);         // Hybrid 2 (Source/KornParams.h)
     for (const auto& d : wts::kWaParams) fromTable (d);         // Hybrid 3 (Source/WayParams.h)
-    return layout;
+    if constexpr (wts::kFxEdition)                              // the key, for the chord hall and "Eigener Raum". Without "Auto": there is no melody that could tell it
+    {
+        StringArray sc; for (int i = 0; i < wts::numScales(); ++i) sc.add (String::fromUTF8 (wts::scaleName (i)));
+        layout.all.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_root", 1 }, "Key", StringArray { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H" }, 0));
+        for (int n = sc.size(); n < 48; ++n) sc.add ("(frei " + String (n) + ")");
+        layout.all.add (std::make_unique<AudioParameterChoice> (ParameterID { "gen_scale", 1 }, "Scale", sc, 0));
+    }
+    return std::move (layout.all);
 }
 
+#if ! WTSYNTH_FX
+juce::AudioProcessor::BusesProperties WTSynthProcessor::buses() { return BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true); }
+#endif
 WTSynthProcessor::WTSynthProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (buses()),
       apvts (*this, nullptr, "STATE", createLayout())
 {
-    for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
-    for (int k = 0; k < wts::kNumFxValues; ++k) pFx[k] = apvts.getRawParameterValue (wts::fxDef (k).id);
-    for (int k = 0; k < wts::kNumHyParams; ++k) pHybrid[k] = apvts.getRawParameterValue (wts::kHyParams[k].id);
-    for (int k = 0; k < wts::kNumKoParams; ++k) pKorn[k] = apvts.getRawParameterValue (wts::kKoParams[k].id);
-    for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
+    auto raw = [this] (const juce::String& id) { auto* p = apvts.getRawParameterValue (id); return p != nullptr ? p : &absent; };
+    for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = raw (kCoreIds[k]);
+    for (int k = 0; k < wts::kNumFxValues; ++k) pFx[k] = raw (wts::fxDef (k).id);
+    for (int k = 0; k < wts::kNumHyParams; ++k) pHybrid[k] = raw (wts::kHyParams[k].id);
+    for (int k = 0; k < wts::kNumKoParams; ++k) pKorn[k] = raw (wts::kKoParams[k].id);
+    for (int k = 0; k < kNumMoveData; ++k) pMove[k] = raw (moveDataId (k));
     watchGestures();
-    pMaster = apvts.getRawParameterValue ("master");
-    pWtPos  = apvts.getRawParameterValue ("wt_pos");
-    pMode   = apvts.getRawParameterValue ("filter_mode");
-    pCutoff = apvts.getRawParameterValue ("cutoff");
-    pRes    = apvts.getRawParameterValue ("resonance");
-    pEnvAmt = apvts.getRawParameterValue ("flt_env_amt");
-    pDrive  = apvts.getRawParameterValue ("drive");
-    pVoiceMode = apvts.getRawParameterValue ("voice_mode"); pGlide = apvts.getRawParameterValue ("glide");
-    pUnison = apvts.getRawParameterValue ("unison"); pDetune = apvts.getRawParameterValue ("detune");
-    pSpread = apvts.getRawParameterValue ("spread"); pPitchAmt = apvts.getRawParameterValue ("pitch_env_amt");
-    pPitchMs = apvts.getRawParameterValue ("pitch_env_ms"); pTone = apvts.getRawParameterValue ("tone");
-    pDriveMode = apvts.getRawParameterValue ("drive_mode"); pEchoMix = apvts.getRawParameterValue ("echo_mix");
-    pEchoSync = apvts.getRawParameterValue ("echo_sync"); pEchoTime = apvts.getRawParameterValue ("echo_time");
-    pEchoFb = apvts.getRawParameterValue ("echo_fb"); pEchoLp = apvts.getRawParameterValue ("echo_lp"); pEchoHp = apvts.getRawParameterValue ("echo_hp");
-    pSubLevel = apvts.getRawParameterValue ("sub_level"); pSubWave = apvts.getRawParameterValue ("sub_wave");
-    pSubOct = apvts.getRawParameterValue ("sub_oct"); pSubBypass = apvts.getRawParameterValue ("sub_bypass");
-    pLfoDest = apvts.getRawParameterValue ("lfo_dest"); pLfoShape = apvts.getRawParameterValue ("lfo_shape"); pLfoRate = apvts.getRawParameterValue ("lfo_rate");
-    pLfoSync = apvts.getRawParameterValue ("lfo_sync"); pLfoDepth = apvts.getRawParameterValue ("lfo_depth");
-    pAccent = apvts.getRawParameterValue ("accent");
-    pGenOn = apvts.getRawParameterValue ("gen_on"); pGenProf = apvts.getRawParameterValue ("gen_profile");
-    pGenRoot = apvts.getRawParameterValue ("gen_root"); pGenScale = apvts.getRawParameterValue ("gen_scale"); pGenLen = apvts.getRawParameterValue ("gen_len");
-    pGenSource = apvts.getRawParameterValue ("gen_source"); pGenReading = apvts.getRawParameterValue ("gen_reading"); pGenOffset = apvts.getRawParameterValue ("gen_offset");
-    pGenAuto = apvts.getRawParameterValue ("gen_auto");
-    pXoverHz = apvts.getRawParameterValue ("xover_hz"); pXoverDry = apvts.getRawParameterValue ("xover_dry"); pSubPhase = apvts.getRawParameterValue ("sub_phase");
-    pFundRem = apvts.getRawParameterValue ("fund_remove"); pDistAa = apvts.getRawParameterValue ("dist_aa"); pDistBias = apvts.getRawParameterValue ("dist_bias");
-    pDistFb = apvts.getRawParameterValue ("dist_fb"); pDistComp = apvts.getRawParameterValue ("dist_comp"); pEchoDuck = apvts.getRawParameterValue ("echo_duck"); pOscOs = apvts.getRawParameterValue ("osc_os"); pOutTrim = apvts.getRawParameterValue ("out_trim");
-    pLfo1Delay = apvts.getRawParameterValue ("lfo1_delay"); pLfo1Fade = apvts.getRawParameterValue ("lfo1_fade"); pLfo2Delay = apvts.getRawParameterValue ("lfo2_delay"); pLfo2Fade = apvts.getRawParameterValue ("lfo2_fade");
-    pDriftMode = apvts.getRawParameterValue ("drift_mode"); pVoiceVar = apvts.getRawParameterValue ("voice_var");
-    pLadderComp = apvts.getRawParameterValue ("ladder_comp"); pPreSat = apvts.getRawParameterValue ("pre_sat");
-    pNoiseLevel = apvts.getRawParameterValue ("noise_level"); pNoiseColor = apvts.getRawParameterValue ("noise_color"); pNoiseHp = apvts.getRawParameterValue ("noise_hp"); pClickPre = apvts.getRawParameterValue ("click_pre_flt"); pNoisePost = apvts.getRawParameterValue ("noise_post");
-    pMonoPrio = apvts.getRawParameterValue ("mono_prio"); pGlideMode = apvts.getRawParameterValue ("glide_mode"); pGlideFingered = apvts.getRawParameterValue ("glide_fingered"); pPolyGlide = apvts.getRawParameterValue ("poly_glide");
-    pLfo1Oneshot = apvts.getRawParameterValue ("lfo1_oneshot"); pLfo1Phase = apvts.getRawParameterValue ("lfo1_phase"); pLfo1Uni = apvts.getRawParameterValue ("lfo1_uni"); pLfo2Sync = apvts.getRawParameterValue ("lfo2_sync");
-    pLimiter = apvts.getRawParameterValue ("limiter"); pWtTable = apvts.getRawParameterValue ("wt_table"); pBendRange = apvts.getRawParameterValue ("bend_range"); pSideMono = apvts.getRawParameterValue ("side_mono_hz"); pAttackCurve = apvts.getRawParameterValue ("attack_curve"); pVelAmp = apvts.getRawParameterValue ("vel_amp"); pLfo2Voice = apvts.getRawParameterValue ("lfo2_voice");
-    pWarp = apvts.getRawParameterValue ("osc_warp"); pPmDepth = apvts.getRawParameterValue ("pm_depth"); pPmRatio = apvts.getRawParameterValue ("pm_ratio");
-    pSync = apvts.getRawParameterValue ("sync_ratio"); pRing = apvts.getRawParameterValue ("ring_mix"); pRingRatio = apvts.getRawParameterValue ("ring_ratio");
-    pClick = apvts.getRawParameterValue ("click_level"); pClickMs = apvts.getRawParameterValue ("click_ms"); pClickCol = apvts.getRawParameterValue ("click_color");
-    pUniShape = apvts.getRawParameterValue ("uni_shape"); pUniRand = apvts.getRawParameterValue ("uni_rand_phase"); pUniWt = apvts.getRawParameterValue ("uni_wt_spread");
-    pDrift = apvts.getRawParameterValue ("drift_cents"); pVar = apvts.getRawParameterValue ("var_amt");
-    pF2Type = apvts.getRawParameterValue ("f2_type"); pF2Hz = apvts.getRawParameterValue ("f2_cutoff"); pF2Res = apvts.getRawParameterValue ("f2_res"); pF2Drive = apvts.getRawParameterValue ("f2_drive");
-    pF2Env = apvts.getRawParameterValue ("f2_env"); pF2Key = apvts.getRawParameterValue ("f2_key"); pF2Acc = apvts.getRawParameterValue ("f2_accmem");
-    pArpOn = apvts.getRawParameterValue ("arp_on"); pArpMode = apvts.getRawParameterValue ("arp_mode"); pArpRate = apvts.getRawParameterValue ("arp_rate"); pArpGate = apvts.getRawParameterValue ("arp_gate"); pArpSwing = apvts.getRawParameterValue ("arp_swing"); pArpOct = apvts.getRawParameterValue ("arp_oct"); pArpLatch = apvts.getRawParameterValue ("arp_latch");
-    pEchoMode = apvts.getRawParameterValue ("echo_mode"); pEchoOff = apvts.getRawParameterValue ("echo_offset"); pRevMix = apvts.getRawParameterValue ("reverb_mix"); pRevTime = apvts.getRawParameterValue ("reverb_time"); pRevDamp = apvts.getRawParameterValue ("reverb_damp"); pRevPre = apvts.getRawParameterValue ("reverb_pre"); pRevLow = apvts.getRawParameterValue ("reverb_low");
-    pChorusMode = apvts.getRawParameterValue ("chorus_mode"); pChorusMix = apvts.getRawParameterValue ("chorus_mix"); pDisp = apvts.getRawParameterValue ("disp_amt");
-    pModVelCut = apvts.getRawParameterValue ("mod_vel_cut"); pModKeyCut = apvts.getRawParameterValue ("mod_key_cut"); pModEnvPitch = apvts.getRawParameterValue ("mod_env_pitch"); pModLfo1Cut = apvts.getRawParameterValue ("mod_lfo1_cut");
-    pMenvA = apvts.getRawParameterValue ("menv_a"); pMenvD = apvts.getRawParameterValue ("menv_d"); pLfo1Retrig = apvts.getRawParameterValue ("lfo1_retrig");
-    pLfo2Rate = apvts.getRawParameterValue ("lfo2_rate"); pLfo2Shape = apvts.getRawParameterValue ("lfo2_shape"); pMacroGrit = apvts.getRawParameterValue ("macro_grit"); pMacroMotion = apvts.getRawParameterValue ("macro_motion");
+    pMaster = raw ("master");
+    pWtPos  = raw ("wt_pos");
+    pMode   = raw ("filter_mode");
+    pCutoff = raw ("cutoff");
+    pRes    = raw ("resonance");
+    pEnvAmt = raw ("flt_env_amt");
+    pDrive  = raw ("drive");
+    pVoiceMode = raw ("voice_mode"); pGlide = raw ("glide");
+    pUnison = raw ("unison"); pDetune = raw ("detune");
+    pSpread = raw ("spread"); pPitchAmt = raw ("pitch_env_amt");
+    pPitchMs = raw ("pitch_env_ms"); pTone = raw ("tone");
+    pDriveMode = raw ("drive_mode"); pEchoMix = raw ("echo_mix");
+    pEchoSync = raw ("echo_sync"); pEchoTime = raw ("echo_time");
+    pEchoFb = raw ("echo_fb"); pEchoLp = raw ("echo_lp"); pEchoHp = raw ("echo_hp");
+    pSubLevel = raw ("sub_level"); pSubWave = raw ("sub_wave");
+    pSubOct = raw ("sub_oct"); pSubBypass = raw ("sub_bypass");
+    pLfoDest = raw ("lfo_dest"); pLfoShape = raw ("lfo_shape"); pLfoRate = raw ("lfo_rate");
+    pLfoSync = raw ("lfo_sync"); pLfoDepth = raw ("lfo_depth");
+    pAccent = raw ("accent");
+    pGenOn = raw ("gen_on"); pGenProf = raw ("gen_profile");
+    pGenRoot = raw ("gen_root"); pGenScale = raw ("gen_scale"); pGenLen = raw ("gen_len");
+    pGenSource = raw ("gen_source"); pGenReading = raw ("gen_reading"); pGenOffset = raw ("gen_offset");
+    pGenAuto = raw ("gen_auto");
+    pXoverHz = raw ("xover_hz"); pXoverDry = raw ("xover_dry"); pSubPhase = raw ("sub_phase");
+    pFundRem = raw ("fund_remove"); pDistAa = raw ("dist_aa"); pDistBias = raw ("dist_bias");
+    pDistFb = raw ("dist_fb"); pDistComp = raw ("dist_comp"); pEchoDuck = raw ("echo_duck"); pOscOs = raw ("osc_os"); pOutTrim = raw ("out_trim");
+    pLfo1Delay = raw ("lfo1_delay"); pLfo1Fade = raw ("lfo1_fade"); pLfo2Delay = raw ("lfo2_delay"); pLfo2Fade = raw ("lfo2_fade");
+    pDriftMode = raw ("drift_mode"); pVoiceVar = raw ("voice_var");
+    pLadderComp = raw ("ladder_comp"); pPreSat = raw ("pre_sat");
+    pNoiseLevel = raw ("noise_level"); pNoiseColor = raw ("noise_color"); pNoiseHp = raw ("noise_hp"); pClickPre = raw ("click_pre_flt"); pNoisePost = raw ("noise_post");
+    pMonoPrio = raw ("mono_prio"); pGlideMode = raw ("glide_mode"); pGlideFingered = raw ("glide_fingered"); pPolyGlide = raw ("poly_glide");
+    pLfo1Oneshot = raw ("lfo1_oneshot"); pLfo1Phase = raw ("lfo1_phase"); pLfo1Uni = raw ("lfo1_uni"); pLfo2Sync = raw ("lfo2_sync");
+    pLimiter = raw ("limiter"); pWtTable = raw ("wt_table"); pBendRange = raw ("bend_range"); pSideMono = raw ("side_mono_hz"); pAttackCurve = raw ("attack_curve"); pVelAmp = raw ("vel_amp"); pLfo2Voice = raw ("lfo2_voice");
+    pWarp = raw ("osc_warp"); pPmDepth = raw ("pm_depth"); pPmRatio = raw ("pm_ratio");
+    pSync = raw ("sync_ratio"); pRing = raw ("ring_mix"); pRingRatio = raw ("ring_ratio");
+    pClick = raw ("click_level"); pClickMs = raw ("click_ms"); pClickCol = raw ("click_color");
+    pUniShape = raw ("uni_shape"); pUniRand = raw ("uni_rand_phase"); pUniWt = raw ("uni_wt_spread");
+    pDrift = raw ("drift_cents"); pVar = raw ("var_amt");
+    pF2Type = raw ("f2_type"); pF2Hz = raw ("f2_cutoff"); pF2Res = raw ("f2_res"); pF2Drive = raw ("f2_drive");
+    pF2Env = raw ("f2_env"); pF2Key = raw ("f2_key"); pF2Acc = raw ("f2_accmem");
+    pArpOn = raw ("arp_on"); pArpMode = raw ("arp_mode"); pArpRate = raw ("arp_rate"); pArpGate = raw ("arp_gate"); pArpSwing = raw ("arp_swing"); pArpOct = raw ("arp_oct"); pArpLatch = raw ("arp_latch");
+    pEchoMode = raw ("echo_mode"); pEchoOff = raw ("echo_offset"); pRevMix = raw ("reverb_mix"); pRevTime = raw ("reverb_time"); pRevDamp = raw ("reverb_damp"); pRevPre = raw ("reverb_pre"); pRevLow = raw ("reverb_low");
+    pChorusMode = raw ("chorus_mode"); pChorusMix = raw ("chorus_mix"); pDisp = raw ("disp_amt");
+    pModVelCut = raw ("mod_vel_cut"); pModKeyCut = raw ("mod_key_cut"); pModEnvPitch = raw ("mod_env_pitch"); pModLfo1Cut = raw ("mod_lfo1_cut");
+    pMenvA = raw ("menv_a"); pMenvD = raw ("menv_d"); pLfo1Retrig = raw ("lfo1_retrig");
+    pLfo2Rate = raw ("lfo2_rate"); pLfo2Shape = raw ("lfo2_shape"); pMacroGrit = raw ("macro_grit"); pMacroMotion = raw ("macro_motion");
     for (int k = 0; k < wts::kNumModSlots; ++k)
     {
         const juce::String n (k + 1);
-        pSlot[k][0] = apvts.getRawParameterValue ("m" + n + "_src"); pSlot[k][1] = apvts.getRawParameterValue ("m" + n + "_dst");
-        pSlot[k][2] = apvts.getRawParameterValue ("m" + n + "_amt"); pSlot[k][3] = apvts.getRawParameterValue ("m" + n + "_via");
+        pSlot[k][0] = raw ("m" + n + "_src"); pSlot[k][1] = raw ("m" + n + "_dst");
+        pSlot[k][2] = raw ("m" + n + "_amt"); pSlot[k][3] = raw ("m" + n + "_via");
     }
-    pGenBuild = apvts.getRawParameterValue ("gen_build"); pGenRs = apvts.getRawParameterValue ("gen_rs"); pGenTs = apvts.getRawParameterValue ("gen_ts");
-    regenerateIfNeeded();
+    pGenBuild = raw ("gen_build"); pGenRs = raw ("gen_rs"); pGenTs = raw ("gen_ts");
+    if constexpr (! wts::kFxEdition) regenerateIfNeeded();
     startTimerHz (10);
     const char* sfx[4] = { "_a", "_d", "_s", "_r" };
     for (int i = 0; i < 4; ++i)
     {
-        pAmp[i] = apvts.getRawParameterValue (juce::String ("amp") + sfx[i]);
-        pFlt[i] = apvts.getRawParameterValue (juce::String ("flt") + sfx[i]);
+        pAmp[i] = raw (juce::String ("amp") + sfx[i]);
+        pFlt[i] = raw (juce::String ("flt") + sfx[i]);
     }
 }
 
 bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
+    const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet(), one = juce::AudioChannelSet::mono(), two = juce::AudioChannelSet::stereo();
+    if constexpr (wts::kFxEdition) return (in == two && out == two) || (in == one && (out == one || out == two));
     return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
         && l.getMainInputChannelSet().isDisabled();
 }
@@ -725,9 +742,9 @@ void WTSynthProcessor::syncSounds (bool wait)          // under buildMutex
 {
     bool changed = false;
     for (size_t k = 0; k < 2; ++k)
-        if (slots[k].sound != slotsBuilt[k]) { engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; (k == 0 ? bodyTables.a : bodyTables.b) = wts::modalTableOf (slots[k].sound.get()); changed = true; }
+        if (slots[k].sound != slotsBuilt[k]) { if constexpr (! wts::kFxEdition) engine.setSound ((int) k, slots[k].sound.get()); slotsBuilt[k] = slots[k].sound; (k == 0 ? bodyTables.a : bodyTables.b) = wts::modalTableOf (slots[k].sound.get()); changed = true; }
     if (changed) fx.setBody (bodyTables);                              // the body reverb rings with the partials of the same two sounds
-    serveKorn (wait || isNonRealtime());
+    if constexpr (! wts::kFxEdition) serveKorn (wait || isNonRealtime()); else juce::ignoreUnused (wait);
 }
 // ------------------------------------------------ source "Körner": the sounds themselves
 bool WTSynthProcessor::kornWanted() const noexcept
@@ -882,6 +899,11 @@ void WTSynthProcessor::regenerateIfNeeded (bool wait)
 
 void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+#if WTSYNTH_FX
+    juce::ignoreUnused (samplesPerBlock);
+    { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } mono.prepare (sr); roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
+    setLatencySamples (fx.latencySamples()); prepareInput (sr);
+#else
     syncWavetable();
     subBuf.assign ((size_t) std::max (samplesPerBlock, 16384), 0.0f);
     melodyL.assign (subBuf.size(), 0.0f); melodyR.assign (subBuf.size(), 0.0f); nextPpq = -1.0e9;
@@ -895,8 +917,21 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     engine.prepare (sr);
     masterGain.reset (sr, 0.02); trimGain.reset (sr, 0.02);
     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f)); trimGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load()));
+#endif
 }
 
+// The values of the older effects; the bass band and the clean sub depend on what the caller has
+void WTSynthProcessor::readClassic (wts::FxClassic& c) const noexcept
+{
+    c.drive = pDrive->load(); c.driveMode = (int) pDriveMode->load(); c.tone = pTone->load(); c.aa = (int) pDistAa->load(); c.bias = pDistBias->load(); c.fb = pDistFb->load(); c.comp = pDistComp->load();
+    c.xoverHz = pXoverHz->load();
+    c.echo.mix = pEchoMix->load(); c.echo.feedback = pEchoFb->load(); c.echo.lpHz = pEchoLp->load(); c.echo.hpHz = pEchoHp->load(); c.echo.timeSec = echoTimeSeconds(); c.echoSynced = pEchoSync->load() > 0.5f;
+    c.pingPong = pEchoMode->load() > 0.5f; c.echoOffset = pEchoOff->load(); c.duckDb = pEchoDuck->load();
+    c.chorusMode = (int) pChorusMode->load(); c.chorusMix = pChorusMix->load(); c.disp = pDisp->load();
+    c.revMix = pRevMix->load(); c.revTime = pRevTime->load(); c.revDamp = pRevDamp->load(); c.revPre = pRevPre->load(); c.revLow = pRevLow->load();
+}
+
+#if ! WTSYNTH_FX      // WT Synth FX: Source/ProcessorInput.cpp
 void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -987,12 +1022,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         wts::CurveShape drawn; if ((int) v[wts::pDriveExt] == 7) { readCurve (1, drawn); b.drawn = &drawn; }
         wts::FxClassic c;
-        c.drive = pDrive->load(); c.driveMode = (int) pDriveMode->load(); c.tone = pTone->load(); c.aa = (int) pDistAa->load(); c.bias = pDistBias->load(); c.fb = pDistFb->load(); c.comp = pDistComp->load();
-        c.dryBass = haveSub && pXoverDry->load() > 0.5f; c.xoverHz = pXoverHz->load(); c.cleanSub = haveSub && pSubBypass->load() > 0.5f ? subBuf.data() : nullptr;
-        c.echo.mix = pEchoMix->load(); c.echo.feedback = pEchoFb->load(); c.echo.lpHz = pEchoLp->load(); c.echo.hpHz = pEchoHp->load(); c.echo.timeSec = echoTimeSeconds(); c.echoSynced = pEchoSync->load() > 0.5f;
-        c.pingPong = pEchoMode->load() > 0.5f; c.echoOffset = pEchoOff->load(); c.duckDb = pEchoDuck->load();
-        c.chorusMode = (int) pChorusMode->load(); c.chorusMix = pChorusMix->load(); c.disp = pDisp->load();
-        c.revMix = pRevMix->load(); c.revTime = pRevTime->load(); c.revDamp = pRevDamp->load(); c.revPre = pRevPre->load(); c.revLow = pRevLow->load();
+        readClassic (c); c.dryBass = haveSub && pXoverDry->load() > 0.5f; c.cleanSub = haveSub && pSubBypass->load() > 0.5f ? subBuf.data() : nullptr;
         std::atomic_thread_fence (std::memory_order_acquire); fx.process (b, c, fxLoads.load() == loads ? loads : loads | 1);      // changed while reading: not all values belong together
         if (b.r != nullptr) for (int ch = 2; ch < buffer.getNumChannels(); ++ch) juce::FloatVectorOperations::copy (buffer.getWritePointer (ch), b.l, n);
     }
@@ -1014,6 +1044,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     if (buffer.getNumChannels() > 1) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, isNonRealtime());
 }
+#endif
 
 juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
 {
@@ -1067,7 +1098,7 @@ void WTSynthProcessor::serveEffects (wts::RoomBuilder::When when)
 }
 void WTSynthProcessor::setNonRealtime (bool offline) noexcept      // a mixdown must not begin without its room
 {
-    AudioProcessor::setNonRealtime (offline); if (offline) try { serveEffects (wts::RoomBuilder::When::now); const std::lock_guard<std::recursive_mutex> only (buildMutex); serveKorn (true); regenerateIfNeeded (true); } catch (...) {}
+    AudioProcessor::setNonRealtime (offline); if (offline) try { serveEffects (wts::RoomBuilder::When::now); if constexpr (! wts::kFxEdition) { const std::lock_guard<std::recursive_mutex> only (buildMutex); serveKorn (true); regenerateIfNeeded (true); } } catch (...) {}
 }
 
 // ------------------------------------------------ "Eigener Raum"
@@ -1091,6 +1122,7 @@ wts::RoomRequest WTSynthProcessor::roomRequest (const float* v)
 float WTSynthProcessor::roomHz (bool noise)
 {
     constexpr float kC4 = 261.62557f; if (noise) return kC4;
+    if constexpr (wts::kFxEdition) { const int key = (int) pGenRoot->load(); return kC4 * std::exp2 ((float) (key <= 6 ? key : key - 12) / 12.0f); }
     const auto gs = currentGenSettings(); int pc = gs.root;
     if (pc < 0) { const std::lock_guard<std::mutex> only (roomLock); if (roomRoot < 0 || ! (gs == roomRootFor)) { roomRootFor = gs; roomRoot = wts::makePattern (gs).root % 12; } pc = roomRoot; }
     return kC4 * std::exp2 ((float) (pc <= 6 ? pc : pc - 12) / 12.0f);
@@ -1160,10 +1192,11 @@ double WTSynthProcessor::getTailLengthSeconds() const
     return all;
 }
 
-int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }
+int WTSynthProcessor::getNumPrograms() { return wts::kFxEdition ? 1 : kLegacyPrograms + wts::kNumFactoryPresets; }
 
 const juce::String WTSynthProcessor::getProgramName (int i)
 {
+    if constexpr (wts::kFxEdition) return i == 0 ? "Standard" : juce::String();      // sounds of its own are the effect templates in the window
     if (i >= 0 && i < kLegacyPrograms) return juce::String (wts::kPresets[i].name);
     if (i >= kLegacyPrograms && i < kLegacyPrograms + wts::kNumFactoryPresets) return juce::String (wts::kFactoryPresets[i - kLegacyPrograms].name);
     return juce::String();
@@ -1171,7 +1204,7 @@ const juce::String WTSynthProcessor::getProgramName (int i)
 
 void WTSynthProcessor::setCurrentProgram (int i)
 {
-    if (i < 0 || i >= getNumPrograms()) return;
+    if (wts::kFxEdition || i < 0 || i >= getNumPrograms()) return;
     std::unique_ptr<Mute> fromHost; if (editDepth == 0) fromHost = std::make_unique<Mute> (*this);      // the host's preset menu is no step of this window
     invalidateRelevel();
     currentProgram = i;
@@ -1238,8 +1271,12 @@ void WTSynthProcessor::setCurrentProgram (int i)
 
 void WTSynthProcessor::reset()
 {
-    sequencer.reset(); arp.reset(); ownPpq = 0.0;
-    engine.reset(); fx.reset(); mono.reset(); wasPlaying = false;
+#if WTSYNTH_FX
+    resetInput();
+#else
+    sequencer.reset(); arp.reset(); ownPpq = 0.0; engine.reset();
+#endif
+    fx.reset(); mono.reset(); wasPlaying = false;
 }
 
 // State format. Version 1: APVTS parameters only. Version 2: plus the "wtsVersion" property and a reserved child tree "Extra"
@@ -1270,7 +1307,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("target", diceTargetCls.load(), nullptr);
         const std::lock_guard<std::recursive_mutex> only (buildMutex);
         if (auto old = extra.getChildWithName ("Spectral"); old.isValid()) extra.removeChild (old, nullptr);
-        serveTables (true); writeTables (extra);      // a table that is just being made belongs to the project
+        if constexpr (! wts::kFxEdition) { serveTables (true); writeTables (extra); }      // a table that is just being made belongs to the project
         if (auto old = extra.getChildWithName ("Room"); old.isValid()) extra.removeChild (old, nullptr);
         if (const auto rr = room(); rr.key.isNotEmpty() || rr.take[0] != nullptr || rr.take[1] != nullptr)      // "Eigener Raum": the sound by its id, recordings whole
         {
@@ -1342,7 +1379,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
         setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
     }
-    readTables (tree.getChildWithName ("Extra")); syncWavetable (false, true);
+    if constexpr (! wts::kFxEdition) { readTables (tree.getChildWithName ("Extra")); syncWavetable (false, true); }
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
@@ -1353,6 +1390,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
 // and the factory presets rely on them; a project that is loaded overwrites every parameter.
 void WTSynthProcessor::loadStartSound()
 {
+    if constexpr (wts::kFxEdition) return;           // every effect stands at zero: the sound goes through as it is
     for (int i = 0; i < getNumPrograms(); ++i) if (getProgramName (i) == kStartProgram) { setCurrentProgram (i); return; }
 }
 
@@ -1471,12 +1509,13 @@ void WTSynthProcessor::setPlain (const char* id, float plain)
 
 // Effect templates: everything on the effect page goes back to its default, then the values of the template. The sound stays, its output
 // level too. One step of undo. The sounds of a template (for the body) are taken only where no sound is loaded at all.
-void WTSynthProcessor::loadEffects (const wts::FxSet& s)
+void WTSynthProcessor::loadEffects (const wts::FxSet& given)
 {
+    const wts::FxSet s = wts::kFxEdition ? wts::fxSetForInput (given) : given;
     const Edit step (*this); markReplaced(); std::vector<std::pair<juce::RangedAudioParameter*, float>> set;
     for (auto* base : getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (wts::isEffectParam (q->paramID)) set.push_back ({ q, q->getDefaultValue() });
     for (auto& [id, v] : s.values) for (auto& [q, n] : set) if (q->paramID == id) n = juce::jlimit (0.0f, 1.0f, q->convertTo0to1 (juce::jlimit (q->getNormalisableRange().start, q->getNormalisableRange().end, v)));
-    if (s.soundA.isNotEmpty() && slots[0].empty() && slots[1].empty()) setSlots ({ slotFor (s.soundA), slotFor (s.soundB) });
+    if (s.soundA.isNotEmpty() && (wts::kFxEdition || (slots[0].empty() && slots[1].empty()))) setSlots ({ slotFor (s.soundA), slotFor (s.soundB) });
     const FxLoad whole (*this, true);
     if (s.room.isNotEmpty())
     {

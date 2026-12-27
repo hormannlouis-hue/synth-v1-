@@ -57,6 +57,22 @@ juce_add_plugin(WTSynth
     COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
     ${WTSYNTH_VST3_COPY_ARGS})
 
+# "WT Synth FX": the effect page alone, for the sound of a mixer track (docs/Hybrid-Plan.md 6.3). The same sources, built with WTSYNTH_FX=1. Its code must never change either.
+juce_add_plugin(WTSynthFX
+    COMPANY_NAME "WTSynthDev"
+    PLUGIN_MANUFACTURER_CODE WtSd
+    PLUGIN_CODE Wts2
+    PRODUCT_NAME "WT Synth FX"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    FORMATS VST3
+    VST3_CATEGORIES Fx
+    COPY_PLUGIN_AFTER_BUILD ${WTSYNTH_COPY_AFTER_BUILD}
+    ${WTSYNTH_VST3_COPY_ARGS})
+
 # Embedded UI assets: @2x images from docs/ui-assets and the handwriting font (OFL, see Assets/fonts/OFL.txt).
 juce_add_binary_data(WTSynthAssets SOURCES
     docs/ui-assets/bg@2x.jpg docs/ui-assets/grain@2x.png docs/ui-assets/knob@2x.png docs/ui-assets/pebble@2x.png
@@ -69,18 +85,19 @@ set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 
-target_sources(WTSynth PRIVATE
+foreach(plugin WTSynth WTSynthFX)
+target_sources(${plugin} PRIVATE
     Source/PluginProcessor.cpp
-    Source/ProcessorHistory.cpp Source/ProcessorTables.cpp
+    Source/ProcessorHistory.cpp Source/ProcessorTables.cpp Source/ProcessorInput.cpp
     Source/PluginEditor.cpp
     Source/HostFocus.cpp
     Source/SoundStore.cpp
     Source/MediaRead_win.cpp
     ${WTSYNTH_DSP_SOURCES})
-target_include_directories(WTSynth PRIVATE Source)
-target_compile_definitions(WTSynth PUBLIC ${WTSYNTH_DEFS})
+target_include_directories(${plugin} PRIVATE Source)
+target_compile_definitions(${plugin} PUBLIC ${WTSYNTH_DEFS})
 
-target_link_libraries(WTSynth
+target_link_libraries(${plugin}
     PRIVATE
         juce::juce_audio_utils
         juce::juce_audio_processors
@@ -90,6 +107,8 @@ target_link_libraries(WTSynth
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+endforeach()
+target_compile_definitions(WTSynthFX PUBLIC WTSYNTH_FX=1)
 
 if(WTSYNTH_BUILD_TESTS)
     juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
@@ -120,6 +139,14 @@ if(WTSYNTH_BUILD_TESTS)
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
     if(MSVC)   # main() keeps ~40 WTSynthProcessor objects (34 KB each) in its frame; MSVC does not overlap them, the default 1 MB stack overflowed
         target_link_options(WTSynthHostTests PRIVATE /STACK:33554432)
+    endif()
+    # The same for the second plug-in, "WT Synth FX": built with WTSYNTH_FX=1, hence a program of its own.
+    add_executable(WTSynthFxTests Tests/InputTest.cpp)
+    target_include_directories(WTSynthFxTests PRIVATE Source)
+    target_compile_definitions(WTSynthFxTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
+    target_link_libraries(WTSynthFxTests PRIVATE WTSynthFX juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
+    if(MSVC)
+        target_link_options(WTSynthFxTests PRIVATE /STACK:33554432)
     endif()
     # Messbank (Sound-Plan Paket 0): offline render + metrics, a tool (no pass/fail), not part of ctest.
     add_executable(WTSynthMeasure Tests/MeasureBench.cpp)
@@ -171,6 +198,10 @@ if(WTSYNTH_BUILD_TESTS)
     list(JOIN WTSYNTH_CORE_PARTS "," parts)
     wtsynth_test(core_rest 1 WTSynthCoreTests except ${parts})
 
+    foreach(part identity through silence blocks chords beginnings bypass projects templates window)      # all parts of Tests/InputTest.cpp
+        wtsynth_test(input_${part} 30 WTSynthFxTests ${part})
+    endforeach()
+
     set(WTSYNTH_HOST_BLOCKS 320)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
@@ -209,3 +240,8 @@ if(EXISTS "${WTSYNTH_LIB}")
     add_custom_target(WTSynthLibrary ALL ${WTSYNTH_LIB_COPY} VERBATIM)
     add_dependencies(WTSynthLibrary WTSynth_VST3 WTSynth_Standalone)
 endif()
+
+# Both plug-ins in one folder: this is what the CI hands out, and the one library next to them serves both.
+add_custom_target(WTSynthFXBeside ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_BINARY_DIR}/WTSynthFX_artefacts/$<CONFIG>/VST3/WT Synth FX.vst3" "${CMAKE_BINARY_DIR}/WTSynth_artefacts/$<CONFIG>/VST3/WT Synth FX.vst3" VERBATIM)
+add_dependencies(WTSynthFXBeside WTSynthFX_VST3 WTSynth_VST3)

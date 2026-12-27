@@ -7,7 +7,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 |---|---|---|
 | 1.1 Reines 64 Bit, VST3 | vorhanden | JUCE, Windows und Linux in der CI |
 | 1.1 Mac, ARM, weitere Formate | entfällt | Louis arbeitet unter Windows in FL; kein Testgerät. CLAP brächte in FL nichts Hörbares |
-| 1.1 Effekt-Version | kommt in Hybrid 3 |  |
+| 1.1 Effekt-Version | fertig (Stufe 7) | WT Synth FX, eigene Kennung `Wts2`. Ungehört, in FL ungeprüft |
 | 1.1 Alte Presets klangtreu | vorhanden | Prüfsummen, Archiv |
 | 1.2 Gepacktes Presetformat, eigene Klänge im Projekt | vorhanden | zlib + Base64, bis 4 Aufnahmen und Raumaufnahmen |
 | 1.2 Skin-System | entfällt | die gezeichnete Oberfläche ist die Signatur |
@@ -104,4 +104,4 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Sechzehn Vorlagen mit Wegen (Plan 6.2) | fertig (Stufe 6), ungehört bis auf den Geister-Weg |
 | Presets „Welle 7“ | fertig (Stufe 6), ungehört; LED Geisterzug ist dem gehörten Prototyp nachgebaut |
 | Mono-Knopf (Plan 6.5 D) | fertig (Stufe 5) |
-| WT Synth FX (Plan 6.3) | kommt in Hybrid 3 |
+| WT Synth FX (Plan 6.3) | fertig (Stufe 7), ungehört, in FL ungeprüft |

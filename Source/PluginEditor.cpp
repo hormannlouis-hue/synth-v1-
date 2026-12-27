@@ -756,7 +756,7 @@ struct AboutPanel final : Component
         g.setColour (kPaper.withAlpha (0.8f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f), 14.0f, 1.5f);
         auto r = getLocalBounds().reduced (30, 22);
         g.setColour (kPaper); g.setFont (handFont (assets, 34.0f));
-        g.drawText ("WT Synth  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
+        g.drawText (JucePlugin_Name "  " JucePlugin_VersionString, r.removeFromTop (44), Justification::centredLeft);
         g.setFont (handFont (assets, 17.0f));
         const char* lines[] = {
             "Eigener Code: Oszillator, Filter, Effekte, Hall, Arpeggiator, Melodie-Generator, Oberfl\xc3\xa4" "che. Kein fremder Quelltext \xc3\xbc" "bernommen.",
@@ -2196,6 +2196,9 @@ struct MoveOverlay final : Component, Live
 };
 
 // ---------------------------------------------------------------- content (logical 960x600)
+#if WTSYNTH_FX
+ #include "PluginEditorInput.h"
+#else
 struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 {
     // an audio file dropped anywhere on the window becomes the sound of the chosen slot; on the page "Effekte", with "Eigener Raum" in front or under the mouse, it becomes the room
@@ -2444,6 +2447,8 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
     std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<MonoButton> mono; std::unique_ptr<HistoryButtons> history; int page = 0;
 };
+
+#endif
 
 // ---------------------------------------------------------------- editor
 WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)

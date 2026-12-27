@@ -26,6 +26,7 @@
 #include "RoomReverb.h"
 #include "PitchEcho.h"
 #include "WayFx.h"
+#include "Edition.h"
 
 namespace wts
 {
@@ -185,6 +186,7 @@ private:
     {
         switch (unit)
         {
+            case fxDrive: return ! kFxEdition || c.drive > 0.0f;      // the synth keeps it running (old sounds stay as they are); an effect on a track has to pass the input untouched
             case uHall2: return c.revMix > 0.0f;
             case uEcho2: case uPitch: return c.echo.mix > 0.0f || b.echoModUsed;
             case fxBody: return b.v[pBoMix] > 0.0f;

@@ -4,6 +4,7 @@
 #include "WayParams.h"
 #include "FactoryPresets.h"
 #include <juce_core/juce_core.h>
+#include <algorithm>
 #include <vector>
 #include <utility>
 
@@ -19,6 +20,14 @@ inline bool isEffectParam (const juce::String& id)
     return false;
 }
 
+// The parameters of WT Synth FX: the same effects under the same names. What belongs to the melody or the voices is missing: the melody echo, the switch for the factory presets, and what each
+// source sends to the ways (there is one source, the input, and it takes the place of the finished voice).
+inline bool belongsToFx (const juce::String& id)
+{
+    if (id == "xover_hz") return true;
+    if ((id.startsWith ("sa_") || id.startsWith ("sb_")) && ! id.endsWith ("_sum")) return false;
+    return ! id.startsWith ("mecho_") && isEffectParam (id);
+}
 inline constexpr int kNumFxGroups = 5;
 inline constexpr const char* kFxGroupNames[kNumFxGroups] = { "Bass", "Lead", "Fl\xc3\xa4" "che", "Gezupft", "Arp" };
 struct FxTemplate { const char* name; int group; int slot[kFxSlots]; FactoryParam p[32]; const char* soundA = nullptr; const char* soundB = nullptr; const char* room = nullptr; };      // p ends at the first empty id; sounds: for the body, only if no sound is loaded
@@ -97,6 +106,18 @@ inline FxSet fxSetOf (const FxTemplate& t)
     FxSet s; for (int k = 0; k < kFxSlots; ++k) s.values.push_back ({ fxDef (slotAt (k)).id, (float) t.slot[k] });
     for (auto& q : t.p) if (q.id != nullptr) s.values.push_back ({ q.id, q.v });
     s.soundA = t.soundA; s.soundB = t.soundB; s.room = t.room; return s;
+}
+
+// The same template for WT Synth FX: the ways hear the input as much as the loudest of their sources, and the melody echo, which has no notes there, leaves its place empty
+inline FxSet fxSetForInput (FxSet s)
+{
+    for (const char* way : { "sa_", "sb_" })
+    {
+        float most = 0.0f; for (auto& [id, v] : s.values) if (id.startsWith (way)) most = std::max (most, v);
+        s.values.erase (std::remove_if (s.values.begin(), s.values.end(), [way] (const auto& e) { return e.first.startsWith (way); }), s.values.end()); s.values.push_back ({ juce::String (way) + "sum", most });
+    }
+    for (auto& [id, v] : s.values) if ((id.startsWith ("fx_slot") && (int) v == fxMelody) || (id == "fx_send_slot" && fxSendModule ((int) v) == fxMelody)) v = 0.0f;
+    return s;
 }
 
 // The user's own templates: <user data>/WT Synth/Effekt-Vorlagen/<name>.xml. Message thread only.

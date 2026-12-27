@@ -1,4 +1,6 @@
 #pragma once
+#include "Edition.h"
+#include "FxInput.h"
 #include <deque>
 #include "Crossover.h"
 #include <mutex>
@@ -227,11 +229,20 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void timerCallback() override
     {
-        regenerateIfNeeded(); diceLevelPoll(); soundPoll(); roomPoll(); serveEffects (wts::RoomBuilder::When::later);
+        if constexpr (! wts::kFxEdition) { regenerateIfNeeded(); diceLevelPoll(); soundPoll(); }
+        roomPoll(); serveEffects (wts::RoomBuilder::When::later);
         if (openGestures.empty() && ! juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown()) commitEdit();      // wheel, typed value
     }
     void regenerateIfNeeded (bool wait = false); void setPlain (const char* id, float plain);
-    wts::Params readParams() const noexcept;
+    wts::Params readParams() const noexcept; void readClassic (wts::FxClassic&) const noexcept;
+    static BusesProperties buses(); std::atomic<float> absent { 0.0f };      // absent: what a parameter reads that this plug-in does not have (WT Synth FX)
+#if WTSYNTH_FX
+    wts::OnsetFinder onsets; wts::InputChord inputChord; wts::BypassLine bypassLine; std::vector<float> mirror; float wayGain[2] {}, waySlide = 0.001f;      // Source/ProcessorInput.cpp
+    void prepareInput (double sr); void resetInput() noexcept; void runInput (juce::AudioBuffer<float>&, juce::MidiBuffer&, bool bypassed);
+public:
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+private:
+#endif
 
     wts::SynthEngine engine;
     std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written

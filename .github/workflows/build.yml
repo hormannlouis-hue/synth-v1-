@@ -42,9 +42,11 @@ jobs:
       - name: VST3 bundle contains moduleinfo.json
         shell: pwsh
         run: |
-          $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3" -Recurse -Filter moduleinfo.json
-          if (-not $f) { Write-Error "moduleinfo.json missing in the .vst3 bundle"; exit 1 }
-          $f | ForEach-Object { $_.FullName }
+          foreach ($name in "WT Synth", "WT Synth FX") {
+            $f = Get-ChildItem -Path "build/WTSynth_artefacts/Release/VST3/$name.vst3" -Recurse -Filter moduleinfo.json
+            if (-not $f) { Write-Error "moduleinfo.json missing in $name.vst3"; exit 1 }
+            $f | ForEach-Object { $_.FullName }
+          }
       - name: Sound library lies next to the plugin (both go into the download)
         shell: pwsh
         run: |
@@ -64,20 +66,22 @@ jobs:
           Expand-Archive pv.zip -DestinationPath pv
           # pluginval.exe is a GUI-subsystem program: PowerShell would not wait for it and
           # $LASTEXITCODE would be meaningless. Start-Process -Wait gives the real exit code.
-          $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3").Path
-          $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
-                 -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
-                 -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
-          Get-Content pv_out.txt, pv_err.txt
-          Write-Host "pluginval exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { exit 1 }
-          # Guard against truncated output: the run must have reached the end.
-          if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS"; exit 1 }
-          if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete (no fuzz stage)"; exit 1 }
+          foreach ($name in "WT Synth", "WT Synth FX") {
+            $vst3 = (Resolve-Path "build/WTSynth_artefacts/Release/VST3/$name.vst3").Path
+            $p = Start-Process -FilePath ./pv/pluginval.exe -Wait -PassThru -NoNewWindow `
+                   -RedirectStandardOutput pv_out.txt -RedirectStandardError pv_err.txt `
+                   -ArgumentList @("--strictness-level","10","--timeout-ms","120000","--validate","`"$vst3`"")
+            Get-Content pv_out.txt, pv_err.txt
+            Write-Host "pluginval exit code for ${name}: $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { exit 1 }
+            # Guard against truncated output: the run must have reached the end.
+            if (-not (Select-String -Path pv_out.txt -Pattern "SUCCESS" -Quiet)) { Write-Error "pluginval did not report SUCCESS for $name"; exit 1 }
+            if (-not (Select-String -Path pv_out.txt -Pattern "Fuzz parameters" -Quiet)) { Write-Error "pluginval output incomplete for $name (no fuzz stage)"; exit 1 }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: WT-Synth-VST3-windows
-          # parent folder, so the zip contains the "WT Synth.vst3" bundle folder itself and the sound library next to it
+          # parent folder, so the zip contains both bundle folders ("WT Synth.vst3", "WT Synth FX.vst3") and the sound library next to it
           path: build/WTSynth_artefacts/Release/VST3
           if-no-files-found: error
 
@@ -121,10 +125,12 @@ jobs:
         with:
           path: .sccache
           key: objekte-1-linux-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('CMakeLists.txt') }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - run: test -n "$(find build/WTSynth_artefacts/Release/VST3 -name moduleinfo.json)"
+      - run: for n in "WT Synth" "WT Synth FX"; do test -n "$(find "build/WTSynth_artefacts/Release/VST3/$n.vst3" -name moduleinfo.json)" || exit 1; done
       - run: test -s build/WTSynth_artefacts/Release/VST3/WT-Synth-Klaenge.wtlib
       - run: ctest --test-dir build --output-on-failure --timeout 1200 --parallel "$(nproc)"
       - run: |
           curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
           unzip -q pv.zip && chmod +x pluginval
-          xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/WT Synth.vst3"
+          for n in "WT Synth" "WT Synth FX"; do
+            xvfb-run -a ./pluginval --strictness-level 10 --timeout-ms 120000 --validate "build/WTSynth_artefacts/Release/VST3/$n.vst3"
+          done

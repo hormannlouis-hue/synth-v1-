@@ -713,7 +713,19 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
   - Würfel (`host_38_4`): Die Spitze eines Tons schwankt mit den Zufallsphasen, gemessen am Stand vor Hybrid 3 bis 9,3 dB über der Sonde. Für die Lautheit rechnete der Test schon acht Töne, für die Spitze jetzt auch: Der leiseste von acht muss unter −4,9 dBFS bleiben. Klänge ohne Zufall behalten die alte Prüfung.
 - **Vorlage „Schattenchor“** lag 0,3 LU über der Grenze von 4 LU, Weg A steht jetzt auf 0,7.
 
+### Stufe 7: WT Synth FX (Kennung `Wts2`)
+- **Dieselben Quellen, zweimal gebaut:** `Source/Edition.h`, das zweite Ziel setzt `WTSYNTH_FX=1`. `processBlock` steht in `Source/ProcessorInput.cpp`, was sonst die Stimmen liefern, in `Source/FxInput.h`, das Fenster in `Source/PluginEditorInput.h`. Der Synth bleibt bitgleich, neue Effekte landen von selbst in beiden.
+- **237 Parameter:** alle Effektregler unter denselben Kennungen, dazu `gen_root` und `gen_scale` ohne „Auto“. Es fehlen Melodie-Echo, „Werk-Presets mit Hall 2“ und die Zuspielung einzelner Quellen. Der Eingang nimmt den Platz der fertigen Stimme ein (`sa_sum`, `sb_sum`).
+- **Vorlagen:** dieselben Dateien und dieselben 54 eingebauten. Beim Laden hört der Weg den Eingang so stark wie seine lauteste Quelle, Melodie-Echo lässt seinen Platz leer. Drei Vorlagen, die davon leben, stehen nicht im Menü.
+- **Unverändert bei Anteil 0:** Die Verzerrung rechnet im Synth auch bei Stärke 0 (Oversampling, Gleichanteilfilter). Im FX-Plugin geht sie dann weich aus dem Weg, der Eingang kommt auf das Bit gleich 38 Samples später heraus. Kein Limiter, kein Master.
+- **Anschlagsucher:** Ein Einsatz ist, wo die Hüllkurve deutlich über den leisesten Moment kurz davor steigt. Der erste Entwurf (schnelle gegen langsame Hüllkurve) übersah leise Töne nach lauten.
+- **Akkordhall:** MIDI-Noten, sonst der Dreiklang der Tonart. Nach einem neuen Start des Songs gilt wieder die Tonart, solange keine Taste liegt.
+- **Umgehen durch den Host:** eigener Weg mit derselben Laufzeit und 10 ms Blende. JUCE würde sonst ohne Verzögerung durchreichen.
+- **Klangkörper:** Klang A und B wählt man im FX-Plugin direkt beim Modul, die Seite „Aufnahme“ gibt es dort nicht. Eine gezeichnete Kennlinie auch nicht.
+- **Tests:** `Tests/InputTest.cpp`, eigenes Programm `WTSynthFxTests`, zehn Teile (`input_*`). CI: pluginval Stufe 10 für beide, beide Ordner im selben Download.
+
 ### Bekannt, hält nichts auf
+- WT Synth FX rauscht mit „Schmutznebel“ auch ohne Eingang leise (−69 dBFS): Das ist das Dither des Bitcrushers. Im Synth hört es mit der letzten Stimme auf.
 - Würfel: Einzelne Töne können lauter werden als die Sonde gemessen hat (gemessen bis −1,6 dBFS Spitze, der Limiter fängt es ab). Grund sind die zufälligen Startphasen, das war schon vor Hybrid 3 so.
 - `body_decay` verliert in der Voreinstellung beim Speichern eine Stelle (Unterschied −138 dB). Stammt aus der Zeit vor Hybrid 3.
 - „Bass trocken“ der Verzerrung ohne Bandwahl dreht die Phase gegen den sauberen Sub, bis 7,6 dB bei A2. Das ist alter Klang und bleibt, damit alte Projekte gleich klingen. Mit Bandwahl tritt es nicht auf.
