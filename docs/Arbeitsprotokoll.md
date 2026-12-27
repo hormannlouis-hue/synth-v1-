@@ -459,3 +459,24 @@ Hob den Halt aus Abschnitt 44 nur für Tempo auf. Keine neuen Klänge, Regler od
 - **CI:** ein Lauf je Commit (Pull Request), Tests einzeln und nebeneinander (133), pluginval weiter allein. Tempovergleich auf Windows: `.github/tempo-lauf.txt` ändern und pushen, das Ergebnis steht am Ende des Messschritts im Protokoll des Laufs.
 - **Messen:** Einzelne Durchgänge täuschen, auch als Minimum über 5 Läufe (ganze Abschnitte waren bis 40 % zu langsam; PLK Kaffeehaus schien so nur Faktor 1,01 zu gewinnen, auf ruhiger Maschine sind es 1,48, auf einer zweiten 1,6). Auffälliges immer mit Basis und neuem Stand abwechselnd wiederholen.
 - **Unabhängige Prüfung (fertig):** `docs/Messung-Tempo.md` 6. Ein Fund, behoben: `imageKept` hing an der Abtastrate und fehlte in `forgetKept()`. **Merke:** Rechnet ein gemerkter Wert mit `sr`, gehört er in `forgetKept()`; der Test dafür muss nach dem Ratenwechsel eine Note spielen, deren Schrittweite je Sample gleich bleibt (doppelte Rate, eine Oktave höher).
+
+## 46. Auftrag „Fehler und Bedienung“ (26./27.12.): Tempo-Automation, jede Abtastrate, Schrauben ohne Raten
+Hob den Halt aus Abschnitt 44 nur dafür auf. Keine neuen Klänge, Effekte, Klangparameter oder Presets. Basis `090fe90`. Alle 283 Programme sind bei 48 kHz bitgleich zur Basis. Tests: `Tests/FixTest.cpp` (`WTSynthHostTests fix N`); jeder Fehler wurde zuerst am alten Stand gezeigt.
+
+- **A1 Tempo-Automation:** `Source/StepClock.h` erkennt Sprünge in Vierteln mit Toleranz, Arpeggiator und Melodie führen Notenenden in Vierteln. Ein Tempowechsel beendet keine Noten mehr, Loop, Sprung und Stopp beenden weiter alle.
+- **A2 Bass-Weiche in Echo 2 und Hall 2** rechnet mit der Abtastrate. Bei 44,1 und 96 kHz ändern sich deshalb 34 Programme (240, 243 bis 266, 271 bis 276, 278, 279, 281), alle mit Echo 2 oder Hall 2.
+- **A3** Echo-Ducking wirkt auch im Send-Weg bei `echo_mix` 0. **A4** `dist_aa` in der Art Fold blendet über statt zu knacken.
+- **A5 Gemeldeter Ausklang:** Nichts an 321 Einträgen (283 Programme, 38 Vorlagen) meldet zu kurz; Endlos-Fall ist nur die Vorlage „Glasdrohne“ (Hall 2 eingefroren). Gemessen in Fenstern von 10 ms (im Auftrag standen 50). Regeln in `getTailLengthSeconds` und `FxChain::tailSeconds`; lange Echos, langer Hall und starker Druck sind geschätzt, nicht hergeleitet.
+- **B1** Wellenbild: eigene Kopie der Tabelle von Oszillator 1 mit modulierter Position. Nicht gezeigt: Filter-Hüllkurve, Key-Tracking, Filter 2, LFO-1-Ziel „Welle“.
+- **B2** Umschalt = fein (Ziehen und Mausrad), Strg+Klick = Zahl eintippen (`Source/ValueEntry.h`), Fokus zurück an den Host (`Source/HostFocus.*`, nur Windows, in FL **ungeprüft**). Prozent gilt nach dem Ort des Reglers, nicht nach der Kennung.
+- **B3** `Source/ProcessorHistory.cpp`: ein Verlauf für Regler, Listen, Würfel, Klänge, Effekte, Raum und Preset. Ein Schritt merkt nur, was eine Geste berührt hat.
+  - **Falle:** Alles Neue, was von Hand etwas ändert, braucht eine Parameter-Geste oder `Edit` + `markReplaced()`, sonst ist es nicht zurückzunehmen.
+  - **Falle:** Ein Fließkommawert, den das Parameterobjekt direkt hält (Grundwert 1200 Hz), ist über keinen normierten Wert exakt zu erreichen: 1 ulp Abweichung (`HostContractTest`, die zwei ältesten Würfelschritte).
+  - Zwei alte Prüfungen geändert, weil sich die Anforderung änderte: 7 statt 5 Würfelschritte; die Zellbreite der Quellenleiste folgt der neuen Breite.
+- **B4** Suche und Lieblinge (`Source/PresetFinder.h`): nach Programmnummer in `Lieblingspresets.txt`, jede Änderung liest unter einer Sperre neu. Die Lieblingsklänge tun das jetzt auch.
+- **C1** Faktor 1,0 bis 2,0 und 640 × 400 gerendert: nichts abgeschnitten, Klickflächen an ihrem Platz. Windows-Skalierung in FL bleibt **ungeprüft**.
+- **C2** Alte Filter-2-Typen mit Drive: 16 aktive Presets (33, 45, 55, 97, 100, 112, 116, 125 bis 128, 131 bis 133, 146, 148), 8 im Archiv (89, 90, 93, 95, 98, 106, 121, 122). Ohne Effekte, Drift und Unisono bei C1 bis C5 liegt das Aliasing von altem und neuem Typ meist innerhalb weniger dB, schlechtester Wert etwa -47 dB bei beiden. Nichts geändert.
+  - **Falle beim Messen:** Bei Sync ist der Grundton schwach; die Teiltonlage aus der gespielten Note nehmen, nicht aus der Spitzensuche.
+- **Unabhängige Prüfung:** Ein frischer Agent fand: 1 ulp bei Körperklang-Vorlagen nach Rückgängig, eine zurückgeholte Aufnahme ging beim Laden verloren, ein Klick auf einen automatisierten Regler erzeugte einen Schritt, zwei Züge wurden einer, die Host-Geste blieb beim Fensterschließen offen, Ausklang bei eigenen Einstellungen zu kurz. Alle behoben (`fix 13`, `fix 8`).
+- **Offen:** Ein Block mit 0 Samples beendet Melodienoten (war schon so). Ein Host, der `setCurrentProgram` außerhalb des Oberflächen-Threads ruft, würde den Verlauf stören (vermutet, bei VST3 nicht der Fall).
+- **Halt nach diesem Auftrag.**

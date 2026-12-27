@@ -69,3 +69,11 @@ Fehlt das Plugin nach dem Scan oder kommt „Bad Image“: vermutlich Smart App 
 | BAS Zwiesprache | | LED Geisterfunk | | PAD Gongtempel | | ARP Trommelreigen | |
 
 Notizen:
+
+## Auftrag „Fehler und Bedienung“ (27.12.): fünf Handgriffe in FL, alles **ungeprüft**
+
+- [ ] **1. Tempo-Automation:** Preset mit Arpeggiator, Akkord halten, das Tempo in FL von 120 auf 130 und zurück automatisieren. Keine hängenden, doppelten oder fehlenden Noten?
+- [ ] **2. Skalierung:** Windows auf 125 oder 150 %, Fenster groß und ganz klein ziehen. Alles scharf, lesbar, Klicks treffen?
+- [ ] **3. Werte tippen:** Strg+Klick auf Cutoff, „1,5 kHz“, Enter. Startet die Leertaste danach wieder FL? Dasselbe nach der Preset-Suche.
+- [ ] **4. Rückgängig:** Regler drehen, würfeln, Effekt wählen, dreimal „Zurück“. Dabei läuft eine Automation: Bleibt sie unberührt?
+- [ ] **5. Suche und Lieblinge:** „koerner“ suchen, einen Stern setzen, Projekt speichern und FL neu starten. Ist der Stern noch da?
