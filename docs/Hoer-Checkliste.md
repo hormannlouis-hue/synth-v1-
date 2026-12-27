@@ -1,6 +1,33 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 1“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 2“
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
+
+## Neu: Auftrag „Hybrid 2: Quellen“: fünf Handgriffe in FL, dann die 12 Presets
+
+Im Prototyp hast du Körner (Chor, Glas) und Tabellen aus Klängen (Baritonsax, Didgeridoo) gehört. Band, Scheiben, Formeln und Handzeichnung hat noch niemand gehört. In FL ist nichts ausprobiert.
+
+- [ ] **1. Körnerwolke spielen:** PAD Chorwolke und PAD Glaswolke laden, einen Akkord 10 Sekunden halten. Klingt es wie im Prototyp? Dann Details > Quellen > „Körner“: „Korngröße“ und „Streuung“ im gehaltenen Akkord drehen.
+- [ ] **2. Eigene Aufnahme als Wavetable:** Details > Quellen > „Aufnahme“, einen gehaltenen Ton laden, dann „Tabelle“ > „Aus Klang A“. Bleibt der Klang der Aufnahme erkennbar, wenn du „Position“ von Osz 1 drehst?
+- [ ] **3. Formel:** auf derselben Seite die Beispiele antippen, danach eine fremde Formel einfügen und „Rechnen“ drücken. Ist die Meldung bei einem Fehler verständlich? Nimmt FL dir Tasten weg, solange das Feld den Fokus hat?
+- [ ] **4. Loop zerschneiden:** einen Schlagzeugloop laden, „Körner“ > Pegel hoch, Art „Scheiben“. Sitzen die Schnitte? „Als Melodie“ in die Klaviatur-Rolle ziehen: Läuft der Loop im Projekttempo? Welche Taste nennt FL für die erste Scheibe (MIDI 36)?
+- [ ] **5. Altes Projekt:** ein Projekt mit eigener Aufnahme von vor diesem Auftrag öffnen. Klingt es wie vorher?
+
+**Kurzurteil Welle 6** (behalten / ändern / weg):
+
+| Preset | Was es ist | Urteil |
+|---|---|---|
+| PAD Chorwolke | Körner aus dem Sopranchor, aus der Hörprobe | |
+| PAD Glaswolke | Körner aus dem Weinglas, eine Oktave höher, aus der Hörprobe | |
+| PAD Nebelchor | Celli und Altstimmen in einer Wolke, ungehört | |
+| PAD Erhuschleier | Körner der Erhu über einer Streichertabelle, ungehört | |
+| ARP Hagelschauer | Mbira-Körner in Zweiunddreißigsteln, ungehört | |
+| ARP Glasperlenspiel | Handglocken und Psalter in Sechzehnteln, ungehört | |
+| PLK Raubsax | Baritonsax als Wavetable, aus der Hörprobe | |
+| PLK Steppenrohr | Didgeridoo als Wavetable, aus der Hörprobe | |
+| BAS Kehlgesang | Didgeridoo-Tabelle in Triolen, sauberer Sub, ungehört | |
+| PAD Tenorfenster | Tenöre als Wavetable, jede Stimme an anderer Stelle, ungehört | |
+| LED Formelflug | Tabelle aus einer Formel, ungehört | |
+| PAD Zahlenreihe | Formel: Ein Teilton nach dem anderen kommt dazu, ungehört | |
 
 ## Auftrag „Hybrid 1: Klangkern“: fünf Handgriffe in FL, dann die 12 Presets
 

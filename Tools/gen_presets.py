@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -967,6 +967,55 @@ w5("PAD Doppelbelichtung", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hal
 _w5 = [p for p in presets if p[1] == W5]
 assert len(_w5) == 12 and [sum(1 for p in _w5 if p[0].startswith(x)) for x in ("BAS", "LED", "PLK", "PAD")] == [4, 3, 3, 2]
 
+# --------------------------------------------------------------------------------------- wave 6 (docs/Hybrid-Plan.md 5.4): 12 presets of the new sources, 4 grain pads, 2 grain arps in time, 4 with a table made from a sound of the library, 2 with one made from a formula
+# The four marked "prototype" are rebuilt from examples Louis has heard and compared with them (docs/Messung-Hybrid-2.md). Everything else is not heard by anybody yet.
+W6 = 18
+TABLES = {}                                                  # preset name -> the way its table is made (WTSynthProcessor::setPresetTable)
+KLEV, KPIT, KPOS, KSIZ, KDEN, KSPR = 73, 74, 75, 76, 77, 78     # targets
+PRESET = 5                                                   # o1_own ..: "Aus dem Preset"
+def korn(size, dens, spray=0.22, pos=0.15, scan=0.1, oct=0.2, rev=0.25, width=0.9, **kw): return dict(korn_level=1.0, korn_size=size, korn_dens=dens, korn_spray=spray, korn_pos=pos, korn_scan=scan, korn_oct=oct, korn_rev=rev, korn_width=width, **{"korn_" + k: v for k, v in kw.items()})
+def k6(name, a, b, *more, **kw):
+    assert a in _ids and (b is None or b in _ids), (name, a, b); SOUNDS[name] = (a, b)
+    mk(W6, name, CLEAN, **{**dict(osc1_level=0.0), **{k: v for m in more for k, v in m.items()}, **kw})
+def t6(name, sound, formula, *more, **kw):
+    assert sound is None or sound in _ids, (name, sound); TABLES[name] = "klang:" + sound if sound else "formel:" + formula
+    mk(W6, name, CLEAN, **{**dict(o1_own=PRESET), **{k: v for m in more for k, v in m.items()}, **kw})
+
+WHEELD = (WH, 7, -0.4)      # these filters are wide open: the wheel closes them, opening them further moves nothing
+# ---- grain pads (C4)
+_wolke = dict(cutoff=6500, resonance=0.043, korn_ptch=0.0, **env(0.5, 1.0, 1.0, 1.8))
+# prototypes "chor" and "glas": 26 grains a second of 190 ms; every note starts at another place and walks on slowly
+k6("PAD Chorwolke", "chor-sopran-ee", None, _wolke, korn(190, 26, pos=0.40, scan=0.12, oct=0.2), **slots((RND, KPOS, 0.25), WHEELD, MOT(KSPR, 0.5), MOT(7, -0.2)))
+k6("PAD Glaswolke", "weinglas-gerieben", None, _wolke, korn(190, 26, pos=0.40, scan=0.12, oct=0.1, semi=12), **slots((RND, KPOS, 0.25), WHEELD, MOT(KSPR, 0.5), MOT(KDEN, -0.3)))
+k6("PAD Nebelchor", "cellogruppe-vibrato", "chor-alt-ee", chain("hall"), hall2(HALL, 0.24, 3.4, low=240), korn(260, 18, spray=0.35, pos=0.30, scan=0.08, oct=0.12, rev=0.3, src=2, ptch=0.12), cutoff=3800, resonance=0.06, lfo2_rate=0.08, sub_ext=1, sub_level=0.10, sub_oct=0, **env(0.7, 1.5, 0.95, 2.2),
+   **slots((L2, KPOS, 0.2), (RND, KPOS, 0.15), (VEL, 7, 0.12), WHEELD, MOT(KSIZ, 0.4), MOT(KSPR, 0.4)))      # strings and altos in one cloud
+k6("PAD Erhuschleier", "erhu-gestrichen", None, chain("space", "hall"), chor(1, 0.22, 0.25, 0.5), hall2(CLOUD, 0.24, 3.8, low=250), korn(120, 34, spray=0.15, pos=0.35, scan=0.15, oct=0.3, rev=0.15, ptch=0.1), osc1_level=0.30, wt_table=t1("Bowed String"), wt_pos=0.35, unison=1, detune=7, spread=0.5, uni_rand_phase=1,
+   cutoff=4200, resonance=0.05, timbre_drift=0.0, lfo2_rate=0.12, **env(0.45, 1.5, 0.9, 1.7), **slots((L2, KDEN, 0.3), (RND, KPOS, 0.2), (VEL, 7, 0.12), WHEELD, MOT(KPOS, 0.4), MOT(KSIZ, -0.4)))      # a veil of grains over the bowed table
+
+# ---- grain arps in time (C4)
+k6("ARP Hagelschauer", "mbira-nyamaropa", None, arp(2, 2, 0.55, 54, 2), chain("echo", "hall"), echo2(DIGITAL, 0.18, 3, 0.34, 6500, 300, 4), hall2(ROOM, 0.12, 1.0, low=260), korn(70, 26, spray=0.02, pos=0.02, scan=0.4, oct=0.25, rev=0.0, width=0.8, sync=1, ptch=0.0),
+   cutoff=5200, resonance=0.12, **env(0.001, 0.35, 0.35, 0.14), **slots((VEL, 7, 0.2), WHEELD, MOT(KSIZ, 0.4), MOT(KSPR, 0.15)))      # every key a handful of hail in thirty-seconds
+k6("ARP Glasperlenspiel", "hand-chimes", "psalter-gezupft", arp(0, 2, 0.6, 50, 2), chain("echo", "hall"), echo2(DIGITAL, 0.20, 4, 0.36, 7000, 320, 4), hall2(PLATE, 0.16, 1.6, low=260), korn(110, 26, spray=0.04, pos=0.03, scan=0.3, oct=0.35, rev=0.0, width=0.9, sync=3, src=2, ptch=0.0),
+   cutoff=6800, resonance=0.08, **env(0.001, 0.45, 0.3, 0.2), **slots((VEL, 7, 0.15), WHEELD, MOT(KDEN, 0.4), MOT(KPOS, 0.2)))
+
+# ---- tables made from sounds: prototype "tabelle": two voices, another place of the table on every sixteenth, a short filter
+_sprung = dict(wt_pos=0.1, unison=1, detune=5, spread=0.37, phase_mode=2, cutoff=1100, resonance=0.117, **env(0.002, 0.7, 0.25, 0.3), **env34(3, 0.001, 0.35, 0.1, 0.3), **steps("1/16", [0, 0.5, 0.15, 0.8, 0.3, 1.0, 0.1, 0.65]))
+_sprungwege = ((ST, POS, 1.0), (ST, POS, 0.1), (E3, POS, 0.6), (E3, 7, 0.26), (E3, 7, 0.65, VEL), WHEELD)
+t6("PLK Raubsax", "baritonsax-growl", None, _sprung, **slots(*_sprungwege, MOT(7, 0.3), MOT(POS, 0.4)))
+t6("PLK Steppenrohr", "didgeridoo", None, _sprung, **slots(*_sprungwege, MOT(7, 0.3), MOT(POS, 0.4)))
+t6("BAS Kehlgesang", "didgeridoo", None, voice_mode=1, glide=0.03, wt_pos=0.2, phase_mode=1, osc1_level=0.9, sub_level=0.5, sub_oct=2, sub_bypass=1, o_fund=1, cutoff=700, resonance=0.25, side_mono_hz=120, vel_amp=0.4, vs_type=VTUBE, vs_pos=BEHIND, vs_amt=0.2,
+   **env(0.004, 0.6, 0.9, 0.16), **steps("1/8T", [0.1, 0.7, 0.35, 0.9, 0.0, 0.55, 1.0, 0.25, 0.8, 0.45, 0.6, 0.15], 0.35), **slots((ST, POS, 1.0), (ST, 7, 0.45), WHEEL1, MOT(VSA, 0.35), MOT(7, 0.25)))      # the pipe speaks in triplets, a clean sub beside it
+t6("PAD Tenorfenster", "chor-tenor-ah", None, chain("space", "hall"), chor(1, 0.28, 0.25, 0.5), hall2(HALL, 0.26, 3.4, low=240), wt_pos=0.3, unison=2, detune=9, spread=0.6, uni_rand_phase=1, o1_w1=BEND, o1_w1a=0.0, cutoff=3000, resonance=0.08, timbre_drift=0.0, lfo2_rate=0.09,
+   **env(0.45, 1.5, 0.9, 1.6), **slots((L2, POS, 0.6), (RND, POS, 0.3), (VEL, 7, 0.15), WHEELD, MOT(W1A, 0.4), MOT(POS, 0.5)))      # tenors as a wavetable, every voice of the chord at another place of the vowel
+
+# ---- tables made from formulas (C4)
+t6("LED Formelflug", None, "sin(2*pi*w + 6*y*sin(2*pi*3*w))", chain("echo", "hall"), echo2(TAPE, 0.14, 4, 0.30, 5500, 300, 4), hall2(PLATE, 0.13, 1.6, low=260), VIBSET, wt_pos=0.12, unison=1, detune=6, spread=0.4, voice_mode=2, glide=0.05, cutoff=6000, resonance=0.1, menv_a=4, menv_d=520,
+   **env(0.005, 0.6, 0.85, 0.22), **slots(VIB, (MENV, POS, 0.7), (VEL, POS, 0.25), (VEL, 7, 0.15), (WH, POS, 0.6), MOT(POS, 0.6), MOT(7, -0.2)))      # the depth of the modulation is the place in the table
+t6("PAD Zahlenreihe", None, "q <= rint(y*64 + 1) ? 1/q : 0", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.26, 3.2, low=240), wt_pos=0.08, unison=2, detune=8, spread=0.6, uni_rand_phase=1, cutoff=9000, resonance=0.05, timbre_drift=0.0, lfo2_rate=0.07, menv_a=2600, menv_d=5000,
+   **env(0.4, 1.5, 0.9, 1.6), **slots((MENV, POS, 0.8), (L2, POS, 0.15), (VEL, POS, 0.15), WHEELD, MOT(POS, 0.7), MOT(7, -0.3)))      # one partial after the other joins in while the chord stands
+_w6 = [p for p in presets if p[1] == W6]
+assert len(_w6) == 12 and len(TABLES) == 6 and sum(p[2].get("korn_level", 0) > 0 for p in _w6) == 6
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -978,7 +1027,7 @@ src = open(os.path.join(ROOT, 'Source', 'PluginProcessor.cpp')).read()
 ids = set(re.findall(r'ParameterID \{ "([a-z0-9_]+)"', src)) | set(re.findall(r'(?:lfoMs|unit) \("([a-z0-9_]+)"', src)) | {f"{a}_{s}" for a in ("amp", "flt") for s in "adsr"} | {f"m{k}_{s}" for k in range(1, 17) for s in ("src", "dst", "amt", "via")} \
     | set(re.findall(r'(?:choice|rate|range) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
     | {f"c{k}_x{i}" for k in (1, 2) for i in range(2, 16)} | {f"c{k}_{a}{i}" for k in (1, 2) for a in "yb" for i in range(1, 17)} | {f"st_v{i}" for i in range(1, 33)} \
-    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read()))
+    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read() + open(os.path.join(ROOT, 'Source', 'KornParams.h')).read()))
 names = set()
 out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory presets (Paket 4): parameter overrides on top of the parameter defaults.',
        '#include "FactoryPresets.h"', 'namespace wts', '{', 'namespace', '{']
@@ -990,6 +1039,7 @@ for i, (name, cat, d) in enumerate(presets):
     out.append(f'const FactoryParam p{i}[] = {{ ' + ', '.join(f'{{ "{k}", {float(v)!r}f }}' for k, v in sorted(d.items())) + ' };')
     snd = ''.join(', "' + x + '"' if x else ', nullptr' for x in SOUNDS[name]) if name in SOUNDS else ''
     if name in ROOMS: snd = (snd or ', nullptr, nullptr') + ', "' + ROOMS[name] + '"'
+    if name in TABLES: snd = (snd or ', nullptr, nullptr') + ('' if name in ROOMS else ', nullptr') + ', "' + TABLES[name] + '"'
     entries.append(f'    {{ "{name}", {cat}, p{i}, {len(d)}, {ORIGIN.get(name, cat)}{snd} }}')
 out += ['}', f'const FactoryPreset kFactoryPresets[] = {{', ',\n'.join(entries), '};',
         f'const int kNumFactoryPresets = {len(presets)};', '}', '']

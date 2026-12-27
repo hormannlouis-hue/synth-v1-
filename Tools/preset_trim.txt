@@ -291,3 +291,15 @@ PLK Papierschwalbe 6.31
 PLK Drahtseilakt 17.57
 PAD Wandelstern -0.98
 PAD Doppelbelichtung -0.23
+PAD Chorwolke -1.75
+PAD Glaswolke 1.75
+PAD Nebelchor 0.11
+PAD Erhuschleier -0.45
+ARP Hagelschauer 4.36
+ARP Glasperlenspiel 6.1
+PLK Raubsax 7.06
+PLK Steppenrohr 7.05
+BAS Kehlgesang 0.42
+PAD Tenorfenster -2.68
+LED Formelflug -0.05
+PAD Zahlenreihe -2.83

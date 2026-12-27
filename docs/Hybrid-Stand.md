@@ -11,11 +11,11 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 1.1 Alte Presets klangtreu | vorhanden | Prüfsummen, Archiv |
 | 1.2 Gepacktes Presetformat, eigene Klänge im Projekt | vorhanden | zlib + Base64, bis 4 Aufnahmen und Raumaufnahmen |
 | 1.2 Skin-System | entfällt | die gezeichnete Oberfläche ist die Signatur |
-| 1.2 Slicing-Fenster | fertig (Hybrid 2, Stufen 1 bis 3) | Seite „Körner“: Schnitte im Bild ziehen, setzen, löschen; „Als Melodie“ zum Ziehen nach FL. Scheiben ungehört |
+| 1.2 Slicing-Fenster | fertig (214d1e9) | Seite „Körner“: Schnitte im Bild ziehen, setzen, löschen; „Als Melodie“ zum Ziehen nach FL. Scheiben ungehört |
 | 1.2 Multisample-Befehle (SFZ) | entfällt | bis 4 Aufnahmen in verschiedenen Höhen gehen schon; Instrumentenpakete spielt FL besser |
 | 1.2 Legato nach Anschlag, Haltepedal-Option, „In Matrix zeigen“ | bleibt, wie es ist | Legato und Haltepedal vorhanden; Legato nach Anschlag entfällt laut Plan |
 | 1.2 MPE-Slides | entfällt | FL gibt kein MPE aus. Ungeprüft, Stand der eigenen Recherche vom 15.12. |
-| 1.2 Fünf Ansichten | teils fertig (6ceb214, Hybrid 2, Stufen 1 bis 3, Hybrid 2, Stufen 4 und 5) | Reiter in fünf Gruppen und zwei Zeilen; neu „Körner“ und „Tabelle“. Weitere Seiten in Hybrid 3 und 4 |
+| 1.2 Fünf Ansichten | teils fertig (6ceb214, 214d1e9) | Reiter in fünf Gruppen und zwei Zeilen; neu „Körner“ und „Tabelle“. Weitere Seiten in Hybrid 3 und 4 |
 | 1.2 Acht Makros sichtbar | kommt in Hybrid 4 | heute 2 |
 | 1.3 Stimmen, Wege, None als Modulator | fertig (a39f2d8) | Wege je Quelle, „Nur Modulator“; seit Hybrid 2 auch für die Körner (`way_korn`) |
 | 1.3 Transponieren und Skala am Eingang | entfällt | macht FL in der Klaviatur-Rolle; der Generator bleibt ohnehin in der Skala |
@@ -29,11 +29,11 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 2.2 OpenGL abschalten | entfällt | das Plugin benutzt kein OpenGL |
 | 2.3 Kennlinien 1 bis 8 | entfällt | Eigenheiten des Vorbilds. Unsere Pegel sind je Preset gemessen und angeglichen |
 | 3.1 Drei Oszillatoren frei stimmbar | bleibt, wie es ist | Halbtöne und Cent reichen laut Plan |
-| 3.1 Tastenverfolgung abschalten | fertig (Hybrid 2, Stufen 1 bis 3), weicht ab | kein eigener Schalter: Scheiben spielen immer in Originalhöhe, Körner und Band folgen der Taste |
-| 3.2 Fünf Engines | fertig (Hybrid 2, Stufen 1 bis 3) | Körner, Band und Scheiben als vierte Quelle. Band und Scheiben ungehört |
+| 3.1 Tastenverfolgung abschalten | fertig (214d1e9), weicht ab | kein eigener Schalter: Scheiben spielen immer in Originalhöhe, Körner und Band folgen der Taste |
+| 3.2 Fünf Engines | fertig (214d1e9) | Körner, Band und Scheiben als vierte Quelle. Band und Scheiben ungehört |
 | 3.3 Weiche Zwischenbilder | vorhanden | überall |
 | 3.3 Spektrales Morphen | vorhanden | Bank „Core“ mit gemeinsamen Phasen; eigene Tabellen ebenso |
-| 3.3 Teilton-Editor, Formeln, Import, Einfrieren | fertig (Hybrid 2, Stufen 4 und 5) | Seite „Tabelle“. Formeln in üblicher Schreibweise (x, w, y, z, q), siehe Plan 5.5. Formel und Handzeichnung ungehört |
+| 3.3 Teilton-Editor, Formeln, Import, Einfrieren | fertig (214d1e9) | Seite „Tabelle“. Formeln in üblicher Schreibweise (x, w, y, z, q), siehe Plan 5.5. Formel und Handzeichnung ungehört |
 | 3.3 Sechs Import-Verfahren zur Wahl | entfällt | eins, das der Tonhöhe folgt; bei Geräuschen ein Hinweis |
 | 3.3 Sprachausgabe als Tabelle | entfällt | Vokalfilter und Aufnahmen können mehr |
 | 3.3 Unisono bis 16 | entfällt | 7 reichen; die Liste rät selbst zu 3 bis 5, und „zu breit“ war Louis' Kritik am Fat Saw |
@@ -43,8 +43,8 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 3.3 Zwei Verformer | fertig (97a9088) | je zwei für Oszillator 1 und 2 |
 | 3.3 PD / FM / AM / RM über Kreuz | bleibt, wie es ist | PM, Ring, Sync und Kette vorhanden; echte lineare FM entfällt laut Plan |
 | 3.4 Multisample | bleibt, wie es ist | 1 bis 4 Höhen je Klang, jetzt auch für Körner und Band |
-| 3.4 Sample, Slices, Tailed Loop | fertig (Hybrid 2, Stufen 1 bis 3) | „Tailed Loop“ heißt „Schwanz“. Ungehört |
-| 3.4 Granular | fertig (Hybrid 2, Stufen 1 bis 3) | Quelle „Körner“; Klangfarbe im Prototyp gehört |
+| 3.4 Sample, Slices, Tailed Loop | fertig (214d1e9) | „Tailed Loop“ heißt „Schwanz“. Ungehört |
+| 3.4 Granular | fertig (214d1e9) | Quelle „Körner“; Klangfarbe im Prototyp gehört |
 | 3.4 Spectral | vorhanden | Motor 2: Tempo frei, Formant, Dehnen, Gerade/Ungerade, Morph A>B; Effekt „Spektral“ |
 | 3.4 Spektralgrenzen, Maske, Vocoder | entfällt | Vokalfilter, Formantregler und Morph A>B decken den hörbaren Teil |
 | 3.4 Bilder als Spektrum | entfällt | selten musikalisch, viel Aufwand |
@@ -85,9 +85,9 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 6.4 Anschlag auf Ecke und Abklingen | kommt in Hybrid 4 | Abklingzeit als Ziel 85; Ecke vorhanden |
 | 6.4 Raum auf Bussen | kommt in Hybrid 3 |  |
 | 6.5 Chaos, Klangkarten | kommt in Hybrid 4 | Drift und „Lebendig“ vorhanden |
-| 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5 fertig; Welle 6 in Hybrid 2, Welle 7 und 8 danach |
+| 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5 und 6 fertig, Welle 7 und 8 in Hybrid 3 und 4 |
 | 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
-| 8.2 Sechs Hebel | teils fertig (Hybrid 2, Stufen 4 und 5) | Einfrieren fertig; Filter als Effekt in Hybrid 3, `poly_max` in Hybrid 4 |
+| 8.2 Sechs Hebel | teils fertig (214d1e9) | Einfrieren fertig; Filter als Effekt in Hybrid 3, `poly_max` in Hybrid 4 |
 
 ## Was außerhalb der Liste dazukam
 | Punkt | Stand |
@@ -95,7 +95,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | „Grundton weg“ (`o_fund`, Plan 4.8) | fertig (15f1ae4) |
 | „Tabelle A wird B“ (Plan 4.5) | fertig (5f4f7e6) |
 | Presets „Welle 5“ (Plan 4.7) | fertig (d220fc6), ungehört bis auf den Prototyp |
-| Rohklang-Speicher, Originale im Projekt (Plan 5.1) | fertig (Hybrid 2, Stufen 1 bis 3) |
-| Presets „Welle 6“ (Plan 5.4) | kommt in Hybrid 2, Stufe 6 |
+| Rohklang-Speicher, Originale im Projekt (Plan 5.1) | fertig (214d1e9) |
+| Presets „Welle 6“ (Plan 5.4) | fertig (Hybrid 2, Stufe 6) |
 | Klangkarten, Zonen, Stimmung (Plan 7) | kommt in Hybrid 4 |
 | WT Synth FX (Plan 6.3) | kommt in Hybrid 3 |

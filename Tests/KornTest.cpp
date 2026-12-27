@@ -305,10 +305,53 @@ static void page()
     ed.reset(); report (! p.uiWantsRaw.load(), "closing the window lets go of the sounds");
 }
 
+// ------------------------------------------------ the 12 presets "Welle 6"
+static void presetRules()
+{
+    const auto from = [] (int program, const std::vector<Ev>& notes, double secs, bool arp)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program); Settings s { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 } }; if (! arp) s.push_back ({ "arp_on", 0 });
+        putAll (*p, s); p->syncWavetable(); settle (*p); return render (*p, notes, secs, 512);
+    };
+    int kinds[5] {}, count = 0, plain = 0, silent = 0, cloud = 0, inTime = 0, sounds = 0, texts = 0, bad = 0; double worst = -200, side = 0, chord = -200; std::string at, sideAt, chordAt; juce::SharedResourcePointer<SoundLibrary> lib;
+    for (int k = 0; k < kNumFactoryPresets; ++k)
+    {
+        const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 6") continue; ++count; const std::string n = fp.name, kind = n.substr (0, 3), way = fp.table != nullptr ? fp.table : ""; ++kinds[kind == "BAS" ? 0 : kind == "LED" ? 1 : kind == "PLK" ? 2 : kind == "ARP" ? 3 : 4]; const int key = kind == "BAS" ? 36 : 60;
+        auto has = [&] (const char* id) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return 0.0f; };
+        const bool grains = has ("korn_level") > 0; cloud += grains && kind == "PAD"; inTime += grains && kind == "ARP" && has ("arp_on") > 0 && has ("korn_sync") > 0; sounds += way.rfind ("klang:", 0) == 0; texts += way.rfind ("formel:", 0) == 0;
+        if (grains == ! way.empty() || (! way.empty()) != (has ("o1_own") == 5.0f)) ++bad; for (const char* s : { fp.soundA, fp.soundB }) if (s != nullptr) { LibraryEntry e; bad += ! lib->find (s, e); }
+        bool wheel = false, motion = false, moves = has ("flt_env_amt") > 0; for (int q = 1; q <= 16; ++q) { const auto id = "m" + std::to_string (q); const int src = (int) has ((id + "_src").c_str()); wheel |= src == 8; motion |= src == 10; moves |= src >= 2 && src != 8 && src != 9 && src != 10; } plain += ! (wheel && motion && moves);
+        auto peakOf = [] (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); };
+        const auto a = from (3 + k, { { 0.0, key, 110 }, { 3.0, key, 0 } }, 4.0, false); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; }
+        const double pk = peakOf (a), lr = std::abs (10.0 * std::log10 (l / r)); silent += pk < -40.0; if (pk > worst) { worst = pk; at = n; } if (lr > side) { side = lr; sideAt = n; }
+        double cp = -200; if (key == 60) { cp = peakOf (from (3 + k, { { 0.0, 48, 110 }, { 0.0, 55, 110 }, { 0.0, 60, 110 }, { 0.0, 64, 110 } }, 3.0, true)); if (cp > chord) { chord = cp; chordAt = n; } }
+        std::printf ("    %-24s peak %.1f dBFS, left/right %.2f dB, four keys or arp %.1f dBFS\n", n.c_str(), pk, lr, cp);
+    }
+    report (count == 12 && cloud == 4 && inTime == 2 && sounds == 4 && texts == 2 && bad == 0, "presets \"Welle 6\": %d, grain pads %d, grain arps in time %d, tables from sounds %d, from formulas %d, %d with a source that is missing", count, cloud, inTime, sounds, texts, bad);
+    report (plain == 0 && silent == 0, "%d without wheel, Motion or a movement of its own, %d silent", plain, silent);
+    report (worst <= -5.0 && side <= 1.5 && chord <= 0.0, "peak at most %.1f dBFS (%s, goal -5), left against right %.2f dB (%s, goal 1.5), four keys without the limiter %.1f dBFS (%s, goal 0)", worst, at.c_str(), side, sideAt.c_str(), chord, chordAt.c_str());
+}
+// The finished presets: every block size the same, silent after a change of preset under held keys, the places of the user untouched
+template <int Q> static void presetsPlay()
+{
+    int first = -1; for (int k = 0; k < kNumFactoryPresets; ++k) if (std::string (kPresetCategories[kFactoryPresets[k].category]) == "Welle 6") { first = 3 + k; break; } float most = 0; int hang = 0, mute = 0; std::string at;
+    for (int k = Q * 3; k < Q * 3 + 3; ++k)
+    {
+        const int program = first + k; const std::vector<Ev> song { { 0.0, 48, 100 }, { 0.021, 55, 90 }, { 0.053, 60, 110 }, { 0.31, 48, 0 }, { 0.35, 41, 100 } }; const float d = blockMatters ({}, {}, song, { { 0.1503, { { "macro_motion", 0.8f } } }, { 0.2507, { { "cutoff", 2500 } } } }, 0.45, program); if (d > most) { most = d; at = kFactoryPresets[program - 3].name; }
+        for (int to : { 48, 283, first + (k + 5) % 12 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); p->setCurrentProgram (program); p->syncWavetable(); juce::AudioBuffer<float> b (2, 256); auto play = [&] (juce::MidiBuffer m, int blocks) { float x = 0; for (int q = 0; q < blocks; ++q) { p->processBlock (b, m); m.clear(); x = std::max (x, b.getMagnitude (0, 256)); } return x; };
+            auto keys = [] (bool down) { juce::MidiBuffer m; for (int q : { 48, 55, 60 }) m.addEvent (down ? juce::MidiMessage::noteOn (1, q, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, q), 0); return m; }; mute += play (keys (true), 60) < 0.002f; p->setCurrentProgram (to); p->syncWavetable(); play ({}, 40); play (keys (false), 1); play ({}, 5200); hang += play ({}, 20) > 1.0e-4f;
+        }
+    }
+    report (most == 0.0f, "three presets with moving controls: largest difference between block sizes %.2g (%s)", most, at.c_str()); report (hang == 0 && mute == 0, "keys held over a change of preset, then let go: %d of 9 go on sounding, %d silent from the start", hang, mute);
+    if (Q == 2) { WTSynthProcessor p; p.prepareToPlay (48000.0, 512); p.ownTableFromBars (3, p.barsOfOscillator (0, 2)); const auto mine = p.ownPlace (3).table; for (int k = 0; k < 12; ++k) p.setCurrentProgram (first + k); p.syncWavetable(); report (mine != nullptr && p.ownPlace (3).table == mine && p.ownPlace (4).table != nullptr, "all presets loaded: the table of the user is still there"); }
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { readsClean }, { originals }, { inProjects }, { tooMuch }, { noteNames }, { silentWhileOff }, { firstGrain }, { grainLevel }, { grainLimits }, { grainGrid }, { grainsEverywhere<0> }, { grainsEverywhere<1> }, { grainsEverywhere<2> },
                               { blocksTurned<0> }, { blocksTurned<1> }, { blocksTurned<2> }, { blocksDice<0> }, { blocksDice<1> }, { blocksDice<2> }, { hanging }, { soundSwapped },
-                              { tapePlays }, { loopSeams }, { slicesFound }, { tapeEverywhere<0> }, { tapeEverywhere<1> }, { tapeEverywhere<2> }, { tapeEverywhere<3> }, { tapeEverywhere<4> }, { cost }, { page } };
+                              { tapePlays }, { loopSeams }, { slicesFound }, { tapeEverywhere<0> }, { tapeEverywhere<1> }, { tapeEverywhere<2> }, { tapeEverywhere<3> }, { tapeEverywhere<4> }, { cost }, { page }, { presetRules }, { presetsPlay<0> }, { presetsPlay<1> }, { presetsPlay<2> }, { presetsPlay<3> } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

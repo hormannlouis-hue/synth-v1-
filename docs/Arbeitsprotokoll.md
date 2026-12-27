@@ -609,3 +609,14 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitt 5 mit den Nachträgen 5.5. Zahlen: `docs/
 - Seiten „Körner“ (`Source/PluginEditorKorn.h`) und „Tabelle“ (`Source/PluginEditorTable.h`), `uiPage` 16 und 17. Die Seite „Aufnahme“ zeigt, wo ein Klang benutzt wird.
 - Tests: `Tests/KornTest.cpp`, `Tests/TableTest.cpp`, gemeinsame Hilfen in `Tests/HybridRig.h`. `WTSYNTH_HOST_BLOCKS` steht bei 245.
 - An alten Tests geändert, ohne eine Grenze zu lockern: Zahl der Parameter (`FxTest`), Zahl und Namen der Seiten (`HostContractTest`, `UiRepaintTest.h`), gemeinsame Hilfen ausgelagert (`HybridTest`).
+
+### Test „Fenster gleich frischem Bild“ genauer gefasst
+- Mit 25 neuen Reglern verschob sich die Folge der Zufallswerte, und Seite 13 wurde rot: 6 mal 1 Pixel, Abweichung 8 (Grenze 6). Der Regler `o2_w1a` stand dabei genau auf 0.
+- **Gemessen:** Bei unverändertem Zustand ergibt das Zeichnen nur dieses Reglers wieder 8, das Zeichnen des ganzen Fensters 0. Es ist also die Rundung skalierter Bilder in JUCE, kein altes Bild.
+- Die Grenze von 6 bleibt. Darüber (bis 12) zählt eine Stelle nur dann als Rundung, wenn sie im selben Takt gezeichnet wurde und ein zweites Zeichnen kein Bit ändert. Gegenprobe: Ohne die Meldung dieses Reglers schlägt der Test achtmal an.
+
+### Stufe 6: 12 Presets „Welle 6“ (Kategorie 18, Programme 295 bis 306)
+- Rezepte am Ende von `Tools/gen_presets.py` (`korn`, `k6`, `t6`), Trims nur für die 12 neuen. Regeln prüft `Tests/KornTest.cpp` (`presetRules`, `presetsPlay`).
+- **Falle:** Körner-Nachbauten nie über wenige Noten vergleichen, der Zufall der Startstelle macht beim Weinglas über 3 dB aus.
+- Kategorieleiste der Klangsuche: 47 statt 52 Pixel je Feld, damit 19 hineinpassen.
+

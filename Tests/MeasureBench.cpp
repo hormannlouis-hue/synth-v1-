@@ -596,6 +596,14 @@ static int notesReport (int program, const char* part, const char* to, double se
     std::printf ("notes;%d;mean %.1f %%;heaviest block %.1f %%\n", program, sum / blocks, worst); return 0;
 }
 
+// raw <sound of the library>: every zone as mono float32 at 48 kHz, as grains and own tables read it, for the prototype (Tools/hybrid_prototyp): <folder>/<sound>_<zone>.f32, its root is printed
+static int rawReport (const juce::File& dir, const char* id)
+{
+    juce::SharedResourcePointer<wts::SoundLibrary> lib; const auto s = lib->load (id); if (s == nullptr) { std::printf ("no sound %s\n", id); return 2; } dir.createDirectory();
+    for (size_t k = 0; k < s->zones.size(); ++k) { const auto x = wts::spec::renderNatural (s->zones[k], 0); const auto f = dir.getChildFile (juce::String (id) + "_" + juce::String ((int) k) + ".f32"); f.replaceWithData (x.data(), x.size() * sizeof (float)); std::printf ("raw;%s;%d;%.2f;%.2f\n", f.getFullPathName().toRawUTF8(), (int) k, s->zones[k].rootHz, (double) x.size() / 48000.0); }
+    return 0;
+}
+
 // ui <uiPage> <0 at rest, 1 a note is held, 2 the melody runs> [seconds]: processor time the open window takes while nobody touches it (needs a display: xvfb-run; std::clock counts processor time on Linux only)
 static void uiReport (int page, int what, double seconds)
 {
@@ -1728,6 +1736,7 @@ int main (int argc, char** argv)
     if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
     if (argc > 2 && std::string (argv[2]) == "tempo") { tempoReport (argc > 3 ? std::atoi (argv[3]) : 15, argc > 4 ? argv[4] : ""); return 0; }
+    if (argc > 3 && std::string (argv[2]) == "raw") return rawReport (juce::File (argv[1]), argv[3]);
     if (argc > 6 && std::string (argv[2]) == "notes") return notesReport (std::atoi (argv[3]), argv[4], argv[5], std::atof (argv[6]), argc > 7 ? argv[7] : "");
     if (argc > 2 && std::string (argv[2]) == "hybrid") { hybridCostReport (argc > 3 ? std::atoi (argv[3]) : 5, argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "ui") { uiReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 0, argc > 5 ? std::atof (argv[5]) : 2.0); return 0; }

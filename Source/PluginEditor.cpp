@@ -1211,7 +1211,7 @@ struct SoundPage final : Component, Live
         return wts::finder::search (proc.getNumPrograms(), [this] (int i) { return proc.getProgramName (i); }, [this] (int i) { return proc.programCategory (i); }, [] (int c) { return u8 (wts::kPresetCategories[c]); }, search.getText(), favouritesOnly, favourites, wts::kArchiveCategory);
     }
     static int pagesOf (size_t n) { return jmax (1, ((int) n + kPerPage - 1) / kPerPage); }
-    Rectangle<int> tabRect (int i) const { return { 38 + i * 52, 62, 51, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 36 + i * 47, 62, 46, 34 }; }
     // always 4 x 5 tiles of one size, more programs go on further pages
     static Rectangle<int> cellRect (int k) { return { 40 + (k % kCols) * 222, 104 + (k / kCols) * 38, 216, 34 }; }
     static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }
@@ -1249,7 +1249,7 @@ struct SoundPage final : Component, Live
             if (i == cat && ! searching()) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
             std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
             pencilLine (g, box, kPaper, 1.3f, 3.0f + (float) i);
-            g.setFont (handFont (assets, 15.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (3, 0), Justification::centred, 1, 0.6f);
+            g.setFont (handFont (assets, 15.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (2, 0), Justification::centred, 1, 0.6f);
         }
         const auto v = listed(); const int pages = pagesOf (v.size()), at = jlimit (0, pages - 1, page);
         for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k)
