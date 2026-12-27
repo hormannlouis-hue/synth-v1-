@@ -618,5 +618,30 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitt 5 mit den Nachträgen 5.5. Zahlen: `docs/
 ### Stufe 6: 12 Presets „Welle 6“ (Kategorie 18, Programme 295 bis 306)
 - Rezepte am Ende von `Tools/gen_presets.py` (`korn`, `k6`, `t6`), Trims nur für die 12 neuen. Regeln prüft `Tests/KornTest.cpp` (`presetRules`, `presetsPlay`).
 - **Falle:** Körner-Nachbauten nie über wenige Noten vergleichen, der Zufall der Startstelle macht beim Weinglas über 3 dB aus.
+- PAD Chorwolke und PAD Glaswolke haben 12 % Hall, den der Prototyp nicht hatte: Die alte Regel für alle Flächen verlangt ihn (`host_30`), wie bei LED Selbstlaut. Der Abstand zum Prototyp ändert sich dadurch um höchstens 0,06 dB.
+- **Falle:** Eine neue Kategorie braucht in `HostContractTest` auch ihre Liste erlaubter Namensanfänge (`okPre`), sonst bricht `host_38_0` erst nach Minuten ab.
 - Kategorieleiste der Klangsuche: 47 statt 52 Pixel je Feld, damit 19 hineinpassen.
+
+### Stufe 7: Unabhängige Prüfung
+Eine Runde, fünf Funde, alle behoben. Tabelle in `docs/Messung-Hybrid-2.md`, „Unabhängige Prüfung“.
+- **Falle leerer Platz:** Eine Quelle, die nichts mehr zu lesen hat, darf erst schweigen, wenn auch ihre laufenden Leser fertig sind (`kornHeard`). Der Test tauschte bis dahin nur Klänge aus und stellte nie auf einen leeren Platz um.
+- **Falle „Rückgängig“:** Schnelle Schritte desselben Reglers werden zusammengelegt. Bringt ein Schritt mehr mit als den Regler (Tabelle, Klang, Raum), bleibt er ein eigener.
+- **Zahlen als Text:** Bitgleich zurück kommen sie nur mit genug Stellen (`float` in 0 bis 1: zwölf) und mit `std::from_chars`, nie mit aufsummierten Zehnteln.
+- `WTSYNTH_HOST_BLOCKS` steht bei 251.
+
+### Stand am Ende von Hybrid 2
+
+**Offen, muss vor Hybrid 3 gelöst sein**
+- nichts
+
+**Bekannt, hält nichts auf**
+- **Zeittest `host_clock`, „Eigener Raum“:** unverändert, Regel wie am Ende von Hybrid 1.
+- **Alle zwölf Presets im Plugin ungehört.** Im Prototyp gehört sind vier davon. Band, Scheiben, Formeln und Handzeichnung hat noch niemand gehört. Verhalten in FL ungeprüft, auch der Name der ersten Scheibentaste (MIDI 36).
+- **`korn_level` per Automation aus 0 hochgefahren:** Der Rohklang wird erst dann im Hintergrund gebaut, die ersten Körner fehlen live. Der Export baut ihn vorher.
+- **Tabelle im laufenden Export gewechselt** (Automation von `o1_own` oder Programmwechsel): Bis zum nächsten Takt der Oberfläche klingt noch die alte. `wt_table` verhält sich genauso.
+- **Klangbibliothek fehlt beim Laden eines Presets mit `klang:`-Tabelle:** vermutlich kein zweiter Versuch, wenn sie später dazukommt. Nicht belegt.
+- **„Einfrieren“** hält nur Teiltöne auf Vielfachen des Grundtons fest. Auf anderen Tönen weichen sehr leise Teiltöne bis 1,7 dB ab.
+- **PAD Glaswolke:** Das Mod-Rad bewirkt wenig (0,7 dB).
+- **Formeln:** `mod`, `clamp`, `atan2`, `2x`, `**` und das Dezimalkomma gibt es nicht, die Seite nennt die Stelle.
+- **Nicht geprüft:** ASan über die neuen Teile, Speicheranforderungen im Audio-Thread zur Laufzeit (nur gelesen).
 

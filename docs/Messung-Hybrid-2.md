@@ -53,12 +53,36 @@ Störabstand im schlechtesten Fall, Töne von 1 bis 12 kHz, −12 bis +12 Halbt�
 
 | Preset | Klang | im Mittel | größte Abweichung |
 |---|---|---|---|
-| PAD Chorwolke | chor-sopran-ee | 0,66 dB | 2,5 dB bei 157 Hz |
-| PAD Glaswolke | weinglas-gerieben | 1,17 dB | 3,8 dB bei 4 kHz |
+| PAD Chorwolke | chor-sopran-ee | 0,66 dB | 2,4 dB bei 157 Hz |
+| PAD Glaswolke | weinglas-gerieben | 1,23 dB | 4,0 dB bei 4 kHz |
 | PLK Raubsax | baritonsax-growl | 0,44 dB | 1,6 dB bei 250 Hz |
 | PLK Steppenrohr | didgeridoo | 0,71 dB | 2,1 dB bei 99 Hz |
 
-- **Körner sind über fünf Durchläufe gemittelt (45 Akkorde).** Jede Note beginnt an einer anderen Stelle der Aufnahme. Beim Weinglas liegen neun Akkorde des Prototyps schon 2,6 bis 3,6 dB neben neun anderen Akkorden desselben Prototyps, beim Chor 0,5 bis 0,9 dB. Über nur neun Akkorde gemessen liegt PAD Glaswolke 3,96 dB daneben, PAD Chorwolke 0,95 dB.
+- **Körner sind über fünf Durchläufe gemittelt (45 Akkorde).** Jede Note beginnt an einer anderen Stelle der Aufnahme. Beim Weinglas liegen neun Akkorde des Prototyps schon 2,6 bis 3,6 dB neben neun anderen Akkorden desselben Prototyps, beim Chor 0,5 bis 0,9 dB. Über nur neun Akkorde gemessen liegt PAD Glaswolke 3,96 dB daneben, PAD Chorwolke 0,95 dB (noch ohne Hall).
 - Der Prototyp las eine einzige Aufnahme. Welche, ist nicht überliefert. Verglichen wird mit der Aufnahme, die das Plugin für die Note nimmt.
 - Alle 12 Presets mit zwei Reglersprüngen im Ton: bei 1, 17, 64 und 512 bitgleich. Presetwechsel unter gehaltenen Noten: 36 Fälle, nichts klingt weiter.
 - **Mod-Rad 0 auf 1**, mittlere Änderung der Teiltöne 1 bis 16: 1,4 bis 14 dB, bei PAD Glaswolke nur 0,7 dB (das Glas hat dort kaum Obertöne). In der ersten Fassung waren es bei sieben Presets unter 0,6 dB, weil das Rad ein ohnehin offenes Filter weiter öffnete.
+
+## Unabhängige Prüfung
+Ein frischer Agent hat 50 Minuten lang gesucht, was die Tests nicht abdecken. Basis war `a3377d4`.
+
+**Gehalten hat:**
+- Blockgröße: 226 Zufallsläufe bei 44,1, 48 und 96 kHz, mit Unisono, Mono, Arpeggiator, Haltepedal und Stimmenraub. Keine Abweichung.
+- Hängende Noten: 120 Läufe, keine.
+- Alte Projekte: 60 gespeicherte Zustände der Basis klingen bitgleich. 60 beschädigte Projekte: kein Absturz.
+- Rechenzeit alter Presets: 18 Fälle, im Mittel -0,02 % Befehle, einzeln -0,34 bis +0,28 %.
+- Datenrennen: ThreadSanitizer über rund 44.000 Blöcke, keine Meldung.
+- Formeln: 40.000 zufällige gegen numpy, gleiche Ergebnisse.
+- Rohklang durch das Plugin: mindestens 61 dB. Auf dem Weg durch das Filter 45 bis 46 dB bei 9 kHz und +12 Halbtönen, vermutlich weil das Filter den Ton selbst absenkt.
+
+**Nicht gehalten hat:**
+
+| Fund | Folge | Behebung | Test, vorher rot |
+|---|---|---|---|
+| Körnerquelle im Ton auf einen leeren Klangplatz umgestellt | hörbarer Klick (bis 33 dB mehr Knick) | was noch klingt, läuft zu Ende | `korn 37`: +23,5 dB, jetzt 0,0 dB |
+| Zwei Testteile rot (`host_30`, `host_38_0`) | nichts Hörbares | 12 % Hall in zwei Presets, Liste der Kategorien, `menv_a` in PAD Zahlenreihe im Bereich | dieselben |
+| Zwei Tabellenplätze in unter 0,45 s gefüllt | „Rückgängig“ nahm beide zurück, „Wieder“ nur einen | nur reine Reglerschritte werden zusammengelegt | `table 6` |
+| Schnitte von Hand mit sechs Stellen gespeichert | nach dem Laden winzig verschoben | zwölf Stellen | `korn 3`: 218 von 232 anders, jetzt 0 |
+| Dezimalzahlen in Formeln ungenau | ein falscher Wert von 2048 bei `w < 0.75` | genaue Umrechnung | `table 0`: 736 von 999, jetzt 0 |
+
+Dazu aus seinen Beobachtungen behoben: `sin(x)/x` fiel an einem einzigen Punkt auf 0. Eine einzelne Lücke bekommt jetzt die Mitte ihrer Nachbarn.

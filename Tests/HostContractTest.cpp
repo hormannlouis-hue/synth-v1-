@@ -1655,7 +1655,7 @@ int main (int argc, char** argv)
             if (fp.category == 8) { bool okp = false; for (const char* sp : { "PAD", "LED", "808", "ARP", "SAW", "SPC", "KEY", "ACD", "BEL", "RES" }) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp; }
             else if (fp.category >= 9)
             {   // wave 2: Lead (LED) / Pad+Spacey (PAD, SPC) / Arp+Keys+FX (ARP, KEY, BEL, FX)
-                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" }, { "PAD", "LED", "PLK", "BAS" }, { "BAS", "LED", "PAD", "PLK", "ARP" }, { "BAS", "LED", "PAD", "PLK", "ARP" }, { "BAS", "LED", "PLK", "PAD" } };
+                static const std::vector<std::vector<const char*>> okPre { { "LED" }, { "PAD", "SPC" }, { "ARP", "KEY", "BEL", "FX" }, { "BAS", "LED", "PAD", "PLK" }, { "SUB", "SAW", "ACD", "ECH", "LED", "PAD", "SPC", "PLK", "ARP" }, { "PAD", "LED", "PLK", "BAS" }, { "BAS", "LED", "PAD", "PLK", "ARP" }, { "BAS", "LED", "PAD", "PLK", "ARP" }, { "BAS", "LED", "PLK", "PAD" }, { "BAS", "LED", "PAD", "PLK", "ARP" } };
                 bool okp = false; for (const char* sp : okPre.at ((size_t) fp.category - 9)) okp |= nm.rfind (sp, 0) == 0; namesOk &= okp;
             }
             else namesOk &= sub ? fp.category == 1 : nm.rfind (pre[fp.category], 0) == 0;

@@ -983,7 +983,7 @@ def t6(name, sound, formula, *more, **kw):
 
 WHEELD = (WH, 7, -0.4)      # these filters are wide open: the wheel closes them, opening them further moves nothing
 # ---- grain pads (C4)
-_wolke = dict(cutoff=6500, resonance=0.043, korn_ptch=0.0, **env(0.5, 1.0, 1.0, 1.8))
+_wolke = dict(chain("hall"), **hall2(HALL, 0.12, 1.8, low=250), cutoff=6500, resonance=0.043, korn_ptch=0.0, **env(0.5, 1.0, 1.0, 1.8))
 # prototypes "chor" and "glas": 26 grains a second of 190 ms; every note starts at another place and walks on slowly
 k6("PAD Chorwolke", "chor-sopran-ee", None, _wolke, korn(190, 26, pos=0.40, scan=0.12, oct=0.2), **slots((RND, KPOS, 0.25), WHEELD, MOT(KSPR, 0.5), MOT(7, -0.2)))
 k6("PAD Glaswolke", "weinglas-gerieben", None, _wolke, korn(190, 26, pos=0.40, scan=0.12, oct=0.1, semi=12), **slots((RND, KPOS, 0.25), WHEELD, MOT(KSPR, 0.5), MOT(KDEN, -0.3)))
@@ -1011,7 +1011,7 @@ t6("PAD Tenorfenster", "chor-tenor-ah", None, chain("space", "hall"), chor(1, 0.
 # ---- tables made from formulas (C4)
 t6("LED Formelflug", None, "sin(2*pi*w + 6*y*sin(2*pi*3*w))", chain("echo", "hall"), echo2(TAPE, 0.14, 4, 0.30, 5500, 300, 4), hall2(PLATE, 0.13, 1.6, low=260), VIBSET, wt_pos=0.12, unison=1, detune=6, spread=0.4, voice_mode=2, glide=0.05, cutoff=6000, resonance=0.1, menv_a=4, menv_d=520,
    **env(0.005, 0.6, 0.85, 0.22), **slots(VIB, (MENV, POS, 0.7), (VEL, POS, 0.25), (VEL, 7, 0.15), (WH, POS, 0.6), MOT(POS, 0.6), MOT(7, -0.2)))      # the depth of the modulation is the place in the table
-t6("PAD Zahlenreihe", None, "q <= rint(y*64 + 1) ? 1/q : 0", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.26, 3.2, low=240), wt_pos=0.08, unison=2, detune=8, spread=0.6, uni_rand_phase=1, cutoff=9000, resonance=0.05, timbre_drift=0.0, lfo2_rate=0.07, menv_a=2600, menv_d=5000,
+t6("PAD Zahlenreihe", None, "q <= rint(y*64 + 1) ? 1/q : 0", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.26, 3.2, low=240), wt_pos=0.08, unison=2, detune=8, spread=0.6, uni_rand_phase=1, cutoff=9000, resonance=0.05, timbre_drift=0.0, lfo2_rate=0.07, menv_a=2000, menv_d=5000,
    **env(0.4, 1.5, 0.9, 1.6), **slots((MENV, POS, 0.8), (L2, POS, 0.15), (VEL, POS, 0.15), WHEELD, MOT(POS, 0.7), MOT(7, -0.3)))      # one partial after the other joins in while the chord stands
 _w6 = [p for p in presets if p[1] == W6]
 assert len(_w6) == 12 and len(TABLES) == 6 and sum(p[2].get("korn_level", 0) > 0 for p in _w6) == 6

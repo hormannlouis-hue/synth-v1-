@@ -104,10 +104,11 @@ void WTSynthProcessor::commitEdit (bool dragged)
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
-    if (! step->replaced && ! dragged && c.size() == 1 && redoSteps.empty() && ! undoSteps.empty())
+    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots) && samePlaces (s.before.places, s.after.places) && sameRoom (s.before.room, s.after.room); };
+    if (onlyKnobs (*step) && redoSteps.empty() && ! undoSteps.empty())
     {
         auto& top = *undoSteps.back();
-        if (! top.replaced && ! top.dragged && top.changes.size() == 1 && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
+        if (onlyKnobs (top) && top.changes[0].index == c[0].index && juce::exactlyEqual (top.changes[0].after, c[0].before) && step->time - top.time < undoMergeMs)
         {
             top.changes[0].after = c[0].after; top.changes[0].plainAfter = c[0].plainAfter; top.time = step->time;
             if (juce::exactlyEqual (top.changes[0].before, top.changes[0].after)) undoSteps.pop_back();

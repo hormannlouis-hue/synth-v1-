@@ -10,7 +10,7 @@ on:
     inputs:
       basis:
         description: Commit, gegen den verglichen wird (ganze Kennung)
-        default: 4608c1e3447bb7c01b44ee541af99ed2479a65d9
+        default: 41a366a8e75c8b4a6b079cd86ae4019daded8446
   push:
     branches: [claude/wt-synth-mvp-1765790000]
     paths: [.github/tempo-lauf.txt]
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 150
     env:
       # Beide Stände mit denselben Schaltern, ohne Zwischenspeicher.
-      BASIS: ${{ inputs.basis || '4608c1e3447bb7c01b44ee541af99ed2479a65d9' }}
+      BASIS: ${{ inputs.basis || '41a366a8e75c8b4a6b079cd86ae4019daded8446' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,13 +54,13 @@ jobs:
         run: foreach ($s in "basis", "neu") { Copy-Item "$s/Klaenge/WT-Synth-Klaenge.wtlib" "$s/build/Release/" -ErrorAction Stop }
       - name: Messen und Prüfsummen vergleichen
         run: python -I neu/Tools/tempo_vergleich.py basis/build/Release/WTSynthMeasure.exe neu/build/Release/WTSynthMeasure.exe ergebnis
-      # Programme 283 bis 294 gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
-      - name: Schwerster Block der Presets „Welle 5“
+      # Programme 295 bis 306 gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
+      - name: Schwerster Block der Presets „Welle 6“
         if: always() && hashFiles('neu/build/Release/WTSynthMeasure.exe') != ''
         shell: pwsh
         run: |
           New-Item ergebnis -ItemType Directory -Force | Out-Null
-          neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p283-294 | Tee-Object ergebnis/welle5.txt
+          neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p295-306 | Tee-Object ergebnis/welle6.txt
       # build.yml baut das Plugin mit Ninja, hier baut der Visual-Studio-Generator. Beide müssen denselben Ton rechnen; ein Unterschied steht als Warnung im Bericht.
       - name: Neuen Stand mit Ninja bauen
         id: ninja
@@ -85,7 +85,7 @@ jobs:
         run: |
           Add-Content $env:GITHUB_STEP_SUMMARY "Basis $env:BASIS gegen $env:GITHUB_SHA, $env:NUMBER_OF_PROCESSORS Kerne, $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)`n" -Encoding utf8
           if (Test-Path ergebnis/bericht.md) { Get-Content ergebnis/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Kein Bericht: Der Lauf ist vor dem Messen gescheitert." }
-          if (Test-Path ergebnis/welle5.txt) { Add-Content $env:GITHUB_STEP_SUMMARY ("`nWelle 5, 16 Tasten:`n``````" ) -Encoding utf8; Get-Content ergebnis/welle5.txt | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Add-Content $env:GITHUB_STEP_SUMMARY "``````" -Encoding utf8 }
+          if (Test-Path ergebnis/welle6.txt) { Add-Content $env:GITHUB_STEP_SUMMARY ("`nWelle 6, 16 Tasten:`n``````" ) -Encoding utf8; Get-Content ergebnis/welle6.txt | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Add-Content $env:GITHUB_STEP_SUMMARY "``````" -Encoding utf8 }
           if (Test-Path ergebnis/ninja/bericht.md) { Get-Content ergebnis/ninja/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Visual Studio gegen Ninja: nicht verglichen." }
       - uses: actions/upload-artifact@v4
         if: always()

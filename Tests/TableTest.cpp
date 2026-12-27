@@ -38,6 +38,10 @@ static void formulas()
         { "floor(2.7) + frac(2.25) + sign(-4)", 0, 1.25, 0, 1, 4 }, { "rint(2.6)", 0, 3, 0, 1, 4 }, { "2 != 2", 0, 0, 0, 1, 4 }, { "2 == 2", 0, 1, 0, 1, 4 }, { "1e-3*1000", 0, 1, 0, 1, 4 } };
     wrong = 0; for (auto& c : cases) { const auto p = formula::compile (c.text); std::vector<double> v ((size_t) c.n); if (p.ok) formula::evaluate (p, c.y, c.frame, c.n, v.data()); if (! p.ok || std::abs (v[(size_t) c.i] - c.want) > 1.0e-9) { ++wrong; std::printf ("    [info] %s gives %g, not %g %s\n", c.text, p.ok ? v[(size_t) c.i] : 0.0, c.want, p.error.c_str()); } }
     report (wrong == 0, "notation: %d of %d cases wrong", wrong, (int) std::size (cases)); const auto a = made ("rand"), b = made ("rand"); report (a != nullptr && *a == *b, "rand is the same every time");
+    // found by the independent check: numbers with a point are the nearest double, and one single 0 / 0 is no needle in the wave
+    int inexact = 0; for (int k = 1; k < 1000; ++k) { char text[16]; std::snprintf (text, sizeof text, "0.%03d", k); const auto p = formula::compile (text); double v[4] {}; if (p.ok) formula::evaluate (p, 0, 0, 4, v); inexact += v[0] != (double) k / 1000.0; } const auto edge = formula::compile ("w < 0.75 ? 1 : -1"); double e[4] {}; formula::evaluate (edge, 0, 0, 4, e);
+    report (inexact == 0 && e[2] == 1.0 && e[3] == -1.0, "numbers with a point: %d of 999 are not the nearest one; \"w < 0.75\" is %g at 0.75", inexact, e[3]);
+    std::vector<double> sinc (2048); formula::evaluate (formula::compile ("sin(20*x)/(20*x)"), 0, 0, 2048, sinc.data()); report (std::abs (sinc[1024] - 1.0) < 1.0e-3, "sin(20*x)/(20*x) is %.4f in the middle (1)", sinc[1024]);
 }
 static void brokenFormulas()
 {
@@ -108,6 +112,10 @@ static void stepsBack()
     report (! p->ownTableFromFormula (0, "sin(2*pi*", err, at) && err.isNotEmpty() && p->ownPlace (0).table == square, "a mistake: \"%s\" at %d, the old table stays", err.toRawUTF8(), at + 1); p->ownTableFromFormula (0, "x*0", err, at); wait (*p); report (p->ownPlace (0).table == square && p->takeTableProblem().isNotEmpty(), "a formula that is silent: said, and the old table stays");
     p->undo(); wait (*p); p->undo(); wait (*p); const auto one = p->ownPlace (0).table; report (one != nullptr && *one == *sine, "undo brings the sine back"); p->undo(); wait (*p); report (p->ownPlace (0).table == nullptr && own1() == 0.0f, "and once more: empty, the list plays"); p->redo(); wait (*p); report (p->ownPlace (0).table != nullptr && *p->ownPlace (0).table == *sine && own1() == 1.0f, "redo brings it again"); p->redo(); wait (*p); report (p->ownPlace (0).table != nullptr && *p->ownPlace (0).table == *square, "and the next one");
     p->ownTableFromBars (1, { {} }); report (own1() == 2.0f, "a place nobody plays is taken by oscillator 1"); p->ownTableFromFormula (1, "sin(4*pi*w)", err, at); wait (*p); report (own1() == 2.0f, "one that is played stays where it is"); p->clearOwnTable (1); report (p->ownPlace (1).table == nullptr, "emptied");
+    // found by the independent check: two places filled right after each other are two steps
+    auto q = make ({}); q->endEdits(); const int before = q->undoDepth(); q->ownTableFromFormula (0, "sin(2*pi*w)", err, at); q->ownTableFromFormula (1, "sin(4*pi*w)", err, at); wait (*q); const int steps = q->undoDepth() - before;
+    q->undo(); wait (*q); const bool first = q->ownPlace (0).table != nullptr && q->ownPlace (1).table == nullptr; while (q->undoDepth() > before) { q->undo(); wait (*q); } const bool none = q->ownPlace (0).table == nullptr; for (int k = 0; k < steps; ++k) { q->redo(); wait (*q); }
+    report (first && none && q->ownPlace (0).table != nullptr && q->ownPlace (1).table != nullptr, "two places filled at once: %d steps, the first undo keeps place 1 (%d), redo brings both back (%d, %d)", steps, first ? 1 : 0, q->ownPlace (0).table != nullptr ? 1 : 0, q->ownPlace (1).table != nullptr ? 1 : 0);
 }
 // Tables exchanged under held notes: the same at every block size, silent after the keys are up, no waiting in the audio thread, and an export that waits
 static void playing()

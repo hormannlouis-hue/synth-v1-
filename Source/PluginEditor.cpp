@@ -1249,7 +1249,7 @@ struct SoundPage final : Component, Live
             if (i == cat && ! searching()) { g.setColour (kPaper.withAlpha (0.22f)); g.fillRoundedRectangle (r, 4.0f); }
             std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
             pencilLine (g, box, kPaper, 1.3f, 3.0f + (float) i);
-            g.setFont (handFont (assets, 15.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (2, 0), Justification::centred, 1, 0.6f);
+            g.setFont (handFont (assets, 14.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (2, 0), Justification::centred, 1, 0.6f);
         }
         const auto v = listed(); const int pages = pagesOf (v.size()), at = jlimit (0, pages - 1, page);
         for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k)

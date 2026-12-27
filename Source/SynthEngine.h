@@ -1753,6 +1753,7 @@ private:
         korn::Shared& k = kornNow; k.mode = ko.pick (koMode, kNumKornModes); k.src = ko.pick (koSrc, kNumKornSources); k.loop = ko.pick (koBandLoop, kNumTapeLoops); k.slices = kSlicesOf[ko.pick (koSlices, (int) std::size (kSlicesOf))];
         k.pos = ko[koPos]; k.scan = ko[koScan]; k.sizeMs = ko[koSize]; k.dens = ko[koDens]; k.spray = ko[koSpray]; k.ptch = ko[koPtch]; k.oct = ko[koOct]; k.rev = ko[koRev]; k.width = ko[koWidth]; k.shape = ko[koShape]; k.a = ko[koBandA]; k.b = ko[koBandB]; k.xfMs = ko[koBandXf];
         k.sr = sr; kornShift = ko[koSemi] + 0.01f * ko[koFine]; kornHeard = kornAny && (k.src == ksBoth ? k.sound[0] != nullptr || k.sound[1] != nullptr : k.sound[k.src] != nullptr);
+        if (kornAny && ! kornHeard) each ([this] (Voice&, korn::Voice& x) { kornHeard = kornHeard || x.grains() > 0; });      // the place is empty now: what still sounds from the other one comes to its end first
         static constexpr double beats[kNumGrainSyncs] { 0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0 }; const double q = beats[ko.pick (koSync, kNumGrainSyncs)]; k.syncSec = q * samplesPerBeat / sr; k.gridAt = -1;
         if (q > 0.0) { const double line = std::floor (beatPos / q); for (int j = 0; j < 2; ++j) { const double at = std::floor (((line + j) * q - beatPos) * samplesPerBeat + 0.5); if (at >= 0.0 && at < (double) kControlPeriod) { k.gridAt = (int) at; break; } } }
         if (! kornHeard) return;

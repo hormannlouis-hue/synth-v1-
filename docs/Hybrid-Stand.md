@@ -96,6 +96,6 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | „Tabelle A wird B“ (Plan 4.5) | fertig (5f4f7e6) |
 | Presets „Welle 5“ (Plan 4.7) | fertig (d220fc6), ungehört bis auf den Prototyp |
 | Rohklang-Speicher, Originale im Projekt (Plan 5.1) | fertig (214d1e9) |
-| Presets „Welle 6“ (Plan 5.4) | fertig (Hybrid 2, Stufe 6) |
+| Presets „Welle 6“ (Plan 5.4) | fertig (a3377d4), vier aus den Hörproben, acht ungehört |
 | Klangkarten, Zonen, Stimmung (Plan 7) | kommt in Hybrid 4 |
 | WT Synth FX (Plan 6.3) | kommt in Hybrid 3 |

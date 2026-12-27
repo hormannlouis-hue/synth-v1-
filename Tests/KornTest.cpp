@@ -111,6 +111,8 @@ static void inProjects()
     // slices moved by hand belong to the project and to undo
     auto u = make (s); u->endEdits(); const auto found = u->sliceCuts (0); u->setSliceCuts (0, { 0.5f, 0.1f, 0.1001f, 2.0f, 0.0f }); const auto mine = u->sliceCuts (0); juce::MemoryBlock cut; u->getStateInformation (cut); auto v = open (cut); const bool kept = v->sliceCuts (0) == mine; u->undo(); const bool back = u->sliceCuts (0) == found;
     report (mine == std::vector<float> { 0.0f, 0.1f, 0.5f } && kept && back, "slices moved by hand: put in order, in the project (%d), undone (%d)", kept ? 1 : 0, back ? 1 : 0);
+    int changed = 0, count = 0; uint32_t r = 7; for (int k = 0; k < 6; ++k) { std::vector<float> c { 0.0f }; for (int i = 0; i < 40; ++i) { r = r * 747796405u + 2891336453u; c.push_back ((float) (r >> 8) / 16777216.0f); } u->setSliceCuts (0, c); const auto want = u->sliceCuts (0); juce::MemoryBlock m; u->getStateInformation (m); const auto got = open (m)->sliceCuts (0); count += (int) want.size(); for (size_t i = 0; i < want.size(); ++i) changed += i >= got.size() || got[i] != want[i]; }
+    report (changed == 0 && count > 200, "cuts come back from the project bit for bit: %d of %d changed", changed, count);
 }
 static void tooMuch()
 {
@@ -233,6 +235,19 @@ static void soundSwapped()
     report (worst < 6.0, "no click while the sound is exchanged: bend %+.1f dB against the same note left alone", worst);
 }
 
+// Found by the independent check: the source is switched to the empty place under a held note, and back
+static void emptyPlace()
+{
+    const Given g (giving (voice())); keeper(); double worst = -200; std::string at; int silent = 0, dead = 0;
+    for (int mode = 0; mode < 2; ++mode) for (int block : { 64, 17 })
+    {
+        const Settings s { { "korn_mode", (float) mode }, { "korn_level", 1 }, { "band_loop", tlForward }, { "band_a", 0.2f }, { "band_b", 0.8f }, { "korn_semi", -12 } }; const std::vector<Ev> note { { 0.0, 50, 100 } };
+        auto calm = make (only (s)), p = make (only (s)); const auto a = render (*calm, note, 2.4, block), o = render (*p, note, 2.4, block, { { 0.5003, { { "korn_src", (float) ksB } } }, { 1.4003, { { "korn_src", (float) ksA } } } });
+        const double click = db (bend (o.l, 4800, o.l.size()) / bend (a.l, 4800, a.l.size())); if (click > worst) { worst = click; at = kon::mode[mode]; } silent += level (o.l, 1.2, 1.39) < -100.0; dead += level (o.l, 1.7, 2.4) < -50.0;
+    }
+    report (worst < 6.0, "source switched to an empty place and back: bend %+.1f dB against the note left alone (%s)", worst, at.c_str()); report (silent == 4 && dead == 0, "it is silent there (%d of 4) and sounds again after it (%d do not)", silent, dead);
+}
+
 // ------------------------------------------------ step 3: tape and slices
 static void tapePlays()
 {
@@ -351,7 +366,7 @@ template <int Q> static void presetsPlay()
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { readsClean }, { originals }, { inProjects }, { tooMuch }, { noteNames }, { silentWhileOff }, { firstGrain }, { grainLevel }, { grainLimits }, { grainGrid }, { grainsEverywhere<0> }, { grainsEverywhere<1> }, { grainsEverywhere<2> },
                               { blocksTurned<0> }, { blocksTurned<1> }, { blocksTurned<2> }, { blocksDice<0> }, { blocksDice<1> }, { blocksDice<2> }, { hanging }, { soundSwapped },
-                              { tapePlays }, { loopSeams }, { slicesFound }, { tapeEverywhere<0> }, { tapeEverywhere<1> }, { tapeEverywhere<2> }, { tapeEverywhere<3> }, { tapeEverywhere<4> }, { cost }, { page }, { presetRules }, { presetsPlay<0> }, { presetsPlay<1> }, { presetsPlay<2> }, { presetsPlay<3> } };
+                              { tapePlays }, { loopSeams }, { slicesFound }, { tapeEverywhere<0> }, { tapeEverywhere<1> }, { tapeEverywhere<2> }, { tapeEverywhere<3> }, { tapeEverywhere<4> }, { cost }, { page }, { presetRules }, { presetsPlay<0> }, { presetsPlay<1> }, { presetsPlay<2> }, { presetsPlay<3> }, { emptyPlace } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

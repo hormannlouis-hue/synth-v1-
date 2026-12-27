@@ -1254,7 +1254,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         if (! own.empty() || ! slots[0].empty() || ! slots[1].empty() || ! keepOriginals)          // second engine: the sounds of the slots, own recordings with their whole model
         {
             juce::ValueTree sp ("Spectral"); sp.setProperty ("v", 1, nullptr); if (! keepOriginals) sp.setProperty ("orig", 0, nullptr);
-            for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); if (! slots[(size_t) k].cuts.empty()) { juce::StringArray c; for (float v : slots[(size_t) k].cuts) c.add (juce::String (v, 6)); t.setProperty ("cuts", c.joinIntoString (" "), nullptr); } sp.appendChild (t, nullptr); }
+            for (int k = 0; k < 2; ++k) { juce::ValueTree t ("Slot"); t.setProperty ("key", slots[(size_t) k].key, nullptr); t.setProperty ("name", slots[(size_t) k].name, nullptr); if (! slots[(size_t) k].cuts.empty()) { juce::StringArray c; for (float v : slots[(size_t) k].cuts) c.add (juce::String ((double) v, 12)); t.setProperty ("cuts", c.joinIntoString (" "), nullptr); } sp.appendChild (t, nullptr); }
             for (auto& r : own) { juce::ValueTree t ("Recording"); t.setProperty ("key", r.key, nullptr); t.setProperty ("name", r.name, nullptr); t.setProperty ("data", r.packed, nullptr); if (! r.oldAttack) t.setProperty ("an", kAnalysisVersion, nullptr); if (r.takes != nullptr && keepOriginals) t.setProperty ("orig", r.takes->packed, nullptr); sp.appendChild (t, nullptr); }
             extra.appendChild (sp, nullptr);
         }

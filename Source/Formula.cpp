@@ -1,7 +1,9 @@
 #include "Formula.h"
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace wts::formula
 {
@@ -64,6 +66,7 @@ struct Parser
             if (digits == 0) { fail ("Hier steht ein Punkt ohne Zahl.", from); return; }
             if (at + 1 < s.size() && (s[at] == 'e' || s[at] == 'E') && (digit (s[at + 1]) || ((s[at + 1] == '-' || s[at + 1] == '+') && at + 2 < s.size() && digit (s[at + 2]))))
             { ++at; const bool down = s[at] == '-'; if (s[at] == '-' || s[at] == '+') ++at; int e = 0; while (at < s.size() && digit (s[at])) { e = std::min (999, e * 10 + (s[at++] - '0')); } v *= std::pow (10.0, down ? -e : e); }
+            double exact = 0.0; if (std::from_chars (s.data() + from, s.data() + at, exact).ec == std::errc()) v = exact;      // the nearest double, in every language of the system; too large or too small: as counted above
             if (at < s.size() && letter (s[at])) { fail ("Zwischen der Zahl und dem Namen fehlt ein Zeichen, zum Beispiel \"*\".", at); return; }
             put (oNumber, 1, v); return;
         }
@@ -162,8 +165,12 @@ int evaluate (const Program& p, double y, int frame, int n, double* out)
                 default: break;
             }
         }
-        for (int i = 0; i < m; ++i) { const double v = stack[(size_t) i]; const bool good = std::isfinite (v); fine += good; out[from + i] = good ? v : 0.0; }
+        for (int i = 0; i < m; ++i) { const double v = stack[(size_t) i]; const bool good = std::isfinite (v); fine += good; out[from + i] = good ? v : std::numeric_limits<double>::quiet_NaN(); }
     }
+    // One single point without a value, such as sin(x)/x at 0: the middle of its neighbours, not a needle down to 0. More than one in a row are silent.
+    auto good = [&] (int i) { return ! std::isnan (out[(i + n) % n]); };
+    if (! p.partials && fine < n && fine > 0) for (int i = 0; i < n; ++i) if (! good (i) && n > 2 && good (i - 1) && good (i + 1)) out[i] = -std::numeric_limits<double>::infinity();
+    if (fine < n) for (int i = 0; i < n; ++i) if (std::isinf (out[i])) out[i] = 0.5 * (out[(i + n - 1) % n] + out[(i + 1) % n]); else if (std::isnan (out[i])) out[i] = 0.0;
     return fine;
 }
 
