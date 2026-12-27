@@ -1026,12 +1026,19 @@ double WTSynthProcessor::getTailLengthSeconds() const
         const double repeats = fb > 0.01f ? std::min (30.0, std::log (0.001) / std::log ((double) fb)) : 1.0;
         tail += std::min (12.0, (double) echoTimeSeconds() * (repeats + 1.0));
     }
-    double room = pRevMix->load() > 0.0f ? std::min (12.0, (double) pRevTime->load() * 1.2) : 0.0;
+    // the room: RT60 is -60 dB, above 8 s that falls short of what is still heard (measured: 13.3 s at 10 s, 15.9 s at 12 s)
+    const double rt = pRevTime->load(); double room = pRevMix->load() > 0.0f ? std::max (std::min (12.0, rt * 1.2), rt * 1.3 - 0.3) : 0.0;
     float v[wts::kNumFxParams]; for (int k = 0; k < wts::kNumFxParams; ++k) v[k] = pFx[k]->load();
     room = std::max (room, (double) wts::FxChain::tailSeconds (v, pRevMix->load(), pRevTime->load(), (double) echoTimeSeconds(), fb));
     // Release, echo and reverb overlap, they do not simply add up. A long echo alone can outlast that sum (12 s is not enough then).
     const double alone = mix > 0.001f ? 0.5 + wts::FxChain::echoRing ((double) echoTimeSeconds(), fb, pEchoHp->load()) : 0.0;
-    return std::max (tail + room, alone);
+    double all = std::max (tail + room, alone);
+    if (alone > 12.0 && room > 0.0) all = std::max (all, alone + 0.25 * room);      // a long echo runs on into the room
+    // "Press" lifts what is quiet: behind a room or an echo a strong one lets it be heard for longer (measured: up to 1.16 times)
+    bool press = v[wts::pSendSrc] > 0.5f && v[wts::pSendLvl] > 0.0f && wts::fxSendModule ((int) v[wts::pSendSlot]) == wts::fxPress;
+    for (int k = 0; k < wts::kFxSlots; ++k) press |= (int) v[wts::pSlot0 + k] == wts::fxPress && v[wts::pOn0 + k] > 0.5f;
+    if (press && (room > 0.0 || mix > 0.001f)) all *= 1.0 + 0.5 * std::max (0.0, (double) v[wts::pPrDepth] - 0.5);
+    return all;
 }
 
 int WTSynthProcessor::getNumPrograms() { return kLegacyPrograms + wts::kNumFactoryPresets; }

@@ -251,7 +251,14 @@ static void reportedTail()
         { "echo 0.7 at 1500 ms after a release of 8 s", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.7f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "amp_r", 8 } } },
         { "filtered echo 0.76 at 1500 ms after a release of 6 s", { { "fx_slot0", (float) fxEcho }, { "echo_mix", 0.55f }, { "echo_fb", 0.76f }, { "echo_sync", 0 }, { "echo_time", 1500 }, { "echo_hp", 480 }, { "echo_lp", 7800 }, { "amp_r", 6 } } },
         { "Hall 2, 7.5 s, shimmer 0.42", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.4f }, { "reverb_time", 7.5f }, { "rev2_char", 5 }, { "rev2_shim", 0.42f } } },
-        { "Hall 2, 12 s, shimmer 1", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.5f }, { "reverb_time", 12 }, { "rev2_shim", 1 } } } };
+        { "Hall 2, 12 s, shimmer 1", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.5f }, { "reverb_time", 12 }, { "rev2_shim", 1 } } },
+        { "Hall 10 s", { { "fx_slot0", (float) fxHall }, { "reverb_mix", 1 }, { "reverb_time", 10 } } },
+        { "Hall 12 s", { { "fx_slot0", (float) fxHall }, { "reverb_mix", 1 }, { "reverb_time", 12 } } },
+        { "Press behind a 12 s hall", { { "fx_slot0", (float) fxHall }, { "reverb_mix", 1 }, { "reverb_time", 12 }, { "fx_slot1", (float) fxPress }, { "mbc_depth", 1 }, { "mbc_lo_gain", 12 }, { "mbc_mid_gain", 12 }, { "mbc_hi_gain", 12 } } },
+        { "Press behind Hall 2, 12 s", { { "fx_slot0", (float) fxHall }, { "rev_engine", 1 }, { "reverb_mix", 0.6f }, { "reverb_time", 12 }, { "fx_slot1", (float) fxPress }, { "mbc_depth", 1 }, { "mbc_lo_gain", 12 }, { "mbc_mid_gain", 12 }, { "mbc_hi_gain", 12 } } },
+        { "echo 0.8 at 1000 ms into Hall 2", { { "fx_slot0", (float) fxEcho }, { "fx_slot2", (float) fxHall }, { "echo_mix", 0.6f }, { "echo_fb", 0.8f }, { "echo_sync", 0 }, { "echo_time", 1000 }, { "rev_engine", 1 }, { "reverb_mix", 0.6f }, { "reverb_time", 12 } } },
+        { "echo 0.8 at 1000 ms into the hall", { { "fx_slot0", (float) fxEcho }, { "fx_slot2", (float) fxHall }, { "echo_mix", 0.6f }, { "echo_fb", 0.8f }, { "echo_sync", 0 }, { "echo_time", 1000 }, { "reverb_mix", 0.6f }, { "reverb_time", 12 } } },
+        { "echo into Hall 2 with Press behind", { { "fx_slot0", (float) fxEcho }, { "fx_slot2", (float) fxHall }, { "echo_mix", 0.6f }, { "echo_fb", 0.8f }, { "echo_sync", 0 }, { "echo_time", 1000 }, { "rev_engine", 1 }, { "reverb_mix", 0.6f }, { "reverb_time", 12 }, { "fx_slot3", (float) fxPress }, { "mbc_depth", 1 }, { "mbc_lo_gain", 12 }, { "mbc_mid_gain", 12 }, { "mbc_hi_gain", 12 } } } };
     for (const auto& c : cases)
     {
         auto p = std::make_unique<WTSynthProcessor>(); constexpr int blk = 480; p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setNonRealtime (true);
