@@ -497,6 +497,34 @@ static const Settings kFundSets[] = { { { "o_fund", foBoth }, { "unison", 4 }, {
                                      { { "o_fund", foBoth }, { "osc2_level", 0.6f }, { "osc2_route", 3 }, { "osc2_semi", 7 }, { "sync_ratio", 2.3f }, { "o2_w1", wkTube }, { "o2_w1a", 0.5f }, { "vs_type", vdTube }, { "vs_amt", 0.4f }, { "vs_hp", 110 }, { "osc_warp", 0.3f } } };
 template <int K> static void fundEverywhere() { static const char* const names[] { "no fundamental, unison and two oscillators", "no fundamental, both kinds of sync" }; everywhere (names[K], kFundSets[K]); }
 
+// ------------------------------------------------ the 12 presets "Welle 5"
+static Stereo playPreset (int program, const std::vector<Ev>& notes, double secs, const Settings& more)
+{
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program);
+    putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 }, { "phase_mode", 1 }, { "uni_rand_phase", 0 } }); putAll (*p, more); p->syncWavetable(); settle (*p); return render (*p, notes, secs, 512);
+}
+static void presetRules()
+{
+    int kinds[4] {}, count = 0, plain = 0, silent = 0, shapers = 0, drive = 0, filters = 0, ways = 0, morph = 0, bare = 0; double worst = -200, side = 0, chord = -200, quiet = 200; std::string at, sideAt, chordAt;
+    for (int k = 0; k < kNumFactoryPresets; ++k)
+    {
+        const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 5") continue;
+        ++count; const std::string n = fp.name, kind = n.substr (0, 3); ++kinds[kind == "BAS" ? 0 : kind == "LED" ? 1 : kind == "PLK" ? 2 : 3]; const bool bass = kind == "BAS";
+        auto has = [&] (const char* id) { for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id) == id) return fp.params[q].v; return 0.0f; };
+        shapers += has ("o1_w1") > 0 || has ("o2_w1") > 0; drive += has ("vs_type") > 0; filters += has ("f1_ext") > 0 || has ("f2_ext") > 0; ways += has ("way_o1") > 0; morph += has ("o1_tbl_b") > 0; bare += has ("o_fund") > 0;
+        bool wheel = false, motion = false, moves = has ("flt_env_amt") > 0; for (int q = 1; q <= 16; ++q) { const auto id = "m" + std::to_string (q); const int src = (int) has ((id + "_src").c_str()); wheel |= src == 8; motion |= src == 10; moves |= src >= 2 && src != 8 && src != 9 && src != 10; } plain += ! (wheel && motion && moves);
+        auto peakOf = [] (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); };
+        const auto a = playPreset (3 + k, { { 0.0, bass ? 36 : 60, 110 }, { 1.5, bass ? 36 : 60, 0 } }, 2.5, {}); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; }
+        const double pk = peakOf (a), lr = std::abs (10.0 * std::log10 (l / r)), level = 10.0 * std::log10 ((l + r) / (double) (2 * a.l.size())); silent += pk < -40.0; quiet = std::min (quiet, level); if (pk > worst) { worst = pk; at = n; } if (lr > side) { side = lr; sideAt = n; }
+        double cp = -200; if (! bass) { cp = peakOf (playPreset (3 + k, { { 0.0, 48, 110 }, { 0.0, 55, 110 }, { 0.0, 60, 110 }, { 0.0, 64, 110 } }, 2.5, {})); if (cp > chord) { chord = cp; chordAt = n; } }
+        std::printf ("    %-24s peak %.1f dBFS, rms %.1f dB, left/right %.2f dB, four keys %.1f dBFS\n", n.c_str(), pk, level, lr, cp);
+    }
+    report (count == 12 && kinds[0] == 4 && kinds[1] == 3 && kinds[2] == 3 && kinds[3] == 2, "presets \"Welle 5\": %d, basses %d, leads %d, plucked %d, pads %d", count, kinds[0], kinds[1], kinds[2], kinds[3]);
+    report (plain == 0 && silent == 0, "%d without wheel, Motion or a movement of its own, %d silent", plain, silent);
+    report (shapers >= 4 && drive >= 2 && filters >= 4 && ways >= 2 && morph >= 1 && bare >= 2, "shapers in %d, drive per note in %d, new filters in %d, ways of their own in %d, A to B in %d, no fundamental in %d", shapers, drive, filters, ways, morph, bare);
+    report (worst <= -5.0 && side <= 1.5 && chord <= 0.0, "peak at most %.1f dBFS (%s, goal -5), left against right %.2f dB (%s, goal 1.5), four keys without the limiter %.1f dBFS (%s, goal 0)", worst, at.c_str(), side, sideAt.c_str(), chord, chordAt.c_str());
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { shaperLevel }, { shaperEverywhere<0> }, { shaperEverywhere<1> }, { shaperEverywhere<2> }, { shaperEverywhere<3> }, { shaperEverywhere<4> }, { shaperEverywhere<5> },
                               { [] { shaperTorn (1, 6); } }, { [] { shaperTorn (6, 11); } }, { [] { shaperTorn (11, 16); } }, { shaperSwitch }, { nothingOn }, { shaperTables },
@@ -505,7 +533,8 @@ static const Part parts[] = { { table }, { silentWhileOff }, { shaperAlias }, { 
                               { [] { kindSwitch (1, 8); } }, { [] { kindSwitch (8, kNumFilterKinds); } }, { [] { kindTorn (1, 8); } }, { [] { kindTorn (8, 13); } },      // sampler and ring are rough on purpose
                               { wayLevels }, { waySources }, { wayNeutral }, { wayEverywhere<0> }, { wayEverywhere<1> }, { wayEverywhere<2> }, { waySwitch },
                               { subShapes }, { stackLevel }, { morphLine }, { noiseTarget }, { moreEverywhere<0> }, { moreEverywhere<1> }, { moreEverywhere<2> },
-                              { fundGone }, { fundWithSub }, { fundTorn }, { fundEverywhere<0> }, { fundEverywhere<1> } };
+                              { fundGone }, { fundWithSub }, { fundTorn }, { fundEverywhere<0> }, { fundEverywhere<1> },
+                              { presetRules } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

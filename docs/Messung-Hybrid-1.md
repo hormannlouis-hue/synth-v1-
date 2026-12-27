@@ -152,3 +152,38 @@ Growl mit Sub, Spitze minus Lautheit:
 
 - **Rechenzeit** zusätzlich je Stimme: 0,30 % beim nackten Oszillator (davon rund 0,13 %, weil er den schnellen Weg verlässt), 0,18 % neben zwei Verformern.
 - **Wo es wirkt:** hinter den Verformern und vor der Zerre „Vor den Filtern“. Oszillator 2 nur, wenn er selbst zu hören ist, nicht als Modulator.
+
+## Stufe 7: Presets „Welle 5“
+
+### Nachbauten gegen den Prototyp
+Verglichen ist das fertige Preset, wie es im Plugin lädt, mit den Noten der Hörprobe (`Tools/hybrid_vergleich.py`). Terzbänder 100 Hz bis 8 kHz nach Pegelausgleich, Ziel höchstens 2 dB mittlere Abweichung.
+
+| Preset | Prototyp | Terzbänder im Mittel | größte Abweichung | Spitze minus Lautheit, Preset / Prototyp |
+|---|---|---|---|---|
+| PLK Stromschlag | Zerre je Note | 0,50 dB | 2,6 dB | 14,7 / 14,5 dB |
+| PLK Papierschwalbe | Falter | 1,16 dB | 6,9 dB (5 kHz) | 10,2 / 9,2 dB |
+| BAS Raubtier | Growl, `vs_hp` | 0,73 dB | 3,4 dB | 12,6 / 11,9 dB |
+| BAS Raubtier Tiefgang | Growl, `o_fund` | 0,96 dB | 4,0 dB | 12,1 / 11,9 dB |
+| BAS Zapfenstreich | Diffusor | 0,87 dB | 1,9 dB | 15,5 / 15,5 dB |
+| PLK Drahtseilakt | Saiten-Kamm | 0,93 dB | 2,7 dB | 13,0 / 12,2 dB |
+| LED Selbstlaut | Vokalfilter | 0,39 dB | 1,3 dB | 12,5 / 12,3 dB |
+
+- **Lautheit:** Das Ziel „höchstens 1 LU neben dem Prototyp“ ist **nicht erfüllt**. Die Prototypen selbst liegen zwischen -5,1 und -19,4 LUFS. Die Presets sind auf das gemeinsame Niveau aller Presets gestellt (-22,5 LU) und liegen damit 1,0 bis 18,5 LU leiser. Gleich laut wie der Prototyp hieße: Presets untereinander bis 14 LU verschieden.
+- **LED Selbstlaut** ist schmaler als der Prototyp und hat 12 % Hall. Die alten Regeln für alle Leads verlangen Hall und mindestens 85 % Pegel in Mono (vorher 82 %).
+- **Falter:** Im Prototyp faltet ein Verformer die Summe aus Dreieck und Sinus darunter. Hier faltet jeder Oszillator für sich.
+- **Growl:** Der Prototyp hat drei Bausteine hintereinander (Biegen, Sync, Falter), hier gibt es zwei Verformer. Den dritten ersetzt eine leichte Diode je Note vor dem Filter.
+
+### Rechenzeit
+Schwerster Block mit 16 Tasten, 64 Samples, 48 kHz, auf der Maschine hier (Ziel 35 % gilt für die Windows-CI):
+
+| Preset | schwerster Block | Mittel |
+|---|---|---|
+| PLK Papierschwalbe | 25,1 % | 14,2 % |
+| PAD Doppelbelichtung | 24,4 % | 12,9 % |
+| PAD Wandelstern | 23,5 % | 13,4 % |
+| PLK Stromschlag | 20,0 % | 10,1 % |
+| BAS Zapfenstreich | 16,6 % | 10,0 % |
+| PLK Drahtseilakt | 13,9 % | 7,5 % |
+| die übrigen sechs, einstimmig | höchstens 9,2 % | höchstens 4,0 % |
+
+Die beiden Flächen lagen zuerst bei 41,0 % und 34,5 %. Sie haben jetzt zwei statt drei Unisono-Kopien und keinen Klangfarben-Drift.

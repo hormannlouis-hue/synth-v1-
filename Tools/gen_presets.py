@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -916,6 +916,57 @@ _fx4 = {k: sum(1 for p in _w4 if p[2].get(key, 0) > 0) for k, key in (("spectral
 print("wave 4:", _fx4); assert min(_fx4.values()) >= 3
 assert not any(p[2].get("reverb_mix", 0) > 0 or p[2].get("conv_mix", 0) > 0 for p in _w4 if p[0].startswith("BAS"))
 
+# --------------------------------------------------------------------------------------- wave 5 (docs/Hybrid-Plan.md 4.7, 4.8, 12): 12 presets of the hybrid core, 4 basses, 3 leads, 3 plucked, 2 pads
+# The seven marked "prototype" are rebuilt from examples Louis has heard and compared with them (Tools/hybrid_vergleich.py, docs/Messung-Hybrid-1.md). Everything else is not heard by anybody yet.
+W5 = 17
+BEND, SYNC, SKEW, MIRROR, FOLD, TUBEW, DARK = 1, 8, 4, 5, 10, 12, 14            # shapers
+VTUBE, VTAPE, VDIODE, VHARD, BEFORE, BETWEEN, BEHIND = 1, 2, 3, 4, 0, 1, 2       # drive per note, its places
+KNOTCH, KMORPH, KCOMB, KDIFF, KVOWEL = 1, 6, 7, 9, 10                            # kinds of filter
+W1A, W2A, V1A, V2A, VSA, F1V, F2V, BAL, AB1, NOI, LEV1 = 64, 65, 66, 67, 68, 69, 70, 71, 72, 86, 33
+CLEAN = dict(limiter=1, flt_env_fine=1, flt_env_amt=0, wt_pos=0.667, filter_mode=0)             # filter 1 makes the sound, the matrix opens it with the wheel
+WHEEL1 = (WH, 7, 0.4)
+def w5(name, *more, **kw): mk(W5, name, CLEAN, **{**{k: v for m in more for k, v in m.items()}, **kw})
+
+# ---- basses (C2)
+# prototype "growl": two saws, bend to the middle and windowed sync against each other in eighth triplets, a clean sub beside them
+_growl = dict(voice_mode=1, glide=0.023, unison=1, detune=28.5, spread=0.566, vel_amp=0.3, osc1_level=0.922, sub_level=0.608, sub_oct=2, sub_bypass=1, cutoff=628, resonance=0.162, o1_w1=BEND, o1_w1a=0.0, o1_w2=SYNC, o1_w2a=0.55,
+              side_mono_hz=110, **env(0.009, 0.3, 1.0, 0.18), **steps("1/8T", [0.15, 0.7, 0.3, 0.95, 0.1, 0.55, 0.8, 0.25, 0.45, 1.0, 0.2, 0.6], 0.176))
+w5("BAS Raubtier", _growl, vs_type=VDIODE, vs_pos=BEFORE, vs_amt=0.0, vs_bias=0.25, vs_hp=110, **slots((ST, 7, 0.83), (ST, W1A, 0.75), (ST, W2A, -0.55), (ST, VSA, 0.142), (ST, LEV1, 0.205), WHEEL1, MOT(W1A, 0.25), MOT(VSA, 0.35)))
+w5("BAS Raubtier Tiefgang", _growl, o_fund=1, **slots((ST, 7, 0.83), (ST, W1A, 0.75), (ST, W2A, -0.55), (ST, LEV1, 0.205), WHEEL1, MOT(W1A, 0.25), MOT(W2A, 0.35)))                        # the same without its fundamental instead of the high-pass
+w5("BAS Zahnriemen", o1_w1=SKEW, o1_w1a=0.2, o1_w2=FOLD, o1_w2a=0.06, o_fund=1, voice_mode=2, glide=0.04, unison=3, detune=17, spread=0.6, osc1_level=0.9, sub_level=0.62, sub_oct=2, sub_bypass=1, cutoff=520, resonance=0.22, side_mono_hz=120, vel_amp=0.4,
+   **env(0.004, 0.5, 0.9, 0.16), **steps("1/8T", [0.2, 0.55, 0.9, 0.35, 0.1, 0.75, 0.5, 1.0, 0.25, 0.65, 0.0, 0.8], 0.3), **slots((ST, 7, 0.6), (ST, W1A, 0.55), (ST, W2A, 0.22), WHEEL1, MOT(W2A, 0.3), MOT(W1A, 0.3)))      # the Reese: two shapers in triplets
+# prototype "diffusor": a short saw through 28 all-passes, the amplitude falls in front of them, so the zap may ring
+w5("BAS Zapfenstreich", osc1_level=0.0, cutoff=246, resonance=0.28, flt_env_amt=5.0, **flt(0.001, 0.16, 0.0, 0.1), **env34(3, 0.001, 0.39, 0.1, 0.243), **env(0.001, 1.0, 1.0, 0.236), pitch_env_amt=12, pitch_env_ms=15.4,
+   f2_ext=KDIFF, f2_cutoff=392, f2_res=0.328, f2_var=0.545, **slots((E3, LEV1, 1.0), (RND, CUT, 0.21), WHEEL1, MOT(F2V, 0.35), MOT(CUT, 0.3)))
+
+# ---- leads (C4)
+# prototype "vokal": three saws through a vowel that walks in eighths
+w5("LED Selbstlaut", chain("hall"), hall2(PLATE, 0.12, 1.5, low=260), voice_mode=1, glide=0.015, unison=2, detune=9, spread=0.62, f1_ext=KVOWEL, f1_var=0.0, cutoff=1093, resonance=0.501, lfo_rate=5.2, lfo1_retrig=1, lfo1_fade=500, **env(0.016, 0.3, 1.0, 0.492), **steps("1/8", [0, 0.8, 0.2, 0.5, 0, 1.0, 0.25, 0.75], 0.303),
+   **slots((L1, 1, 0.01), (ST, F1V, 1.0), (WH, 7, 0.25), MOT(7, 0.2), MOT(F1V, -0.4)))
+w5("LED Klingentanz", chain("echo", "hall"), echo2(DIGITAL, 0.14, 3, 0.30, 6000, 300, 4), hall2(PLATE, 0.12, 1.5, low=260), VIBSET, o1_w1=SYNC, o1_w1a=0.25, unison=2, uni_stack=1, detune=8, spread=0.5, voice_mode=2, glide=0.05, cutoff=5200, resonance=0.15,
+   vs_type=VTUBE, vs_pos=BEHIND, vs_amt=0.22, menv_a=1, menv_d=420, **env(0.004, 0.6, 0.8, 0.2), **slots(VIB, (MENV, W1A, 0.45), (VEL, 7, 0.2), WHEEL1, MOT(W1A, 0.45), MOT(VSA, 0.3)))      # a windowed sync that sweeps on every note, octaves above it
+w5("LED Doppelzunge", chain("echo", "hall"), echo2(TAPE, 0.13, 4, 0.28, 5000, 300, 4), hall2(HALL, 0.12, 1.9, low=260), VIBSET, wt_pos=1.0, osc2_level=0.7, osc2_table=1, osc2_pos=0.667, osc2_fine=7, voice_mode=2, glide=0.06, flt_route=1, flt_bal=0.5, way_o1=1, way_o2=2,
+   f1_ext=KMORPH, f1_var=0.35, cutoff=1500, resonance=0.45, f2_ext=KVOWEL, f2_var=0.6, f2_cutoff=1000, f2_res=0.4, lfo2_rate=0.35, **env(0.006, 0.6, 0.85, 0.22), **slots(VIB, (L2, F1V, 0.35), (VEL, 7, 0.2), WHEEL1, MOT(BAL, 0.4), MOT(F2V, -0.5)))      # each oscillator in a filter of its own
+
+# ---- plucked (C4)
+# prototype "zerre": a chord stays clear because every note is driven by itself
+w5("PLK Stromschlag", phase_mode=2, unison=1, detune=6, osc1_level=0.6, cutoff=479, resonance=0.103, flt_env_amt=3.09, **flt(0.001, 0.3, 0.131, 0.2), **env(0.003, 0.35, 0.35, 0.12), vs_type=VTUBE, vs_pos=BEHIND, vs_amt=0.565, **slots(WHEEL1, MOT(VSA, 0.3), MOT(7, 0.25)))
+# prototype "falten": the folder follows the touch
+w5("PLK Papierschwalbe", wt_pos=0.156, osc1_level=0.918, osc2_level=0.381, osc2_table=1, osc2_pos=0.0, osc2_semi=-12, o1_w1=FOLD, o1_w1a=0.014, o2_w1=FOLD, o2_w1a=0.124, cutoff=9105, resonance=0.05, **env34(3, 0.001, 0.424, 0.05, 0.2), **env(0.001, 0.5, 0.12, 0.25), voice_spread=0.3,
+   **slots((E3, W1A, 0.42), (E3, W1A, 0.75, VEL), (E3, V1A, 0.45), (E3, V1A, 0.85, VEL), WHEEL1, MOT(W1A, 0.3), MOT(7, -0.3)))
+# prototype "kamm": 20 ms of saw and noise into a tuned comb: a string
+w5("PLK Drahtseilakt", osc1_level=0.0, noise_level=0.0, cutoff=5682, resonance=0.043, f2_ext=KCOMB, f2_var=0.5, f2_cutoff=10392, f2_res=0.891, **env34(3, 0.001, 0.038, 0.0, 0.02), **env(0.001, 1.0, 1.0, 0.293), voice_spread=0.35,
+   **slots((E3, LEV1, 0.338), (E3, NOI, 0.212), WHEEL1, MOT(CUT, -0.3), MOT(NOI, 0.3)))
+
+# ---- pads (C4)
+w5("PAD Wandelstern", chain("space", "hall"), chor(1, 0.30, 0.3, 0.5), hall2(HALL, 0.28, 3.2, low=240), wt_table=t1("Bowed String"), wt_pos=0.4, o1_tbl_b=1 + t1("Spectral Glass"), o1_morph=0.0, unison=1, detune=9, spread=0.6, uni_rand_phase=1, o1_w1=BEND, o1_w1a=0.1, cutoff=3200, resonance=0.1,
+   timbre_drift=0.0, lfo2_rate=0.09, menv_a=2000, menv_d=5000, **env(0.4, 1.5, 0.88, 1.5), **slots((MENV, AB1, 0.6), (L2, AB1, 0.35), (L2, W1A, 0.2), WHEEL1, MOT(AB1, 0.6), MOT(W1A, 0.3)))      # one table becomes another while the chord stands
+w5("PAD Doppelbelichtung", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(CLOUD, 0.26, 4.0, low=250), wt_table=t1("Analog Warmth"), wt_pos=0.45, osc2_level=0.7, osc2_table=t2("Morph B"), osc2_pos=0.3, osc2_fine=-6, flt_route=1, flt_bal=0.5, way_o1=1, way_o2=2,
+   f1_ext=KNOTCH, f1_var=0.4, cutoff=900, resonance=0.25, f2_ext=KMORPH, f2_var=0.15, f2_cutoff=1600, f2_res=0.2, unison=1, detune=8, spread=0.6, uni_rand_phase=1, sub_ext=1, sub_level=0.15, sub_oct=0, timbre_drift=0.0, lfo2_rate=0.1, curve1_sync=9,
+   **env(0.45, 1.5, 0.85, 1.6), **slots((L2, 7, 0.3), (L2, CUT, -0.25), (VEL, CUT, 0.15), WHEEL1, MOT(BAL, 0.4), MOT(F1V, 0.4)))      # two pictures on one film, each through its own filter
+_w5 = [p for p in presets if p[1] == W5]
+assert len(_w5) == 12 and [sum(1 for p in _w5 if p[0].startswith(x)) for x in ("BAS", "LED", "PLK", "PAD")] == [4, 3, 3, 2]
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -927,7 +978,7 @@ src = open(os.path.join(ROOT, 'Source', 'PluginProcessor.cpp')).read()
 ids = set(re.findall(r'ParameterID \{ "([a-z0-9_]+)"', src)) | set(re.findall(r'(?:lfoMs|unit) \("([a-z0-9_]+)"', src)) | {f"{a}_{s}" for a in ("amp", "flt") for s in "adsr"} | {f"m{k}_{s}" for k in range(1, 17) for s in ("src", "dst", "amt", "via")} \
     | set(re.findall(r'(?:choice|rate|range) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
     | {f"c{k}_x{i}" for k in (1, 2) for i in range(2, 16)} | {f"c{k}_{a}{i}" for k in (1, 2) for a in "yb" for i in range(1, 17)} | {f"st_v{i}" for i in range(1, 33)} \
-    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read()))
+    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read()))
 names = set()
 out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory presets (Paket 4): parameter overrides on top of the parameter defaults.',
        '#include "FactoryPresets.h"', 'namespace wts', '{', 'namespace', '{']

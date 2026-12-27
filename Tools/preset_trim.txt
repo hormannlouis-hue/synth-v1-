@@ -279,3 +279,15 @@ PLK Frostperle 4.67
 PLK Trommelkeller 9.82
 ARP Korntakt 7.63
 ARP Teiltonleiter 8.66
+BAS Raubtier -0.97
+BAS Raubtier Tiefgang -0.79
+BAS Zahnriemen 1.0
+BAS Zapfenstreich 12.16
+LED Selbstlaut -1.78
+LED Klingentanz 1.26
+LED Doppelzunge -2.88
+PLK Stromschlag 11.62
+PLK Papierschwalbe 6.31
+PLK Drahtseilakt 17.57
+PAD Wandelstern -0.98
+PAD Doppelbelichtung -0.23

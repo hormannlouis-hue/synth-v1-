@@ -549,3 +549,11 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - Das Wellenbild zeigt die Welle ohne ihren Grundton.
 - `WTSYNTH_HOST_BLOCKS` steht bei 190.
 - Alle 283 Prüfsummen gleich.
+
+### Stufe 7: Presets „Welle 5“
+- Zwölf Presets hinten angehängt (Programme 283 bis 294), neue Kategorie „Welle 5“. Sieben sind Nachbauten von Klängen, die Louis im Prototyp gehört hat. BAS Zahnriemen (Reese), LED Klingentanz, LED Doppelzunge, PAD Wandelstern und PAD Doppelbelichtung sind ungehört. Auch die Nachbauten hat im Plugin noch niemand gehört.
+- **Falle:** Ohne eigene Angabe steht `flt_env_amt` auf 3 Oktaven. Beim Abstimmen stand es auf 0, der Vokal lag deshalb als Preset erst 6,3 dB neben dem Prototyp. Immer das fertige Preset vergleichen, nicht den abgestimmten Stand.
+- **Falle:** Beim Diffusor und beim Kamm muss die Zupf-Hüllkurve vor dem Filter sitzen (Env 3 auf den Pegel der Quelle), die Amp-Hüllkurve bleibt offen. Sonst schneidet sie den Nachklang ab.
+- Das alte Preset „BAS Knurrhahn“ gibt es schon, der Growl heißt deshalb „BAS Raubtier“.
+- `HostContractTest`: 295 Programme, Welle 5 mit 12 ergänzt. Keine alte Grenze geändert.
+- `WTSYNTH_HOST_BLOCKS` steht bei 191.
