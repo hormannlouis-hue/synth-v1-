@@ -114,7 +114,7 @@ if(WTSYNTH_BUILD_TESTS)
         target_link_options(WTSynthCoreTests PRIVATE /STACK:33554432)
     endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
-    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp)
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp Tests/HybridTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_compile_definitions(WTSynthHostTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
@@ -171,7 +171,7 @@ if(WTSYNTH_BUILD_TESTS)
     list(JOIN WTSYNTH_CORE_PARTS "," parts)
     wtsynth_test(core_rest 1 WTSynthCoreTests except ${parts})
 
-    set(WTSYNTH_HOST_BLOCKS 111)
+    set(WTSYNTH_HOST_BLOCKS 131)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
         if(n EQUAL 38)      # all presets: by far the longest block, in five sections

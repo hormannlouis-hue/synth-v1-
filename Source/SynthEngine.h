@@ -1,5 +1,6 @@
 #pragma once
 #include "FxParams.h"
+#include "HybridParams.h"
 #include "DcBlock.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "Wavetable.h"
@@ -33,7 +34,7 @@ struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
 // 22..25 oscillator 2 level, pitch, position, pulse width; 26 width (1), 27..29 oscillator 3 level (1), pitch (12 semitones), position (0.5), 30 all PM depths (times 1 + x), 31 timbre drift (1), 32 reverb time (2 oct).
 // 33 oscillator 1 level (1); second engine ("recording", SpectralVoice.h): 34 level (1), 35 pitch (12 semitones), 36 position (1), 37 tempo (2), 38 tone / breath (1), 39 formant (12 semitones),
 // 40 formant follows key (1), 41 natural pitch movement (1), 42 width (1), 43 stretch (0.2), 44 even / odd (2), 45 tilt (6 dB/oct), 46 sound A -> B (1).
-inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 64;
+inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 87, kOldModTargets = 64;
 
 // Controls of the second engine (one instance per voice, no unison). Level 0 = off: no work at all, bit-identical.
 struct SpectralParams
@@ -50,6 +51,7 @@ struct SpectralParams
 struct Params
 {
     float wtPos = 0.667f;      // 0..1 morph across frames
+    HyValues hy;               // Hybrid 1 (Source/HybridParams.h)
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
     float cutoffHz = 12000.0f;
     float resonance = 0.2f;    // 0..1
@@ -244,6 +246,7 @@ public:
         const Voice* last = nullptr;
         for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
         accumulate (last, sums);
+        for (int t = modTop; t < kNumModTargets; ++t) sums[t] = 0.0f;
     }
     // Second engine: two sounds (A and B). As with the wavetables the audio thread reads the active one of a pair, the other one is filled off the audio thread.
     // nullptr / empty = nothing loaded. Several writers exclude each other in the processor.
@@ -308,7 +311,7 @@ public:
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
         sustainPedal = false;
-        modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0;
+        modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0; modTop = kOldModTargets;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
         fxDrive = fxEchoMix = fxEchoFb = 0.0f; for (auto& x : fxMore) x = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
         resetDrift();
@@ -406,7 +409,7 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false;
@@ -683,7 +686,7 @@ private:
     }
     void accumulate (const Voice* v, float* acc, bool withFade = true) const noexcept
     {
-        for (int t = 0; t < kNumModTargets; ++t) acc[t] = 0.0f;
+        for (int t = 0; t < modTop; ++t) acc[t] = 0.0f;
         for (int k = 0; k < kNumModSlots; ++k)
         {
             const ModSlot& sl = target.slots[k];
@@ -710,6 +713,7 @@ private:
         {
             v.lfo1Fix = lfo1Of (&v, true) - lfoSm;
             v.mod.cut += 2.0f * v.lfo1Fix * lfoAmtCut;
+        if (modTop > kOldModTargets) for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]];
             v.mod.wt  += 0.5f * v.lfo1Fix * lfoAmtWt;
         }
     }
@@ -765,10 +769,10 @@ private:
             const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
             const float w = v.ampEnv.value() * velG + 1.0e-6f;                    // the floor gives a plain mean while all voices are still at zero
             accumulate (&v, one, false);
-            for (int t = 0; t < kNumModTargets; ++t) sum[t] += w * one[t];
+            for (int t = 0; t < kOldModTargets; ++t) sum[t] += w * one[t];
             wSum += w;
         }
-        for (int t = 0; t < kNumModTargets; ++t) acc[t] = sum[t] / wSum;
+        for (int t = 0; t < kOldModTargets; ++t) acc[t] = sum[t] / wSum;      // the targets behind these belong to a voice, none is global
     }
     double unisonRatio (int u, float cents) const noexcept
     {
@@ -1178,6 +1182,7 @@ private:
             accumulateGlobal (acc);
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
             fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
+            modTop = kOldModTargets; for (int k = 0; k < kNumModSlots; ++k) if ((slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) >= kOldModTargets) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) >= kOldModTargets)) modTop = kNumModTargets;
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
             lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
             auto fade = [this] (float x) { return (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, x) * sr)); };
@@ -1398,6 +1403,7 @@ private:
         ampKept = echoKept = fltKept = {}; pmDecOf = menvDecOf = penvDecOf = glideOf = noiseHpOf = {}; for (auto& i : imageKept) i = {};
     }
 public:
+    int modTop = kOldModTargets;      // end of the targets in use: the ones behind the old 64 cost nothing while no connection goes there
     void forgetAll() noexcept      // for the tests: an engine that keeps nothing from tick to tick has to sound the same
     {
         forgetTicks(); forgetKept(); f2OctOf = cutOctOf = timbreOf = {}; spreadIn = {}; detuneIn = {}; spread2In = {}; ++tableSerial; constexpr double none = std::numeric_limits<double>::quiet_NaN();

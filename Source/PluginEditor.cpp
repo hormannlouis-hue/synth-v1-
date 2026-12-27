@@ -173,7 +173,9 @@ const MoveTarget kMoveTargets[] = {
     { "spc_tilt", 45, 0, "Neigung" }, { "spc_morph", 46, 0, "A wird B" },
     { "echo2_pitch", 50, 0, "Echo-Tonh\xc3\xb6he" }, { "gran_dens", 58, 0, "K\xc3\xb6rner-Dichte" }, { "specfx_mix", 61, 0, "Spektral-St\xc3\xa4rke" }, { "gran_size", 62, 0, "K\xc3\xb6rner-Gr\xc3\xb6\xc3\x9f" "e" }, { "conv_mix", 63, 0, "Raum-Anteil" },
     { "rev2_size", 47, 0, "Hall 2 Gr\xc3\xb6\xc3\x9f" "e" }, { "rev2_shim", 48, 0, "Hall 2 Shimmer" }, { "echo2_age", 49, 0, "Echo 2 Alter" }, { "crush_rate", 51, 0, "Crusher Rate" }, { "crush_bits", 52, 0, "Crusher Bits" }, { "phaser_freq", 53, 0, "Phaser Mitte" },
-    { "flang_depth", 54, 0, "Flanger Tiefe" }, { "rotor_speed", 55, 0, "Rotor Tempo" }, { "fshift_hz", 56, 0, "Frequenzversatz" }, { "trem_depth", 57, 0, "Tremolo Tiefe" }, { "body_morph", 59, 0, "K\xc3\xb6rper: A wird B" }, { "chord_mix", 60, 0, "Akkordhall" } };
+    { "flang_depth", 54, 0, "Flanger Tiefe" }, { "rotor_speed", 55, 0, "Rotor Tempo" }, { "fshift_hz", 56, 0, "Frequenzversatz" }, { "trem_depth", 57, 0, "Tremolo Tiefe" }, { "body_morph", 59, 0, "K\xc3\xb6rper: A wird B" }, { "chord_mix", 60, 0, "Akkordhall" },
+    { "o1_w1a", 64, 0, "Osz 1 Verformer 1" }, { "o1_w2a", 65, 0, "Osz 1 Verformer 2" }, { "o2_w1a", 66, 0, "Osz 2 Verformer 1" }, { "o2_w2a", 67, 0, "Osz 2 Verformer 2" }, { "vs_amt", 68, 0, "Zerre je Note" },
+    { "f1_var", 69, 0, "Filter 1 Var" }, { "f2_var", 70, 0, "Filter 2 Var" }, { "flt_bal", 71, 0, "Filter-Balance" }, { "o1_morph", 72, 0, "Tabelle A wird B" }, { "noise_level", 86, 0, "Rauschen" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -315,7 +317,7 @@ struct ParamWidget : Component, Live
     void look() override {}                                            // switches and lists do not show the movement
     template <typename Dot> void lookMoved (Dot dot)                   // dot: the place of the small circle for a value; while only that moves, only its two places are drawn again
     {
-        const Way was = way.last, now = movement(); const bool only = way.sure && was.on && now.on && was.a == now.a && was.b == now.b;
+        const Way was = way.last, now = movement(); const bool only = way.sure && was.on && now.on && was.a == now.a && was.b == now.b && getAlpha() >= 1.0f;      // a faded control is drawn whole: the edge of a part of it would be rounded differently
         if (! way.due (now)) return;
         if (only) { repaint (dot (was.at)); repaint (dot (now.at)); } else repaint();
     }
@@ -1333,6 +1335,54 @@ static const DetailTile kTilesPlay[] = {
     { "flt_env_fine", "Filterh\xc3\xbcllkurve fein", 2 },
 };
 
+static const DetailTile kTilesWarp[] = {          // four per row: oscillator 1, its second table and what belongs to all, oscillator 2
+    { "o1_w1", "Verformer 1", 1 },
+    { "o1_w1a", "St\xc3\xa4rke 1", 0 },
+    { "o1_w2", "Verformer 2", 1 },
+    { "o1_w2a", "St\xc3\xa4rke 2", 0 },
+    { "o1_tbl_b", "Zweite Tabelle (B)", 1 },
+    { "o1_morph", "Tabelle A wird B", 0 },
+    { "uni_stack", "Unisono-Stapel", 1 },
+    { "sub_ext", "Sub-Form", 1 },
+    { "o2_w1", "Verformer 1", 1 },
+    { "o2_w1a", "St\xc3\xa4rke 1", 0 },
+    { "o2_w2", "Verformer 2", 1 },
+    { "o2_w2a", "St\xc3\xa4rke 2", 0 },
+};
+static const DetailTile kTilesKinds[] = {         // four per row: filter 1, filter 2, how they stand to each other
+    { "f1_ext", "Filter 1: Art", 1 },
+    { "f1_var", "Var", 0 },
+    { "cutoff", "Ecke / Ton", 0 },
+    { "resonance", "Resonanz", 0 },
+    { "f2_ext", "Filter 2: Art", 1 },
+    { "f2_var", "Var", 0 },
+    { "f2_cutoff", "Ecke / Ton", 0 },
+    { "f2_res", "Resonanz", 0 },
+    { "flt_route", "Filter 1 und 2", 1 },
+    { "flt_bal", "Balance 1 / 2", 0 },
+};
+static const DetailTile kTilesWays[] = {          // drive per note (6), then the ways of the sources (5)
+    { "vs_type", "Zerre: Art", 1 },
+    { "vs_amt", "St\xc3\xa4rke", 0 },
+    { "vs_bias", "Schieflage", 0 },
+    { "vs_mix", "Anteil", 0 },
+    { "vs_pos", "Ort", 1 },
+    { "vs_hp", "Hochpass danach (Hz)", 0 },
+    { "way_o1", "Oszillator 1", 1 },
+    { "way_o2", "Oszillator 2", 1 },
+    { "way_o3", "Oszillator 3", 1 },
+    { "way_spc", "Aufnahme", 1 },
+    { "way_noise", "Rauschen", 1 },
+};
+// The switch a control belongs to: while it is off the control steps back (it stays usable)
+static const char* switchOf (const String& id)
+{
+    static const char* const pairs[][2] = { { "o1_w1a", "o1_w1" }, { "o1_w2a", "o1_w2" }, { "o2_w1a", "o2_w1" }, { "o2_w2a", "o2_w2" }, { "o1_morph", "o1_tbl_b" }, { "f1_var", "f1_ext" }, { "f2_var", "f2_ext" }, { "flt_bal", "flt_route" },
+                                            { "vs_amt", "vs_type" }, { "vs_bias", "vs_type" }, { "vs_mix", "vs_type" }, { "vs_pos", "vs_type" }, { "vs_hp", "vs_type" } };
+    for (auto& p : pairs) if (id == p[0]) return p[1];
+    return nullptr;
+}
+
 static const DetailTile kTilesSound[] = {         // the seven large knobs, then the small ones; the position is the picture itself
     { "spc_level", "Pegel", 3 },
     { "spc_tempo", "Tempo (0 = steht)", 3 },
@@ -1790,9 +1840,9 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kSoundTab] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove };
-        const int counts[kSoundTab] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove) };
-        for (int t = 0; t < kSoundTab; ++t)
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, kTilesArp, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), (int) std::size (kTilesArp), (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays) };
+        for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
             const int n = counts[t];
@@ -1803,9 +1853,11 @@ struct DetailPage final : Component, Live
                 if (t == 0) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
                 else if (t == kMoveTab) r = movePlace (i);
+                else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
+                else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : 316 + ((i - 6) / 4) * 56, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
-                Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 ? 0 : i < 16 ? 1 : 2) : 0 };
+                Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 ? 0 : i < 16 ? 1 : 2) : 0, nullptr }; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
                 else if (tl[i].kind == 1) { auto* c = new ProfileButton (prm (tl[i].id), assets); c->ink = r.getY() < 270 ? kPaper : kInk; put (c, { r.getX(), y - 2, t != kModTab ? w + 30 : 130, 30 }); it.w_ = c; }
@@ -1822,13 +1874,18 @@ struct DetailPage final : Component, Live
             auto* a = new PebbleSlider (prm (("m" + n + "_amt").toRawUTF8()), assets, false); put (a, { 464, y + 3, 110, 26 }); owned.add (a); slotW.push_back (a);
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte" };
-        static const int wide[kTabs] = { 62, 60, 98, 52, 80, 54, 76, 88, 82, 76 };
-        static const int place[kTabs] = { 0, 3, 5, 7, 8, 9, 1, 6, 2, 4 };           // the page numbers are saved with the project: a new tab gets a new number and its place here
-        for (int t = 0; t < kTabs; ++t)
+        // Two rows: the groups, below them the tabs of the group. The page numbers are saved with the project: a new tab gets a new number and its place in its group here.
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege" };
+        static const char* const groupNames[kGroups] = { "Quellen", "Filter", "Bewegung", "Effekte", "Spiel" };
+        for (int k = 0; k < kGroups; ++k)
         {
-            tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
-            addAndMakeVisible (*tabs[t]); { int x = 206; for (int k = 0; k < kTabs; ++k) if (place[k] < place[t]) x += wide[k]; tabs[t]->setBounds (x, 10, wide[t] - 1, 38); }
+            groups[k] = std::make_unique<PencilButton> (as, [this, k] { return String (k == groupOf (tab) ? "* " : "") + groupNames[k]; }, [this, k] { goPage (3 + lastOf[k]); }, kPaper);
+            addAndMakeVisible (*groups[k]); groups[k]->setBounds (206 + k * 118, 2, 116, 27); groups[k]->setComponentID ("group" + String (k)); groups[k]->fontHeight = 19.0f; lastOf[k] = kOrder[k][0];
+            for (int i = 0; i < 4 && kOrder[k][i] >= 0; ++i)
+            {
+                const int t = kOrder[k][i]; tabs[t] = std::make_unique<PencilButton> (as, [this, t] { return String (t == tab ? "* " : "") + u8 (tabNames[t]); }, [this, t] { goPage (3 + t); }, kPaper);
+                addChildComponent (*tabs[t]); tabs[t]->setBounds (206 + i * 118, 28, 116, 27); tabs[t]->setComponentID ("tab" + String (t)); tabs[t]->fontHeight = 19.0f;
+            }
         }
         sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
         fx = std::make_unique<FxTab> (p, as); addChildComponent (*fx); fx->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); fx->toBack(); fx->setComponentID ("fxTab");
@@ -1854,7 +1911,7 @@ struct DetailPage final : Component, Live
     }
     void setTab (int t)
     {
-        tab = t;
+        tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
         for (auto& it : items) it.w_->setVisible (it.page == t && (t != kMoveTab || it.sub == moveView));
         for (size_t i = 0; i < slotW.size(); ++i) slotW[i]->setVisible (t == kModTab && (int) (i / 32) == slotPage);      // four controls per connection
         slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show();
@@ -1863,6 +1920,11 @@ struct DetailPage final : Component, Live
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; };
+    static constexpr int kGroups = 5, kOrder[kGroups][4] = { { 0, 6, 10, 8 }, { 1, 11, 12, -1 }, { 2, 7, -1, -1 }, { 9, -1, -1, -1 }, { 3, 4, 5, -1 } };
+    static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
+    bool idle (const Item& it) const { return it.sw != nullptr && it.sw->load() < 0.5f; }      // its function is off
+    void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
     void showMove (int view) { moveView = view; setTab (kMoveTab); }        // 0 curves, 1 steps, 2 LFO 3 and envelopes
     static Rectangle<int> movePlace (int i)
     {
@@ -1879,7 +1941,7 @@ struct DetailPage final : Component, Live
         steps->fill (v, n);
         told = seq == wts::sqEuclid ? "Euklid: " + String (used) + " in " + String (n) : seq == wts::sqFibonacci ? "Fibonacci modulo " + String (used) : seq == wts::sqCollatz ? "Collatz ab " + String (used) : "Pi ab Stelle " + String (used + 1);
     }
-    void look() override { Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
+    void look() override { stepBack(); Pen pen { nullptr, assets, {} }; write (pen); list.look (*this, std::move (pen.list)); }
     void paint (Graphics& g) override { Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list); }
     void write (Pen& pen) const
     {
@@ -1891,10 +1953,12 @@ struct DetailPage final : Component, Live
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
             text (u8 ("Oszillator 3, Helligkeit im Anschlag (PM-H\xc3\xbc" "llkurve) und Raumbild"), { 36, 316, 888, 22 }, 18.0f, kInk);
         }
+        if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); }
+        if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
         {
             if (it.page != tab || (tab == kMoveTab && it.sub != moveView)) continue;
-            const Colour c2 = it.r.getY() < 270 ? kPaper : kInk;
+            const Colour c2 = (it.r.getY() < 270 ? kPaper : kInk).withMultipliedAlpha (idle (it) ? 0.55f : 1.0f);
             const Colour c = c2;
             String label = u8 (it.t.label);
             text (label, { it.r.getX(), it.r.getY(), it.page != kModTab ? it.w + 30 : 140, 20 }, 16.0f, c);
@@ -1939,17 +2003,20 @@ struct DetailPage final : Component, Live
                 "Spielt die gehaltenen Tasten nacheinander, im Tempo des Hosts (bei Stopp im selben Tempo weiter). Wirkt nicht auf die Melodie-Seite. Ein Presetwechsel stellt ihn neu ein.",
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
-                "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz." };
+                "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz.",
+                "", "", "",
+                "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt.",
+                "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt.",
+                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. Wege: Direkt geht an beiden Filtern vorbei, Nur Modulator ist selbst nicht zu h\xc3\xb6ren." };
             if (tab != 0) pen.note (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }
-    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; };
     WTSynthProcessor& proc; const Assets& assets; std::function<void (int)> goPage;
     std::vector<Item> items; std::vector<Component*> slotW; std::vector<RangedAudioParameter*> slotAmt; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 10, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
+    static constexpr int kTabs = 13, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx;
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
-    std::unique_ptr<PencilButton> tabs[kTabs], back; int tab = 0;
+    std::unique_ptr<PencilButton> tabs[kTabs], groups[kGroups], back; int tab = 0, lastOf[kGroups] {};
 };
 
 // ---------------------------------------------------------------- sources to drag onto a control

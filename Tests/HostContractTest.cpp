@@ -10,6 +10,7 @@
 #include "ArpLevel.h"
 #include "FxTest.h"
 #include "FixTest.h"
+#include "HybridTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -382,6 +383,8 @@ int main (int argc, char** argv)
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fxtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fxtest::run (k, check); std::printf ("fx parts %d, failures %d\n", fxtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "fix")       // order "Fehler und Bedienung": one part, or all of them
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < fixtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) fixtest::run (k, check); std::printf ("fix parts %d, failures %d\n", fixtest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "hybrid")    // order "Hybrid 1": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < hybridtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) hybridtest::run (k, check); std::printf ("hybrid parts %d, failures %d\n", hybridtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -597,9 +600,9 @@ int main (int argc, char** argv)
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[11] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain" };
+        const char* names[14] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways" };
         bool allOk = true;
-        for (int pg = 2; pg <= 12; ++pg)
+        for (int pg = 2; pg <= 15; ++pg)
         {
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
             p.setCurrentProgram (pg == 2 ? 87 + 3 : 135);       // detail pages: BAS Knurr (new filter, oscillator 2 and a Core table in use)
@@ -617,7 +620,7 @@ int main (int argc, char** argv)
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the nine detail pages render");
+        check (allOk, "sound page and the thirteen detail pages render");
         {   // the drawing surfaces, driven with the mouse
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (10);
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
@@ -2359,6 +2362,7 @@ int main (int argc, char** argv)
     for (int k = 0; k < fxtest::count(); ++k) if (block (fxtest::judgesTimes (k))) fxtest::run (k, check);
     for (int k = 0; k < uitest::count(); ++k) if (block()) uitest::run (k);
     for (int k = 0; k < fixtest::count(); ++k) if (block()) fixtest::run (k, check);
+    for (int k = 0; k < hybridtest::count(); ++k) if (block()) hybridtest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

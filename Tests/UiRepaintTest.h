@@ -148,7 +148,7 @@ struct Rig
     double rest() { double most = 0; for (int i = 0; i < 3; ++i) tick(); for (int i = 0; i < 6; ++i) most = std::max (most, tick()); return most; }
 };
 
-inline int count() { return 13; }
+inline int count() { return 16; }
 inline void run (int pg)
 {
     std::printf ("window keeps up with every change, page %d\n", pg); char m[300]; auto& home = wts::FxStore::folder(); const auto real = home; home = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts-ui", ""); juce::SharedResourcePointer<wts::SoundLibrary> lib; lib->useFavouritesFile (home.getSiblingFile (home.getFileName() + ".txt"));

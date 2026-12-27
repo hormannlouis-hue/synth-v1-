@@ -489,3 +489,9 @@ Plan: `docs/Hybrid-Plan.md`, Abschnitte 4, 8, 11, 12. Zahlen: `docs/Messung-Hybr
 - **Melodie:** Ein Block mit 0 Samples beendete alle klingenden Noten und setzte die Uhr zurück. Gemessen (Profil 0, 512er-Blöcke, leerer Block vor jedem 20.): Note 573 ms → 110 ms. Jetzt kehrt `Sequencer::process` bei laufendem Lied sofort zurück. **Nur** wenn an, laufend und mit Position: Sonst bleiben Noten hängen, wenn der Generator genau im leeren Block ausgeht, denn danach ruft `processBlock` den Sequencer nicht mehr auf.
 - **Arpeggiator:** zeigte einen eigenen Fehler. Steigt das Tempo innerhalb eines Blocks und folgt ein leerer, gingen Schritte verloren (190 statt 192 bei 4096er-Blöcken): `StepClock::end` hielt das vom vorigen Block Übriggelassene für erledigt und nahm 0 Samples als Maß für den nächsten Sprung. Leere Blöcke lassen die Uhr jetzt stehen.
 - Test: `WTSynthHostTests fix 14`, am alten Stand rot (26 Zeilen), jetzt grün. Alle 283 Prüfsummen gleich.
+
+### Stufe 1: Parameter, Ziele, Reiter
+- `Source/HybridParams.h`: 29 Parameter in einem Zug hinter der Schleife über `kFxParams`. **Folge:** `kFxParams` darf nicht mehr wachsen, sonst verschieben sie sich. Spätere Parameter brauchen eine eigene Tabelle dahinter.
+- Ziele 64 bis 72 und 86 haben Namen, 73 bis 85 bleiben frei. `kNumModTargets` ist 87; `modTop` hält die Summen bei den alten 64, solange keine Verbindung ein neues Ziel nutzt.
+- Reiter in zwei Zeilen: `kOrder` in `DetailPage` ordnet sie den fünf Gruppen zu, die Seitennummern bleiben, neu sind 13 bis 15. Eine Gruppe öffnet den zuletzt benutzten Reiter. Regler einer ausgeschalteten Funktion treten zurück (`switchOf`), bleiben aber bedienbar.
+- Tests: `Tests/HybridTest.cpp` (`WTSynthHostTests hybrid N`), Fenstertest für 16 statt 13 Seiten. Alle 283 Prüfsummen gleich.

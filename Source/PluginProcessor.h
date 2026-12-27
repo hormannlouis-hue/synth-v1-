@@ -58,7 +58,8 @@ public:
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
     void plugEffect (int place, int module); void pickEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-12 detail tabs (saved in the Extra tree)
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-15 detail tabs (saved in the Extra tree)
+    static constexpr int kLastPage = 15;
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kNumModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
@@ -273,6 +274,7 @@ private:
         "step_rate", "step_n", "step_smooth", "step_swing", "step_mode", "step_follow",
         "osc1_level", "spc_level", "spc_semi", "spc_fine", "spc_pos", "spc_tempo", "spc_tone", "spc_formant", "spc_track", "spc_nature", "spc_width", "spc_stretch", "spc_evenodd", "spc_tilt", "spc_morph", "spc_route", "spc_model", "spc_saving" };
     std::atomic<float>* pCore[kNumCoreParams] {};
+    std::atomic<float>* pHybrid[wts::kNumHyParams] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
     void readMovement (wts::Params&) const noexcept;
     void updateFollow();                                       // under buildMutex, never the audio thread

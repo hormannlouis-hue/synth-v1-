@@ -207,6 +207,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
             {
                 String name = "(frei " + String (t) + ")";
                 for (int k = 0; k < wts::kNumFxMod; ++k) if (wts::kFxModTarget[k] == t) name = String::fromUTF8 (wts::kFxModNames[k]);
+                for (int k = 0; k < wts::kNumHyMod; ++k) if (wts::kHyModTarget[k] == t) name = wts::kHyModNames[k];
                 dstNames.add (name);
             }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
@@ -364,7 +365,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         choice ("spc_model", "Sample Model", { "Automatisch", "Harmonisch", "Frei" }, 0);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "spc_saving", 1 }, "Sample Saving Mode", false));
     }
-    for (const auto& d : wts::kFxParams)         // the effect section, appended in one go (Source/FxParams.h)
+    auto fromTable = [&layout] (const wts::FxParamDef& d)
     {
         const ParameterID id { d.id, 1 }; const auto* def = &d;
         if (d.kind == wts::FxKind::toggle) layout.add (std::make_unique<AudioParameterBool> (id, d.name, d.def > 0.5f));
@@ -376,6 +377,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         else if (d.kind == wts::FxKind::whole) layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, 1.0f), d.def, AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)); })));
         else layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, [def] (float, float, float n) { return wts::fxFromNorm (*def, n); }, [def] (float, float, float v) { return wts::fxToNorm (*def, v); }), d.def,
                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { const float a = std::abs (v); return a >= 100.0f ? String (roundToInt (v)) : String (v, a >= 10.0f ? 1 : 2); })));
+    };
+    for (const auto& d : wts::kFxParams) fromTable (d);         // the effect section, appended in one go (Source/FxParams.h)
+    for (const auto& d : wts::kHyParams)                        // Hybrid 1, likewise (Source/HybridParams.h). These stand behind the effect section: it cannot grow any more without moving them
+    {
+        if (d.names != nullptr || d.kind != wts::FxKind::choice) { fromTable (d); continue; }
+        StringArray names { "Aus", "Classic" };                 // o1_tbl_b: the list of wt_table behind "Aus"
+        for (int i = 0; i < wts::wtgen::kNumTables; ++i) names.add (wts::wtgen::tableName (i));
+        for (int i = 0; i < wts::wtgen::kNumCore; ++i) names.add ("Core " + String (wts::wtgen::coreName (i)));
+        for (int i = 0, n = names.size(); i < wts::kTableSpare; ++i) names.add ("(frei " + String (n + i) + ")");
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { d.id, 1 }, d.name, names, 0));
     }
     return layout;
 }
@@ -386,6 +397,7 @@ WTSynthProcessor::WTSynthProcessor()
 {
     for (int k = 0; k < kNumCoreParams; ++k) pCore[k] = apvts.getRawParameterValue (kCoreIds[k]);
     for (int k = 0; k < wts::kNumFxParams; ++k) pFx[k] = apvts.getRawParameterValue (wts::kFxParams[k].id);
+    for (int k = 0; k < wts::kNumHyParams; ++k) pHybrid[k] = apvts.getRawParameterValue (wts::kHyParams[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = apvts.getRawParameterValue (moveDataId (k));
     watchGestures();
     pMaster = apvts.getRawParameterValue ("master");
@@ -506,6 +518,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
+    for (int k = 0; k < wts::kNumHyParams; ++k) p.hy[(size_t) k] = pHybrid[k]->load();
     readMovement (p);
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
@@ -1098,6 +1111,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     set ("drift_mode", 0.0f); set ("voice_var", 0.0f);   // M01: neutral
     for (const char* id : kCoreIds) if (auto* prm = apvts.getParameter (id)) set (id, prm->convertFrom0to1 (prm->getDefaultValue()));   // core rebuild: neutral
     for (const auto& d : wts::kFxParams) if (! staysOnPresetChange (d.id)) set (d.id, d.def);                          // effect section: the old chain
+    for (const auto& d : wts::kHyParams) set (d.id, d.def);
     for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
@@ -1218,7 +1232,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     }
     syncWavetable();
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
-    if (gen.isValid()) { uiPage.store (juce::jlimit (0, 12, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
+    if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
 }
@@ -1461,6 +1475,8 @@ void WTSynthProcessor::diceSmart()
             for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, id) == 0) v = fp.params[k].v;
             put (id, v);
         }
+    for (const auto& d : wts::kHyParams)      // shapers, drive per note, filter kinds and ways: from the archetype
+        { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)          // effect chain and its modules: from the archetype
         for (const auto& d : wts::kFxParams)
             if (! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
