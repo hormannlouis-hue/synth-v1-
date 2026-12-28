@@ -23,7 +23,7 @@ public:
     void reset() noexcept
     {
         count = 0; at = fadeLen; for (auto* f : { &oct[0], &oct[1], &res, &resB, &var, &varB, &drv, &drvB }) f->reset(); mix.reset(); g.on = m.on = heat.on = false; now = 0; fresh = true;
-        for (auto& v : lane) { v.kind = 0; v.s.reset (1); } for (int c = 0; c < 2; ++c) { last[c] = 0; shelf[c] = {}; }
+        for (auto& v : lane) { v.kind = 0; v.s.reset (1); } peakIn = 0; quiet = 0; hush = 0; for (int c = 0; c < 2; ++c) { last[c] = 0; shelf[c] = {}; }
     }
     void process (float* l, float* r, int n, const FilterFxParams& p) noexcept
     {
@@ -35,7 +35,7 @@ public:
             {
                 for (int c = 0; c < 2; ++c)
                 {
-                    const double x = (double) in[c][j], u = (double) g.v * x; double y = x;
+                    const double x = (double) in[c][j], u = (double) g.v * x; peakIn = std::max (peakIn, std::abs (in[c][j])); double y = x;
                     if (heat.v > 0.0f) y += (double) heat.v * (shelf[c].run ((double) m.v * curve::soft (u, last[c])) - x); else shelf[c].y = x;
                     last[c] = u; b[c][j] = (float) y; a[c][j] = fades ? (float) y * fxSmoothstep (std::min (1.0f, 2.0f * (float) (at + j) / (float) fadeLen)) : (float) y;      // a kind that takes over is let in softly: an empty comb would hand on the edge
                 }
@@ -62,13 +62,16 @@ private:
     {
         const float k = fxCoef (0.012, sr, 16), s = fxCoef (0.006, sr, 16); const float hz = oct[1].step (oct[0].step (std::log2 (std::max (20.0f, p.hz)), k), k), q = resB.step (res.step (p.res, k), k), w = varB.step (var.step (p.var, k), k);
         const double o = std::min (14.2877, std::max (4.3219, (double) hz + 4.0 * (p.hzMod != nullptr ? (double) p.hzMod[i] : 0.0))), v = (double) fxClamp01 (w + (p.varMod != nullptr ? p.varMod[i] : 0.0f));      // matrix: +-1 = four octaves, the whole of Var
+        // the diode sings by itself at full resonance. A voice ends that with its envelope, here nothing would: once nothing comes in any more it is held just below singing
+        if (peakIn > 1.0e-5f) quiet = 0; else if (quiet < (1 << 24)) quiet += 16; peakIn = 0;
+        const float still = quiet > (int) (0.25 * sr) ? 1.0f : 0.0f; hush += (still - hush) * fxCoef (still > hush ? 0.05 : 0.002, sr, 16);
         const float d = drvB.step (drv.step (p.drive, k), k); g.to ((float) drive::factorOf (d)); m.to ((float) drive::matchOf (vdTape, d, 0.0, kFxNominal)); heat.to (fxSmoothstep (d / 0.03f)); mix.to (p.mix, s);
         if (fresh) { fresh = false; lane[now].kind = p.kind; make (lane[now].b, p.kind, o, q, v); }
         else if (p.kind != lane[now].kind && at >= fadeLen) { now ^= 1; at = 0; lane[now].kind = p.kind; lane[now].s.reset (1); make (lane[now].b, p.kind, o, q, v); }
         for (auto& x : lane) { x.a = x.b; make (x.b, x.kind, o, q, v); }
     }
-    void make (ext::Coefs& c, int kind, double o, double q, double v) noexcept { ext::make (c, kindOf (kind), o, q, varOf (kind, v), keyOf (kind), sr); }
-    double sr = 48000, last[2] {}; int count = 0, now = 0, at = 0, fadeLen = 480; bool fresh = true; FxGlide oct[2], res, resB, var, varB, drv, drvB; FxRamp g, m, heat; FxSlide mix; FxHalfShelf shelf[2]; Lane lane[2]; std::vector<float> comb[2];
+    void make (ext::Coefs& c, int kind, double o, double q, double v) noexcept { if (kindOf (kind) == fkDiode && q > 0.8) q -= (double) hush * (q - 0.8); ext::make (c, kindOf (kind), o, q, varOf (kind, v), keyOf (kind), sr); }
+    double sr = 48000, last[2] {}; float peakIn = 0, hush = 0; int quiet = 0; int count = 0, now = 0, at = 0, fadeLen = 480; bool fresh = true; FxGlide oct[2], res, resB, var, varB, drv, drvB; FxRamp g, m, heat; FxSlide mix; FxHalfShelf shelf[2]; Lane lane[2]; std::vector<float> comb[2];
 };
 
 // ------------------------------------------------------------------ 23: tool

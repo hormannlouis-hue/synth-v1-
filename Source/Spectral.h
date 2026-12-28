@@ -50,7 +50,7 @@ public:
         heard += (0.5f * (l * l + r * r) - heard) * hearing;
         bool start = false; while (event < b.startEvents && b.starts[event] <= b.pos + i) { start = start || b.starts[event] == b.pos + i; ++event; }
         const bool down = b.gate == nullptr || b.gate[i] > 0.5f, beat = bars.tick(); const int late = (int) (0.117 * sr);
-        if (p.when != lastWhen) { if (lastWhen >= 0 && ! (p.when == 0 && p.freeze)) leave(); wasFrozen = false; lastWhen = p.when; }
+        if (p.when != lastWhen) { if (lastWhen >= 0 && ! (p.when == 0 && p.freeze)) leave(); wasFrozen = false; lastWhen = p.when; wait = wait2 = -1; }      // a picture that was still to be taken belonged to the old way of taking it
         bool off = b.cut && b.pos + i == 0; for (int k = 0; k < b.offEvents; ++k) off = off || b.offs[k] == b.pos + i;      // stop, jump, "all notes off"
         if (off) { leave(); wait = wait2 = -1; if (p.when == 0) wasFrozen = p.freeze; }
         if (p.when == 0) { if (p.freeze && ! wasFrozen) wait = late; if (! p.freeze && wasFrozen) { leave(); wait = -1; } wasFrozen = p.freeze; }

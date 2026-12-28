@@ -136,6 +136,18 @@ void blocks()
         int d = 0; for (size_t i = 1; i < out.size(); ++i) d += differ (out[i], out[0]); wrong += d > 0; ++played; least = std::min (least, peak (out[0])); if (d > 0) std::printf ("    %s: %d samples differ\n", wts::kFxTemplates[k].name, d);
     }
     report (wrong == 0 && least > 0.05, "%d templates, MIDI, ways, bands, key and bypass moved on the way: blocks of 1, 17, 64, 1500 and random like 512 (%d differ)", played, wrong);
+    // a way that was fed, is silent while the next set of effects comes in, and is fed again later
+    int off = 0;
+    for (int odd : { 0, 37, 301 })
+    {
+        std::vector<Sound> out; for (int blk : { 512, 1, 64 })
+        {
+            Rig r; r.set ("sa_sum", 0.2f); r.set ("way_a", 0.7f); r.set ("way_a_hp", 40.0f); auto y = x; r.run (y, 0, 12000 + odd, blk, {}); r.p->loadEffects (wts::fxSetOf (wts::kFxTemplates[5])); r.p->syncWavetable();
+            r.run (y, 12000 + odd, 42000, blk, {}); r.set ("way_a_hp", 700.0f); r.run (y, 42000, 45000, blk, {}); r.set ("sa_sum", 0.5f); r.set ("way_a", 0.7f); r.run (y, 45000, 60000, blk, {}); out.push_back (std::move (y));
+        }
+        off += (differ (out[1], out[0]) > 0) + (differ (out[2], out[0]) > 0);
+    }
+    report (off == 0, "a way fed again after a new set of effects: blocks of 1 and 64 like 512 (%d of 6 differ)", off);
 }
 
 void chords()

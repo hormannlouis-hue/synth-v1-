@@ -148,6 +148,11 @@ public:
         auto alone = [&] (int module) { return send == module || (r.wayOf (module) > 0 && v[onAt (r.placeOf (module))] > 0.5f); };      // plays its wet signal alone, whatever its mix says
         if ((alone (fxHall) || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
         auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[slotAt (k)] == module && v[onAt (k)] > 0.5f) return true; return send == module; };
+        if (on (fxFilter) && v[wFfMix] > 0.0f)                              // a comb rings for 20 ms to 20 s by its resonance, the other kinds are over quickly
+        {
+            const int kind = (int) v[wFfKind]; const float res = std::min (1.0f, std::max (0.0f, v[wFfRes]));
+            t = std::max (t, kind == fkCombBright || kind == fkCombHollow ? std::min (20.0f, 0.02f * std::pow (1000.0f, res)) + 0.2f : 2.0f);
+        }
         if (on (fxBody) && (v[pBoMix] > 0.0f || alone (fxBody))) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
         if (on (fxChord) && (v[pChMix] > 0.0f || alone (fxChord))) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
         if (on (fxSpectral) && (v[pSpMix] > 0.0f || alone (fxSpectral)))
@@ -586,7 +591,9 @@ private:
     void runWay (int which, const FxBlock& b, const FxClassic& c, const float* g) noexcept
     {
         Way& y = ways[which]; const int n = b.n; int last = -1, drive = -1; for (int k = 0; k < kFxSlots; ++k) if (now.slot[k] != fxOff && now.way[k] == which + 1) { last = k; if (now.slot[k] == fxDrive) drive = k; }
-        if (b.wayL[which] != nullptr || last >= 0) y.live = true;          // once in use it goes on until the next set of effects: silence in, silence out
+        // fed means: something other than zeros. A buffer of zeros (the end of a fade that shares the block) must not wake the way, or it would depend on the block size
+        bool fed = y.live || last >= 0; if (! fed && b.wayL[which] != nullptr) for (int i = 0; i < n && ! fed; ++i) fed = b.wayL[which][i] != 0.0f || b.wayR[which][i] != 0.0f;
+        if (fed) y.live = true;          // once in use it goes on until the next set of effects: silence in, silence out
         if (! y.live) return;
         if (b.wayL[which] != nullptr) { std::copy_n (b.wayL[which], n, y.l.begin()); std::copy_n (b.wayR[which], n, y.r.begin()); } else { std::fill_n (y.l.begin(), n, 0.0f); std::fill_n (y.r.begin(), n, 0.0f); }
         const float hzTo = b.v[wWayAHp + which], hpTo = hzTo > 20.01f ? 1.0f : 0.0f, co = fxCoef (0.01, sr); if (y.hp < 0.0f) y.hp = hpTo;

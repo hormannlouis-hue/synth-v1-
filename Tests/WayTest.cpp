@@ -619,13 +619,45 @@ template <int Q> static void wave7Play()
     report (most == 0.0f, "three presets with moving controls: largest difference between block sizes %.2g (%s)", most, at.c_str()); report (hang == 0 && mute == 0, "keys held over a change of preset, then let go: %d of 9 go on sounding, %d silent from the start", hang, mute);
 }
 
+// ------------------------------------------------ after the review: what nothing ends must end by itself
+// One held note, let go after a second, then: is it silent (under -60 dBFS) a second after the tail that the plug-in reports? Returns the loudest sample in the half second after that.
+static double afterTail (WTSynthProcessor& p, const Settings& later, double laterAt, double& tail)
+{
+    juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; int at = 0; bool turned = false; tail = 0; double most = 0;
+    for (int k = 0;; ++k)
+    {
+        const double t = at / 48000.0; m.clear(); if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+        if (! turned && laterAt >= 0 && t >= laterAt) { putAll (p, later); turned = true; }
+        if (at <= 48000 && at + 512 > 48000) { m.addEvent (juce::MidiMessage::noteOff (1, 48), 48000 - at); tail = p.getTailLengthSeconds(); }
+        p.processBlock (b, m); at += 512;
+        if (tail > 0 && t > 2.0 + tail) most = std::max (most, (double) b.getMagnitude (0, b.getNumSamples()));
+        if (tail > 0 && t > 2.5 + tail) return most;
+    }
+}
+static void filterEnds()
+{
+    int on = 0, tried = 0; double most = 0; std::string which;
+    for (int kind = 0; kind < wts::kNumFilterKinds; ++kind) for (float var : { 0.0f, 0.5f, 1.0f })
+    {
+        auto p = make (plugged ({ { 4, fxFilter, 0 } }, { { "ffx_kind", (float) kind }, { "ffx_res", 1 }, { "ffx_var", var }, { "ffx_hz", 800 }, { "ffx_mix", 1 } })); double tail = 0; const double left = afterTail (*p, {}, -1, tail); ++tried;
+        if (left > 0.001) { ++on; if (left > most) { most = left; which = "kind " + std::to_string (kind) + " Var " + std::to_string (var).substr (0, 3); } }
+    }
+    report (on == 0, "the filter module at full resonance ends after the reported tail, all kinds (%d of %d still sound, loudest %.1f dB: %s)", on, tried, db (most + 1e-12), which.c_str());
+}
+static void spectralLetsGo()
+{
+    int on = 0; double most = 0;
+    for (double when : { 0.03, 0.06, 0.09, 0.12 }) { auto p = make (plugged ({ { 4, fxSpectral, 0 } }, { { "specfx_mix", 0.6f }, { "specfx_when", 2 } })); double tail = 0; const double left = afterTail (*p, { { "specfx_when", 0 } }, when, tail); most = std::max (most, left); on += left > 0.001; }
+    report (on == 0, "spectral: \"Wann\" turned to the hand shortly after a key leaves no picture standing (%d of 4 still sound, loudest %.1f dB)", on, db (most + 1e-12));
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { routing }, { carried }, { silentWhileOff },
                               { fmCorner }, { fmLate }, { fmAlias }, { fmSources }, { fmTorn }, { octave }, { narrower }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { voiceBlocks<0> }, { voiceBlocks<1> }, { voiceBlocks<2> }, { voiceBlocks<3> }, { heldVoice },
                               { wayImpulse }, { wayArrives }, { wayWet }, { waysEverywhere<0> }, { waysEverywhere<1> }, { waysEverywhere<2> }, { wayTorn }, { wayBlocks<0> }, { wayBlocks<1> }, { wayBlocks<2> }, { wayBlocks<3> }, { heldWays }, { wayTail },
                               { bandFlat }, { bandSub }, { bandWorks }, { bandsEverywhere<0> }, { bandsEverywhere<1> }, { bandTorn }, { bandBlocks<0> }, { bandBlocks<1> }, { bandBlocks<2> }, { bandBlocks<3> }, { heldBands }, { effectPage },
                               { curves }, { filterModule }, { toolModule }, { drive2Module }, { eq2Module }, { newEverywhere<0> }, { newEverywhere<1> }, { newTorn<0> }, { newTorn<1> }, { newTorn<2> }, { newBlocks<0> }, { newBlocks<1> }, { newBlocks<2> }, { newBlocks<3> }, { heldNew }, { monoSwitch }, { newPictures },
-                              { wave7Rules }, { ghostWay }, { kicks }, { wave7Play<0> }, { wave7Play<1> }, { wave7Play<2> }, { wave7Play<3> } };
+                              { wave7Rules }, { ghostWay }, { kicks }, { wave7Play<0> }, { wave7Play<1> }, { wave7Play<2> }, { wave7Play<3> }, { filterEnds }, { spectralLetsGo } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
