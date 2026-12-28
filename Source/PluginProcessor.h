@@ -66,8 +66,8 @@ public:
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
     void plugEffect (int place, int module); void pickEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
-    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-23 detail tabs (saved in the Extra tree)
-    static constexpr int kLastPage = 23;
+    std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-24 detail tabs (saved in the Extra tree)
+    static constexpr int kLastPage = 24;
     std::atomic<int> uiView { 0 };                 // 0 band, 1 ring
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kAllModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
@@ -332,7 +332,7 @@ private:
     std::atomic<float>* pHybrid[wts::kNumHyParams] {};
     std::atomic<float>* pKorn[wts::kNumKoParams] {};
     std::atomic<float>* pPlay[wts::kNumPlParams] {};
-    std::atomic<float>* pCore2[wts::kNumC5Params] {};
+    std::atomic<float>* pCore2[wts::kNumC5Params] {}; std::atomic<float>* pCore3[wts::kNumC6Params] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
     void readMovement (wts::Params&) const noexcept; void readCurve (int, wts::CurveShape&) const noexcept; float envTimes (double bpm) const noexcept;
     void syncMoves(); wts::moves::Drawing lineBuilt; wts::tuning::Scale scaleBuilt; int scaleRoot = 0; wts::own::OwnTablePtr lfoBuilt[wts::kNumLfoTables];      // under buildMutex: what the engine has of the own line and the own LFO shapes

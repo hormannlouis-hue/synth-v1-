@@ -142,11 +142,11 @@ inline float fxToNorm (const FxParamDef& d, float v) noexcept
 
 // Matrix targets inside the effects, in the order of the buffers the engine fills. 64 to 78, 86 and 87 belong to the voice, the rest up to 127 are spare entries of the list.
 enum FxMod { fmSize, fmShim, fmAge, fmCrushRate, fmCrushBits, fmPhaserFreq, fmFlangDepth, fmRotor, fmShift, fmTrem, fmBodyMorph, fmChord, fmEchoPitch, fmGrainDens, fmSpectral, fmGrainSize, fmRoom,
-             fmFilterHz, fmFilterVar, fmWayA, fmWayB, fmDrive2, fmSplit, kNumFxMod };
+             fmFilterHz, fmFilterVar, fmWayA, fmWayB, fmDrive2, fmSplit, fmShTime, fmShBlur, kNumFxMod };
 inline constexpr int kNumOldFxMod = fmFilterHz, kFirstNewGlobal = 79, kLastNewGlobal = 84;      // those behind the first 17 came with Hybrid 3
-inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60, 50, 58, 61, 62, 63, 79, 80, 81, 82, 83, 84 };
+inline constexpr int kFxModTarget[kNumFxMod] = { 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 59, 60, 50, 58, 61, 62, 63, 79, 80, 81, 82, 83, 84, 99, 100 };
 inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x9f" "e", "Hall 2 Shimmer", "Echo 2 Alter", "Crusher Rate", "Crusher Bits", "Phaser Mitte", "Flanger Tiefe", "Rotor Tempo", "Frequenzversatz", "Tremolo Tiefe", "K\xc3\xb6rper A wird B", "Akkordhall", "Echo-Tonh\xc3\xb6he", "K\xc3\xb6rner-Dichte", "Spektral-St\xc3\xa4rke", "K\xc3\xb6rner-Gr\xc3\xb6\xc3\x9f" "e", "Eigener Raum Anteil",
-    "Filter-Effekt Ecke", "Filter-Effekt Var", "Weg A", "Weg B", "Zerre 2", "Trennfrequenz" };
+    "Filter-Effekt Ecke", "Filter-Effekt Var", "Weg A", "Weg B", "Zerre 2", "Trennfrequenz", "Shift Zeit", "Shift Unsch\xc3\xa4rfe" };
 
 // Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row.
 // way: 0 main, 1 way A, 2 way B; band: what the place works on (Source/WayParams.h). The melody echo stays in the main way, wherever it is put: its notes come from the engine.

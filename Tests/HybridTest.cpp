@@ -14,7 +14,7 @@ using namespace synthrig;
 // ------------------------------------------------ step 1: parameters and targets
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params; int bad = 0, names = 0;
     static const int lengths[] = { 32, 0, 32, 0, 32, 0, 32, 0, 16, 0, 0, 4, 0, 0, 32, 0, 32, 0, 8, 0, 8, 8, 8, 8, 8, 8, 8, -1, 0, 8 }; static_assert (std::size (lengths) == kNumHyParams);
     static const char* const ids[] = { "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "vs_type", "vs_amt", "vs_bias", "vs_pos", "vs_mix", "vs_hp", "f1_ext", "f1_var", "f2_ext", "f2_var", "flt_route", "flt_bal", "way_o1", "way_o2", "way_o3", "way_spc", "way_noise", "sub_ext", "uni_stack", "o1_tbl_b", "o1_morph", "o_fund" };
     auto* wt = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("wt_table"));
@@ -27,8 +27,8 @@ static void table()
     auto* b = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("o1_tbl_b")); bool list = b != nullptr && b->choices[0] == "Aus"; for (int i = 0; list && i < wt->choices.size(); ++i) list = b->choices[i + 1] == wt->choices[i];
     report (bad == 0 && names == 0 && list, "30 parameters behind the effect section and in front of those of \"Hybrid 2\", in the order of the plan, lists 32/32/16/4/8 long, table B names the list of wt_table behind \"Aus\" (%d wrong)", bad);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int spare = 0, named = 0; std::set<juce::String> unique (dst->choices.begin(), dst->choices.end());
-    for (int t : { (int) kEndC5Targets, 110, 127 }) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
-    report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 3 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), those from %d on stay free (%d of 3)", named, (int) kEndC5Targets, spare);
+    for (int t : { (int) kEndC6Targets, 110, 127 }) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
+    report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 3 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), those from %d on stay free (%d of 3)", named, (int) kEndC6Targets, spare);
 }
 static void silentWhileOff()
 {

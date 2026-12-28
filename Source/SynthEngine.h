@@ -42,7 +42,7 @@ struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f, bend
 // 33 oscillator 1 level (1); second engine ("recording", SpectralVoice.h): 34 level (1), 35 pitch (12 semitones), 36 position (1), 37 tempo (2), 38 tone / breath (1), 39 formant (12 semitones),
 // 40 formant follows key (1), 41 natural pitch movement (1), 42 width (1), 43 stretch (0.2), 44 even / odd (2), 45 tilt (6 dB/oct), 46 sound A -> B (1).
 // Sources from 18 on, connections 17 to 24 and the targets 85 and 88 to 91: Source/PlayParams.h.
-inline constexpr int kNumModTargets = 88, kOldModTargets = 64, kPlModTargets = kNumModTargets + 4, kAllModTargets = kEndC5Targets;      // kNumModTargets: up to Hybrid 3; behind them the moving points of the curves, then the targets of CoreParams2.h
+inline constexpr int kNumModTargets = 88, kOldModTargets = 64, kPlModTargets = kNumModTargets + 4, kAllModTargets = kEndC6Targets;      // kNumModTargets: up to Hybrid 3; behind them the moving points of the curves, then the targets of CoreParams2.h and CoreParams3.h
 
 // Controls of the second engine (one instance per voice, no unison). Level 0 = off: no work at all, bit-identical.
 struct SpectralParams
@@ -63,6 +63,7 @@ struct Params
     WaValues wa;               // Hybrid 3 (Source/WayParams.h): the engine reads what feeds the ways, the filter FM and uni_low
     PlValues pl;               // Hybrid 4 (Source/PlayParams.h)
     C5Values c5;               // Hybrid 5a (Source/CoreParams2.h)
+    C6Values c6;               // Hybrid 5b (Source/CoreParams3.h)
     float wtPos = 0.667f;      // 0..1 morph across frames
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
     float cutoffHz = 12000.0f;
@@ -465,7 +466,7 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}, fm = 0, fltDec = 0, pt[4] {}, c5[kNumC5Mod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}, fm = 0, fltDec = 0, pt[4] {}, c5[kNumC5Mod] {}, c6[kNumC6Mod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
         float more[kNumMore] {}, moreFade[kNumNewLfos] { 1.0f, 1.0f, 1.0f }; double morePos[kNumNewLfos + 1] {}; moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; unsigned count = 0;      // chaos, LFO 4 to 6, path of this note; which note it is
         float zone[kNumZones] { 1, 1, 1, 1, 1, 1 }, zoneWas[kNumZones] { 1, 1, 1, 1, 1, 1 }; bool zoned = false;      // share of each source for this key and stroke
@@ -877,7 +878,7 @@ private:
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
         v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
-        if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; v.mod.fm = acc[kFmDepthTarget]; v.mod.fltDec = acc[ptFltDecay]; for (int k = 0; k < 4; ++k) v.mod.pt[k] = acc[ptCurve1X + k]; if (modTop > kPlModTargets) for (int k = 0; k < kNumC5Mod; ++k) v.mod.c5[k] = acc[kC5ModTarget[k]]; }
+        if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; v.mod.fm = acc[kFmDepthTarget]; v.mod.fltDec = acc[ptFltDecay]; for (int k = 0; k < 4; ++k) v.mod.pt[k] = acc[ptCurve1X + k]; if (modTop > kPlModTargets) { for (int k = 0; k < kNumC5Mod; ++k) v.mod.c5[k] = acc[kC5ModTarget[k]]; for (int k = 0; k < kNumC6Mod; ++k) v.mod.c6[k] = acc[kC6ModTarget[k]]; } }
         if (kartenCur > 0.0f) { const auto& c = moves::kCards[indexOf (v) & 7]; v.mod.pitch += 0.01f * c.cents * kartenCur; v.mod.wt += c.wt * kartenCur; v.mod.cut += c.cut * kartenCur; }
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
@@ -942,10 +943,12 @@ private:
             for (int t = 0; t < kOldModTargets; ++t) sum[t] += w * one[t];
             if (modTop > kOldModTargets) for (int t = kFirstNewGlobal; t <= kLastNewGlobal; ++t) sum[t] += w * one[t];
             if (pointsRouted) for (int t = ptCurve1X; t < ptCurve1X + 4; ++t) sum[t] += w * one[t];
+            if (modTop > kPlModTargets) for (const int t : { (int) ctShTime, (int) ctShBlur }) sum[t] += w * one[t];
             wSum += w;
         }
         for (int t = 0; t < kOldModTargets; ++t) acc[t] = sum[t] / wSum;
         if (modTop > kOldModTargets) for (int t = kFirstNewGlobal; t <= kLastNewGlobal; ++t) acc[t] = sum[t] / wSum;      // the others behind the old 64 belong to a voice
+        if (modTop > kPlModTargets) for (const int t : { (int) ctShTime, (int) ctShBlur }) acc[t] = sum[t] / wSum;
         if (pointsRouted) for (int t = ptCurve1X; t < ptCurve1X + 4; ++t) acc[t] = sum[t] / wSum;      // a note that begins starts its curves from here
     }
     // Unison stack: the outermost copies (with two voices: the second one) go up, or the one in the middle goes down
@@ -1447,7 +1450,7 @@ private:
             for (int k = 0; k < 4; ++k) pointShared[k] = pointsRouted ? acc[ptCurve1X + k] : 0.0f;
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
             fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumOldFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
-            for (int t = kNumOldFxMod; t < kNumFxMod; ++t) fxMore[t] = modTop > kOldModTargets ? acc[kFxModTarget[t]] : 0.0f;
+            for (int t = kNumOldFxMod; t < kNumFxMod; ++t) fxMore[t] = modTop > kFxModTarget[t] ? acc[kFxModTarget[t]] : 0.0f;
             lfoRateMul = acc[12] != 0.0f ? std::exp2 (2.0f * acc[12]) : 1.0f;
             lfo1Inc = (float) ((double) (target.lfoHz * lfoRateMul) * kControlPeriod / sr);
             auto fade = [this] (float x) { return (float) std::exp (-6.9078 * (double) kControlPeriod / ((double) std::max (0.002f, x) * sr)); };

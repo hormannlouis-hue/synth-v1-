@@ -1,7 +1,7 @@
 #pragma once
 // Oscillators that modulate each other (docs/Hybrid-Plan.md, section 13). The phase of the note runs on as if nothing were there; what the modulation adds to it is kept beside it (dev), so sync,
 // the shapers and everything else that hangs on the note keep their footing. Everything runs at the doubled rate; the tables are read at the mip level of the highest momentary frequency.
-#include "CoreParams2.h"
+#include "CoreParams3.h"
 #include "ExtFilter.h"
 #include "FilterFm.h"
 #include "Wavetable.h"

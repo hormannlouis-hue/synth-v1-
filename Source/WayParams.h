@@ -2,9 +2,9 @@
 // The parameters of the order "Hybrid 3" (docs/Hybrid-Plan.md, section 6), appended in one go behind those of "Hybrid 2" (behind the loop over kKoParams). One table for layout, cached pointers,
 // reset by the programs 0-2, Smart Dice, effect templates and editor. NEVER reorder, rename, or change a range, a default or the length of a list: hosts store automation as a fraction of the
 // range. Lists carry spare entries for that reason; a spare entry sounds like entry 0 and the editor does not offer it. Later orders need a table of their own behind this one.
-// The effect chain reads one array of values: kFxParams first, this table behind it, then the first ten of kPlParams ("Original mitgeben", Hybrid 4). The enum counts on from there, so v[wSplit]
+// The effect chain reads one array of values: kFxParams first, this table behind it, then the first ten of kPlParams ("Original mitgeben", Hybrid 4) and the last three of kC6Params (Hybrid 5b). The enum counts on from there, so v[wSplit]
 // stands beside v[pBassHz].
-#include "PlayParams.h"
+#include "CoreParams3.h"
 
 namespace wts
 {
@@ -14,7 +14,8 @@ enum WaP { wSlot6 = kNumFxParams, wSlot7, wSlot8, wSlot9, wOn6, wOn7, wOn8, wOn9
            wFfKind, wFfHz, wFfRes, wFfVar, wFfDrive, wFfMix, wUtHp, wUtLp, wUtMono, wUtWidth, wUtPan, wUtFlipL, wUtFlipR, wUtGain,
            wZrType, wZrAmt, wZrBias, wZrMix, wZrHp, wZrGain, wEqOn, wEq1Hz, wEq1Db, wEq2Hz, wEq2Db, wEq2Q, wEq3Hz, wEq3Db, wEq3Q, wEq4Hz, wEq4Db,
            wF1Fm, wF1FmSrc, wF1FmRatio, wUniLow, kEndWa };                                          // the last four belong to the voice: effect templates leave them alone
-inline constexpr int kNumFxValues = (int) kEndWa + kFxSlots;
+enum FxC6 { xShTime = (int) kEndWa + kFxSlots, xShBlur, xFront, kNumFxValues };
+static_assert ((int) kNumFxValues - (int) xShTime == kNumFxC6);
 inline constexpr int kNumWaParams = (int) kEndWa - (int) kNumFxParams, kFirstVoiceWa = wF1Fm, kNumWaySources = 7;
 
 enum FxWay { wayMain, wayA, wayB, kNumFxWays };
@@ -79,7 +80,7 @@ inline constexpr int kFmDepthTarget = 87;
 inline constexpr const char* kFmDepthName = "Filter 1 FM";
 
 // One value of the effect section: its definition, and where the places keep theirs (places 1 to 6 are older than 7 to 10)
-constexpr const FxParamDef& fxDef (int k) noexcept { return k < kNumFxParams ? kFxParams[k] : k < kEndWa ? kWaParams[k - kNumFxParams] : kPlParams[plThru0 + k - kEndWa]; }
+constexpr const FxParamDef& fxDef (int k) noexcept { return k < kNumFxParams ? kFxParams[k] : k < kEndWa ? kWaParams[k - kNumFxParams] : k < xShTime ? kPlParams[plThru0 + k - kEndWa] : kC6Params[kFirstFxC6 + k - xShTime]; }
 constexpr int slotAt (int place) noexcept { return place < kFxOldSlots ? pSlot0 + place : wSlot6 + place - kFxOldSlots; }
 constexpr int onAt (int place) noexcept { return place < kFxOldSlots ? pOn0 + place : wOn6 + place - kFxOldSlots; }
 constexpr int wayAt (int place) noexcept { return wWay0 + place; }

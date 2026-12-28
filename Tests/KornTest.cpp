@@ -49,7 +49,7 @@ static Settings only (const Settings& s) { return with (kOnly, s); }
 // ------------------------------------------------ step 1: parameters, targets, raw sounds
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params; int bad = 0, names = 0;
     static const char* const ids[] = { "korn_level", "korn_mode", "korn_src", "korn_semi", "korn_fine", "korn_pos", "korn_scan", "korn_size", "korn_dens", "korn_sync", "korn_spray", "korn_ptch", "korn_oct", "korn_rev", "korn_width", "korn_shape", "way_korn", "band_a", "band_b", "band_loop", "band_xf", "sch_n", "o1_own", "o2_own", "o3_own" };
     static const int lengths[] = { 0, 8, 8, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 8, 0, 0, 8, 0, 16, 16, 16, 16 }; static_assert (std::size (ids) == kNumKoParams && std::size (lengths) == kNumKoParams);
     for (int k = 0; k < kNumKoParams; ++k)

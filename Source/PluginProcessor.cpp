@@ -216,6 +216,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 if (t == wts::kFmDepthTarget) name = wts::kFmDepthName;
                 for (int k = 0; k < (int) std::size (wts::kPlModTarget); ++k) if (wts::kPlModTarget[k] == t) name = wts::kPlModNames[k];
                 for (int k = 0; k < wts::kNumC5Mod; ++k) if (wts::kC5ModTarget[k] == t) name = wts::kC5ModNames[k];
+                for (int k = 0; k < wts::kNumC6Mod; ++k) if (wts::kC6ModTarget[k] == t) name = wts::kC6ModNames[k];
                 dstNames.add (name);
             }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
@@ -412,6 +413,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         else fromTable (d);
     }
     for (const auto& d : wts::kC5Params) fromTable (d);         // Hybrid 5a (Source/CoreParams2.h)
+    for (const auto& d : wts::kC6Params) fromTable (d);         // Hybrid 5b (Source/CoreParams3.h)
     if constexpr (wts::kFxEdition)                              // the key, for the chord hall and "Eigener Raum". Without "Auto": there is no melody that could tell it
     {
         StringArray sc; for (int i = 0; i < wts::numScales(); ++i) sc.add (String::fromUTF8 (wts::scaleName (i)));
@@ -436,6 +438,7 @@ WTSynthProcessor::WTSynthProcessor()
     for (int k = 0; k < wts::kNumKoParams; ++k) pKorn[k] = raw (wts::kKoParams[k].id);
     for (int k = 0; k < wts::kNumPlParams; ++k) pPlay[k] = raw (wts::kPlParams[k].id);
     for (int k = 0; k < wts::kNumC5Params; ++k) pCore2[k] = raw (wts::kC5Params[k].id);
+    for (int k = 0; k < wts::kNumC6Params; ++k) pCore3[k] = raw (wts::kC6Params[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = raw (moveDataId (k));
     watchGestures();
     pMaster = raw ("master");
@@ -567,7 +570,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
     fetch (pPlay, p.pl.data(), wts::plPathN); fetch (pPlay + wts::plPathEnd + 1, p.pl.data() + wts::plPathEnd + 1, wts::kNumPlParams - wts::plPathEnd - 1);      // without the drawing: that is syncMoves()
     for (int k = wts::kOldModSlots; k < wts::kNumModSlots; ++k) { p.slots[k].bend = snapZero (p.pl[wts::plSlot (k, wts::slCrv)]); p.slots[k].map = p.pl.pick (wts::plSlot (k, wts::slMap), wts::kNumSlotMaps); }
-    fetch (pHybrid, p.hy.data(), wts::kNumHyParams); fetch (pCore2, p.c5.data(), wts::kNumC5Params);
+    fetch (pHybrid, p.hy.data(), wts::kNumHyParams); fetch (pCore2, p.c5.data(), wts::kNumC5Params); fetch (pCore3, p.c6.data(), wts::kNumC6Params);
     fetch (pKorn, p.ko.data(), wts::kNumKoParams);
     fetch (pFx + wts::kNumFxParams, p.wa.data(), wts::kNumWaParams);
     readMovement (p);
@@ -1326,6 +1329,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     for (const auto& d : wts::kWaParams) set (d.id, d.def);
     for (const auto& d : wts::kPlParams) if (! staysOnPresetChange (d.id)) set (d.id, d.def);
     for (const auto& d : wts::kC5Params) set (d.id, d.def);
+    for (const auto& d : wts::kC6Params) set (d.id, d.def);
     for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
@@ -1709,6 +1713,8 @@ void WTSynthProcessor::diceSmart()
         { const auto& d = wts::fxDef (j); float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (const auto& d : wts::kC5Params)      // oscillators that modulate each other, the way back from filter 1, Y and set of the filters: from the archetype too
         { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
+    for (int j = 0; j < wts::kFirstFxC6; ++j)      // the unison and the reading of the tables likewise; the last three go with the effects
+        { const auto& d = wts::kC6Params[j]; float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (const auto& d : wts::kKoParams)      // grains and own tables likewise
         { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (int j = wts::plSlots; j < wts::kNumPlParams; ++j)      // movement and play of Hybrid 4 likewise. The arpeggiator stays as it is set now, and so do the key, the scale and the melody
