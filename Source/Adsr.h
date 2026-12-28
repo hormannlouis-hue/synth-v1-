@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+#include "Simd.h"
 
 namespace wts
 {
@@ -65,7 +66,7 @@ public:
     bool  isIdle() const noexcept { return state == Idle; }
     State getState() const noexcept { return state; }
 
-    inline float next (const AdsrCoefs& c, float fastCoef) noexcept
+    WTS_INLINE float next (const AdsrCoefs& c, float fastCoef) noexcept
     {
         switch (state)
         {
@@ -110,7 +111,7 @@ public:
     }
 
 private:
-    void top (const AdsrCoefs& c) noexcept { state = c.holdStep > 0.0f ? Hold : Decay; held_ = 0.0f; }
+    WTS_INLINE void top (const AdsrCoefs& c) noexcept { state = c.holdStep > 0.0f ? Hold : Decay; held_ = 0.0f; }
     State state = Idle;
     float value_ = 0.0f;
     bool fast = false, sMode = false;

@@ -9,6 +9,7 @@ namespace wts::loud
 {
 inline constexpr double kRefLu = -22.5;          // momentary-max loudness (K-weighted, 400 ms blocks, 100 ms hop, no gating) of a single note at master -6 dB, out_trim included
 inline constexpr double kCapSingleDb = -5.05;    // sample peak of the single note, full chain (what Tools/calc_trims.py keeps the factory presets under)
+inline constexpr double kCapMedianDb = -7.5;     // the same for a patch with random start phases, whose equal notes differ by several dB: the median of a few notes (Tests/HostContractTest.cpp asks for -7.2)
 inline constexpr double kCapChordDb = -2.0;      // sample peak of the four-note chord (pads, spacey, keys)
 inline constexpr double kSampleRate = 48000.0;   // the K-weighting coefficients below are for 48 kHz; the probe always renders at this rate
 inline constexpr double kHoldSec = 4.0;          // held time of the measuring note (+ the attack when it is slower than 0.25 s)

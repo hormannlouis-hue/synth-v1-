@@ -506,6 +506,13 @@ bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
         && l.getMainInputChannelSet().isDisabled();
 }
 
+// Some hundred values in every block: four at a time take half the instructions
+static void fetch (std::atomic<float>* const* from, float* to, int count) noexcept
+{
+    int k = 0;
+    for (; k + 4 <= count; k += 4) { const float a = from[k]->load(), b = from[k + 1]->load(), c = from[k + 2]->load(), d = from[k + 3]->load(); to[k] = a; to[k + 1] = b; to[k + 2] = c; to[k + 3] = d; }
+    for (; k < count; ++k) to[k] = from[k]->load();
+}
 wts::Params WTSynthProcessor::readParams() const noexcept
 {
     wts::Params p;
@@ -555,11 +562,11 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
-    for (int k = 0; k < wts::kNumPlParams; ++k) p.pl[(size_t) k] = pPlay[k]->load();
+    fetch (pPlay, p.pl.data(), wts::plPathN); fetch (pPlay + wts::plPathEnd + 1, p.pl.data() + wts::plPathEnd + 1, wts::kNumPlParams - wts::plPathEnd - 1);      // without the drawing: that is syncMoves()
     for (int k = wts::kOldModSlots; k < wts::kNumModSlots; ++k) { p.slots[k].bend = snapZero (p.pl[wts::plSlot (k, wts::slCrv)]); p.slots[k].map = p.pl.pick (wts::plSlot (k, wts::slMap), wts::kNumSlotMaps); }
-    for (int k = 0; k < wts::kNumHyParams; ++k) p.hy[(size_t) k] = pHybrid[k]->load();
-    for (int k = 0; k < wts::kNumKoParams; ++k) p.ko[(size_t) k] = pKorn[k]->load();
-    for (int k = 0; k < wts::kNumWaParams; ++k) p.wa[(size_t) k] = pFx[wts::kNumFxParams + k]->load();
+    fetch (pHybrid, p.hy.data(), wts::kNumHyParams);
+    fetch (pKorn, p.ko.data(), wts::kNumKoParams);
+    fetch (pFx + wts::kNumFxParams, p.wa.data(), wts::kNumWaParams);
     readMovement (p);
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
@@ -1150,7 +1157,7 @@ float WTSynthProcessor::echoTimeSeconds() const noexcept
 
 void WTSynthProcessor::serveEffects (wts::RoomBuilder::When when)
 {
-    float v[wts::kNumFxValues]; for (int k = 0; k < wts::kNumFxValues; ++k) v[k] = pFx[k]->load();
+    float v[wts::kNumFxValues]; fetch (pFx, v, wts::kNumFxValues);
     { const std::lock_guard<std::mutex> lock (fxMemory); if (! fxReady) return; fx.provide (v); }
     roomBuilder.clean();
     bool plugged = v[wts::pSendSrc] > 0.5f && wts::fxSendModule ((int) v[wts::pSendSlot]) == wts::fxRoom; for (int k = 0; k < wts::kFxSlots; ++k) plugged = plugged || (int) v[wts::slotAt (k)] == wts::fxRoom;
@@ -1239,7 +1246,7 @@ double WTSynthProcessor::getTailLengthSeconds() const
     }
     // the room: RT60 counts down to -60 dB only, a hall above 7 s is heard for longer than 1.2 x RT60 (measured: 13.3 s at 10 s, 15.9 s at 12 s)
     const double rt = pRevTime->load(); double room = pRevMix->load() > 0.0f ? (rt > 7.0 ? 8.4 + 1.5 * (rt - 7.0) : rt * 1.2) : 0.0;
-    float v[wts::kNumFxValues]; for (int k = 0; k < wts::kNumFxValues; ++k) v[k] = pFx[k]->load();
+    float v[wts::kNumFxValues]; fetch (pFx, v, wts::kNumFxValues);
     room = std::max (room, (double) wts::FxChain::tailSeconds (v, pRevMix->load(), pRevTime->load(), (double) echoTimeSeconds(), fb));
     // Release, echo and reverb overlap, they do not simply add up. A long echo alone can outlast that sum (12 s is not enough then).
     const double alone = mix > 0.001f ? 0.5 + wts::FxChain::echoRing ((double) echoTimeSeconds(), fb, pEchoHp->load()) : 0.0;
@@ -1830,10 +1837,10 @@ WTSynthProcessor::DiceLevelInfo WTSynthProcessor::measureLevel (bool high, bool 
     const int hold = (int) ((kHoldSec + aSlow) * kSampleRate);
     const int note = high ? 60 : 36;                                  // same measuring notes as the factory calibration
     juce::AudioBuffer<float> b (2, kBlk); juce::MidiBuffer m;
-    auto render = [&] (const std::vector<int>& notes, std::vector<float>& L, std::vector<float>& R)
+    auto render = [&] (const std::vector<int>& notes, std::vector<float>& L, std::vector<float>& R, unsigned nth = 0)
     {
         pr.setPlayHead (nullptr); b.clear(); m.clear(); pr.processBlock (b, m);     // one silent block first: reset() snaps the engine's smoothers to the parameters it saw last, so it has to have seen the new ones
-        pr.reset(); b.clear();                // no playhead while settling: LFOs start from phase 0 with the note (the playhead is set again below for the note itself)
+        pr.reset(); pr.engine.countNotesFrom (nth); b.clear();      // nth: the random phases of the nth note since the start, reset() alone would give the first one every time; no playhead while settling: LFOs start from phase 0 with the note (the playhead is set again below for the note itself)
         for (int i = 0; i < 12; ++i) { b.clear(); pr.processBlock (b, m); }     // settles the smoothers (master, fx, cutoff) on the new values
         pr.setPlayHead (&head);
         L.assign ((size_t) hold, 0.0f); R.assign ((size_t) hold, 0.0f);
@@ -1852,8 +1859,18 @@ WTSynthProcessor::DiceLevelInfo WTSynthProcessor::measureLevel (bool high, bool 
     const double lu0 = momentaryMaxLu (L.data(), R.data(), hold), pk0 = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold)));
     double chordPk = -200.0;
     if (chord && ! levelCancel.load()) { render ({ 48, 52, 55, 59 }, L, R); chordPk = db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold))); }
+    auto res = solveTrim (lu0, pk0, chordPk, -12.0, 24.0);
+    if (! res.silent && pk0 + res.trim > -14.0 && ! levelCancel.load())
+    {   // close to the limit one note is not enough: with random start phases equal notes peak several dB apart, and the one heard may be a quiet one
+        std::vector<double> peaks { pk0 }; auto more = [&] { render ({ note }, L, R, (unsigned) peaks.size()); peaks.push_back (db20 (std::max (samplePeak (L.data(), hold), samplePeak (R.data(), hold)))); };
+        more();
+        if (std::abs (peaks[1] - pk0) > 0.01)      // otherwise nothing in it is random
+        {
+            while (peaks.size() < 5 && ! levelCancel.load()) more();
+            std::sort (peaks.begin(), peaks.end()); res = solveTrim (lu0, std::max (pk0, peaks[peaks.size() / 2] + kCapSingleDb - kCapMedianDb), chordPk, -12.0, 24.0);
+        }
+    }
     pr.setPlayHead (nullptr);
     if (levelCancel.load()) return {};
-    const auto res = solveTrim (lu0, pk0, chordPk, -12.0, 24.0);
     return { true, res.peakCapped, res.clamped, res.silent, lu0, pk0, chordPk, res.trim, 0.0, 0.0, note, chord };
 }
