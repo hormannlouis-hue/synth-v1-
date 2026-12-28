@@ -15,6 +15,7 @@
 #include "Filter2.h"
 #include "VoiceFilter.h"
 #include "Motion.h"
+#include "PlayMoves.h"
 #include "SpectralVoice.h"
 #include "KornVoice.h"
 #include "MelodyEcho.h"
@@ -34,12 +35,13 @@ namespace wts
 // Paket 3 modulation matrix. Sources: 0 off, 1 filter env, 2 mod env (AD), 3 LFO 1, 4 LFO 2, 5 velocity, 6 key (-1..1 over C1..C5), 7 random per note (-1..1),
 // 8 mod wheel, 9 macro Grit, 10 macro Motion. Targets: 0 off, 1 pitch (12 semitones per unit), 2 wavetable position (0.5), 3 warp+PM depth (1), 4 unison detune (50 ct),
 // 5 sub level (1), 6 click level (1), 7 cutoff (4 oct), 8 resonance (1), 9 pre-drive of filter 2 (1), 10 distortion drive (1), 11 echo send + feedback (1 / 0.5), 12 LFO 1 rate (2 oct).
-struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f; };
+struct ModSlot { int src = 0; int dst = 0; int via = 0; float depth = 0.0f, bend = 0.0f; int map = 0; };      // bend and map: connections 17 to 24 only
 // Sources 11 aftertouch, 12 LFO 3, 13 / 14 envelope 3 / 4, 15 / 16 curve 1 / 2, 17 steps. Targets 13..21 sync, filter 2 cutoff / resonance, warp, PM, amp, pan, echo time, space mix;
 // 22..25 oscillator 2 level, pitch, position, pulse width; 26 width (1), 27..29 oscillator 3 level (1), pitch (12 semitones), position (0.5), 30 all PM depths (times 1 + x), 31 timbre drift (1), 32 reverb time (2 oct).
 // 33 oscillator 1 level (1); second engine ("recording", SpectralVoice.h): 34 level (1), 35 pitch (12 semitones), 36 position (1), 37 tempo (2), 38 tone / breath (1), 39 formant (12 semitones),
 // 40 formant follows key (1), 41 natural pitch movement (1), 42 width (1), 43 stretch (0.2), 44 even / odd (2), 45 tilt (6 dB/oct), 46 sound A -> B (1).
-inline constexpr int kNumModSlots = 16, kNumModSources = 18, kNumModTargets = 88, kOldModTargets = 64;
+// Sources from 18 on, connections 17 to 24 and the targets 85 and 88 to 91: Source/PlayParams.h.
+inline constexpr int kNumModTargets = 88, kOldModTargets = 64, kAllModTargets = kNumModTargets + 4;      // kNumModTargets: up to Hybrid 3; behind them the moving points of the curves
 
 // Controls of the second engine (one instance per voice, no unison). Level 0 = off: no work at all, bit-identical.
 struct SpectralParams
@@ -58,6 +60,7 @@ struct Params
     HyValues hy;               // Hybrid 1 (Source/HybridParams.h)
     KoValues ko;               // Hybrid 2 (Source/KornParams.h)
     WaValues wa;               // Hybrid 3 (Source/WayParams.h): the engine reads what feeds the ways, the filter FM and uni_low
+    PlValues pl;               // Hybrid 4 (Source/PlayParams.h)
     float wtPos = 0.667f;      // 0..1 morph across frames
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
     float cutoffHz = 12000.0f;
@@ -164,6 +167,7 @@ struct Params
     int   osc3Route = 0;       // 0 mix, 1 phase-modulates oscillator 1, 2 phase-modulates oscillator 2 (which may modulate oscillator 1: a chain)
     float pmEnvAmt = 0.0f, pmEnvAttackMs = 0.0f, pmEnvDecayMs = 600.0f;         // envelope of all phase modulation depths (built-in sine, oscillator 2, oscillator 3): depth * (1 - amt + amt * env)
     // Movement sources (Motion.h; docs/Messung-Motor-3.md, section 3): heard only through a matrix slot
+    MoverClock newClock[kNumNewLfos + 1];      // LFO 4 to 6, the drawn path
     MoverClock moverClock[kNumMovers];         // 0 LFO 3, 1 / 2 curves, 3 steps (its beats = length of one step)
     int   lfo3Shape = 0; float lfo3Phase = 0.0f, lfo3FadeMs = 0.0f;
     CurveShape curve[2]; float curveLoop[2] { 0.0f, 0.0f };     // per note only: from here on the curve repeats after the first pass
@@ -253,7 +257,7 @@ public:
     {
         const Voice* last = nullptr;
         for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
-        for (int t = modTop; t < kNumModTargets; ++t) sums[t] = 0.0f;
+        for (int t = modTop; t < kAllModTargets; ++t) sums[t] = 0.0f;
         accumulate (last, sums);
     }
     // Second engine: two sounds (A and B). As with the wavetables the audio thread reads the active one of a pair, the other one is filled off the audio thread.
@@ -289,6 +293,16 @@ public:
         const Voice* last = nullptr; for (auto& v : voices) if (v.active && v.kornLive && (last == nullptr || v.age > last->age)) last = &v;
         return last != nullptr ? kornVoices[(size_t) (last - &voices[0])].places (slot, at, loud, most) : 0;
     }
+    // The own line and the own tables as LFO shapes: made off the audio thread, taken over at a control tick. Nobody waits and nothing is copied; what the audio thread may still read stays in `movesKept`.
+    // Several writers exclude each other in the processor.
+    void setMoves (std::shared_ptr<const moves::Set> s)
+    {
+        const moves::Set* const p = s.get(); movesKept.push_back (std::move (s)); movesNext.store (p); const moves::Set* const read = movesNow.load();      // in this order: the reader says what it takes and then looks whether that is still wanted
+        movesKept.erase (std::remove_if (movesKept.begin(), movesKept.end(), [&] (auto& k) { return k.get() != p && k.get() != read; }), movesKept.end());
+    }
+    const moves::Set* moveSet() const noexcept { return movesNext.load(); }      // for the thread that calls setMoves
+    static constexpr int kNumMore = 9;      // the movements of Hybrid 4 in one row: chaos 1 X, 1 Y, 2 X, 2 Y, LFO 4 to 6, path X, path Y
+    void readMore (float* out) const noexcept { const Voice* last = nullptr; for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v; for (int i = 0; i < kNumMore; ++i) out[i] = last != nullptr ? last->more[i] : moreOut[i]; }      // for the display
     int activeGrains() const noexcept { int n = 0; for (int i = 0; i < kAllVoices; ++i) { const Voice& v = i < kNumVoices ? voices[i] : echoVoices[i - kNumVoices]; if (v.active && v.kornLive) n += kornVoices[(size_t) i].grains(); } return n; }      // for tests
     int activeVoices() const noexcept { int n = 0; for (auto& v : voices) n += v.active ? 1 : 0; return n; }
 
@@ -340,7 +354,10 @@ public:
         driveCur = target.drive;
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
         sustainPedal = false;
-        modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0; modTop = kOldModTargets;
+        modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0; modTop = kOldModTargets; slotEnd = kOldModSlots; sourcesUsed = 0;
+        for (int n = 0; n < kNewModSlots; ++n) { bendNow[n] = target.slots[kOldModSlots + n].bend; mapKind[n] = target.slots[kOldModSlots + n].map; mapW[n] = mapShared[n] = 0.0f; mapFresh[n] = true; } mapsOn = 0;
+        zonesOn = zonesSet(); moveSetNow = takeMoves(); kartenCur = target.pl[plKarten]; pointsRouted = false; for (float& x : pointShared) x = 0.0f;
+        restartMore(); moreUsed = 0; for (float& x : moreOut) x = 0.0f; for (int k = 0; k < kNumNewMacros; ++k) macroCur[k] = target.pl[(size_t) (plMacro3 + k)]; activeCur = 0.0f;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
         fxDrive = fxEchoMix = fxEchoFb = 0.0f; for (auto& x : fxMore) x = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
         resetDrift();
@@ -378,7 +395,7 @@ public:
         if (playing) { transportAt = std::floor (ppq * samplesPerBeat + 0.5); transportClock = sampleClock; }
     }
 
-    void lfoRestart() noexcept { lfoPhase = 0.0; lfoSm = 0.0f; for (auto& x : moverPos) x = 0.0; }   // transport start; the phase otherwise free-runs on the control grid
+    void lfoRestart() noexcept { lfoPhase = 0.0; lfoSm = 0.0f; for (auto& x : moverPos) x = 0.0; restartMore(); }   // transport start; the phase otherwise free-runs on the control grid
 
     // subOut: optional buffer of >= num samples. With params.subBypass the sub oscillators are written there instead of into `out`
     // (and `out` stays free of them); otherwise they are mixed into `out` and subOut is cleared.
@@ -445,11 +462,14 @@ private:
         unsigned age = 0;
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
-        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}, fm = 0; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}, fm = 0, fltDec = 0, pt[4] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
+        float more[kNumMore] {}, moreFade[kNumNewLfos] { 1.0f, 1.0f, 1.0f }; double morePos[kNumNewLfos + 1] {}; moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; unsigned count = 0;      // chaos, LFO 4 to 6, path of this note; which note it is
+        float zone[kNumZones] { 1, 1, 1, 1, 1, 1 }, zoneWas[kNumZones] { 1, 1, 1, 1, 1, 1 }; bool zoned = false;      // share of each source for this key and stroke
+        float mapSm[kNewModSlots] {};                     // connections 17 to 24: the source behind its map, without the edges of the steps
         float polyAt = 0.0f, polyAtSm = 0.0f;             // polyphonic aftertouch of the key this voice plays (raw and smoothed)
         float lfo2Ph = 0.0f, lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 1u; float lfoFade1 = 1.0f, lfoFade2 = 1.0f, lfo1Fix = 0.0f; double lfoRun = 0.0; int lfoAge = 0; float glideStep = 0.0f; int glideNote = -1, pendingFrom = -1; uint32_t noiseRng = 1u, noiseRng2 = 2u; float npk[2][3] {}, nhp[2] {}; double satX[2] {}, satF[2] {}; bool syncWasOn = false; bool spcLive = false, kornLive = false, kornReady = false;
-        float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
+        float varF2 = 0.0f, varPitch = 0.0f, varPan = 0.0f, varWt = 0.0f, decAmpExp = 1.0f, decFltExp = 1.0f, effAmp = 1.0f, effFlt = 1.0f, ampDec = 0.0f, fltDec = 0.0f, ampShR = 0.0f, fltShR = 0.0f, envAtFilter = -1.0f;   /* M01 voice variance */
         float dampFor = -1.0f, menv = 0.0f; double damp = 0.0;
         // what the last tick worked out (see Once); a new voice and another sample rate start without
         double f2Oct = 10.0; float f2ResE = 0.0f; double svfFor = std::numeric_limits<double>::quiet_NaN(), f2For = std::numeric_limits<double>::quiet_NaN(); Inputs<3> f2In; Once<float> hzOf; Once<double> o2RatioOf, o3RatioOf, spcRatioOf; Inputs<6> varDecIn; Inputs<2> resGainIn; float resGain = 1.0f;
@@ -471,7 +491,7 @@ private:
             case 3:                                                    // where an oscillator of this voice would be if it had been running at this pitch all along
             {
                 const uint32_t slot = (uint32_t) indexOf (v);
-                const double p = (double) hashF (slot * 7919u + 1u, (uint32_t) u, 21u) + (double) clockAt * incrementFor (v, (float) v.note, bendCur) * (1.0 + 0.0007 * (double) (hashF (slot * 7919u + 1u, (uint32_t) u, 22u) - 0.5f));
+                const double p = (double) hashF (slot * 7919u + 1u, (uint32_t) u, 21u) + (double) clockAt * incrementFor (v, pitchOf (v.note), bendCur) * (1.0 + 0.0007 * (double) (hashF (slot * 7919u + 1u, (uint32_t) u, 22u) - 0.5f));
                 return p - std::floor (p);
             }
             default: break;
@@ -511,14 +531,23 @@ private:
         auto bip = [&v, vv] (uint32_t k) { return vv * (2.0f * hashF (v.seed, k, 11u) - 1.0f); };
         v.varF2 = 0.12f * bip (1u); v.varPitch = 0.03f * bip (2u); v.varPan = 0.12f * bip (3u); v.varWt = 0.03f * bip (4u);
         v.decAmpExp = 1.0f / (1.0f + 0.08f * bip (5u)); v.decFltExp = 1.0f / (1.0f + 0.08f * bip (6u));      // decay coefficient ^ (1 / time factor)
+        v.effAmp = v.decAmpExp; v.effFlt = v.decFltExp;
         if (vv > 0.0f) setVarDecay (v, AdsrCoefs::make (target.amp, sr, target.envDecayShape), AdsrCoefs::make (target.flt, sr, target.envDecayShape));
     }
 
     static void setVarDecay (Voice& v, const AdsrCoefs& a, const AdsrCoefs& f) noexcept
     {
-        if (! v.varDecIn.changed (a.decay, f.decay, a.shaped ? a.shapeR : -1.0f, f.shaped ? f.shapeR : -1.0f, v.decAmpExp, v.decFltExp)) return;
-        v.ampDec = std::pow (a.decay, v.decAmpExp); v.fltDec = std::pow (f.decay, v.decFltExp);
-        v.ampShR = a.shaped ? 1.0f - std::pow (1.0f - a.shapeR, v.decAmpExp) : 0.0f; v.fltShR = f.shaped ? 1.0f - std::pow (1.0f - f.shapeR, v.decFltExp) : 0.0f;
+        if (! v.varDecIn.changed (a.decay, f.decay, a.shaped ? a.shapeR : -1.0f, f.shaped ? f.shapeR : -1.0f, v.effAmp, v.effFlt)) return;
+        v.ampDec = std::pow (a.decay, v.effAmp); v.fltDec = std::pow (f.decay, v.effFlt);
+        v.ampShR = a.shaped ? 1.0f - std::pow (1.0f - a.shapeR, v.effAmp) : 0.0f; v.fltShR = f.shaped ? 1.0f - std::pow (1.0f - f.shapeR, v.effFlt) : 0.0f;
+    }
+    // The decay times of a voice: its own variance, its sound card and what the matrix does to the filter (target 85, two octaves of time)
+    void findDecays (Voice& v, bool starting) const noexcept
+    {
+        const float a = v.effAmp, f = v.effFlt; v.effAmp = v.decAmpExp; v.effFlt = v.decFltExp;
+        if (kartenCur > 0.0f) { const float t = 1.0f / (1.0f + (moves::kCards[indexOf (v) & 7].decay - 1.0f) * kartenCur); v.effAmp *= t; v.effFlt *= t; }
+        if (v.mod.fltDec != 0.0f) v.effFlt *= std::exp2 (-2.0f * std::min (1.5f, std::max (-1.5f, v.mod.fltDec)));
+        if (starting && (a != v.effAmp || f != v.effFlt)) setVarDecay (v, AdsrCoefs::make (target.amp, sr, target.envDecayShape), AdsrCoefs::make (target.flt, sr, target.envDecayShape));
     }
 
     // M01 free drift: white noise through two one-pole low-passes (0.15 and 1.5 Hz) on the control grid, scaled to unit variance and soft-limited;
@@ -644,7 +673,9 @@ private:
         const int mode = target.moverClock[m].mode; const bool once = v != nullptr && mode == 2;
         if (m == 0) return lfoValue (target.lfo3Shape, pos, target.lfo3Phase, once, v != nullptr ? v->seed : 0x2545F491u);
         if (m == 3) return stepValue (target.steps, pos, v != nullptr, once);
-        return curveValue (target.curve[m - 1], pos, once, v != nullptr ? target.curveLoop[m - 1] : 0.0f);
+        const float loop = v != nullptr ? target.curveLoop[m - 1] : 0.0f; const float* const by = (v != nullptr ? v->mod.pt : pointShared) + 2 * (m - 1);      // where the matrix pushes the chosen point, one tick late
+        if (pointsRouted && (by[0] != 0.0f || by[1] != 0.0f)) return curveValue (moves::moved (target.curve[m - 1], target.pl.pick (m == 1 ? plPoint1 : plPoint2, kCurvePoints + 1), moves::kPointX * by[0], moves::kPointY * by[1]), pos, once, loop);
+        return curveValue (target.curve[m - 1], pos, once, loop);
     }
     double moverStep (int m) const noexcept      // cycles (steps) per control tick
     {
@@ -652,34 +683,85 @@ private:
         return c.beats > 0.0f ? (double) kControlPeriod / (samplesPerBeat * (double) c.beats) : (double) c.hz * kControlPeriod / sr;
     }
     double sharedPos (int m) const noexcept { const auto& c = target.moverClock[m]; return c.beats > 0.0f ? beatPos / (double) c.beats : moverPos[m]; }
+    // --- the movements of Hybrid 4: chaos, LFO 4 to 6, drawn path. They cost nothing while no connection asks for them.
+    bool ownMore (int i) const noexcept { return i < 4 ? target.pl.pick (i < 2 ? plCha1Voice : plCha2Voice, 2) != 0 : target.newClock[i < 7 ? i - 4 : kNumNewLfos].mode != 0; }      // per note
+    static unsigned moreBit (int s) noexcept { return s >= srcChaos1X && s <= srcLfo6 ? 1u << (s - srcChaos1X) : s == srcPathX ? 1u << 7 : s == srcPathY ? 1u << 8 : 0u; }
+    unsigned moreAsked() const noexcept { unsigned m = 0; for (int k = kOldModSlots; k < kNumModSlots; ++k) m |= moreBit (target.slots[k].src) | moreBit (target.slots[k].via); return m; }      // a note may come before the first control tick
+    double newStep (int j) const noexcept { const auto& c = target.newClock[j]; return c.beats > 0.0f ? (double) kControlPeriod / (samplesPerBeat * (double) c.beats) : (double) c.hz * kControlPeriod / sr; }
+    double newShared (int j) const noexcept { const auto& c = target.newClock[j]; return c.beats > 0.0f ? beatPos / (double) c.beats : newPos[j]; }
+    const moves::Path& pathNow() const noexcept { const int form = target.pl.pick (plPathForm, kNumPathForms); return form == pfOwn ? moveSetNow->path : pathWorks[(size_t) form]; }
+    void newValue (int j, double pos, const Voice* v, float* out) const noexcept      // LFO j (0 to 2) or the path (3); out: the row
+    {
+        const bool once = v != nullptr && target.newClock[j].mode == 2; if (j == kNumNewLfos) { pathNow().at (pos, once, out[7], out[8]); return; }
+        out[4 + j] = moves::newLfo (target.pl.pick (plLfo4 + 6 * j, kNumNewLfoShapes), pos, target.pl[(size_t) (plLfo4 + 6 * j + 4)], once, moves::OrbitStarts::mix ((v != nullptr ? v->count : 0u) * 0x9E3779B1u + 0x51A3u * (uint32_t) (j + 1)), *moveSetNow);
+    }
+    int chaosKind (int c) const noexcept { return target.pl.pick (c == 0 ? plCha1Type : plCha2Type, kNumChaosKinds); }
+    void turnOrbit (moves::Orbit& o, int& kind, int c, unsigned note, float* out, bool stay) const noexcept      // stay: only where it is
+    {
+        const int want = chaosKind (c); if (kind != want) { kind = want; o = orbitStarts.start (want, note, (uint32_t) c); stay = true; }
+        if (! stay) o.run (want, (double) target.pl[(size_t) (c == 0 ? plCha1Rate : plCha2Rate)] * moves::kTurn[want] * kControlPeriod / sr);
+        out[2 * c] = o.outX (want); out[2 * c + 1] = o.outY (want);
+    }
+    const moves::Set* takeMoves() noexcept { const moves::Set* p; do { p = movesNext.load(); movesNow.store (p); } while (p != movesNext.load()); return p != nullptr ? p : &movesNone; }      // from the second look on nobody gives it back
+    void advanceMore() noexcept      // what all notes share
+    {
+        moveSetNow = takeMoves();
+        for (int k = 0; k < kNumNewMacros; ++k) { macroCur[k] += (target.pl[(size_t) (plMacro3 + k)] - macroCur[k]) * smoothCoef; if (std::abs (target.pl[(size_t) (plMacro3 + k)] - macroCur[k]) < 1.0e-6f) macroCur[k] = target.pl[(size_t) (plMacro3 + k)]; }
+        moreUsed = (unsigned) (sourcesUsed >> srcChaos1X & 127u) | (unsigned) (sourcesUsed >> srcPathX & 3u) << 7;
+        for (unsigned both : { 3u, 12u, 384u }) if ((moreUsed & both) != 0) moreUsed |= both;      // X and Y are one movement: the window shows the point where it really is
+        if ((sourcesUsed >> srcActive & 1u) != 0) { float all = 0.0f; for (auto& v : voices) if (v.active) all += v.ampEnv.value(); const float to = std::min (1.0f, std::max (0.0f, (all - 1.0f) / 7.0f)); activeCur += (to - activeCur) * smoothCoef; } else activeCur = 0.0f;
+        if (moreUsed == 0) return; float to[kNumMore] {};
+        for (int c = 0; c < kNumChaos; ++c) if ((moreUsed >> 2 * c & 3u) != 0 && ! ownMore (2 * c)) turnOrbit (orbit[c], orbitKind[c], c, 0u, to, false);
+        for (int j = 0; j <= kNumNewLfos; ++j) { newPos[j] += newStep (j); if ((moreUsed >> (4 + j) & (j < kNumNewLfos ? 1u : 3u)) != 0 && ! ownMore (4 + j)) newValue (j, newShared (j), nullptr, to); }
+        for (int i = 0; i < kNumMore; ++i) if ((moreUsed >> i & 1u) != 0 && ! ownMore (i)) moreOut[i] += (to[i] - moreOut[i]) * smoothCoef;
+    }
+    void advanceMore (Voice& v) noexcept
+    {
+        if (moreUsed == 0) return; float to[kNumMore] {};
+        for (int c = 0; c < kNumChaos; ++c) if ((moreUsed >> 2 * c & 3u) != 0 && ownMore (2 * c)) turnOrbit (v.orbit[c], v.orbitKind[c], c, v.count, to, false);
+        for (int j = 0; j <= kNumNewLfos; ++j) { v.morePos[j] += newStep (j); if ((moreUsed >> (4 + j) & (j < kNumNewLfos ? 1u : 3u)) != 0 && ownMore (4 + j)) newValue (j, v.morePos[j], &v, to); }
+        for (int i = 0; i < kNumMore; ++i) if ((moreUsed >> i & 1u) != 0) v.more[i] = ownMore (i) ? v.more[i] + (to[i] - v.more[i]) * smoothCoef : moreOut[i];
+        for (int j = 0; j < kNumNewLfos; ++j) followFade (v.moreFade[j], lfoGainAt (v.lfoAge, 0.0f, target.pl[(size_t) (plLfo4 + 6 * j + 5)]));
+    }
+    void startMore (Voice& v, bool silent) noexcept
+    {
+        for (int& k : v.orbitKind) k = -1; for (double& x : v.morePos) x = 0.0; const unsigned asked = moreUsed | moreAsked(); if (asked == 0) return; float to[kNumMore] {};
+        for (int c = 0; c < kNumChaos; ++c) if ((asked >> 2 * c & 3u) != 0 && ownMore (2 * c)) turnOrbit (v.orbit[c], v.orbitKind[c], c, v.count, to, true);
+        for (int j = 0; j <= kNumNewLfos; ++j) if ((asked >> (4 + j) & (j < kNumNewLfos ? 1u : 3u)) != 0 && ownMore (4 + j)) newValue (j, 0.0, &v, to);
+        if (silent) for (int i = 0; i < kNumMore; ++i) v.more[i] = ownMore (i) ? to[i] : moreOut[i];
+        if (silent) for (int j = 0; j < kNumNewLfos; ++j) v.moreFade[j] = lfoGainAt (0, 0.0f, target.pl[(size_t) (plLfo4 + 6 * j + 5)]);
+    }
+    void restartMore() noexcept { for (double& x : newPos) x = 0.0; for (int& k : orbitKind) k = -1; playedNotes = echoNotes = 0; }      // the song begins: whatever was exported once sounds the same again
     void advanceMovers() noexcept                // start of a tick, before the matrix
     {
         beatPos = transportOn ? (transportAt + (double) (sampleClock - transportClock)) / samplesPerBeat : beatPos + (double) kControlPeriod / samplesPerBeat;
         bool held = false; for (auto& v : voices) held = held || (v.active && v.gate);
         quietBeats = held ? 0.0 : quietBeats + (double) kControlPeriod / samplesPerBeat;
-        unsigned used = 0; auto mark = [&used] (int s) { if (s >= 12 && s < kNumModSources) used |= 1u << s; };
-        for (int k = 0; k < kNumModSlots; ++k) { mark (target.slots[k].src); mark (target.slots[k].via); if (fadeDepth[k] != 0.0f) { mark (fadeKey[k] & 255); mark (fadeKey[k] >> 16); } }
-        moverUsed = (used >> 12 & 1u) | (used >> 14 & 14u); envUsed = (used & (3u << 13)) != 0;
+        uint64_t used = 0; auto mark = [&used] (int s) { if (s >= 12 && s < kNumModSources) used |= (uint64_t) 1 << s; };      // 64 bits: the sources go on behind 31
+        for (int k = 0; k < slotEnd; ++k) { mark (target.slots[k].src); mark (target.slots[k].via); if (fadeDepth[k] != 0.0f) { mark (fadeKey[k] & 255); mark (fadeKey[k] >> 16); } }
+        sourcesUsed = used; moverUsed = (unsigned) ((used >> 12 & 1u) | (used >> 14 & 14u)); envUsed = (used & (3u << 13)) != 0;
         for (int m = 0; m < kNumMovers; ++m)
         {
             moverPos[m] = moverPos[m] + moverStep (m);
             if ((moverUsed >> m & 1u) != 0 && target.moverClock[m].mode == 0) moverOut[m] += (moverValue (m, sharedPos (m), nullptr) - moverOut[m]) * smoothCoef;
         }
         if (envUsed) { env3Coef = AdsrCoefs::make (target.env3, sr / (double) kControlPeriod); env4Coef = AdsrCoefs::make (target.env4, sr / (double) kControlPeriod); }
+        advanceMore();
     }
     void startMoves (Voice& v, bool silent) noexcept      // silent: the voice starts from nothing, so no value has to glide
     {
         if (isEcho (v)) {}                                           // an answer does not start the movement of the played sound anew
         else if (! transportOn && quietBeats >= 2.0)
         {
-            beatPos = 0.0; for (auto& x : moverPos) x = 0.0;
+            beatPos = 0.0; for (auto& x : moverPos) x = 0.0; for (auto& x : newPos) x = 0.0;
             bool sounding = false; for (auto& o : voices) sounding = sounding || (o.active && &o != &v);
             if (! sounding && silent) for (int m = 0; m < kNumMovers; ++m) moverOut[m] = moverValue (m, 0.0, nullptr);
+            if (const unsigned asked = moreUsed | moreAsked(); asked != 0 && ! sounding && silent) { float to[kNumMore] {}; for (int j = 0; j <= kNumNewLfos; ++j) newValue (j, 0.0, nullptr, to); for (int i = 4; i < kNumMore; ++i) if (! ownMore (i)) moreOut[i] = to[i]; }
         }
         if (! isEcho (v)) quietBeats = 0.0;
         for (int m = 0; m < kNumMovers; ++m) { v.mvPos[m] = 0.0; if (silent) v.mv[m] = moverValue (m, 0.0, &v); }
         if (silent) { v.env3.reset(); v.env4.reset(); v.lfo3Fade = lfoGainAt (0, 0.0f, target.lfo3FadeMs); }
-        v.env3.gateOn(); v.env4.gateOn();
+        v.env3.gateOn(); v.env4.gateOn(); startMore (v, silent);
     }
     void advanceMoves (Voice& v) noexcept
     {
@@ -690,9 +772,10 @@ private:
         }
         followFade (v.lfo3Fade, lfoGainAt (v.lfoAge, 0.0f, target.lfo3FadeMs));
         if (envUsed) { v.env3.next (env3Coef, 0.0f); v.env4.next (env4Coef, 0.0f); }
+        advanceMore (v);
     }
 
-    float srcValue (int s, const Voice* v, bool withFade = true) const noexcept
+    float srcValue (int s, const Voice* v, bool withFade = true, int slot = 0) const noexcept      // slot: which connection asks (every one has dice of its own)
     {
         switch (s)
         {
@@ -711,42 +794,84 @@ private:
             case 14: return v != nullptr ? v->env4.value() : 0.0f;
             case 15: case 16: case 17: return moverOf (s - 14, v);
             case 11: return v != nullptr ? std::max (aftertouchSm, v->polyAtSm) : aftertouchSm;   // channel pressure for all, poly pressure per key (the larger one counts)
-            default: return 0.0f;
+            default: break;
+        }
+        if (s >= srcChaos1X && s <= srcLfo6) { const float x = v != nullptr ? v->more[s - srcChaos1X] : moreOut[s - srcChaos1X]; return v != nullptr && withFade && s >= srcLfo4 ? x * v->moreFade[s - srcLfo4] : x; }
+        if (s >= srcMacro3 && s <= srcMacro8) return macroCur[s - srcMacro3];
+        if (s == srcPathX || s == srcPathY) return v != nullptr ? v->more[7 + s - srcPathX] : moreOut[7 + s - srcPathX];
+        if (s == srcActive) return activeCur;
+        if (v == nullptr) return 0.0f;
+        switch (s)
+        {
+            case srcAlternate: return (float) ((v->count - 1u) & 1u);
+            case srcDice:      return diceOf (*v, slot);
+            case srcVoice:     return (float) (indexOf (*v) & 7) / 7.0f;
+            case srcCard:      return moves::kCards[indexOf (*v) & 7].source;
+            default:           return 0.0f;
         }
     }
-    float viaScale (int s, const Voice* v, bool withFade) const noexcept
+    static float diceOf (const Voice& v, int slot) noexcept { uint32_t b; std::memcpy (&b, &v.rnd, 4); return 2.0f * hashF (b, (uint32_t) slot, 41u) - 1.0f; }      // every connection (and its "via") throws its own
+    // Bend and map of the connections 17 to 24 (k from 16). The map comes and goes within 12 ms and its value follows in 5 ms: a step or a threshold is no click.
+    float bentSource (int n, int s, const Voice* v, bool withFade) const noexcept { return moves::bent (srcValue (s, v, withFade, kOldModSlots + n), bendNow[n], isBipolar (s)); }
+    float mapOf (int n, float x, bool twoSided) const noexcept { return moves::mapped (mapKind[n], x, twoSided, target.curve[0], target.curve[1]); }
+    float slotSource (int k, int s, const Voice* v, bool withFade, bool leaving = false) const noexcept
+    {
+        if (k < kOldModSlots) return srcValue (s, v, withFade, k);
+        const int n = k - kOldModSlots; const float x = bentSource (n, s, v, withFade); if (mapW[n] <= 0.0f) return x;
+        return x + ((leaving ? mapOf (n, x, isBipolar (s)) : v != nullptr ? v->mapSm[n] : mapShared[n]) - x) * mapW[n];
+    }
+    void stepMaps() noexcept      // once per control tick
+    {
+        const float step = (float) ((double) kControlPeriod / (0.012 * sr)); mapsOn = 0;
+        for (int n = 0; n < slotEnd - kOldModSlots; ++n)
+        {
+            const ModSlot& sl = target.slots[kOldModSlots + n]; bendNow[n] += (sl.bend - bendNow[n]) * smoothCoef; if (std::abs (sl.bend - bendNow[n]) < 1.0e-5f) bendNow[n] = sl.bend;
+            mapFresh[n] = mapW[n] <= 0.0f; if (sl.map != smOff) mapKind[n] = sl.map; mapW[n] = sl.map != smOff ? std::min (1.0f, mapW[n] + step) : std::max (0.0f, mapW[n] - step); if (mapW[n] > 0.0f) mapsOn |= 1u << n;
+        }
+    }
+    void followMaps (Voice* v, bool now) noexcept
+    {
+        if (mapsOn == 0) return;
+        for (int n = 0; n < kNewModSlots; ++n)
+        {
+            const int s = target.slots[kOldModSlots + n].src; if ((mapsOn >> n & 1u) == 0 || s <= 0 || s >= kNumModSources) continue;
+            const float x = bentSource (n, s, v, true), y = mapOf (n, x, isBipolar (s)); float& m = v != nullptr ? v->mapSm[n] : mapShared[n]; if (now) m = y; else { if (mapFresh[n]) m = x; m += (y - m) * smoothCoef; }
+        }
+    }
+    bool isBipolar (int s) const noexcept { return s == 3 ? ! target.lfo1Uni : kBipolar[s]; }
+    float viaScale (int s, const Voice* v, bool withFade, int slot) const noexcept
     {
         if (s <= 0) return 1.0f;
-        const float x = srcValue (s, v, withFade);
-        const bool bipolar = (s == 3 && ! target.lfo1Uni) || s == 4 || s == 6 || s == 7 || s == 12 || s >= 15;
-        return bipolar ? 0.5f + 0.5f * x : x;      // bipolar sources scale as 0..1
+        const float x = srcValue (s, v, withFade, slot + kNumModSlots);
+        return isBipolar (s) ? 0.5f + 0.5f * x : x;      // bipolar sources scale as 0..1
     }
     void accumulate (const Voice* v, float* acc, bool withFade = true) const noexcept
     {
         for (int t = 0; t < kOldModTargets; ++t) acc[t] = 0.0f;      // fixed lengths: with one that varies this turns into a library call, for every voice and every tick
-        if (modTop > kOldModTargets) for (int t = kOldModTargets; t < kNumModTargets; ++t) acc[t] = 0.0f;
-        for (int k = 0; k < kNumModSlots; ++k)
+        if (modTop > kOldModTargets) for (int t = kOldModTargets; t < kAllModTargets; ++t) acc[t] = 0.0f;
+        for (int k = 0; k < slotEnd; ++k)
         {
             const ModSlot& sl = target.slots[k];
-            if (sl.src <= 0 || sl.src >= kNumModSources || sl.dst <= 0 || sl.dst >= kNumModTargets || slotDepth[k] == 0.0f) continue;
-            acc[sl.dst] += slotDepth[k] * srcValue (sl.src, v, withFade) * viaScale (sl.via, v, withFade);
+            if (sl.src <= 0 || sl.src >= kNumModSources || sl.dst <= 0 || sl.dst >= kAllModTargets || slotDepth[k] == 0.0f) continue;
+            acc[sl.dst] += slotDepth[k] * slotSource (k, sl.src, v, withFade) * viaScale (sl.via, v, withFade, k);
         }
-        for (int k = 0; k < kNumModSlots; ++k)                  // outgoing routes of re-wired slots
+        for (int k = 0; k < slotEnd; ++k)                  // outgoing routes of re-wired slots
         {
             if (fadeDepth[k] == 0.0f) continue;
             const int fs = fadeKey[k] & 255, fd = (fadeKey[k] >> 8) & 255, fv = fadeKey[k] >> 16;
-            if (fs <= 0 || fs >= kNumModSources || fd <= 0 || fd >= kNumModTargets) continue;
-            acc[fd] += fadeDepth[k] * srcValue (fs, v, withFade) * viaScale (fv, v, withFade);
+            if (fs <= 0 || fs >= kNumModSources || fd <= 0 || fd >= kAllModTargets) continue;
+            acc[fd] += fadeDepth[k] * slotSource (k, fs, v, withFade, true) * viaScale (fv, v, withFade, k);
         }
     }
     void evalVoiceMod (Voice& v) const noexcept
     {
-        float acc[kNumModTargets];
+        float acc[kAllModTargets];
         accumulate (&v, acc);
         const float cutOct = acc[7] * 4.0f + fixCur[0] * v.velocity + fixCur[1] * v.keyVal + fixCur[3] * srcValue (3, &v);
         v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
         v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
-        if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; v.mod.fm = acc[kFmDepthTarget]; }
+        if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; v.mod.fm = acc[kFmDepthTarget]; v.mod.fltDec = acc[ptFltDecay]; for (int k = 0; k < 4; ++k) v.mod.pt[k] = acc[ptCurve1X + k]; }
+        if (kartenCur > 0.0f) { const auto& c = moves::kCards[indexOf (v) & 7]; v.mod.pitch += 0.01f * c.cents * kartenCur; v.mod.wt += c.wt * kartenCur; v.mod.cut += c.cut * kartenCur; }
         v.lfo1Fix = 0.0f;
         if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
         {
@@ -782,7 +907,7 @@ private:
             else { v.lfoPh += lfo1Inc; v.lfoPh -= std::floor (v.lfoPh); }
             v.lfoSm += (lfoShapeValue (target.lfoShape, v.lfoPh) - v.lfoSm) * smoothCoef;
         }
-        evalVoiceMod (v);
+        followMaps (&v, false); evalVoiceMod (v);
     }
     static float depthOf (float x) noexcept { return std::min (2.0f, std::max (0.0f, 1.0f + x)); }
     static float ampGainOf (float a) noexcept { return a != 0.0f ? std::max (0.0f, 1.0f + a) : 1.0f; }
@@ -800,7 +925,7 @@ private:
         const Voice* only = nullptr; int count = 0;
         for (auto& v : voices) if (v.active) { only = &v; ++count; }
         if (count <= 1) { accumulate (only, acc, false); return; }                // one voice: exactly its own value (LFO delay/fade is per note and does not apply to global targets)
-        float sum[kNumModTargets] {}, one[kNumModTargets], wSum = 0.0f;
+        float sum[kAllModTargets] {}, one[kAllModTargets], wSum = 0.0f;
         for (auto& v : voices)
         {
             if (! v.active) continue;
@@ -882,6 +1007,29 @@ private:
     }
 
     // key tracking source: (note-48)/24 as before, but no longer clamped at +-1 (C1..C5): leads/bells above C5 keep tracking; +-3.5 = full MIDI range
+    float pitchOf (int note) const noexcept      // key -> semitones, in the tuning that is chosen
+    {
+        const int t = target.pl.pick (plTuning, kNumTunings); if (t == tnEqual) return (float) note;
+        if (t == tnOwn) return moveSetNow->tuning != nullptr ? (*moveSetNow->tuning)[(size_t) std::min (127, std::max (0, note))] : (float) note;
+        return moves::tuned (note, t, target.pl.pick (plTuningRoot, 12));
+    }
+    // --- zones: which keys and strokes a source answers to. The keys are a sharp border; over eight steps of the stroke one layer goes over into the next at equal power.
+    static float zoneOf (const PlValues& pl, int source, int note, float vel) noexcept
+    {
+        const size_t at = (size_t) (plZone + 4 * source); float kl = pl[at], kh = pl[at + 1], lo = pl[at + 2], hi = pl[at + 3]; if (kl > kh) std::swap (kl, kh); if (lo > hi) std::swap (lo, hi);
+        if ((float) note < kl || (float) note > kh) return 0.0f; const float v = 127.0f * vel, a = lo > 0.0f ? (v - lo + 4.5f) * 0.125f : 1.0f, b = hi < 127.0f ? (hi + 4.5f - v) * 0.125f : 1.0f, x = std::min (1.0f, std::max (0.0f, std::min (a, b))); return x >= 1.0f ? 1.0f : std::sqrt (x);
+    }
+    bool zonesSet() const noexcept { for (int k = 0; k < kNumZones; ++k) { const size_t at = (size_t) (plZone + 4 * k); if (target.pl[at] > 0.0f || target.pl[at + 1] < 127.0f || target.pl[at + 2] > 0.0f || target.pl[at + 3] < 127.0f) return true; } return false; }
+    void stepZones (Voice& v, bool now) const noexcept
+    {
+        if (! zonesOn && ! v.zoned) return; bool any = false;
+        for (int k = 0; k < kNumZones; ++k)
+        {
+            const float to = zonesOn ? zoneOf (target.pl, k, v.note, v.velocity) : 1.0f; v.zoneWas[k] = v.zone[k]; v.zone[k] += (to - v.zone[k]) * 0.5f * smoothCoef; if (now || std::abs (to - v.zone[k]) < 1.0e-4f) v.zone[k] = to; if (now) v.zoneWas[k] = to;
+            any = any || v.zone[k] != 1.0f || v.zoneWas[k] != 1.0f;
+        }
+        v.zoned = any;
+    }
     static float keyValOf (int note) noexcept { return std::min (3.5f, std::max (-3.5f, ((float) note - 48.0f) / 24.0f)); }
 
     // --- note allocation -------------------------------------------------------------
@@ -890,9 +1038,9 @@ private:
     {
         remakeTick (v);
         v.note = note; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.gate = true; v.pending = false; v.active = true; v.sustained = false;
-        v.age = ++ageCounter;
+        v.age = ++ageCounter; v.count = ++playedNotes;
         if (v.accent > 0.5f) v.accMem += 0.45f * (1.0f - v.accMem);        // accent memory charges with every accented note
-        v.pitchGl = (float) note; v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = (float) note + v.penv; v.glideNote = -1;   // (+ voice variance below)
+        v.pitchGl = pitchOf (note); v.penv = target.pitchEnvSemis; v.pitchCur = v.pitchPrev = v.pitchGl + v.penv; v.glideNote = -1;   // (+ voice variance below)
         if (fresh) { v.accentCur = v.accent; resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1); v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); fmVoices[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.ampEnv.reset(); v.fltEnv.reset(); v.velSmooth = vel; }   // otherwise velSmooth ramps (no click on same-key retrigger)
         v.pitchCur = v.pitchPrev = v.pitchCur + v.varPitch;
         v.ampEnv.clearFast();
@@ -911,8 +1059,8 @@ private:
             else if (fresh) v.lfoSm = lfoShapeValue (target.lfoShape, v.lfoPh);      // a shaped LFO starts at its start value instead of gliding up from zero
         }
         if (target.lfo2Voice) { v.lfo2Ph = 0.0f; v.lfo2Rng = 0x2545F491u ^ ((uint32_t) note * 2654435761u); v.lfo2A = randBipolar (v.lfo2Rng); v.lfo2B = randBipolar (v.lfo2Rng); v.lfo2Out = v.lfo2A; }
-        v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note); startMoves (v, fresh);
-        evalVoiceMod (v); v.modPrev = v.mod;
+        v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note); for (int k = 0; k < 4; ++k) v.mod.pt[k] = pointShared[k]; zonesOn = zonesSet(); stepZones (v, fresh); startMoves (v, fresh);
+        followMaps (&v, fresh); evalVoiceMod (v); findDecays (v, true); v.modPrev = v.mod;
         if (lfo1Shaped()) v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v) + v.varPitch;
         setFilter (v);
     }
@@ -927,8 +1075,8 @@ private:
         resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); fmVoices[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
         beginNote (v, v.pendingNote, v.pendingVel, false);
-        if (v.pendingFrom >= 0) { glideFrom (v, (float) v.pendingFrom); v.pendingFrom = -1; }
-        startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed) { evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
+        if (v.pendingFrom >= 0) { glideFrom (v, pitchOf (v.pendingFrom)); v.pendingFrom = -1; }
+        startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed || mapsOn != 0 || moreUsed != 0) { followMaps (&v, true); evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
         if (lfo1Shaped() || target.lfo2DelayMs > 0.0f || target.lfo2FadeMs > 0.0f)   // silent voice: LFO fade and start value without a ramp
         {
@@ -957,7 +1105,7 @@ private:
             beginNote (v, note, vel, ! wasSounding);
             if (wasSounding && glide && target.glideSec > 0.0005f) glideFrom (v, oldPitch);   // glide from where we are
         }
-        else { v.note = note; v.polyAt = 0.0f; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); if (! glide) v.pitchGl = (float) note; }        // legato: envelopes keep running
+        else { v.note = note; v.polyAt = 0.0f; v.velocity = vel; v.accent = vel >= kAccentVel ? 1.0f : 0.0f; v.age = ++ageCounter; v.sustained = false; v.keyVal = keyValOf (note); if (! glide) v.pitchGl = pitchOf (note); if (target.pl[plFltLeg] > 0.5f) v.fltEnv.gateOn(); }        // legato: envelopes keep running
     }
 
     int prioIndex() const noexcept      // which held key sounds (nHeld > 0)
@@ -976,7 +1124,7 @@ private:
         const Held h = held[prioIndex()];
         Voice& v = voices[0];
         if (h.note != note && v.active && v.gate && ! v.sustained && v.note == h.note) return;      // the new key has no priority: the sounding one stays
-        takeNote (v, h.note, h.vel, target.voiceMode == 1, ! target.glideFingered || nHeld > 1);
+        const unsigned was = playedNotes; takeNote (v, h.note, h.vel, target.voiceMode == 1, ! target.glideFingered || nHeld > 1); if (playedNotes == was) v.count = ++playedNotes;      // slurred: a new note all the same
     }
 
     void monoNoteOff (int note) noexcept
@@ -1006,20 +1154,22 @@ private:
         if (target.voiceMode != 0) { monoNoteOn (note, vel); return; }
         const int from = polyGlideSource (note); lastPolyNote = note;
         for (auto& v : voices)                                    // same key again: retrigger in place
-            if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); if (from >= 0) glideFrom (v, (float) from); return; }
+            if (v.active && ! v.pending && v.note == note) { beginNote (v, note, vel, false); if (from >= 0) glideFrom (v, pitchOf (from)); return; }
+        const int most = std::max (1, target.pl.pick (plPolyMax, kNumVoices + 1)), how = target.pl.pick (plSteal, kNumStealModes); const auto mayUse = [this, most] (const Voice& v) { return indexOf (v) < most; };
         for (auto& v : voices)                                    // free voice
-            if (! v.active) { beginNote (v, note, vel, true); if (from >= 0) glideFrom (v, (float) from); return; }
+            if (! v.active && mayUse (v)) { beginNote (v, note, vel, true); if (from >= 0) glideFrom (v, pitchOf (from)); return; }
 
         Voice* victim = nullptr;                                  // steal: quietest releasing voice,
-        for (auto& v : voices)                                    // else oldest held voice
-            if (! v.pending && ! v.gate && (victim == nullptr || v.ampEnv.value() < victim->ampEnv.value()))
+        if (how != stAsBefore) for (auto& v : voices) if (mayUse (v) && ! v.pending && (victim == nullptr || (how == stOldest ? v.age < victim->age : how == stLowest ? v.note < victim->note : v.note > victim->note))) victim = &v;
+        if (victim == nullptr) for (auto& v : voices)             // else oldest held voice
+            if (mayUse (v) && ! v.pending && ! v.gate && (victim == nullptr || v.ampEnv.value() < victim->ampEnv.value()))
                 victim = &v;
         if (victim == nullptr)
             for (auto& v : voices)
-                if (! v.pending && (victim == nullptr || v.age < victim->age)) victim = &v;
+                if (mayUse (v) && ! v.pending && (victim == nullptr || v.age < victim->age)) victim = &v;
         if (victim == nullptr)                                    // everything already waiting: replace oldest request
             for (auto& v : voices)
-                if (victim == nullptr || v.age < victim->age) victim = &v;
+                if (mayUse (v) && (victim == nullptr || v.age < victim->age)) victim = &v;
 
         victim->pendingNote = note; victim->pendingVel = vel; victim->pendingSustained = false; victim->pendingFrom = from;
         victim->age = ++ageCounter;                               // newest request: the next salvo note takes another slot
@@ -1116,7 +1266,7 @@ private:
         SynthEngine& e; const bool on;
         EchoSeeds (SynthEngine& en, bool use) noexcept : e (en), on (use) { swap(); }
         ~EchoSeeds() { swap(); }
-        void swap() noexcept { if (on) { std::swap (e.ageCounter, e.echoAge); std::swap (e.noteRng, e.echoRng); } }
+        void swap() noexcept { if (on) { std::swap (e.ageCounter, e.echoAge); std::swap (e.noteRng, e.echoRng); std::swap (e.playedNotes, e.echoNotes); } }
     };
     void placeEcho (EchoSlot& s) noexcept { panGainsOf (s.n.pan, s.gl, s.gr); s.gl *= s.n.level; s.gr *= s.n.level; s.coef = (float) (1.0 - std::exp (-6.283185307179586 * std::min (0.45, (double) s.n.lpHz / sr))); }
     void startEcho (const EchoNote& n) noexcept
@@ -1241,7 +1391,8 @@ private:
             wheelSm += (modWheel - wheelSm) * smoothCoef; aftertouchSm += (aftertouch - aftertouchSm) * smoothCoef; gritCur += (target.macroGrit - gritCur) * smoothCoef; motionCur += (target.macroMotion - motionCur) * smoothCoef;
             const float fx[4] { target.modVelCut, target.modKeyCut, target.modEnvPitch, target.modLfo1Cut };
             for (int k = 0; k < 4; ++k) fixCur[k] += (fx[k] - fixCur[k]) * smoothCoef;
-            for (int k = 0; k < kNumModSlots; ++k)
+            slotEnd = kNumModSlots; while (slotEnd > kOldModSlots && target.slots[slotEnd - 1].src == 0 && target.slots[slotEnd - 1].dst == 0 && slotDepth[slotEnd - 1] == 0.0f && fadeDepth[slotEnd - 1] == 0.0f) --slotEnd;      // the new connections cost nothing while they are empty
+            for (int k = 0; k < slotEnd; ++k)
             {
                 const ModSlot& sl = target.slots[k];
                 const int key = sl.src | (sl.dst << 8) | (sl.via << 16);
@@ -1257,12 +1408,13 @@ private:
             if (lfo2Phase >= 1.0) { lfo2Phase -= std::floor (lfo2Phase); lfo2A = lfo2B; lfo2B = randBipolar (lfo2Rng); }
             if (target.lfo2Shape == 1) lfo2Out += (lfo2B - lfo2Out) * smoothCoef;                 // sample & hold (new value at each cycle start, 5 ms glide)
             else { const float ph = (float) lfo2Phase, sm = ph * ph * (3.0f - 2.0f * ph); lfo2Out = lfo2A + (lfo2B - lfo2A) * sm; }
-            widthRouted = false; for (int k = 0; k < kNumModSlots; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
-            spcWideRouted = kornRouted = fmRouted = false; modTop = kOldModTargets;
-            for (int k = 0; k < kNumModSlots; ++k) for (const int to : { slotDepth[k] != 0.0f ? slotKey[k] >> 8 & 255 : 0, fadeDepth[k] != 0.0f ? fadeKey[k] >> 8 & 255 : 0 }) { spcWideRouted = spcWideRouted || to == 42; if (to >= kOldModTargets) { modTop = kNumModTargets; kornRouted = kornRouted || to == kKoModTarget[kmoLevel]; fmRouted = fmRouted || to == kFmDepthTarget; } }
-            advanceMovers();
-            float acc[kNumModTargets];
+            widthRouted = false; for (int k = 0; k < slotEnd; ++k) widthRouted = widthRouted || (slotDepth[k] != 0.0f && (slotKey[k] >> 8 & 255) == 26) || (fadeDepth[k] != 0.0f && (fadeKey[k] >> 8 & 255) == 26);
+            spcWideRouted = kornRouted = fmRouted = pointsRouted = false; modTop = kOldModTargets; kartenCur += (target.pl[plKarten] - kartenCur) * smoothCoef; if (std::abs (target.pl[plKarten] - kartenCur) < 1.0e-5f) kartenCur = target.pl[plKarten];
+            for (int k = 0; k < slotEnd; ++k) for (const int to : { slotDepth[k] != 0.0f ? slotKey[k] >> 8 & 255 : 0, fadeDepth[k] != 0.0f ? fadeKey[k] >> 8 & 255 : 0 }) { spcWideRouted = spcWideRouted || to == 42; if (to >= kOldModTargets) { modTop = kAllModTargets; kornRouted = kornRouted || to == kKoModTarget[kmoLevel]; fmRouted = fmRouted || to == kFmDepthTarget; pointsRouted = pointsRouted || to >= ptCurve1X; } }
+            advanceMovers(); zonesOn = zonesSet(); stepMaps(); followMaps (nullptr, false);
+            float acc[kAllModTargets];
             accumulateGlobal (acc);
+            for (int k = 0; k < 4; ++k) pointShared[k] = pointsRouted ? acc[ptCurve1X + k] : 0.0f;
             fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
             fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumOldFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
             for (int t = kNumOldFxMod; t < kNumFxMod; ++t) fxMore[t] = modTop > kOldModTargets ? acc[kFxModTarget[t]] : 0.0f;
@@ -1336,7 +1488,8 @@ private:
         envOctCur     += (target.filterEnvOct - envOctCur) * smoothCoef;   // depth and bend glide like the other controls
         bendPrev       = bendCur;
         bendSm        += (pitchBend - bendSm) * smoothCoef;
-        bendCur        = bendSm * (target.bendRange == 2 ? 6.0f : (target.bendRange == 1 ? 3.5f : 1.0f)) + lfoPit;   // increments use 2 st per unit: +-2 / +-7 / +-12 st
+        const int down = target.pl.pick (plBendDn, 25);           // 0 = as far as upwards, else semitones
+        bendCur        = down > 0 && bendSm < 0.0f ? bendSm * 0.5f * (float) down + lfoPit : bendSm * (target.bendRange == 2 ? 6.0f : (target.bendRange == 1 ? 3.5f : 1.0f)) + lfoPit;   // increments use 2 st per unit: +-2 / +-7 / +-12 st
         driveCur      += (target.drive - driveCur) * smoothCoef;
         detuneCur     += (target.detuneCents - detuneCur) * smoothCoef;
         for (auto& vv : voices) vv.accMem *= accMemDecay;   // per voice (a chord accent no longer opens filter 2 on every other voice)
@@ -1371,16 +1524,16 @@ private:
         auto tickVoice = [&] (Voice& v)
         {
             v.pitchPrev = v.pitchCur; v.driftT += (double) kControlPeriod / sr;
-            if ((target.voiceMode == 0 && ! target.polyGlide) || glideTick >= 1.0f || isEcho (v)) v.pitchGl = (float) v.note;
-            else if (target.glideMode == 0) v.pitchGl = v.pitchGl + ((float) v.note - v.pitchGl) * glideTick;
+            if ((target.voiceMode == 0 && ! target.polyGlide) || glideTick >= 1.0f || isEcho (v)) v.pitchGl = pitchOf (v.note);
+            else if (target.glideMode == 0) v.pitchGl = v.pitchGl + (pitchOf (v.note) - v.pitchGl) * glideTick;
             else                                                    // constant rate / linear: fixed step per tick, clamped at the target
             {
-                const float perTick = (float) ((double) kControlPeriod / ((double) target.glideSec * sr)), d = (float) v.note - v.pitchGl;
+                const float perTick = (float) ((double) kControlPeriod / ((double) target.glideSec * sr)), d = pitchOf (v.note) - v.pitchGl;
                 if (v.glideNote != v.note) { v.glideNote = v.note; v.glideStep = std::abs (d) * perTick; }   // linear: the step is fixed when the target changes
                 const float step = target.glideMode == 1 ? 12.0f * perTick : v.glideStep;
-                v.pitchGl = std::abs (d) <= step * 1.0001f ? (float) v.note : v.pitchGl + (d > 0.0f ? step : -step);
+                v.pitchGl = std::abs (d) <= step * 1.0001f ? pitchOf (v.note) : v.pitchGl + (d > 0.0f ? step : -step);
             }
-            if (v.active) advanceVoiceMod (v);
+            if (v.active) { advanceVoiceMod (v); stepZones (v, false); }
             v.pitchCur = v.pitchGl + v.penv + v.mod.pitch + lfoPitchFix (v) + v.varPitch;
             if (const float td = driftNow (v); td > 0.0f) v.pitchCur += kTimbrePitch * td * tdW[indexOf (v)][twPitch];      // at most +-2 ct
             v.penv *= penvDecay;
@@ -1388,12 +1541,12 @@ private:
         for (auto& v : voices) tickVoice (v);
         const bool answering = echoesSound(); if (answering) for (auto& v : echoVoices) { v.accMem *= accMemDecay; if (v.active) tickVoice (v); }
         if (! kornRests()) stepKorn();
-        { const Voice* last = nullptr; for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v; if (last != nullptr) for (int m = 0; m < kNumMovers; ++m) moverHeld[m] = last->mv[m]; }
+        { const Voice* last = nullptr; for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v; if (last != nullptr) for (int m = 0; m < kNumMovers; ++m) moverHeld[m] = last->mv[m]; if (last != nullptr && moreUsed != 0) for (int i = 0; i < kNumMore; ++i) if ((moreUsed >> i & 1u) != 0 && ownMore (i)) moreOut[i] = last->more[i]; }
         ampCoef = ampKept.at (target.amp, sr, target.envDecayShape);
         if (answering) { auto soft = target.amp; soft.attack = std::max (soft.attack, kEchoAttack); ampCoefEcho = echoKept.at (soft, sr, target.envDecayShape); }
         fltCoef = fltKept.at (target.flt, sr, target.envDecayShape);
-        for (auto& v : voices) if (v.active && (v.decAmpExp != 1.0f || v.decFltExp != 1.0f)) setVarDecay (v, ampCoef, fltCoef);
-        if (answering) for (auto& v : echoVoices) if (v.active) { if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) setVarDecay (v, ampCoefEcho, fltCoef); setFilter (v); if (waysOn) stepExt (v); }
+        for (auto& v : voices) if (v.active) { findDecays (v, false); if (v.effAmp != 1.0f || v.effFlt != 1.0f) setVarDecay (v, ampCoef, fltCoef); }
+        if (answering) for (auto& v : echoVoices) if (v.active) { findDecays (v, false); if (v.effAmp != 1.0f || v.effFlt != 1.0f) setVarDecay (v, ampCoefEcho, fltCoef); setFilter (v); if (waysOn) stepExt (v); }
         for (auto& v : voices) if (v.active) { v.accentCur += (v.accent - v.accentCur) * smoothCoef; setFilter (v); if (waysOn) stepExt (v); }
         countdown = kControlPeriod;
     }
@@ -1458,6 +1611,7 @@ private:
     struct Image { float c1 = 1, s1 = 0, c2 = 1, s2 = 0, k = 0, n = 1; };      // width: rotation of the two oscillators against each other (cosine, sine), what is still missing comes from an all-pass of oscillator 1 as side signal
     struct Tick
     {
+        bool zoned = false; float zA[kNumZones] {}, zB[kNumZones] {};
         unsigned serial = 0; bool hasRight = false;
         double driftMul[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }, uRat[kMaxUnison] { 1, 1, 1, 1, 1, 1, 1 }; float wtOff[kMaxUnison] {};
         float abA = 0.0f, abS = 0.0f, nzL = 0.0f, nzS = 0.0f; bool nzOn = false; float syncV = 1.0f, ampA = 1.0f, ampStep = 0.0f, panLA = 1.0f, panRA = 1.0f, panLStep = 0.0f, panRStep = 0.0f, warpE = 0.0f, pmE = 0.0f, wtMA = 0.0f, wtMStep = 0.0f, resGain = 1.0f, compV = 1.0f, compVS = 0.0f, compF = 1.0f, compFS = 0.0f, subLvl = 0.0f, clickV = 0.0f; bool compOn = false, subOn = false;
@@ -1486,7 +1640,7 @@ private:
     struct TimbreKept { Inputs<5> in; unsigned tables = 0; float pos = 0, rip = 0, g = 1; double ph = 0; };
     struct ImageKept { Inputs<6> in; double inc = -1.0, corner = -1.0, ap[3] {}; unsigned tables = 0; Image g; Once<double> allPass[3]; };
     PanKept pans[kAllVoices]; TimbreKept timbreKept[kAllVoices][2]; ImageKept imageKept[kAllVoices]; unsigned tableSerial = 1; Once<float> f2OctOf, cutOctOf, timbreOf, noiseHpOf;
-    struct AdsrKept { Inputs<5> in; AdsrCoefs c; const AdsrCoefs& at (const EnvParams& e, double rate, float shape) noexcept { if (in.changed (e.attack, e.decay, e.sustain, e.release, shape)) c = AdsrCoefs::make (e, rate, shape); return c; } };
+    struct AdsrKept { Inputs<7> in; AdsrCoefs c; const AdsrCoefs& at (const EnvParams& e, double rate, float shape) noexcept { if (in.changed (e.attack, e.decay, e.sustain, e.release, e.hold, e.relShape, shape)) c = AdsrCoefs::make (e, rate, shape); return c; } };
     AdsrKept ampKept, echoKept, fltKept; Once<float> pmDecOf, menvDecOf, penvDecOf, glideOf; Inputs<2> spreadIn; Inputs<3> detuneIn; Inputs<4> spread2In;
     void forgetKept() noexcept      // the sample rate is part of these
     {
@@ -1568,7 +1722,7 @@ private:
         tick.panOn = v.mod.pan != 0.0f || v.modPrev.pan != 0.0f || v.varPan != 0.0f || place * vSprPrev != 0.0f || place * vSprCur != 0.0f;
         if (tick.panOn) { float l1, r1; pans[indexOf (v)].at (pan0, tick.panLA, tick.panRA); pans[indexOf (v)].at (pan1, l1, r1); tick.panLStep = (l1 - tick.panLA) / (float) kControlPeriod; tick.panRStep = (r1 - tick.panRA) / (float) kControlPeriod; }
         tick.aCoef = isEcho (v) ? ampCoefEcho : ampCoef; tick.fCoef = fltCoef;
-        if (v.decAmpExp != 1.0f || v.decFltExp != 1.0f) { tick.aCoef.decay = v.ampDec; tick.fCoef.decay = v.fltDec; tick.aCoef.shapeR = v.ampShR; tick.fCoef.shapeR = v.fltShR; }
+        if (v.effAmp != 1.0f || v.effFlt != 1.0f) { tick.aCoef.decay = v.ampDec; tick.fCoef.decay = v.fltDec; tick.aCoef.shapeR = v.ampShR; tick.fCoef.shapeR = v.fltShR; }
         tick.abA = tick.abS = 0.0f; if (pinnedPair != nullptr) { auto unit = [] (float x) { return std::min (1.0f, std::max (0.0f, x)); }; tick.abA = unit (hyPrev[hO1Morph] + v.modPrev.hy[hmMorph]); tick.abS = (unit (hyCur[hO1Morph] + v.mod.hy[hmMorph]) - tick.abA) / (float) kControlPeriod; }
         { const float n0 = std::min (1.0f, std::max (0.0f, noiseCur + v.modPrev.hy[hmNoise])), n1 = std::min (1.0f, std::max (0.0f, noiseCur + v.mod.hy[hmNoise])); tick.nzL = n0; tick.nzS = (n1 - n0) / (float) kControlPeriod; tick.nzOn = std::max (n0, n1) > 1.0e-5f; }
         tick.wtMA = v.modPrev.wt + v.varWt; tick.wtMStep = (v.mod.wt - v.modPrev.wt) / (float) kControlPeriod;
@@ -1585,7 +1739,7 @@ private:
         else tick.satBias = 0.0;
         v.f2.biasAdd = v.f2R.biasAdd = tick.satBias;
         tick.clickV = isEcho (v) ? 0.0f : std::min (1.0f, std::max (0.0f, clickCur + v.mod.click));      // an answer starts softly, without the note-on burst
-        const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub));
+        const float subL = std::min (1.0f, std::max (0.0f, subLevelCur + v.mod.sub)) * v.zone[zsSub];
         tick.subOn = subL > 1.0e-5f; tick.subLvl = subL * kVoiceGain * 0.9f;
         if (v.resGainIn.changed (v.resEff, resCompCur)) v.resGain = (float) std::pow ((v.resEff == v.dampFor ? v.damp : resonanceToDamping (v.resEff)) / 1.41421356, 0.5 * (double) resCompCur);
         tick.resGain = (resCompCur > 0.0f && target.filterMode != 2) ? v.resGain : 1.0f;   // constant within a tick
@@ -1604,8 +1758,8 @@ private:
         v.syncWasOn = tick.syncOn; tick.ringOn = ringCur > 1.0e-4f;
         {
             auto unit = [] (float x) { return std::min (1.0f, std::max (0.0f, x)); };
-            const float la = unit (o2LvlPrev + v.modPrev.o2lvl), lb = unit (o2LvlCur + v.mod.o2lvl);
-            const float o1A = unit (o1Prev + v.modPrev.o1lvl), o1B = unit (o1Cur + v.mod.o1lvl);
+            float la = unit (o2LvlPrev + v.modPrev.o2lvl), lb = unit (o2LvlCur + v.mod.o2lvl), o1A = unit (o1Prev + v.modPrev.o1lvl), o1B = unit (o1Cur + v.mod.o1lvl);
+            tick.zoned = v.zoned; if (v.zoned) { for (int k = 0; k < kNumZones; ++k) { tick.zA[k] = v.zoneWas[k]; tick.zB[k] = v.zone[k]; } o1A *= tick.zA[zsOsc1]; o1B *= tick.zB[zsOsc1]; if (target.osc2Route == 0 || target.osc2Route == 3) { la *= tick.zA[zsOsc2]; lb *= tick.zB[zsOsc2]; } }      // as a modulator an oscillator goes on
             tick.o1Scaled = o1A != 1.0f || o1B != 1.0f; tick.o1Off = o1A == 0.0f && o1B == 0.0f && ! fmHears (fsOsc1); tick.o1L = o1A; tick.o1LS = (o1B - o1A) / (float) kControlPeriod;
             if (stackOn) { const float g0 = o1A * stackLevel (tick.incA * sr, stackPrev), g1 = o1B * stackLevel (tick.incB * sr, stackNow); tick.o1Scaled = true; tick.o1L = g0; tick.o1LS = (g1 - g0) / (float) kControlPeriod; }
             if (tick.widthOn)
@@ -1676,7 +1830,7 @@ private:
             }
             v.sync2Was = tick.o2Sync;
             {
-                float l0 = unit (o3LvlPrev + v.modPrev.o3lvl), l1 = unit (o3LvlCur + v.mod.o3lvl); constexpr float k = 1.0f / (float) kControlPeriod;
+                float l0 = unit (o3LvlPrev + v.modPrev.o3lvl), l1 = unit (o3LvlCur + v.mod.o3lvl); constexpr float k = 1.0f / (float) kControlPeriod; if (tick.zoned && target.osc3Route == 0) { l0 *= tick.zA[zsOsc3]; l1 *= tick.zB[zsOsc3]; }
                 tick.o3On = l0 > 0.0f || l1 > 0.0f || fmHears (fsOsc3); tick.o3Pm1 = tick.o3On && target.osc3Route == 1; tick.o3Pm2 = tick.o3On && target.osc3Route == 2;
                 if (tick.o3On)
                 {
@@ -1733,7 +1887,7 @@ private:
         if (tick.sh1.on) { double steep[shaper::kMaxTracks]; shaperSlopes (tick.sh1, steep); for (int u = 0; u < U; ++u) for (int t = 0; t < shaper::tracksOf (tick.sh1.k); ++t) tick.shMip1[u][t] = wavetables.mipFor (tick.incB * tick.uRat[u] * tick.driftMul[u] * slope * steep[t]); }
         {
             auto val = [&] (int k) { return std::min (SpectralParams::kHigh[k], std::max (SpectralParams::kLow[k], spcCur[k] + v.mod.spc[k])); };
-            const float l0 = std::min (1.0f, std::max (0.0f, spcPrevLevel + v.modPrev.spc[0])), l1 = val (0);
+            float l0 = std::min (1.0f, std::max (0.0f, spcPrevLevel + v.modPrev.spc[0])), l1 = val (0); if (tick.zoned) { l0 *= tick.zA[zsSpc]; l1 *= tick.zB[zsSpc]; }
             tick.spcOn = spcHere && (l0 > 0.0f || l1 > 0.0f);
             if (tick.spcOn)
             {
@@ -1750,7 +1904,7 @@ private:
         if (kornHeard)
         {
             if (! v.kornReady) kornTick (v, true); auto level = [] (float x) { return std::min (1.0f, std::max (0.0f, x)) * kKornGain; };
-            const float l0 = level (kornPrev + v.modPrev.ko[kmoLevel]), l1 = level (kornCur + v.mod.ko[kmoLevel]); tick.kL0 = l0; tick.kLS = (l1 - l0) / (float) kControlPeriod;
+            float l0 = level (kornPrev + v.modPrev.ko[kmoLevel]), l1 = level (kornCur + v.mod.ko[kmoLevel]); if (tick.zoned) { l0 *= tick.zA[zsKorn]; l1 *= tick.zB[zsKorn]; } tick.kL0 = l0; tick.kLS = (l1 - l0) / (float) kControlPeriod;
         }
         if (waysOn && vsKind != 0) setupDrive (v, tick);
     }
@@ -2032,12 +2186,13 @@ private:
     {
         auto sq = [] (float x) { return (double) x * (double) x; }; const float k = end ? (float) kControlPeriod : 0.0f;
         auto part = [this, end, &sq] (int source, bool otherwise) { if (! busOn) return otherwise ? 1.0 : 0.0; const auto& g = (end ? busNow : busPrev).g[source]; return sq (std::max (g[btFirst], g[btSecond])); };
-        double e = part (bsO1, true) * sq (end ? o1Cur : o1Prev) * (double) powerOf1 ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k, tick.abA + tick.abS * k);
+        const auto zone = [&tick, end, &sq] (int source) { return tick.zoned ? sq (end ? tick.zB[source] : tick.zA[source]) : 1.0; };
+        double e = zone (zsOsc1) * part (bsO1, true) * sq (end ? o1Cur : o1Prev) * (double) powerOf1 ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k, tick.abA + tick.abS * k);
         if (fundOn[0]) e *= 1.0 - sq (end ? fundGate[0] : fundGatePrev[0]) * (double) pinned1->fundamentalAt ((end ? wtEnd : wtBase) + tick.wtMA + tick.wtMStep * k);      // what is left without the fundamental
         const double before2 = e;
-        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += part (bsO2, true) * sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); if (fundOn[1]) { const double sn = std::sin (3.14159265 * w); e -= (e - before2) * sq (end ? fundGate[1] : fundGatePrev[1]) * (target.osc2Pulse ? std::min (1.0, 0.2026424 * sn * sn / std::max (1.0e-3, w * (1.0 - w))) : (double) pinned2->fundamentalAt (tick.o2P + tick.o2PS * k)); } }
-        if (tick.o3On && target.osc3Route == 0) e += part (bsO3, true) * sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
-        if (tick.spcOn) e += part (bsSpc, ! target.spc.post) * 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
+        if (tick.o2On && ! tick.o2Pm && ! tick.o2Ring) { const double w = (double) (tick.o2W + tick.o2WS * k); e += zone (zsOsc2) * part (bsO2, true) * sq (end ? o2LvlCur : o2LvlPrev) * (target.osc2Pulse ? w * (1.0 - w) : (double) pinned2->powerAt (tick.o2P + tick.o2PS * k)); if (fundOn[1]) { const double sn = std::sin (3.14159265 * w); e -= (e - before2) * sq (end ? fundGate[1] : fundGatePrev[1]) * (target.osc2Pulse ? std::min (1.0, 0.2026424 * sn * sn / std::max (1.0e-3, w * (1.0 - w))) : (double) pinned2->fundamentalAt (tick.o2P + tick.o2PS * k)); } }
+        if (tick.o3On && target.osc3Route == 0) e += zone (zsOsc3) * part (bsO3, true) * sq (end ? o3LvlCur : o3LvlPrev) * (target.osc3Noise ? 0.1 : (double) pinned3->powerAt (tick.o3P + tick.o3PS * k));
+        if (tick.spcOn) e += zone (zsSpc) * part (bsSpc, ! target.spc.post) * 0.1 * sq (end ? spcCur[0] : spcPrevLevel);
         if (tick.kornOn) e += part (bsKorn, true) * 0.1 * sq ((tick.kL0 + tick.kLS * k) / kKornGain);
         e += part (bsNoise, ! target.noisePost) * 0.1 * sq (tick.nzL + tick.nzS * k);
         return std::sqrt (std::max (e, 1.0e-4));
@@ -3104,6 +3259,17 @@ private:
     // Paket 3 state
     bool startWaits = false, offWaits = false;            // a note / "all notes off" came with a block of no samples
     float aftertouch = 0.0f, aftertouchSm = 0.0f, fxEchoTime = 0.0f, fxSpaceMix = 0.0f, modWheel = 0.0f, wheelSm = 0.0f, gritCur = 0.0f, motionCur = 0.0f, fixCur[4] {}, slotDepth[kNumModSlots] {};
+    int slotEnd = kOldModSlots; uint64_t sourcesUsed = 0;      // end of the connections in use; one bit per source
+    // Hybrid 4: movements
+    static inline const std::array<moves::Path, pfOwn> pathWorks = [] { std::array<moves::Path, pfOwn> a; for (int k = 0; k < pfOwn; ++k) a[(size_t) k] = moves::Path::of (k, {}); return a; }(); static inline const moves::OrbitStarts orbitStarts; static inline const moves::Set movesNone { moves::Path::of (pfOwn, {}), {} };
+    struct MovesPlace      // like RawPlace
+    {
+        std::atomic<const moves::Set*> v { nullptr }; MovesPlace() = default; MovesPlace (const MovesPlace& o) noexcept : v (o.v.load()) {} MovesPlace& operator= (const MovesPlace& o) noexcept { v.store (o.v.load()); return *this; }
+        const moves::Set* load() const noexcept { return v.load(); } void store (const moves::Set* p) noexcept { v.store (p); }
+    };
+    MovesPlace movesNext, movesNow; std::vector<std::shared_ptr<const moves::Set>> movesKept; const moves::Set* moveSetNow = &movesNone;
+    moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; double newPos[kNumNewLfos + 1] {}; float moreOut[kNumMore] {}, macroCur[kNumNewMacros] {}, activeCur = 0.0f, kartenCur = 0.0f, pointShared[4] {}; bool pointsRouted = false, zonesOn = false; unsigned moreUsed = 0, playedNotes = 0, echoNotes = 0;
+    float bendNow[kNewModSlots] {}, mapW[kNewModSlots] {}, mapShared[kNewModSlots] {}; int mapKind[kNewModSlots] {}; bool mapFresh[kNewModSlots] {}; unsigned mapsOn = 0;
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};
     double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;
     float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f, pmDecayCoef = 0.99f;

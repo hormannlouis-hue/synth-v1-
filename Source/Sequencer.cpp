@@ -137,7 +137,7 @@ void Sequencer::scan (const GenPattern& pat, double fromQ, long long s0, long lo
 }
 
 int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sr,
-                        int n, float buildup, SeqEvent* out, int maxOut, bool autoBuild) noexcept
+                        int n, float buildup, SeqEvent* out, int maxOut, bool autoBuild, const PlaceWish& wish) noexcept
 {
     if (n <= 0 && enabled && playing && havePpq) return 0;      // a block without samples in the running song: no time passes, so neither notes nor clock are touched. Off, stopped or without a place it still ends everything (below), because the next block may not come here
     Pending pend[kMaxPending]; int np = 0;
@@ -153,10 +153,18 @@ int Sequencer::process (PatternExchange& ex, bool enabled, bool playing, bool ha
     else
     {
         if (cur == nullptr || ! cur->valid) cur = ex.acquire();
-        if (clock.begin (true, ppqStart, spq, n, false)) allOff (s0, pend, np);          // transport jumped: release what is sounding
+        const bool starts = ! clock.running(), jumps = clock.begin (true, ppqStart, spq, n, false);
+        if (jumps) allOff (s0, pend, np);          // transport jumped: release what is sounding
+        auto other = [&] { return wish.places != nullptr && (wish.want != place || (wish.want > 0 && wish.places->hasNew())); }; if ((starts || jumps) && other()) choose (wish);
         for (int i = 0; i < nActive; ++i) active[i].offS = toSample (active[i].offQ, spq);      // a note ends at its place in the song, at whatever tempo it gets there
         double from = clock.covered;
-        if (cur != nullptr && cur->valid)
+        if (other())      // another place: from the start of the next bar on
+        {
+            const double bar = wish.barLen > 0.01 ? wish.barLen : 4.0; const long long b = toSample (wish.barStart + (std::floor ((from - wish.barStart) / bar) + 1.0) * bar, spq);
+            if (b < s1) { if (const auto* now = fromPlace != nullptr ? fromPlace : cur; now != nullptr && now->valid) scan (*now, from, s0, b, spq, buildup, autoBuild, pend, np); from = std::max (from, StepClock::before (b, spq)); choose (wish); }
+        }
+        if (fromPlace != nullptr) scan (*fromPlace, from, s0, s1, spq, buildup, autoBuild, pend, np);
+        else if (cur != nullptr && cur->valid)
         {
             // a freshly published pattern starts at the next loop boundary, never in the middle of a loop
             if (ex.hasNew())

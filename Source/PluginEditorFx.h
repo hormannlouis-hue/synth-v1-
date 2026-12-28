@@ -189,6 +189,7 @@ struct FxTab final : Component, Live
             addAndMakeVisible (*tiles[k]); tiles[k]->setBounds (36 + k * 89, 56, 87, 64); tiles[k]->setComponentID ("fxTile" + String (k));
             auto* on = new BudToggle (prm ("fx_on" + String (k)), as); owned.add (on); addAndMakeVisible (on); on->setBounds (36 + k * 89 + 59, 57, 26, 26);
             wayBtn[k] = new ProfileButton (prm ("fx_way" + String (k)), as); bandBtn[k] = new ProfileButton (prm ("fx_band" + String (k)), as); for (auto* c : { wayBtn[k], bandBtn[k] }) { owned.add (c); addChildComponent (c); c->setBounds (c == wayBtn[k] ? Rectangle<int> (76, 128, 118, 28) : Rectangle<int> (262, 128, 118, 28)); }
+            thruBtn[k] = new BudToggle (prm ("fx_thru" + String (k)), as); owned.add (thruBtn[k]); addChildComponent (thruBtn[k]); thruBtn[k]->setBounds (40, 155, 24, 24);
         }
         auto put = [&] (Component* c, Rectangle<int> r) { owned.add (c); addAndMakeVisible (c); c->setBounds (r); };
         put (new PebbleSlider (prm ("fx_split"), as, false), { 452, 130, 100, 24 }); put (new PebbleSlider (prm ("fx_bass_hz"), as, false), { 664, 130, 96, 24 });
@@ -301,15 +302,17 @@ struct FxTab final : Component, Live
         for (auto& p : panels) for (auto& c : p.ctl) c.c->setVisible (&p == now && (c.head || c.more == more));
         moreBtn->setVisible (now != nullptr && now->anyMore); for (auto* b : list) b->setVisible (listOpen);
         menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen && ! waysOpen); menuBtn->setVisible (! waysOpen); for (auto* c : waysCtl) c->setVisible (waysOpen); menuBtn->setBounds (menuOpen ? Rectangle<int> (740, 172, 184, 36) : Rectangle<int> (214, 408, 150, 36));
-        for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); wayBtn[k]->setVisible (k == chosen); bandBtn[k]->setVisible (k == chosen); }
+        for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); wayBtn[k]->setVisible (k == chosen); bandBtn[k]->setVisible (k == chosen); thruBtn[k]->setVisible (k == chosen && thruShown()); }
         if (! (pickFor < 0 ? roomShown() : bodyShown())) browsing = false;
         for (auto& b : bodyPick) if (b != nullptr) b->setVisible (bodyShown());
         roomPick->setVisible (roomShown()); for (auto& b : roomLoad) b->setVisible (roomShown()); roomClose->setVisible (browsing); browser.setVisible (browsing); if (browsing) { browser.toFront (false); roomClose->toFront (false); }
         repaint();
     }
+    // "Original mitgeben": only where it does something, that is for a module which gives its effect alone on a way
+    bool thruShown() const { const int m = tiles[chosen]->module(); return ! listOpen && ! menuOpen && ! waysOpen && wts::fxWetAlone (m) && tiles[chosen]->pick ("fx_way") > 0; }
     void look() override
     {
-        if (! listOpen && ! menuOpen && ! waysOpen && panel() != shownPanel) show();      // a preset, undo or the host may have changed the chain
+        if ((! listOpen && ! menuOpen && ! waysOpen && panel() != shownPanel) || thruBtn[chosen]->isVisible() != thruShown()) show();      // a preset, undo or the host may have changed the chain
         Pen pen { nullptr, assets, {} }; write (pen); written.look (*this, std::move (pen.list));
     }
     void paint (Graphics& g) override
@@ -332,9 +335,10 @@ struct FxTab final : Component, Live
             line ("Send", { 516, 349, 88, 26 }, 18.0f); line ("Abgriff", { 618, 324, 110, 22 }, 16.0f); line ("Effekt", { 778, 324, 110, 22 }, 16.0f); line ("Pegel, ab Hz", { 516, 383, 88, 26 }, 16.0f); line (value ("fx_send_lvl"), { 714, 383, 44, 26 }, 15.0f); line (value ("fx_send_hp"), { 874, 383, 44, 26 }, 15.0f);
             if constexpr (wts::kFxEdition) line (u8 ("Der Eingang bleibt im Hauptweg stehen, die Wege kommen dazu."), { 50, 300, 440, 24 }, 16.0f);
             else { line (u8 ("Soll eine Quelle nur auf dem Weg klingen: Filter, Seite"), { 516, 416, 400, 20 }, 16.0f); line (u8 ("Zerre + Wege, dort bei der Quelle Nur Modulator w\xc3\xa4hlen."), { 516, 436, 400, 20 }, 16.0f); }
-            line (u8 ("Echo, Hall, K\xc3\xb6rner, Spektral, Eigener Raum, Klangk\xc3\xb6rper und Akkordhall geben auf Weg A und B nur ihren Effekt aus."), { 50, 466, 868, 24 }, 16.0f);
+            line (u8 ("Echo, Hall, K\xc3\xb6rner, Spektral, Eigener Raum, Klangk\xc3\xb6rper und Akkordhall geben auf Weg A und B nur ihren Effekt aus, au\xc3\x9f" "er mit Original mitgeben."), { 50, 466, 868, 24 }, 16.0f);
         }
         const int m = tiles[chosen]->module();
+        if (thruBtn[chosen]->isVisible()) text ("Original mitgeben", { 68, 156, 150, 22 }, 16.0f);
         text (waysOpen ? String ("Wege und Send") : menuOpen ? String ("Effekt-Vorlagen") : listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
         if (shownPanel != nullptr && ! listOpen)
         {
@@ -356,6 +360,6 @@ struct FxTab final : Component, Live
         text ("Werk-Presets mit Hall 2", { 72, 508, 220, 28 }, 18.0f); if (! browsing) text (u8 ("wirkt beim Laden eines Werk-Presets, gespeicherte Projekte bleiben, wie sie sind"), { 262, 508, 660, 28 }, 16.0f);
     }
     WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
-    ProfileButton *wayBtn[wts::kFxSlots] {}, *bandBtn[wts::kFxSlots] {}; std::vector<Component*> waysCtl; bool waysOpen = false;
+    ProfileButton *wayBtn[wts::kFxSlots] {}, *bandBtn[wts::kFxSlots] {}; BudToggle* thruBtn[wts::kFxSlots] {}; std::vector<Component*> waysCtl; bool waysOpen = false;
     std::unique_ptr<PencilButton> waysBtn, moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], bodyPick[2], roomClose; int pickFor = -1; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
 };

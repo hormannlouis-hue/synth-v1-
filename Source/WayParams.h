@@ -2,8 +2,9 @@
 // The parameters of the order "Hybrid 3" (docs/Hybrid-Plan.md, section 6), appended in one go behind those of "Hybrid 2" (behind the loop over kKoParams). One table for layout, cached pointers,
 // reset by the programs 0-2, Smart Dice, effect templates and editor. NEVER reorder, rename, or change a range, a default or the length of a list: hosts store automation as a fraction of the
 // range. Lists carry spare entries for that reason; a spare entry sounds like entry 0 and the editor does not offer it. Later orders need a table of their own behind this one.
-// The effect chain reads one array of values: kFxParams first, this table behind it. The enum counts on from there, so v[wSplit] stands beside v[pBassHz].
-#include "KornParams.h"
+// The effect chain reads one array of values: kFxParams first, this table behind it, then the first ten of kPlParams ("Original mitgeben", Hybrid 4). The enum counts on from there, so v[wSplit]
+// stands beside v[pBassHz].
+#include "PlayParams.h"
 
 namespace wts
 {
@@ -12,8 +13,9 @@ enum WaP { wSlot6 = kNumFxParams, wSlot7, wSlot8, wSlot9, wOn6, wOn7, wOn8, wOn9
            wSaO1, wSaO2, wSaO3, wSaSpc, wSaKorn, wSaNoise, wSaSum, wSbO1, wSbO2, wSbO3, wSbSpc, wSbKorn, wSbNoise, wSbSum,
            wFfKind, wFfHz, wFfRes, wFfVar, wFfDrive, wFfMix, wUtHp, wUtLp, wUtMono, wUtWidth, wUtPan, wUtFlipL, wUtFlipR, wUtGain,
            wZrType, wZrAmt, wZrBias, wZrMix, wZrHp, wZrGain, wEqOn, wEq1Hz, wEq1Db, wEq2Hz, wEq2Db, wEq2Q, wEq3Hz, wEq3Db, wEq3Q, wEq4Hz, wEq4Db,
-           wF1Fm, wF1FmSrc, wF1FmRatio, wUniLow, kNumFxValues };                                    // the last four belong to the voice: effect templates leave them alone
-inline constexpr int kNumWaParams = (int) kNumFxValues - (int) kNumFxParams, kFirstVoiceWa = wF1Fm, kNumWaySources = 7;
+           wF1Fm, wF1FmSrc, wF1FmRatio, wUniLow, kEndWa };                                          // the last four belong to the voice: effect templates leave them alone
+inline constexpr int kNumFxValues = (int) kEndWa + kFxSlots;
+inline constexpr int kNumWaParams = (int) kEndWa - (int) kNumFxParams, kFirstVoiceWa = wF1Fm, kNumWaySources = 7;
 
 enum FxWay { wayMain, wayA, wayB, kNumFxWays };
 enum FxBand { bandAll, bandHigh, bandLow, bandMid, bandSide, kNumFxBands };
@@ -77,11 +79,13 @@ inline constexpr int kFmDepthTarget = 87;
 inline constexpr const char* kFmDepthName = "Filter 1 FM";
 
 // One value of the effect section: its definition, and where the places keep theirs (places 1 to 6 are older than 7 to 10)
-constexpr const FxParamDef& fxDef (int k) noexcept { return k < kNumFxParams ? kFxParams[k] : kWaParams[k - kNumFxParams]; }
+constexpr const FxParamDef& fxDef (int k) noexcept { return k < kNumFxParams ? kFxParams[k] : k < kEndWa ? kWaParams[k - kNumFxParams] : kPlParams[plThru0 + k - kEndWa]; }
 constexpr int slotAt (int place) noexcept { return place < kFxOldSlots ? pSlot0 + place : wSlot6 + place - kFxOldSlots; }
 constexpr int onAt (int place) noexcept { return place < kFxOldSlots ? pOn0 + place : wOn6 + place - kFxOldSlots; }
 constexpr int wayAt (int place) noexcept { return wWay0 + place; }
 constexpr int bandAt (int place) noexcept { return wBand0 + place; }
+constexpr bool fxOfChain (int k) noexcept { return k < kFirstVoiceWa || k >= kEndWa; }      // which of them belong to the effect section, not to the voice
+constexpr int thruAt (int place) noexcept { return (int) kEndWa + place; }
 
 struct WaValues : std::array<float, kNumWaParams>
 {
@@ -93,7 +97,7 @@ struct WaValues : std::array<float, kNumWaParams>
 // The routing that a set of values asks for
 inline FxRouting routingOf (const float* v) noexcept
 {
-    int slot[kFxSlots], way[kFxSlots], band[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) { slot[k] = (int) v[slotAt (k)]; way[k] = (int) v[wayAt (k)]; band[k] = (int) v[bandAt (k)]; }
-    return FxRouting::from (slot, (int) v[pSendSrc], (int) v[pSendSlot], way, band);
+    int slot[kFxSlots], way[kFxSlots], band[kFxSlots]; bool thru[kFxSlots]; for (int k = 0; k < kFxSlots; ++k) { slot[k] = (int) v[slotAt (k)]; way[k] = (int) v[wayAt (k)]; band[k] = (int) v[bandAt (k)]; thru[k] = v[thruAt (k)] > 0.5f; }
+    return FxRouting::from (slot, (int) v[pSendSrc], (int) v[pSendSlot], way, band, thru);
 }
 }

@@ -62,7 +62,7 @@ void WTSynthProcessor::forgetIfReplaced()
 WTSynthProcessor::Side WTSynthProcessor::look() const
 {
     Side s;
-    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; s.places = places; }
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; s.places = places; s.play = play; }
     s.room = room(); s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
     s.level = { diceLevelPending(), levelJobCategory, levelJobClass };
     return s;
@@ -90,7 +90,7 @@ WTSynthProcessor::Edit::~Edit() { if (--p.editDepth == 0) p.commitEdit(); }
 bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
 {
     for (const auto& c : s.changes) if (! juce::exactlyEqual (c.before, getParameters()[c.index]->getValue())) return true;
-    return ! sameSlots (s.before.slots, now.slots) || ! samePlaces (s.before.places, now.places) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
+    return ! sameSlots (s.before.slots, now.slots) || ! samePlaces (s.before.places, now.places) || ! (s.before.play == now.play) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
 }
 
 void WTSynthProcessor::commitEdit (bool dragged)
@@ -104,7 +104,7 @@ void WTSynthProcessor::commitEdit (bool dragged)
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
-    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots) && samePlaces (s.before.places, s.after.places) && sameRoom (s.before.room, s.after.room); };
+    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots) && samePlaces (s.before.places, s.after.places) && s.before.play == s.after.play && sameRoom (s.before.room, s.after.room); };
     if (onlyKnobs (*step) && redoSteps.empty() && ! undoSteps.empty())
     {
         auto& top = *undoSteps.back();
@@ -134,9 +134,10 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     if (s.replaced) invalidateRelevel();
     if (! sameSlots (now.slots, to.slots) && ! sameSlots (s.before.slots, s.after.slots)) setSlots (to.slots);
     if (! samePlaces (now.places, to.places) && ! samePlaces (s.before.places, s.after.places)) setPlaces (to.places);
+    if (! (now.play == to.play) && ! (s.before.play == s.after.play)) setPlay (to.play);
     const bool roomMoves = ! sameRoom (s.before.room, s.after.room);
     bool effects = roomMoves;
-    for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (int k = 0; k < wts::kFirstVoiceWa; ++k) effects = effects || q->paramID == wts::fxDef (k).id;
+    for (const auto& c : s.changes) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[c.index])) for (int k = 0; k < wts::kNumFxValues; ++k) effects = effects || (wts::fxOfChain (k) && q->paramID == wts::fxDef (k).id);
     {
         const FxLoad whole (*this, effects);                    // several effect values at once only like this, else it clicks
         if (roomMoves) setRoom (to.room);

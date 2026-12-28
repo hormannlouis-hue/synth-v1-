@@ -4,12 +4,15 @@
 
 namespace wts
 {
-struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release = 0.2f; };   // seconds, level 0..1
+struct EnvParams { float attack = 0.005f, decay = 0.3f, sustain = 0.7f, release = 0.2f, hold = 0.0f, relShape = 0.0f; };   // seconds, level 0..1; hold: time at the top before the decay; relShape: like decayShape, for the release
 
 struct AdsrCoefs
 {
     float attack = 0.0f, decay = 0.0f, release = 0.0f, sustain = 0.7f, susSmooth = 0.01f, attackStep = 0.0f;
     float shapeA = 0.0f, shapeR = 0.0f; bool shaped = false;   // shaped decay: y += (shapeA - y) * shapeR with y = 1 .. 0 over the decay time; off = plain exponential   // attackStep: linear progress per sample of the S-curve attack
+
+    float holdStep = 0.0f, relA = 0.0f, relR = 0.0f; bool relShaped = false;      // hold: progress per sample, 0 = none; the release as a share of the level it began at, like shapeA/R
+    static double curvature (float shape) noexcept { double a = 6.9078 * (1.0 - 1.6 * (double) std::min (1.0f, std::max (-1.0f, shape))); return std::abs (a) < 0.05 ? 0.05 : a; }
 
     // decayShape -1..1: 0 = the exponential decay as ever; +1 bends it over linear (about 0.6) to a hold that falls late, -1 falls faster at the start.
     // All shapes are down (-60 dB or less) after `decay` seconds.
@@ -33,7 +36,8 @@ struct AdsrCoefs
             c.shapeA = (float) (1.0 / (1.0 - std::exp (a)));                                                // where the exponential segment is heading
             c.shapeR = (float) (1.0 - std::exp (-a / (std::max ((double) p.decay, 0.0005) * sr)));
         }
-
+        if (p.hold > 0.0f) c.holdStep = (float) (1.0 / (std::max ((double) p.hold, 0.0005) * sr));
+        if (p.relShape != 0.0f) { const double a = curvature (p.relShape); c.relShaped = true; c.relA = (float) (1.0 / (1.0 - std::exp (a))); c.relR = (float) (1.0 - std::exp (-a / (std::max ((double) p.release, 0.0005) * sr))); }
         return c;
     }
 };
@@ -43,7 +47,7 @@ struct AdsrCoefs
 class Adsr
 {
 public:
-    enum State { Idle, Attack, Decay, Sustain, Release };
+    enum State { Idle, Attack, Decay, Sustain, Release, Hold };
 
     void reset() noexcept { state = Idle; value_ = 0.0f; fast = false; }
     // sCurve: attack follows smoothstep(x) with x rising linearly (slow-fast-slow swell for strings/pads); starts from the current level (inverse smoothstep), so a retrigger does not click
@@ -52,9 +56,9 @@ public:
         state = Attack; sMode = sCurve;
         if (sCurve) { const float v = std::min (1.0f, std::max (0.0f, value_)); x_ = 0.5f - std::sin (std::asin (1.0f - 2.0f * v) / 3.0f); }
     }
-    void gateOff() noexcept { if (state != Idle) state = Release; }
+    void gateOff() noexcept { if (state != Idle) { if (state != Release) from_ = value_; state = Release; } }
     // Steal: overrides release speed (~3 ms to -60 dB) so a voice can be reused without a click.
-    void fastRelease() noexcept { if (state != Idle) { state = Release; fast = true; } }
+    void fastRelease() noexcept { if (state != Idle) { if (state != Release) from_ = value_; state = Release; fast = true; } }
     void clearFast() noexcept { fast = false; }
 
     float value() const noexcept { return value_; }
@@ -67,9 +71,12 @@ public:
         {
             case Idle: break;
             case Attack:
-                if (sMode) { x_ += c.attackStep; if (x_ >= 1.0f) { value_ = 1.0f; state = Decay; } else value_ = x_ * x_ * (3.0f - 2.0f * x_); break; }
+                if (sMode) { x_ += c.attackStep; if (x_ >= 1.0f) { value_ = 1.0f; top (c); } else value_ = x_ * x_ * (3.0f - 2.0f * x_); break; }
                 value_ = 1.3f + (value_ - 1.3f) * c.attack;
-                if (value_ >= 1.0f) { value_ = 1.0f; state = Decay; }
+                if (value_ >= 1.0f) { value_ = 1.0f; top (c); }
+                break;
+            case Hold:
+                held_ += c.holdStep; if (c.holdStep <= 0.0f || held_ >= 1.0f) state = Decay;
                 break;
             case Decay:
                 // Approach the (possibly moving) sustain level from either side: raising sustain during
@@ -89,6 +96,12 @@ public:
                 value_ += (c.sustain - value_) * c.susSmooth;     // no staircase when sustain is automated
                 break;
             case Release:
+                if (c.relShaped && ! fast && from_ > 1.0e-5f)
+                {
+                    float y = value_ / from_; y += (c.relA - y) * c.relR; value_ = y * from_;
+                    if (y <= 0.0f || value_ < 1.0e-5f) { value_ = 0.0f; state = Idle; }
+                    break;
+                }
                 value_ *= fast ? fastCoef : c.release;
                 if (value_ < 1.0e-5f) { value_ = 0.0f; state = Idle; fast = false; }
                 break;
@@ -97,9 +110,10 @@ public:
     }
 
 private:
+    void top (const AdsrCoefs& c) noexcept { state = c.holdStep > 0.0f ? Hold : Decay; held_ = 0.0f; }
     State state = Idle;
     float value_ = 0.0f;
     bool fast = false, sMode = false;
-    float x_ = 0.0f;
+    float x_ = 0.0f, held_ = 0.0f, from_ = 0.0f;
 };
 }

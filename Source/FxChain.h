@@ -145,7 +145,7 @@ public:
     static float tailSeconds (const float* v, float revMix, float revTime, double echoSec, float fb) noexcept
     {
         const int send = v[pSendSrc] > 0.5f && v[pSendLvl] > 0.0f ? fxSendModule ((int) v[pSendSlot]) : fxOff; float t = 0.0f; const FxRouting r = routingOf (v);
-        auto alone = [&] (int module) { return send == module || (r.wayOf (module) > 0 && v[onAt (r.placeOf (module))] > 0.5f); };      // plays its wet signal alone, whatever its mix says
+        auto alone = [&] (int module) { return send == module || (r.wayOf (module) > 0 && ! r.thruOf (module) && v[onAt (r.placeOf (module))] > 0.5f); };      // plays its wet signal alone, whatever its mix says
         if ((alone (fxHall) || (v[pRevEngine] > 0.5f && revMix > 0.0f))) t = std::max (t, (int) v[pRev2Char] == Reverb2::freezeChar || v[pRev2Freeze] > 0.5f ? 60.0f : revTime * (1.33f + 0.57f * v[pRev2Shim]) + 0.2f);      // the shimmer feeds the hall again, one octave up
         auto on = [&] (int module) { for (int k = 0; k < kFxSlots; ++k) if ((int) v[slotAt (k)] == module && v[onAt (k)] > 0.5f) return true; return send == module; };
         if (on (fxFilter) && v[wFfMix] > 0.0f)                              // a comb rings for 20 ms to 20 s by its resonance, the other kinds are over quickly
@@ -225,12 +225,12 @@ private:
         hold = holdLen;
         for (int m = 1; m < kNumFxModules; ++m)
         {
-            const bool moved = t.uses (m) != now.uses (m) || (t.send == m) != (now.send == m) || t.wayOf (m) != now.wayOf (m) || t.bandOf (m) != now.bandOf (m); if (! moved) continue;
+            const bool moved = t.uses (m) != now.uses (m) || (t.send == m) != (now.send == m) || t.wayOf (m) != now.wayOf (m) || t.bandOf (m) != now.bandOf (m) || t.thruOf (m) != now.thruOf (m); if (! moved) continue;
             if (running[state[m].unit]) retire (state[m].unit);
             state[m] = {};                                                // a module whose lines are still being cleared joins a little later, with its own crossfade
         }
         if (t.placeOf (fxDrive) != now.placeOf (fxDrive) || t.wayOf (fxDrive) != now.wayOf (fxDrive)) { restart (fxDrive); for (auto* d : { &subDelay, &headL, &headR, &dryL, &dryR }) d->reset(); for (auto& w : ways) w.reset (false); }
-        for (int k = 0; k < kFxSlots; ++k) if (t.slot[k] != now.slot[k] || t.way[k] != now.way[k] || t.band[k] != now.band[k]) bands[k].reset();
+        for (int k = 0; k < kFxSlots; ++k) if (t.slot[k] != now.slot[k] || t.way[k] != now.way[k] || t.band[k] != now.band[k] || t.thru[k] != now.thru[k]) bands[k].reset();
         tapL.reset(); tapR.reset(); if (t.send != now.send) sendLvl = 0.0f;
         now = t;
     }
@@ -582,7 +582,6 @@ private:
 
     static float bassOf (const FxBlock& b) noexcept { return b.whole ? 0.0f : b.v[pBassHz]; }
     // --- ways A and B: what the engine sends, high-pass (20 Hz = none), 38 samples of delay unless the distortion stands here, the places of the way, level back
-    static bool wetAlone (int module) noexcept { return module == fxEcho || module == fxHall || module == fxRoom || module == fxSpectral || module == fxGranular || module == fxBody || module == fxChord; }
     struct Way
     {
         std::vector<float> l, r; SampleDelay headL, headR; Tpt2 hpL, hpR; FxGlide hz; double a1 = 1, a2 = 0, a3 = 0; float hp = -1.0f, level = -1.0f; bool live = false, fresh = true;
@@ -612,7 +611,7 @@ private:
         {
             const int id = now.slot[k]; if (id == fxOff || now.way[k] != which + 1) continue;
             if (g != nullptr && ! first) { times (s.l, g, n); times (s.r, g, n); }
-            first = false; s.wetOnly = wetAlone (id); placeBand (k, s, c, false, false); s.wetOnly = false; if (id == fxDrive) s.late = lat;
+            first = false; s.wetOnly = fxWetAlone (id) && ! now.thru[k]; placeBand (k, s, c, false, false); s.wetOnly = false; if (id == fxDrive) s.late = lat;
         }
         const float base = b.v[wWayA + which]; if (y.level < 0.0f) y.level = std::min (1.0f, std::max (0.0f, base + b.m (fmWayA + which, 0)));
         for (int i = 0; i < n; ++i)

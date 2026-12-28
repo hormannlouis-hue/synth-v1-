@@ -150,16 +150,19 @@ inline constexpr const char* kFxModNames[kNumFxMod] = { "Hall 2 Gr\xc3\xb6\xc3\x
 
 // Which module stands on which place, after the rules for double and impossible entries: the first place counts, a module in the send way is silent in the row.
 // way: 0 main, 1 way A, 2 way B; band: what the place works on (Source/WayParams.h). The melody echo stays in the main way, wherever it is put: its notes come from the engine.
+// thru: a module of kind fxWetAlone on way A or B uses its own mix there, as in the main way, instead of giving its wet signal alone.
+constexpr bool fxWetAlone (int module) noexcept { return module == fxEcho || module == fxHall || module == fxRoom || module == fxSpectral || module == fxGranular || module == fxBody || module == fxChord; }
 struct FxRouting
 {
-    int slot[kFxSlots] {}, way[kFxSlots] {}, band[kFxSlots] {}, sendSrc = 0, send = fxOff;
-    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && std::equal (way, way + kFxSlots, o.way) && std::equal (band, band + kFxSlots, o.band) && sendSrc == o.sendSrc && send == o.send; }
+    int slot[kFxSlots] {}, way[kFxSlots] {}, band[kFxSlots] {}, sendSrc = 0, send = fxOff; bool thru[kFxSlots] {};
+    bool operator== (const FxRouting& o) const noexcept { return std::equal (slot, slot + kFxSlots, o.slot) && std::equal (way, way + kFxSlots, o.way) && std::equal (band, band + kFxSlots, o.band) && std::equal (thru, thru + kFxSlots, o.thru) && sendSrc == o.sendSrc && send == o.send; }
     bool operator!= (const FxRouting& o) const noexcept { return ! (*this == o); }
     int placeOf (int module) const noexcept { for (int k = 0; k < kFxSlots; ++k) if (slot[k] == module) return k; return -1; }
     bool uses (int module) const noexcept { return module != fxOff && (send == module || placeOf (module) >= 0); }
     int wayOf (int module) const noexcept { const int k = placeOf (module); return k < 0 ? 0 : way[k]; }
     int bandOf (int module) const noexcept { const int k = placeOf (module); return k < 0 ? 0 : band[k]; }
-    static FxRouting from (const int* wanted, int sendSource, int sendEntry, const int* ways = nullptr, const int* bands = nullptr) noexcept
+    bool thruOf (int module) const noexcept { const int k = placeOf (module); return k >= 0 && thru[k]; }
+    static FxRouting from (const int* wanted, int sendSource, int sendEntry, const int* ways = nullptr, const int* bands = nullptr, const bool* thrus = nullptr) noexcept
     {
         FxRouting r; r.sendSrc = sendSource; r.send = sendSource > 0 ? fxSendModule (sendEntry) : fxOff; if (r.send == fxOff) r.sendSrc = 0;
         for (int k = 0; k < kFxSlots; ++k)
@@ -169,6 +172,7 @@ struct FxRouting
             r.slot[k] = free ? m : fxOff;
             r.way[k] = free && ways != nullptr && m != fxMelody && ways[k] > 0 && ways[k] < 3 ? ways[k] : 0;      // of an empty place it does not matter
             r.band[k] = free && bands != nullptr && m != fxMelody && bands[k] > 0 && bands[k] < 5 ? bands[k] : 0;      // the melody echo adds its voices and leaves the rest alone
+            r.thru[k] = thrus != nullptr && thrus[k] && r.way[k] > 0 && fxWetAlone (m);      // elsewhere the switch does nothing
         }
         return r;
     }

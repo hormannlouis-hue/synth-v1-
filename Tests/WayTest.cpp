@@ -19,7 +19,7 @@ static void allElsewhere (WTSynthProcessor& p) { for (const auto& d : kWaParams)
 // ------------------------------------------------ step 1: parameters, targets, ten places
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumWaParams; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumWaParams - kNumPlParams; int bad = 0, names = 0;
     static const char* const ids[] = { "fx_slot6", "fx_slot7", "fx_slot8", "fx_slot9", "fx_on6", "fx_on7", "fx_on8", "fx_on9", "fx_way0", "fx_way1", "fx_way2", "fx_way3", "fx_way4", "fx_way5", "fx_way6", "fx_way7", "fx_way8", "fx_way9",
         "fx_band0", "fx_band1", "fx_band2", "fx_band3", "fx_band4", "fx_band5", "fx_band6", "fx_band7", "fx_band8", "fx_band9", "fx_split", "way_a", "way_b", "way_a_hp", "way_b_hp",
         "sa_o1", "sa_o2", "sa_o3", "sa_spc", "sa_korn", "sa_noise", "sa_sum", "sb_o1", "sb_o2", "sb_o3", "sb_spc", "sb_korn", "sb_noise", "sb_sum",
@@ -34,7 +34,7 @@ static void table()
         bad += (d.kind == FxKind::choice) != (want > 0) || (want > 0 && q->getNumSteps() != want) || std::abs (q->convertFrom0to1 (q->getDefaultValue()) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def));
         if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (q)) { std::set<juce::String> s (c->choices.begin(), c->choices.end()); names += (int) s.size() != c->choices.size(); }
     }
-    report (bad == 0 && names == 0, "%d parameters at the very end, in the order of the plan, lists 8, 16 and 32 long (%d wrong, %d with a name twice)", kNumWaParams, bad, names);
+    report (bad == 0 && names == 0, "%d parameters in front of those of \"Hybrid 4\", in the order of the plan, lists 8, 16 and 32 long (%d wrong, %d with a name twice)", kNumWaParams, bad, names);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int named = 0; for (int t = kFirstNewGlobal; t <= kLastNewGlobal; ++t) named += dst->choices[t] == juce::String::fromUTF8 (kFxModNames[kNumOldFxMod + t - kFirstNewGlobal]) && kFxModTarget[kNumOldFxMod + t - kFirstNewGlobal] == t;
     report (dst->choices.size() == 128 && named == 6 && dst->choices[kFmDepthTarget] == kFmDepthName && kNumModTargets == 88, "targets 79 to 84 and 87 have their names (%d of 6), the list stays 128 long", named);
     auto* r = p->apvts.getParameter ("f1_fm_ratio"); int snapped = 0; for (int k = 0; k <= 2000; ++k) { const float x = r->convertFrom0to1 ((float) k / 2000.0f), n = std::round (x); snapped += n >= 1.0f && x != n && std::abs (x - n) < 0.0299f * n; }

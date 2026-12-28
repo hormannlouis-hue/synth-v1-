@@ -316,6 +316,22 @@ Zusätzliche Parameter nach denen aus 6.4: `f1_fm, f1_fm_src, f1_fm_ratio, uni_l
 ### 7.5 Presets
 „Welle 8“, 12 Stück: vier Arps mit Muster, vier Flächen mit Chaos, vier geschichtete Klänge mit Zonen.
 
+### 7.6 Ergänzungen von Louis (28.12., alle ungehört)
+Sie gelten vor 7.1 bis 7.5.
+1. **Chaos:** Das Tempo zählt Umläufe je Sekunde. Gemessen: Rössler braucht 6,0 Zeiteinheiten je Umlauf, Lorenz 0,96 (mit 1,5 liefe Lorenz 1,56-mal zu schnell). Schritte mit RK4, höchstens 0,01 Zeiteinheiten. Auf ±1: Lorenz x/19,5 und y/26,5, Rössler (x − 1,16)/10,5 und (y + 1,48)/9,5. Chaos verstärkt Rundung: Prüfsummen nicht zwischen Windows und Linux vergleichen. Auf einem System ist zweimal exportiert zweimal gleich, bei jeder Blockgröße.
+2. **Formel als Bewegung:** Die Formliste von LFO 4 bis 6 bekommt „Eigene 1 bis 4“ (Liste 32). Der LFO liest die eigene Tabelle aus Hybrid 2, je Umlauf ein Bild, nach 64 Umläufen von vorn. Im Takt hängt das Bild an der Liedposition.
+3. **Gezeichneter Weg:** eine Linie im Quadrat (bis 16 Punkte, gerade oder gebogen, offen oder geschlossen), die ein Punkt gleichmäßig abfährt. Tempo, Takt und Neustart wie LFO 3. Quellen Weg X und Weg Y. Bogenlänge im Hintergrund tabelliert, im Audio-Thread nur gelesen. Werkformen: Kreis, Acht, Dreieck, Stern, Spirale, Zickzack.
+4. **Kurvenpunkte bewegen:** je Kurve (1 und 2) ein Punkt. Ziele 88 bis 91: Kurve 1 Punkt X und Y, Kurve 2 Punkt X und Y. Läuft ein Punkt über seinen Nachbarn, verschmelzen beide in der Mitte (vorwärts Maximum, rückwärts Minimum, Mittelwert). Ohne Kreuzung bleibt die Kurve genau, wie sie ist.
+5. **Kennlinie je Verbindung:** `mN_map` für 17 bis 24 neben `mN_crv` (Aus, Kurve 1, Kurve 2, Treppe 3, 4, 8, Schwelle, Umgekehrt; Liste 16).
+6. **Hüllkurven:** dazu `amp_rel_crv` und `flt_rel_crv` −1 bis 1 (0 = heutige Form).
+7. **Arp:** `arp_pmode` (Schritt wird still, Muster wartet; Liste 4) und `arp_shift` 1 bis 24 Halbtöne (Start 12), der Abstand zwischen den Durchgängen von `arp_oct`.
+8. **Spielen in der Tonleiter:** `play_scale`. Jede gespielte Note geht auf den nächsten Ton von `gen_root` und `gen_scale`, bei Gleichstand nach unten. Ein Note-Aus beendet genau die Stimme, die sein Note-An gestartet hat. Fallen zwei Tasten auf denselben Ton, hört er erst mit der letzten auf.
+9. **Beugen nach unten:** `bend_dn` (Wie hoch, 1 bis 24 Halbtöne). `bend_range` bleibt.
+10. **„Aktive Stimmen“** leicht negativ auf die Lautstärke in den Flächen-Presets, damit dichte Akkorde nicht lauter werden.
+
+Nicht gebaut: MPE (FL nimmt es nicht auf) und eine tonfrequente Matrix.
+Gehört und „geil“ (Prototyp): Lorenz je Note mit Tempo 0,9 und das Arp-Muster P.
+
 ---
 
 ## 8. Oberfläche

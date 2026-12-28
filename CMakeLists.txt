@@ -88,7 +88,7 @@ set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
 foreach(plugin WTSynth WTSynthFX)
 target_sources(${plugin} PRIVATE
     Source/PluginProcessor.cpp
-    Source/ProcessorHistory.cpp Source/ProcessorTables.cpp Source/ProcessorInput.cpp
+    Source/ProcessorHistory.cpp Source/ProcessorTables.cpp Source/ProcessorPlay.cpp Source/ProcessorInput.cpp
     Source/PluginEditor.cpp
     Source/HostFocus.cpp
     Source/SoundStore.cpp
@@ -133,7 +133,7 @@ if(WTSYNTH_BUILD_TESTS)
         target_link_options(WTSynthCoreTests PRIVATE /STACK:33554432)
     endif()
     # Drives the real processor class the way a host does (reset, 0-sample blocks, tail, editor).
-    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp Tests/HybridTest.cpp Tests/KornTest.cpp Tests/TableTest.cpp Tests/WayTest.cpp)
+    add_executable(WTSynthHostTests Tests/HostContractTest.cpp Tests/FxTest.cpp Tests/FxModuleTest.cpp Tests/MelodyEchoTest.cpp Tests/Fx2Test.cpp Tests/FixTest.cpp Tests/HybridTest.cpp Tests/KornTest.cpp Tests/TableTest.cpp Tests/WayTest.cpp Tests/PlayTest.cpp)
     target_include_directories(WTSynthHostTests PRIVATE Source)
     target_compile_definitions(WTSynthHostTests PRIVATE WTSYNTH_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests")
     target_link_libraries(WTSynthHostTests PRIVATE WTSynth juce::juce_audio_utils juce::juce_audio_formats juce::juce_audio_processors juce::juce_gui_basics juce::juce_recommended_config_flags)
@@ -202,7 +202,7 @@ if(WTSYNTH_BUILD_TESTS)
         wtsynth_test(input_${part} 30 WTSynthFxTests ${part})
     endforeach()
 
-    set(WTSYNTH_HOST_BLOCKS 320)
+    set(WTSYNTH_HOST_BLOCKS 371)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
         if(n EQUAL 38)      # all presets: by far the longest block, in five sections

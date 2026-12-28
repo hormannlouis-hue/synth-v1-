@@ -60,6 +60,20 @@ private:
     int writeIdx = 0, readIdx = 2;
 };
 
+// The eight places for melodies (order "Hybrid 4"): all of them are made beforehand, so that the audio thread can change between them at the start of a bar. A place without a melody is not valid.
+struct MelodyPlaces { static constexpr int kPlaces = 8; GenPattern p[kPlaces]; };
+class PlaceExchange      // the same hand-over as PatternExchange
+{
+public:
+    MelodyPlaces& writeSlot() noexcept { return slots[writeIdx]; }
+    void publish() noexcept { writeIdx = mid.exchange (writeIdx | 4) & 3; }
+    bool hasNew() const noexcept { return (mid.load() & 4) != 0; }
+    const MelodyPlaces* acquire() noexcept { if (hasNew()) readIdx = mid.exchange (readIdx) & 3; return &slots[readIdx]; }
+private:
+    MelodyPlaces slots[3]; std::atomic<int> mid { 1 }; int writeIdx = 0, readIdx = 2;
+};
+struct PlaceWish { PlaceExchange* places = nullptr; int want = 0; double barStart = 0.0, barLen = 4.0; };      // want: 0 = the melody of the knobs, 1 to 8 = a place
+
 struct SeqEvent { int sample; unsigned char data[3]; };
 
 class Sequencer
@@ -67,15 +81,16 @@ class Sequencer
 public:
     static constexpr int kMaxActive = 24, kMaxPending = 96;
 
-    void reset() noexcept { nActive = 0; clock.reset(); cur = nullptr; }
+    void reset() noexcept { nActive = 0; clock.reset(); cur = nullptr; fromPlace = nullptr; place = 0; }
     // Returns the number of events written to out (sorted by sample). `playing`/`bpm`/`ppq` come from the host.
     // autoBuild: the build-up value is not `buildup` but a ramp over the position (0 -> 1 over 4 loops, then 2 loops at 1), see autoBuildAt.
     int process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sampleRate,
-                 int numSamples, float buildup, SeqEvent* out, int maxOut, bool autoBuild = false) noexcept;
+                 int numSamples, float buildup, SeqEvent* out, int maxOut, bool autoBuild = false, const PlaceWish& wish = {}) noexcept;
     static float autoBuildAt (double ppq, int len) noexcept;
     // the pattern that is played, or the newest one while the sequencer is off (audio thread)
-    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! clock.running() || cur == nullptr || ! cur->valid) cur = ex.acquire(); return cur; }
-    int currentLen() const noexcept { return cur != nullptr && cur->valid ? cur->len : 64; }
+    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! clock.running() || cur == nullptr || ! cur->valid) cur = ex.acquire(); return fromPlace != nullptr ? fromPlace : cur; }
+    int playingPlace() const noexcept { return fromPlace != nullptr ? place : 0; }
+    int currentLen() const noexcept { return fromPlace != nullptr ? fromPlace->len : cur != nullptr && cur->valid ? cur->len : 64; }
 
 private:
     struct Active { int note; long long offS; double offQ; };   // offQ: the end in quarters, offS: the same as a sample of the running block
@@ -84,7 +99,8 @@ private:
     void addPending (Pending* pend, int& np, long long smp, int order, int status, int d1, int d2) noexcept;
     void allOff (long long smp, Pending* pend, int& np) noexcept;
 
-    const GenPattern* cur = nullptr;
+    void choose (const PlaceWish& w) noexcept { const auto* all = w.places != nullptr ? w.places->acquire() : nullptr; place = w.want; fromPlace = all != nullptr && w.want > 0 && w.want <= MelodyPlaces::kPlaces && all->p[w.want - 1].valid ? &all->p[w.want - 1] : nullptr; }
+    const GenPattern *cur = nullptr, *fromPlace = nullptr; int place = 0;      // fromPlace: the melody of a place, nullptr = that of the knobs
     Active active[kMaxActive] {};
     int nActive = 0;
     StepClock clock;

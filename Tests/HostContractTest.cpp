@@ -14,6 +14,7 @@
 #include "KornTest.h"
 #include "TableTest.h"
 #include "WayTest.h"
+#include "PlayTest.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -394,6 +395,8 @@ int main (int argc, char** argv)
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < tabletest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) tabletest::run (k, check); std::printf ("table parts %d, failures %d\n", tabletest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "way")    // order "Hybrid 3": one part, or all of them
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < waytest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) waytest::run (k, check); std::printf ("way parts %d, failures %d\n", waytest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "play")    // order "Hybrid 4": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < playtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) playtest::run (k, check); std::printf ("play parts %d, failures %d\n", playtest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -605,11 +608,11 @@ int main (int argc, char** argv)
             }
         }
     }
-    std::puts ("sound and detail pages (editor pages 2..11)");
+    std::puts ("sound and detail pages (editor pages 2..22)");
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[16] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways", "detail_korn", "detail_table" };
+        const char* names[21] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways", "detail_korn", "detail_table", "detail_chaos", "detail_path", "detail_macros", "detail_zones", "detail_tuning" };
         bool allOk = true;
         for (int pg = 2; pg <= WTSynthProcessor::kLastPage; ++pg)
         {
@@ -629,7 +632,7 @@ int main (int argc, char** argv)
                 f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
             }
         }
-        check (allOk, "sound page and the thirteen detail pages render");
+        check (allOk, "sound page and all detail pages render");
         {   // every kind of filter draws a line of its own, in both pictures; the wave shows its shapers
             WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512); p.uiPage.store (14); std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
             std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component* { if (c.getComponentID() == id) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f; return nullptr; };
@@ -1959,7 +1962,7 @@ int main (int argc, char** argv)
                 double best = -200; for (int a0 = 0; a0 + 19200 <= to; a0 += 4800) { double sum = 0; for (int i = a0; i < a0 + 19200; ++i) sum += e[(size_t) i]; best = std::max (best, -0.691 + 10.0 * std::log10 (sum / 19200 + 1e-30)); }
                 return best;
             };
-            bool sameOther = true, trimOk = true, levelOk = true, finiteOk = true, ran = true; int nRolls = 0, nCapped = 0, nClamped = 0; double worstDev = 0, worstMs = 0, worstSpread = 0, createMs = 0; std::string worstWhere;
+            bool sameOther = true, trimOk = true, levelOk = true, finiteOk = true, ran = true; int nRolls = 0, nCapped = 0, nClamped = 0; double worstDev = 0, worstMs = 0, worstSpread = 0, worstMedian = -120.0, createMs = 0; std::string worstWhere;
             for (int cls = 0; cls < kNumCls; ++cls)
                 for (int r = 0; r < 3; ++r)
                 {
@@ -2001,14 +2004,17 @@ int main (int argc, char** argv)
                     if (std::abs (dev) >= 0.5 + spread) std::printf ("    [info] re-level class %d roll %d: probe lu0 %.1f peak0 %.1f chord %.1f -> trim %+.2f (capped %d clamped %d silent %d, note %d), real chain %.1f LU, peak %.1f dBFS, master %.1f, limiter %.0f\n", cls, r, inf.lu0, inf.peak0, inf.chordPeak0, inf.trim, (int) inf.peakCapped, (int) inf.clamped, (int) inf.silent, inf.note, lu, 20.0 * std::log10 (pk + 1e-9), (double) a->apvts.getRawParameterValue ("master")->load(), (double) a->apvts.getRawParameterValue ("limiter")->load());
                     if (! inf.peakCapped && ! inf.clamped && ! inf.silent) { levelOk &= std::abs (dev) < 0.5 + spread; if (std::abs (dev) > std::abs (worstDev)) { worstDev = dev; worstWhere = "class " + std::to_string (cls) + " roll " + std::to_string (r); } }
                     else if (inf.peakCapped) levelOk &= dev < 0.5 + spread;                               // capped by the peak corridor: below the reference, never above
-                    double quiet = 20.0 * std::log10 (pk + 1e-9);                                      // the single-note peak stays under the corridor (-5.05 dBFS)
-                    if (quiet > -4.9 && spread > 0.02)
-                    {   // random phases move the peak from note to note as well (measured on the build before Hybrid 3: the loudest of eight equal notes up to 9 dB above the one that the probe heard).
-                        // The same rule as for the loudness: what the probe promised has to lie inside the range of eight notes. A patch whose two notes are equal does not get here.
-                        double top = quiet; for (int n = 0; n < 7; ++n) { const auto q = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512); float x = 0; for (size_t i = 0; i < q.l.size(); ++i) x = std::max (x, std::max (std::abs (q.l[i]), std::abs (q.r[i]))); quiet = std::min (quiet, 20.0 * std::log10 (x + 1e-9)); top = std::max (top, 20.0 * std::log10 (x + 1e-9)); }
-                        std::printf ("    [info] re-level class %d roll %d: the peaks of eight equal notes lie between %.1f and %.1f dBFS\n", cls, r, quiet, top);
+                    const double heard = 20.0 * std::log10 (pk + 1e-9);                                // the single-note peak stays under the corridor (-5.05 dBFS)
+                    if (spread > 0.02 && ! inf.clamped && ! inf.silent)
+                    {   // random phases move the peak from note to note: the median of eight equal notes counts (the quietest of eight, asked for before, let almost everything pass).
+                        // The limit is measured on the build before Hybrid 3: of its 21 rolls with random parts the highest median is -7.23 dBFS. A patch whose two notes are equal stays bound to the corridor itself.
+                        constexpr double kHighestMedian = -7.2; std::vector<double> peaks { heard };
+                        for (int n = 0; n < 7; ++n) { const auto q = renderNote (*a, inf.note, 110, 4.0 + aSlow, 4.0 + aSlow, 512); float x = 0; for (size_t i = 0; i < q.l.size(); ++i) x = std::max (x, std::max (std::abs (q.l[i]), std::abs (q.r[i]))); peaks.push_back (20.0 * std::log10 (x + 1e-9)); }
+                        std::sort (peaks.begin(), peaks.end()); const double median = 0.5 * (peaks[3] + peaks[4]); worstMedian = std::max (worstMedian, median);
+                        if (median > kHighestMedian) std::printf ("    [info] re-level class %d roll %d: the median peak of eight equal notes is %.2f dBFS (from %.1f to %.1f)\n", cls, r, median, peaks[0], peaks[7]);
+                        levelOk &= median <= kHighestMedian;
                     }
-                    levelOk &= quiet <= -4.9 || inf.clamped || inf.silent;
+                    else levelOk &= heard <= -4.9 || inf.clamped || inf.silent;
                 }
             std::snprintf (m, sizeof m, "dice re-level: %d rolls over all 7 classes change only out_trim (others identical to a roll without re-level), trim in range, probe result = out_trim", nRolls); check (sameOther && trimOk && ran, m);
             std::snprintf (m, sizeof m, "dice re-level: real processBlock loudness within 0.5 LU (+ the patch's own note-to-note spread, up to %.2f LU) of %.1f (worst %+.2f at %s), peak-capped ones not above, %d peak-capped, %d clamped, finite; slowest probe %.0f ms (+ %.0f ms once to build the probe)", worstSpread, wts::loud::kRefLu, worstDev, worstWhere.c_str(), nCapped, nClamped, worstMs, createMs); check (levelOk && finiteOk, m);
@@ -2402,6 +2408,7 @@ int main (int argc, char** argv)
     for (int k = 0; k < korntest::count(); ++k) if (block()) korntest::run (k, check);
     for (int k = 0; k < tabletest::count(); ++k) if (block()) tabletest::run (k, check);
     for (int k = 0; k < waytest::count(); ++k) if (block()) waytest::run (k, check);
+    for (int k = 0; k < playtest::count(); ++k) if (block (playtest::judgesTimes (k))) playtest::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

@@ -214,6 +214,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
                 for (int k = 0; k < wts::kNumHyMod; ++k) if (wts::kHyModTarget[k] == t) name = wts::kHyModNames[k];
                 for (int k = 0; k < wts::kNumKoMod; ++k) if (wts::kKoModTarget[k] == t) name = wts::kKoModNames[k];
                 if (t == wts::kFmDepthTarget) name = wts::kFmDepthName;
+                for (int k = 0; k < (int) std::size (wts::kPlModTarget); ++k) if (wts::kPlModTarget[k] == t) name = wts::kPlModNames[k];
                 dstNames.add (name);
             }
             addSlots (1, 8);                                  // slots 9..16 are appended at the end of the list
@@ -338,7 +339,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "step_swing", 1 }, "Steps Swing (%)", NormalisableRange<float> (50.0f, 75.0f, 0.1f), 50.0f));
         choice ("step_mode", "Steps Mode", modes, 0);
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "step_follow", 1 }, "Steps Follow Melody", false));
-        addSlots (9, wts::kNumModSlots);
+        addSlots (9, wts::kOldModSlots);                      // 17 to 24 stand in the table of Hybrid 4
         // the drawing itself: points of the curves and heights of the steps (order: moveDataId). Not offered for automation: 122 entries would bury the list of the host.
         const auto drawn = AudioParameterFloatAttributes().withAutomatable (false);
         for (int k = 0; k < kNumMoveData; ++k)
@@ -384,6 +385,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
         else layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, [def] (float, float, float n) { return wts::fxFromNorm (*def, n); }, [def] (float, float, float v) { return wts::fxToNorm (*def, v); }), d.def,
                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { const float a = std::abs (v); return a >= 100.0f ? String (roundToInt (v)) : String (v, a >= 10.0f ? 1 : 2); })));
     };
+    auto drawnTable = [&layout] (const wts::FxParamDef& d)      // the drawn path: 50 entries that would only bury the list of the host
+    {
+        const ParameterID id { d.id, 1 };
+        if (d.kind == wts::FxKind::toggle) layout.add (std::make_unique<AudioParameterBool> (id, d.name, d.def > 0.5f, AudioParameterBoolAttributes().withAutomatable (false)));
+        else layout.add (std::make_unique<AudioParameterFloat> (id, d.name, NormalisableRange<float> (d.lo, d.hi, d.kind == wts::FxKind::whole ? 1.0f : 0.001f), d.def, AudioParameterFloatAttributes().withAutomatable (false)));
+    };
     for (const auto& d : wts::kFxParams) fromTable (d);         // the effect section, appended in one go (Source/FxParams.h)
     for (const auto& d : wts::kHyParams)                        // Hybrid 1, likewise (Source/HybridParams.h). These stand behind the effect section: it cannot grow any more without moving them
     {
@@ -396,6 +403,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout WTSynthProcessor::createLayo
     }
     for (const auto& d : wts::kKoParams) fromTable (d);         // Hybrid 2 (Source/KornParams.h)
     for (const auto& d : wts::kWaParams) fromTable (d);         // Hybrid 3 (Source/WayParams.h)
+    for (int k = 0; k < wts::kNumPlParams; ++k)                 // Hybrid 4 (Source/PlayParams.h)
+    {
+        const auto& d = wts::kPlParams[k];
+        if (d.kind == wts::FxKind::choice && d.names == nullptr) layout.add (std::make_unique<AudioParameterChoice> (ParameterID { d.id, 1 }, d.name, dstNames, 0));      // the targets of the matrix
+        else if (wts::plDrawn (k)) drawnTable (d);
+        else fromTable (d);
+    }
     if constexpr (wts::kFxEdition)                              // the key, for the chord hall and "Eigener Raum". Without "Auto": there is no melody that could tell it
     {
         StringArray sc; for (int i = 0; i < wts::numScales(); ++i) sc.add (String::fromUTF8 (wts::scaleName (i)));
@@ -418,6 +432,7 @@ WTSynthProcessor::WTSynthProcessor()
     for (int k = 0; k < wts::kNumFxValues; ++k) pFx[k] = raw (wts::fxDef (k).id);
     for (int k = 0; k < wts::kNumHyParams; ++k) pHybrid[k] = raw (wts::kHyParams[k].id);
     for (int k = 0; k < wts::kNumKoParams; ++k) pKorn[k] = raw (wts::kKoParams[k].id);
+    for (int k = 0; k < wts::kNumPlParams; ++k) pPlay[k] = raw (wts::kPlParams[k].id);
     for (int k = 0; k < kNumMoveData; ++k) pMove[k] = raw (moveDataId (k));
     watchGestures();
     pMaster = raw ("master");
@@ -540,6 +555,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfo2Hz = wts::lfoHzFor ((int) pLfo2Sync->load(), pLfo2Rate->load(), hostBpm); p.lfo2Shape = (int) pLfo2Shape->load(); p.macroGrit = pMacroGrit->load(); p.macroMotion = pMacroMotion->load();
     for (int k = 0; k < wts::kNumModSlots; ++k)
         p.slots[k] = { (int) pSlot[k][0]->load(), (int) pSlot[k][1]->load(), (int) pSlot[k][3]->load(), snapZero (pSlot[k][2]->load()) };
+    for (int k = 0; k < wts::kNumPlParams; ++k) p.pl[(size_t) k] = pPlay[k]->load();
+    for (int k = wts::kOldModSlots; k < wts::kNumModSlots; ++k) { p.slots[k].bend = snapZero (p.pl[wts::plSlot (k, wts::slCrv)]); p.slots[k].map = p.pl.pick (wts::plSlot (k, wts::slMap), wts::kNumSlotMaps); }
     for (int k = 0; k < wts::kNumHyParams; ++k) p.hy[(size_t) k] = pHybrid[k]->load();
     for (int k = 0; k < wts::kNumKoParams; ++k) p.ko[(size_t) k] = pKorn[k]->load();
     for (int k = 0; k < wts::kNumWaParams; ++k) p.wa[(size_t) k] = pFx[wts::kNumFxParams + k]->load();
@@ -547,6 +564,8 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     p.lfoHz = wts::lfoHzFor ((int) pLfoSync->load(), pLfoRate->load(), hostBpm);
     p.amp = { pAmp[0]->load(), pAmp[1]->load(), pAmp[2]->load(), pAmp[3]->load() };
     p.flt = { pFlt[0]->load(), pFlt[1]->load(), pFlt[2]->load(), pFlt[3]->load() };
+    p.amp.hold = p.pl[wts::plAmpHold]; p.flt.hold = p.pl[wts::plFltHold]; p.amp.relShape = p.pl[wts::plAmpRel]; p.flt.relShape = p.pl[wts::plFltRel];
+    if (const float slow = envTimes (hostBpm); slow != 1.0f) for (auto* e : { &p.amp, &p.flt, &p.env3, &p.env4 }) { e->attack *= slow; e->hold *= slow; e->decay *= slow; e->release *= slow; }
     return p;
 }
 
@@ -557,11 +576,20 @@ void WTSynthProcessor::readCurve (int c, wts::CurveShape& s) const noexcept
     for (int i = 0; i < wts::kCurvePoints; ++i) s.y[i] = d[nx + i]->load();
     for (int i = 0; i < wts::kCurvePoints - 1; ++i) s.bend[i] = d[nx + wts::kCurvePoints + i]->load();
 }
+float WTSynthProcessor::envTimes (double bpm) const noexcept      // factor on all times of the four envelopes; "follow the tempo": as written at 120 BPM
+{
+    const float rate = pPlay[wts::plEnvRate]->load(); return (pPlay[wts::plEnvTempo]->load() > 0.5f ? (float) (120.0 / juce::jlimit (20.0, 999.0, bpm)) : 1.0f) / std::max (0.05f, rate);
+}
 void WTSynthProcessor::readMovement (wts::Params& p) const noexcept
 {
     auto sync = [this] (CoreParam c) { const int i = (int) pCore[c]->load(); return i > 0 && i < wts::kNumLfoSyncs ? wts::kLfoBeats[i] : 0.0f; };
     p.moverClock[0] = { (int) pCore[cLfo3Mode]->load(), sync (cLfo3Sync), pCore[cLfo3Rate]->load() };
     p.lfo3Shape = (int) pCore[cLfo3Shape]->load(); p.lfo3Phase = pCore[cLfo3Phase]->load(); p.lfo3FadeMs = pCore[cLfo3Fade]->load();
+    for (int j = 0; j <= wts::kNumNewLfos; ++j)      // LFO 4 to 6 and the drawn path: rate, sync, mode stand in the same order
+    {
+        const int at = j < wts::kNumNewLfos ? wts::plLfo4 + 6 * j + 1 : wts::plPathRate, beat = p.pl.pick (at + 1, wts::kNumLfoSyncs);
+        p.newClock[j] = { p.pl.pick (at + 2, 3), wts::kLfoBeats[beat], p.pl[(size_t) at] };
+    }
     p.env3 = { pCore[cEnv3A]->load(), pCore[cEnv3D]->load(), pCore[cEnv3S]->load(), pCore[cEnv3R]->load() };
     p.env4 = { pCore[cEnv4A]->load(), pCore[cEnv4D]->load(), pCore[cEnv4S]->load(), pCore[cEnv4R]->load() };
     for (int c = 0; c < 2; ++c)
@@ -603,7 +631,7 @@ wts::GenSettings WTSynthProcessor::currentGenSettings() const
 
 juce::File WTSynthProcessor::writeMidiExport() const
 {
-    const auto gs = currentGenSettings();
+    const auto gs = shownMelody();
     const auto pat = wts::makePattern (gs);
     const bool autoB = pGenAuto->load() > 0.5f;
     const juce::String name = juce::String (wts::profileName (gs.profile)) + "_" + juce::String (gs.rs) + "_" + juce::String (gs.ts);
@@ -734,7 +762,19 @@ void WTSynthProcessor::syncWavetable (bool wait, bool setsNow)      // setsNow: 
     selectWavetable3 ((int) (pCore[cOsc3Table]->load() + 0.5f), used3, now);
     ownMask.store ((wtBuilt.own != nullptr ? 1 : 0) | (wt2Built.own != nullptr ? 2 : 0) | (wt3Built.own != nullptr ? 4 : 0));
     syncSounds (wait);
-    updateFollow();
+    updateFollow(); if constexpr (! wts::kFxEdition) syncMoves();
+}
+// Hybrid 4: the own line, measured, and the own tables as shapes for LFO 4 to 6. Under buildMutex, a few hundredths of a millisecond; only what is chosen is made.
+void WTSynthProcessor::syncMoves()
+{
+    using namespace wts; auto v = [this] (int k) { return pPlay[k]->load(); }; moves::Drawing d; d.n = juce::jlimit (2, kPathPoints, (int) v (plPathN)); d.closed = v (plPathClosed) > 0.5f;
+    for (int k = 0; k < kPathPoints; ++k) { d.x[k] = v (plPathX + k); d.y[k] = v (plPathY + k); d.b[k] = v (plPathB + k); }
+    own::OwnTablePtr wanted[kNumLfoTables]; for (int j = 0; j < kNumNewLfos; ++j) { const int own = (int) v (plLfo4 + 6 * j) - nlOwn1; if (own >= 0 && own < kNumLfoTables) wanted[own] = places[(size_t) own].table; }
+    const int root = juce::jlimit (0, 11, (int) v (plTuningRoot)); bool same = engine.moveSet() != nullptr && d == lineBuilt && play.scale == scaleBuilt && (root == scaleRoot || play.scale.empty()); for (int k = 0; k < kNumLfoTables; ++k) same = same && wanted[k] == lfoBuilt[k]; if (same) return;
+    auto s = std::make_shared<moves::Set>(); s->path = moves::Path::of (pfOwn, d);
+    if (! play.scale.empty()) s->tuning = std::make_shared<const std::array<float, 128>> (tuning::keys (play.scale, root)); scaleBuilt = play.scale; scaleRoot = root;
+    for (int k = 0; k < kNumLfoTables; ++k) if (wanted[k] != nullptr) { if (wanted[k] == lfoBuilt[k] && engine.moveSet() != nullptr) s->own[k] = engine.moveSet()->own[k]; else { std::vector<float> frames; own::toFrames (*wanted[k], frames); s->own[k] = moves::Pictures::of (frames, WavetableSet::kFrameSize); } }
+    lineBuilt = d; for (int k = 0; k < kNumLfoTables; ++k) lfoBuilt[k] = wanted[k]; engine.setMoves (std::move (s));
 }
 
 // ------------------------------------------------ second engine: sounds of the two slots
@@ -889,11 +929,10 @@ void WTSynthProcessor::regenerateIfNeeded (bool wait)
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex);
     syncWavetable (wait);
-    const auto gs = currentGenSettings();
-    if (genValid && gs == genSettings) return;
-    genSettings = gs; genValid = true;
-    displayPattern = wts::makePattern (gs);                           // allocates: message thread only
-    patternExchange.writeSlot() = displayPattern;
+    const auto gs = currentGenSettings(), shown = shownMelody();      // the window shows the melody of the place that is chosen, the audio thread also keeps that of the knobs
+    if (! genValid || ! (shown == genSettings)) displayPattern = wts::makePattern (shown);                           // allocates: message thread only
+    genSettings = shown; if (genValid && gs == knobSettings) return;
+    knobSettings = gs; genValid = true; patternExchange.writeSlot() = gs == shown ? displayPattern : wts::makePattern (gs);
     patternExchange.publish();
 }
 
@@ -909,7 +948,7 @@ void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     melodyL.assign (subBuf.size(), 0.0f); melodyR.assign (subBuf.size(), 0.0f); nextPpq = -1.0e9;
     gateBuf.assign (subBuf.size(), 0.0f); for (auto& b : fxModBuf) b.assign (subBuf.size(), 0.0f);
     modDriveBuf.assign (subBuf.size(), 0.0f); modMixBuf.assign (subBuf.size(), 0.0f); modFbBuf.assign (subBuf.size(), 0.0f); modTimeBuf.assign (subBuf.size(), 0.0f); modSpaceBuf.assign (subBuf.size(), 0.0f); modRevBuf.assign (subBuf.size(), 0.0f); for (auto& w : wayBuf) for (auto& c : w) c.assign (subBuf.size(), 0.0f);
-    seqMidi.ensureSize (8192); arpMidi.ensureSize (8192); arp.reset();          // no allocation in processBlock
+    seqMidi.ensureSize (8192); arpMidi.ensureSize (32768); scaleMidi.ensureSize (32768); arp.reset(); playScale.reset();          // no allocation in processBlock
     { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } mono.prepare (sr); roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
     setLatencySamples (fx.latencySamples());                    // the oversampling filter of the distortion; the same in every order of the effects
     sequencer.reset();
@@ -964,11 +1003,14 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
     const bool autoB = pGenAuto->load() > 0.5f;
     uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
+    playInScale (midi);
     if (pArpOn->load() > 0.5f || arp.isOn())      // arpeggiator: turns the incoming notes into arp notes (before the melody sequencer adds its own events; arp off = untouched)
     {
         wts::ArpParams ap; ap.on = pArpOn->load() > 0.5f; ap.latch = pArpLatch->load() > 0.5f; ap.mode = (int) pArpMode->load(); ap.rate = (int) pArpRate->load();
         ap.octaves = 1 + (int) pArpOct->load(); ap.gate = pArpGate->load(); ap.swingPct = pArpSwing->load();
-        wts::ArpEvent ain[128], aout[256]; int nin = 0;
+        wts::ArpPattern drawn; if (const int which = (int) pPlay[wts::plArpPat]->load(); which > wts::kNumArpWorks) { drawn = arpOwn[(size_t) std::min (which - wts::kNumArpWorks, wts::kNumArpOwn) - 1].get(); if (drawn.sounds (wts::ArpPattern::kMost)) ap.pattern = &drawn; } else if (which > 0) ap.pattern = &wts::kArpWorks[(size_t) which - 1];
+        ap.length = (int) pPlay[wts::plArpLen]->load(); ap.shift = (int) pPlay[wts::plArpShift]->load(); ap.chance = pPlay[wts::plArpProb]->load(); ap.waits = pPlay[wts::plArpPmode]->load() > 0.5f;
+        wts::ArpEvent ain[128], aout[2048]; int nin = 0;
         arpMidi.clear();
         for (const auto meta : midi)
         {
@@ -977,7 +1019,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if ((note || cc) && nin < 128) ain[nin++] = { meta.samplePosition, { d[0], d[1], d[2] } };
             if (! (note && ap.on)) arpMidi.addEvent (d, meta.numBytes, meta.samplePosition);
         }
-        const int na = arp.process (ap, playing && havePpq, ppq, bpm, getSampleRate(), n, ain, nin, aout, 256);
+        const int na = arp.process (ap, playing && havePpq, ppq, bpm, getSampleRate(), n, ain, nin, aout, (int) std::size (aout)); uiArpStep.store (ap.on ? arp.step() : -1, std::memory_order_relaxed);
         for (int i = 0; i < na; ++i) arpMidi.addEvent (aout[i].d, 3, aout[i].sample);
         midi.swapWith (arpMidi);
     }
@@ -986,7 +1028,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
         wts::SeqEvent ev[128];
         const int ne = sequencer.process (patternExchange, genOn, seqPlaying, true, seqPpq, bpm, getSampleRate(), n,
-                                          pGenBuild->load(), ev, 128, autoB);
+                                          pGenBuild->load(), ev, 128, autoB, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load(), playing && havePpq ? barStart : 0.0, barLen }); uiMelodyPlace.store (sequencer.playingPlace(), std::memory_order_relaxed);
         sequencerActive = genOn || ne > 0;
         if (ne > 0)
         {
@@ -1004,7 +1046,8 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) { cutKept = cut || fxm.offEvents > 0; return; }              // a block without samples: the effects hear of the stop with the next one
     cutKept = false;
-    { float sums[wts::kNumModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kNumModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
+    { float sums[wts::kAllModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kAllModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
+    { float more[wts::SynthEngine::kNumMore]; engine.readMore (more); for (size_t i = 0; i < uiMore.size(); ++i) uiMore[i].store (more[i], std::memory_order_relaxed); }
     uiSounding.store (engine.activeVoices() > 0, std::memory_order_relaxed);
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
@@ -1063,6 +1106,23 @@ bool WTSynthProcessor::jumped (double ppq, double bpm, int n) const noexcept
     return true;
 }
 // Notes, scale and time of the melody echo for this block (the notes themselves: MelodyEcho.h, their sound: the engine)
+void WTSynthProcessor::playInScale (juce::MidiBuffer& midi) noexcept      // "In der Tonleiter spielen": in front of the arpeggiator. It follows the keys always, so that switching it with keys held leaves nothing behind
+{
+    const bool on = pPlay[wts::plPlayScale]->load() > 0.5f, change = on || playScale.busy(); if (midi.isEmpty()) return; int root = 0; unsigned scale = 0;
+    if (on)      // the key and scale of the melody page; where they stand on "Auto", those of the melody
+    {
+        root = (int) pGenRoot->load() - 1; int which = (int) pGenScale->load() - 1; if (const auto* g = root < 0 || which < 0 ? sequencer.pattern (patternExchange) : nullptr; g != nullptr && g->valid) { if (root < 0) root = g->root % 12; if (which < 0) which = g->scaleIdx; }
+        root = std::max (0, root); if (which >= 0 && which < wts::numScales()) scale = (unsigned) wts::scaleMask (which);
+    }
+    if (change) scaleMidi.clear();
+    for (const auto meta : midi)
+    {
+        if (meta.numBytes < 3) { if (change) scaleMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition); continue; }
+        unsigned char d[3] { meta.data[0], meta.data[1], meta.data[2] }; if (change && (d[0] & 0xF0) == 0x90 && d[2] > 0) if (const int old = playScale.leaves (d[1], on, root, scale); old >= 0) { const unsigned char off[3] { (unsigned char) (0x80 | (d[0] & 15)), (unsigned char) old, 0 }; scaleMidi.addEvent (off, 3, meta.samplePosition); }
+        const bool passes = playScale.take (d, on, root, scale); if (change && passes) { if (meta.numBytes == 3) scaleMidi.addEvent (d, 3, meta.samplePosition); else scaleMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition); }
+    }
+    if (change) midi.swapWith (scaleMidi);
+}
 void WTSynthProcessor::setMelodyEcho() noexcept
 {
     auto val = [this] (int k) { return pFx[k]->load (std::memory_order_relaxed); };
@@ -1170,7 +1230,7 @@ void WTSynthProcessor::waitForRoom()
 double WTSynthProcessor::getTailLengthSeconds() const
 {
     // -60 dB after `release`, ~1.7x of it to reach the retire threshold, plus margin for filter ring-out.
-    double tail = (double) pAmp[3]->load() * 1.7 + 0.5;
+    double tail = (double) (pAmp[3]->load() * envTimes (hostBpm)) * 1.7 + 0.5;
     const float mix = pEchoMix->load(), fb = std::min (pEchoFb->load(), 0.95f);
     if (mix > 0.001f)    // echo repeats until they fall below -60 dB: time * ln(0.001)/ln(fb), counted up to 12 s on top of release and reverb
     {
@@ -1210,9 +1270,10 @@ void WTSynthProcessor::setCurrentProgram (int i)
     currentProgram = i;
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
+    if (auto named = play; ! (named.macroNames == decltype (named.macroNames) {})) { named.macroNames = {}; setPlay (named); }      // the names belonged to the sound before
     if (i >= kLegacyPrograms) { applyFactory (i - kLegacyPrograms); return; }
     setSlots ({});
-    bool newer = false; for (int k = 0; k < wts::kFirstVoiceWa; ++k) if (auto* q = apvts.getParameter (wts::fxDef (k).id)) newer = newer || (! staysOnPresetChange (q->paramID) && std::abs (q->getValue() - q->getDefaultValue()) > 1.0e-6f);
+    bool newer = false; for (int k = 0; k < wts::kNumFxValues; ++k) if (auto* q = ! wts::fxOfChain (k) ? nullptr : apvts.getParameter (wts::fxDef (k).id)) newer = newer || (! staysOnPresetChange (q->paramID) && std::abs (q->getValue() - q->getDefaultValue()) > 1.0e-6f);
     const FxLoad whole (*this, newer);
     const auto& p = wts::kPresets[i];
     auto set = [this] (const char* id, float v)
@@ -1253,6 +1314,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     for (const auto& d : wts::kHyParams) set (d.id, d.def);
     for (const auto& d : wts::kKoParams) set (d.id, d.def);
     for (const auto& d : wts::kWaParams) set (d.id, d.def);
+    for (const auto& d : wts::kPlParams) if (! staysOnPresetChange (d.id)) set (d.id, d.def);
     for (int k = 0; k < kNumMoveData; ++k) { const auto id = moveDataId (k); if (auto* prm = apvts.getParameter (id)) set (id.toRawUTF8(), prm->convertFrom0to1 (prm->getDefaultValue())); }
     set ("lfo1_retrig", 0.0f); set ("lfo2_rate", 1.0f); set ("lfo2_shape", 0.0f); set ("macro_grit", 0.0f); set ("macro_motion", 0.0f);
     for (int k = 1; k <= wts::kNumModSlots; ++k) { const juce::String n (k); for (const char* sf : { "_src", "_dst", "_amt", "_via" }) set (("m" + n + sf).toRawUTF8(), 0.0f); }
@@ -1307,7 +1369,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         extra.getOrCreateChildWithName ("Dice", nullptr).setProperty ("target", diceTargetCls.load(), nullptr);
         const std::lock_guard<std::recursive_mutex> only (buildMutex);
         if (auto old = extra.getChildWithName ("Spectral"); old.isValid()) extra.removeChild (old, nullptr);
-        if constexpr (! wts::kFxEdition) { serveTables (true); writeTables (extra); }      // a table that is just being made belongs to the project
+        if constexpr (! wts::kFxEdition) { serveTables (true); writeTables (extra); writePlay (extra); }      // a table that is just being made belongs to the project
         if (auto old = extra.getChildWithName ("Room"); old.isValid()) extra.removeChild (old, nullptr);
         if (const auto rr = room(); rr.key.isNotEmpty() || rr.take[0] != nullptr || rr.take[1] != nullptr)      // "Eigener Raum": the sound by its id, recordings whole
         {
@@ -1348,7 +1410,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         const auto c = tree.getChildWithProperty ("id", q.paramID);
         return c.isValid() ? q.convertTo0to1 ((float) (double) c.getProperty ("value", (double) q.convertFrom0to1 (q.getDefaultValue()))) : q.getDefaultValue();
     };
-    bool newer = false; for (int k = 0; k < wts::kFirstVoiceWa; ++k) if (auto* q = apvts.getParameter (wts::fxDef (k).id)) newer = newer || std::abs (q->getValue() - wanted (*q)) > 1.0e-6f;
+    bool newer = false; for (int k = 0; k < wts::kNumFxValues; ++k) if (auto* q = ! wts::fxOfChain (k) ? nullptr : apvts.getParameter (wts::fxDef (k).id)) newer = newer || std::abs (q->getValue() - wanted (*q)) > 1.0e-6f;
     const FxLoad whole (*this, newer);                                 // a state that is loaded while music plays
     apvts.replaceState (tree);
     // replaceState only notifies parameters whose *tree* value changed; a host-side value that rounds to the same stored value (e.g. a bool
@@ -1379,7 +1441,7 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
         setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
     }
-    if constexpr (! wts::kFxEdition) { readTables (tree.getChildWithName ("Extra")); syncWavetable (false, true); }
+    if constexpr (! wts::kFxEdition) { readTables (tree.getChildWithName ("Extra")); readPlay (tree.getChildWithName ("Extra")); syncWavetable (false, true); }
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
@@ -1425,7 +1487,7 @@ void WTSynthProcessor::applyFactory (int index)
                 if (prms[j]->paramID == "reverb_mix") norm[(size_t) j] = prms[j]->convertTo0to1 (mix);
                 if (prms[j]->paramID == "rev_engine") norm[(size_t) j] = 1.0f;
             }
-    bool newer = false; for (int j = 0; j < prms.size(); ++j) if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f) for (int k = 0; k < wts::kFirstVoiceWa; ++k) newer = newer || prms[j]->paramID == wts::fxDef (k).id;
+    bool newer = false; for (int j = 0; j < prms.size(); ++j) if (std::abs (prms[j]->getValue() - norm[(size_t) j]) > 1.0e-6f) for (int k = 0; k < wts::kNumFxValues; ++k) newer = newer || (wts::fxOfChain (k) && prms[j]->paramID == wts::fxDef (k).id);
     const FxLoad whole (*this, newer);                                 // between presets with the older effects only, everything stays as it was
     if (fp.room != nullptr) setRoom (roomFor (fp.room));
     for (int j = 0; j < prms.size(); ++j)
@@ -1499,7 +1561,7 @@ void WTSynthProcessor::swapEffects (int a, int b)
 {
     if (a == b || a < 0 || b < 0 || a >= wts::kFxSlots || b >= wts::kFxSlots) return;
     const Edit step (*this);
-    for (auto* at : { &wts::slotAt, &wts::onAt, &wts::wayAt, &wts::bandAt }) { const float x = pFx[at (a)]->load(), y = pFx[at (b)]->load(); setPlain (wts::fxDef (at (a)).id, y); setPlain (wts::fxDef (at (b)).id, x); }      // a module keeps its way and its band wherever it goes
+    for (auto* at : { &wts::slotAt, &wts::onAt, &wts::wayAt, &wts::bandAt, &wts::thruAt }) { const float x = pFx[at (a)]->load(), y = pFx[at (b)]->load(); setPlain (wts::fxDef (at (a)).id, y); setPlain (wts::fxDef (at (b)).id, x); }      // a module keeps its way, its band and "Original mitgeben" wherever it goes
 }
 void WTSynthProcessor::setPlain (const char* id, float plain)
 {
@@ -1603,8 +1665,8 @@ void WTSynthProcessor::diceSmart()
     };
     bool newer = false;
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)
-        for (int j = 0; j < wts::kFirstVoiceWa; ++j)
-            if (const auto& d = wts::fxDef (j); ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
+        for (int j = 0; j < wts::kNumFxValues; ++j)
+            if (const auto& d = wts::fxDef (j); wts::fxOfChain (j) && ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
     const FxLoad whole (*this, newer);
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0 && fp.room != nullptr) setRoom (roomFor (fp.room));      // the room belongs to the effects of the archetype
     writeDiceValues (out, nullptr);
@@ -1632,13 +1694,15 @@ void WTSynthProcessor::diceSmart()
         }
     for (const auto& d : wts::kHyParams)      // shapers, drive per note, filter kinds and ways: from the archetype
         { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
-    for (int j = wts::kFirstVoiceWa; j < wts::kNumFxValues; ++j)      // filter FM and uni_low: they belong to the voice
+    for (int j = wts::kFirstVoiceWa; j < wts::kEndWa; ++j)      // filter FM and uni_low: they belong to the voice
         { const auto& d = wts::fxDef (j); float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (const auto& d : wts::kKoParams)      // grains and own tables likewise
         { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
+    for (int j = wts::plSlots; j < wts::kNumPlParams; ++j)      // movement and play of Hybrid 4 likewise. The arpeggiator stays as it is set now, and so do the key, the scale and the melody
+        if (const auto& d = wts::kPlParams[j]; ! staysOnPresetChange (d.id) && std::strncmp (d.id, "arp_", 4) != 0) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)          // effect chain and its modules: from the archetype
-        for (int j = 0; j < wts::kFirstVoiceWa; ++j)
-            if (const auto& d = wts::fxDef (j); ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
+        for (int j = 0; j < wts::kNumFxValues; ++j)
+            if (const auto& d = wts::fxDef (j); wts::fxOfChain (j) && ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; put (d.id, v); }
     for (int m = 0; m < kNumMoveData; ++m)      // drawn curves and steps belong to the archetype
     {
         const auto id = moveDataId (m); auto* prm = apvts.getParameter (id);
@@ -1717,7 +1781,7 @@ void WTSynthProcessor::diceRelevel (int category, int cls)
             if (auto* dst = pr.apvts.getParameter (src->paramID)) dst->setValueNotifyingHost (src->getValue());   // not setValue: the APVTS raw value is updated by the listener call
     auto force = [&pr] (const char* id, float plain) { if (auto* prm = pr.apvts.getParameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (plain)); };
     force ("master", -6.0f); force ("out_trim", 0.0f); force ("limiter", 0.0f); force ("arp_on", 0.0f); force ("gen_on", 0.0f);
-    { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); pr.setPlaces (places); }
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); pr.setSlots (slots); pr.setPlaces (places); pr.setPlay (play); }
     pr.setRoom (room()); pr.serveEffects (wts::RoomBuilder::When::now);             // and the same room, and the memory some effects need
     pr.regenerateIfNeeded (true);                                 // wavetable and pattern are built here, not on the worker
     const double aS = pr.apvts.getRawParameterValue ("amp_a")->load(), aSlow = aS > 0.25 ? aS : 0.0;

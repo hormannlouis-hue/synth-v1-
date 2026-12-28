@@ -16,9 +16,9 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 1.2 Legato nach Anschlag, Haltepedal-Option, „In Matrix zeigen“ | bleibt, wie es ist | Legato und Haltepedal vorhanden; Legato nach Anschlag entfällt laut Plan |
 | 1.2 MPE-Slides | entfällt | FL gibt kein MPE aus. Ungeprüft, Stand der eigenen Recherche vom 15.12. |
 | 1.2 Fünf Ansichten | teils fertig (6ceb214, 214d1e9) | Reiter in fünf Gruppen und zwei Zeilen; neu „Körner“ und „Tabelle“. Weitere Seiten in Hybrid 3 und 4 |
-| 1.2 Acht Makros sichtbar | kommt in Hybrid 4 | heute 2 |
+| 1.2 Acht Makros sichtbar | fertig (Hybrid 4, Stufe 2) | Seite „Makros“: Grit, Motion und Makro 3 bis 8, mit Namen, die im Projekt stehen. Ungehört |
 | 1.3 Stimmen, Wege, None als Modulator | fertig (a39f2d8) | Wege je Quelle, „Nur Modulator“; seit Hybrid 2 auch für die Körner (`way_korn`) |
-| 1.3 Transponieren und Skala am Eingang | entfällt | macht FL in der Klaviatur-Rolle; der Generator bleibt ohnehin in der Skala |
+| 1.3 Transponieren und Skala am Eingang | teils fertig (Hybrid 4, Stufe 5) | Louis, 28.12.: „In der Tonleiter spielen“. Transponieren macht FL |
 | 1.3 Drei Busse, Direct Out | fertig (0c4729a) | Hauptweg, Weg A und B, zehn Plätze; der alte Send bleibt |
 | 1.4 Grenze Stimme / Summe | teils fertig (261b6dc) | volle Zerre je Note und Filter als Effekt fertig |
 | 2.1 Bandbegrenzte Tabellen | vorhanden | 2048 Werte, 19 Mip-Stufen mit weicher Überblendung (feiner als die Liste), bis 64 Bilder |
@@ -63,31 +63,31 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 4.3 Utility, Filter-FX, zweite Zerre, Kennlinie zeichnen | fertig (Stufe 5) | dazu EQ 2, Sinusfalter, Gleichrichter, Nulldurchgang; Zerre 2 ohne „Oktave“, die braucht die Note |
 | 4.3 Faltung mit Minimalphase für Drums | entfällt | „Eigener Raum“ ist als Raum gebaut (Hochpass 180 Hz). Für Kicks: Diffusor und Transienten |
 | 4.3 Unbegrenzt duplizieren | entfällt | jeder Regler müsste vervielfacht werden; zweite Zerre und EQ genügen für die Rezepte der Liste |
-| 5.1 Hüllkurven | kommt in Hybrid 4 | Halten, Tempo, Rate; 6 Hüllkurven vorhanden |
-| 5.1 10 LFOs, Pfad, Chaos, S&H | kommt in Hybrid 4 | 3 LFOs, 2 Chaos |
-| 5.1 Kurvenpunkte modulieren | entfällt | Tiefe und Tempo der Kurve reichen; einzelne Punkte findet später niemand wieder |
-| 5.1 LFO als Wavetable | entfällt | der Formelweg in Hybrid 2 kann mehr |
-| 5.2 Remap, Aux | kommt in Hybrid 4 | Biegung je Verbindung; „über“ vorhanden |
-| 5.2 Wechsel, Zufall je Ziel, Stimmenzahl, Voice-Cards | kommt in Hybrid 4 |  |
+| 5.1 Hüllkurven | fertig (Hybrid 4, Stufe 3) | Halten, gemeinsames Tempo, Zeiten nach Songtempo, Ausklangform, Filter auch gebunden neu. Ungehört |
+| 5.1 10 LFOs, Pfad, Chaos, S&H | fertig (Hybrid 4, Stufe 2) | 6 LFOs, 2 Chaos, gezeichneter Weg. Chaos als Prototyp gehört, Rest ungehört |
+| 5.1 Kurvenpunkte modulieren | fertig (Hybrid 4, Stufe 3) | Louis, 28.12.: je Kurve ein beweglicher Punkt (Ziele 88 bis 91). Ungehört |
+| 5.1 LFO als Wavetable | fertig (Hybrid 4, Stufe 2) | Louis, 28.12.: LFO 4 bis 6 spielen „Eigene 1 bis 4“, je Umlauf ein Bild. Ungehört |
+| 5.2 Remap, Aux | fertig (Hybrid 4, Stufe 3) | Biegung und Kennlinie für Verbindung 17 bis 24. Die alten 16 bleiben, wie sie sind |
+| 5.2 Wechsel, Zufall je Ziel, Stimmenzahl, Voice-Cards | fertig (Hybrid 4, Stufen 2 und 3) | Wechsel, Würfel, Stimme Nr., Aktive Stimmen, Klangkarte; Klangkarten auch als Regler. Ungehört |
 | 5.2 Ziele Makro, Hüllkurvenbiegung, Neustart; Makro einbacken | entfällt | Verbindungen auf Verbindungen machen Klänge schwer lesbar; Abklingzeit als Ziel kommt (85) |
 | 5.2 Tonfrequente Matrix | entfällt | Raster 16 Samples; dafür PM, Ring, Sync |
-| 5.2 Mikrotonal | kommt in Hybrid 4 |  |
-| 5.3 Clip-Sequenzer | kommt in Hybrid 4 | Melodie-Plätze; Generator mit MIDI-Export vorhanden |
-| 5.3 Arp mit Mustern, Strum | kommt in Hybrid 4 |  |
+| 5.2 Mikrotonal | fertig (Hybrid 4, Stufe 5) | vier Stimmungen, eigene aus `.scl`. Akkordhall bleibt gleichstufig. Ungehört |
+| 5.3 Clip-Sequenzer | fertig (Hybrid 4, Stufe 5) | acht Melodie-Plätze, Wechsel am Taktanfang |
+| 5.3 Arp mit Mustern, Strum | fertig (Hybrid 4, Stufe 4) | 24 Werkmuster, 4 eigene, Zeichenseite. „Vierzehn“ als Prototyp gehört, Rest ungehört |
 | 5.3 Zwölf Arp-Plätze auf Tasten, Falten | bleibt, wie es ist | `arp_pat` lässt sich automatisieren |
 | 5.3 MIDI-Ausgang | entfällt | ändert den Aufbau des Plugins in alten Projekten. Ziehen nach FL geht schon |
-| 5.3 Zonen | kommt in Hybrid 4 |  |
-| 5.3 32 Stimmen | entfällt | 16 + 8 Echo-Stimmen; Begrenzung und Vorrang in Hybrid 4 |
+| 5.3 Zonen | fertig (Hybrid 4, Stufe 5) | sechs Quellen, Tasten hart, Anschlag über acht Stufen. Ungehört |
+| 5.3 32 Stimmen | entfällt | 16 + 8 Echo-Stimmen; Begrenzung und Vorrang fertig (Hybrid 4, Stufe 5) |
 | 6.1 Zerre je Note | fertig (261b6dc) |  |
 | 6.2 Vier Bassregeln | fertig (261b6dc, 15f1ae4) | `vs_hp` und `o_fund` dazugekommen |
 | 6.3 Mehrere sanfte Zerren, Hochpass davor | fertig (Stufe 5) | Zerre 2, Hochpass davor, mit Schieflage auch dahinter |
 | 6.4 Mikro-Tonhöhe, Klick | vorhanden | `pitch_env_*`, `mod_env_pitch`, Klick |
-| 6.4 Anschlag auf Ecke und Abklingen | kommt in Hybrid 4 | Abklingzeit als Ziel 85; Ecke vorhanden |
+| 6.4 Anschlag auf Ecke und Abklingen | fertig (Hybrid 4, Stufe 3) | Abklingzeit als Ziel 85. Ungehört |
 | 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören |
-| 6.5 Chaos, Klangkarten | kommt in Hybrid 4 | Drift und „Lebendig“ vorhanden |
+| 6.5 Chaos, Klangkarten | fertig (Hybrid 4, Stufen 2 und 3) | Drift und „Lebendig“ bleiben daneben |
 | 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5, 6 und 7 fertig, Welle 8 in Hybrid 4 |
 | 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
-| 8.2 Sechs Hebel | teils fertig (214d1e9) | Einfrieren und Filter als Effekt fertig, `poly_max` in Hybrid 4 |
+| 8.2 Sechs Hebel | fertig (Hybrid 4, Stufe 5) | Einfrieren, Filter als Effekt, `poly_max` |
 
 ## Was außerhalb der Liste dazukam
 | Punkt | Stand |
@@ -97,7 +97,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Presets „Welle 5“ (Plan 4.7) | fertig (d220fc6), ungehört bis auf den Prototyp |
 | Rohklang-Speicher, Originale im Projekt (Plan 5.1) | fertig (214d1e9) |
 | Presets „Welle 6“ (Plan 5.4) | fertig (a3377d4), vier aus den Hörproben, acht ungehört |
-| Klangkarten, Zonen, Stimmung (Plan 7) | kommt in Hybrid 4 |
+| Klangkarten, Zonen, Stimmung (Plan 7) | fertig (Hybrid 4, Stufen 3 und 5), ungehört |
 | Oszillator bewegt Filter 1 (`f1_fm`, Plan 6.5 A) | fertig, ungehört |
 | Zerre je Note „Oktave“ (Plan 6.5 B) | fertig, ungehört |
 | „Unten schmaler“ (`uni_low`, Plan 6.5 C) | fertig, ungehört |
@@ -105,3 +105,15 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Presets „Welle 7“ | fertig (Stufe 6), ungehört; LED Geisterzug ist dem gehörten Prototyp nachgebaut |
 | Mono-Knopf (Plan 6.5 D) | fertig (Stufe 5) |
 | WT Synth FX (Plan 6.3) | fertig (Stufe 7), ungehört, in FL ungeprüft |
+| Original mitgeben (`fx_thru0` bis `9`) | fertig (Hybrid 4, Stufe 0); LED Geisterzug und Vorlage „Geister-Weg“ jetzt in der Kette der Hörprobe. Neu eingestellt, ungehört |
+| Spielen in der Tonleiter, Beugen nach unten (Plan 7.6) | fertig (Hybrid 4, Stufe 5), ungehört |
+
+## Abweichungen in Hybrid 4
+| Punkt | Wie gebaut | Grund |
+|---|---|---|
+| Chaos Y | y/26,5 wie im Auftrag; der Prototyp nutzte z, (z − 24)/17 | Der Auftrag gilt. Der Unterschied steht in `docs/Messung-Hybrid-4.md` |
+| Arp-Muster, Notenlänge und Richtung | gelten nur ohne Muster, der Regler tritt zurück | Ein Muster hat eigene Längen und nennt die Taste selbst |
+| Gezeichneter Weg | die 48 Zahlen der Zeichnung sind nicht automatisierbar | sonst stünden 48 weitere Regler in FL; Form, Tempo und Takt sind automatisierbar |
+| Tonleiter | bleibt beim Presetwechsel stehen, die Stimmung wechselt mit | Tonart und Skala gehören zum Song, die Stimmung zum Klang |
+| Eigene Stimmung | der Grundton liegt in der Oktave um C5 (FL-Zählung), `.kbm` wird nicht gelesen | eine Datei genügt; Zuordnungen lädt sonst niemand |
+| Aktive Stimmen | zählt die Hüllkurven, eine Taste = 0, acht = 1 | so bleibt ein Einzelton unverändert, und das Ausklingen springt nicht |
