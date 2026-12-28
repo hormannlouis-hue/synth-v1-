@@ -80,10 +80,26 @@ struct Osc
         round -= std::floor (round); rounds = std::min (rounds + 1, 16); found += (sum / (double) count - found) / (double) rounds; sum = 0.0; count = 0;
     }
 };
-struct Loop      // oscillator 1 through filter 1 and back
+// Oscillator 1 through filter 1 and back, as an offset of its phase. A filter of its own beside the one that is heard, because this one has to run half sample by half sample together with the
+// oscillator: the half-band filters of a detour would sit in the loop.
+struct Loop
 {
-    ext::State ext; ext::Coefs was, now; double s1 = 0, s2 = 0, oct = 0, octNow = 0, k = 1, kNow = 1, y1 = 0, y2 = 0; bool fresh = true;
+    struct Corner { double g = 0.1, k = 1.0, less = 1.0; ext::Coefs ext; };      // less: part of what resonance adds is taken back, or a depth that hums at one setting would shred the tone at the next
+    ext::State state; Corner was, now; double s1 = 0, s2 = 0, y1 = 0, y2 = 0; bool fresh = true;
     void reset() noexcept { *this = {}; }
+    double back (double place) const noexcept { const double less = was.less + (now.less - was.less) * place / (double) ext::kRun; return ext::fastTanh (0.5 * less * (y1 + y2)); }      // the mean of two: a loop with a delay of one step would otherwise find a tone at half the rate
+    // One half sample; place: of the tick, 0 to 15.5
+    void hear (int kind, int mode, float* comb, int mask, double sr2, double x, double place) noexcept
+    {
+        double y;
+        if (kind == 0)
+        {
+            const double t = place / (double) ext::kRun, g = was.g + (now.g - was.g) * t, k = was.k + (now.k - was.k) * t, a1 = 1.0 / (1.0 + g * (g + k)), v3 = x - s2, v1 = a1 * (s1 + g * v3), v2 = s2 + g * v1;
+            s1 = Svf::stateSat (k * (2.0 * v1 - s1)) / k; s2 = 2.0 * v2 - s2; y = mode == 1 ? x - k * v1 - v2 : mode == 2 ? k * v1 : v2; if (! (std::abs (s1) < 1.0e6 && std::abs (s2) < 1.0e6)) s1 = s2 = y = 0.0;
+        }
+        else { float io = (float) x; ext::Runner::run (kind, state, was.ext, now.ext, comb, mask, sr2, &io, &io, (int) place, 1); y = std::isfinite (io) ? (double) io : 0.0; }
+        y2 = y1; y1 = y;
+    }
 };
 struct Voice
 {

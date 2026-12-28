@@ -67,7 +67,7 @@ template <int Kind> static void inTune()
 }
 template <int Kind> static void noFalseTones()
 {
-    double worst = -200; int at = 0; float dep = 0; for (int note : { 48, 72, 84 }) for (float depth : { 0.3f, 1.0f }) { const double d = residue (with (kSteady, fmOf (1, Kind, depth, osSine, 1)), note); if (d > worst) { worst = d; at = note; dep = depth; } }
+    double worst = -200; int at = 0; float dep = 0; for (int note : { 48, 72, 84 }) for (float depth : { 0.02f, 0.3f, 1.0f }) { const double d = residue (with (kSteady, fmOf (1, Kind, depth, osSine, 1)), note); if (d > worst) { worst = d; at = note; dep = depth; } }
     double other = residue (with (kSteady, with (with (kSource2, { { "osc1_level", 0 }, { "osc2_level", 1 } }), fmOf (2, Kind, 1.0f, 0, 1))), 84); report (worst <= -70.0 && other <= -70.0, "%s: everything beside the partials up to 16 kHz at most %.1f dB (key %d, depth %.1f), oscillator 2 %.1f dB, -70 allowed", kKindNames[Kind], worst, at, dep, other);
 }
 
@@ -100,9 +100,63 @@ static void fmLevels()      // not louder than without by more than the ear forg
     float tail = 0; for (int k = 0; k < 6; ++k) { auto p = make (fmSound (k)); const auto o = render (*p, { { 0, 48, 100 }, { 0.2, 48, 0 } }, 1.4, 512); for (size_t i = (size_t) (1.2 * 48000); i < o.l.size(); ++i) tail = std::max (tail, std::abs (o.l[i])); } report (tail < 1.0e-4f, "one second after the release at most %.6f", tail);
 }
 
+// ---- filter 1 acts back on oscillator 1
+static Settings loopOf (float fb, int ext = 0, int mode = 0, float cut = 1200, float res = 0.3f) { return { { "o1_fb", fb }, { "f1_ext", (float) ext }, { "filter_mode", (float) mode }, { "cutoff", cut }, { "resonance", res } }; }
+// Which share of the energy lies on the partials of the note, and what the note measures
+static double onPartials (const Settings& s, int note)
+{
+    auto p = make (s); const auto o = render (*p, { { 0.0, note, 100 } }, 1.6, 512); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0); constexpr int N = 32768; std::vector<float> x (2 * N, 0.0f);
+    for (int i = 0; i < N; ++i) x[(size_t) i] = o.l[(size_t) (0.6 * 48000) + (size_t) i] * (float) (0.5 - 0.5 * std::cos (6.283185307179586 * i / N)); juce::dsp::FFT fft (15); fft.performFrequencyOnlyForwardTransform (x.data());
+    double on = 0, all = 0; for (int k = 8; k < N / 2; ++k) { const double hz = k * 48000.0 / N, h = std::round (hz / f0), e = (double) x[(size_t) k] * x[(size_t) k]; all += e; if (h >= 1.0 && std::abs (hz - h * f0) < 6.0) on += e; } return on / all;
+}
+static void loopTone()
+{
+    double least = 1, cents = 0; juce::String at; for (int note : { 36, 48, 60 }) for (float fb : { -0.3f, 0.3f }) for (int kind : { 0, (int) fkLow24, (int) fkDiode, (int) fkMorph }) for (float cut : { 400.0f, 1200.0f, 5000.0f }) for (float res : { 0.0f, 0.5f, 0.8f, 1.0f })
+    {
+        const auto s = with (kSteady, loopOf (fb, kind, 0, cut, res)); const double e = onPartials (s, note); if (e < least) { least = e; at = "kind " + juce::String (kind) + ", key " + juce::String (note) + ", corner " + juce::String (cut) + ", resonance " + juce::String (res) + ", depth " + juce::String (fb); } if (e > 0.9) cents = std::max (cents, std::abs (centsOff (s, note)));
+    }
+    report (least >= 0.9, "feedback 0.3: at least %.1f %% of the energy on the partials (%s), 90 wanted", 100.0 * least, at.toRawUTF8()); report (cents <= 2.0, "feedback 0.3: at most %.2f cents off", cents);
+}
+static void loopStays()      // finite and in bounds whatever the setting, and silent behind the note
+{
+    float peak = 0, tail = 0; bool finite = true; std::mt19937 rng (7); auto any = [&] { return (float) (rng() % 1000) / 999.0f; };
+    for (int k = 0; k < 90; ++k)
+    {
+        const float fb = k % 3 == 0 ? 1.0f : k % 3 == 1 ? -1.0f : 2.0f * any() - 1.0f; auto p = make (with (loopOf (fb, k % kNumFilterKinds, k % 3, 30.0f * std::pow (600.0f, any()), k % 2 == 0 ? 1.0f : any()), { { "f1_var", any() }, { "unison", 1.0f + (float) (k % 3) }, { "flt_env_amt", 2.0f * any() - 1.0f } }));
+        const auto o = render (*p, { { 0, 30 + k % 60, 127 }, { 0.3, 30 + k % 60, 0 } }, 1.2, 512); for (size_t i = 0; i < o.l.size(); ++i) { finite = finite && std::isfinite (o.l[i]); peak = std::max (peak, std::abs (o.l[i])); if (i > 1.15 * 48000) tail = std::max (tail, std::abs (o.l[i])); }
+    }
+    report (finite && peak < 4.0f, "feedback anywhere from -1 to 1 with every filter: finite, at most %.2f", peak); report (tail < 1.0e-4f, "behind the note at most %.6f", tail);
+}
+static Settings loopSound (int k)
+{
+    static const Settings more[] { {}, { { "sync_ratio", 1.7f }, { "osc2_level", 0.4f } }, { { "o1_fm_kind", 1 }, { "o1_fm", 0.2f }, { "f1_fm", 0.4f } }, { { "o1_w1", 1 }, { "o1_w1a", 0.6f }, { "osc2_route", 3 } } };
+    static constexpr int kinds[] { 0, fkCombBright, fkDiode, fkSampler }; return with (with (kBusy, loopOf (k % 2 == 0 ? 0.6f : -0.8f, kinds[k % 4], k % 3)), more[k % 4]);
+}
+template <int K> static void loopEverywhere() { everywhere (("feedback sound " + juce::String (K)).toRawUTF8(), loopSound (K)); }
+template <int K> static void loopMoved()      // everything that touches the loop turned at random: FM, the filter, its kind
+{
+    std::vector<Ev> notes { { 0, 48, 100 }, { 0.05, 55, 127 }, { 0.21, 48, 0 }, { 0.25, 72, 90 }, { 0.4, 55, 0 } }; if (K % 2 == 1) for (int k = 0; k < 28; ++k) notes.push_back ({ 0.1 + 0.013 * k, 37 + 2 * k, 90 }); std::mt19937 rng (300 + K); Turns turns; auto any = [&] { return (float) (rng() % 1000) / 999.0f; };
+    for (double t = 0.03; t < 0.6; t += 0.0237)
+    {
+        Settings s; switch (rng() % 6) { case 0: s = { { "o1_fb", rng() % 4 == 0 ? 0.0f : 2.0f * any() - 1.0f } }; break; case 1: s = { { "cutoff", 60.0f * std::pow (200.0f, any()) }, { "resonance", any() } }; break; case 2: s = { { "f1_ext", (float) (rng() % kNumFilterKinds) } }; break; case 3: s = { { "filter_mode", (float) (rng() % 3) } }; break; case 4: s = fmOf (1 + (int) (rng() % 2), (int) (rng() % 5), any(), (int) (rng() % 4), 1.0f + 3.0f * any()); break; default: s = { { "f1_var", any() }, { "f1_y", any() } }; } turns.push_back ({ t, s });
+    }
+    const float d = blockMatters (with (loopSound (K), { { "m1_src", 3 }, { "m1_dst", (float) ctO1Fb }, { "m1_amt", 0.5f } }), kPlain, notes, turns, 0.65); report (d == 0.0f, "feedback turned at random %d: blocks of 1, 17, 64 and 512 differ by %.6f", K, d);
+}
+static void loopClicks()
+{
+    const Settings base = kSteady; torn ("feedback on and off", base, loopOf (0), loopOf (0.3f)); torn ("feedback turned round", base, loopOf (-0.3f), loopOf (0.3f)); torn ("low-pass to high-pass in the loop", base, loopOf (0.3f, 0, 0), loopOf (0.3f, 0, 1)); torn ("another kind in the loop", base, loopOf (0.3f, 0), loopOf (0.3f, fkLow24));
+    torn ("feedback with sync", with (base, { { "sync_ratio", 1.5f } }), loopOf (0), loopOf (0.3f));
+}
+static void loopFalse()
+{
+    double worst = -200; juce::String at; for (int note : { 60, 72, 84 }) for (float fb : { 0.02f, 0.1f, 0.3f }) for (float cut : { 800.0f, 3000.0f }) { const double d = residue (with (kSteady, loopOf (fb, 0, 0, cut)), note); if (d > worst) { worst = d; at = "key " + juce::String (note) + ", depth " + juce::String (fb) + ", corner " + juce::String (cut); } }
+    report (worst <= -70.0, "feedback up to 0.3: beside the partials at most %.1f dB (%s), -70 allowed", worst, at.toRawUTF8());
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { inTune<okExp> }, { inTune<okClamped> }, { inTune<okAmp> }, { noFalseTones<okThrough> }, { noFalseTones<okExp> }, { noFalseTones<okClamped> }, { noFalseTones<okAmp> },
-                              { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels } };
+                              { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels },
+                              { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
