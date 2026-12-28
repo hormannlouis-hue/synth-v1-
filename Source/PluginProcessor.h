@@ -74,6 +74,7 @@ public:
     std::atomic<bool> uiSounding { false };                    // a voice is playing: only then the pictures follow the movement
     // The wave of oscillator 1 for the window: a copy of its own, so that the window never reads a table that is being rebuilt.
     static constexpr int kDisplayPoints = 161;
+    wts::CurveShape drawnCurve (int c) const noexcept { wts::CurveShape s; readCurve (c, s); return s; }      // curve 1 or 2 of the page "Bewegung"
     std::uint32_t displayTableVersion() const noexcept { return uiTableVersion.load (std::memory_order_acquire); }      // grows when a new table is ready
     void copyDisplayTable (std::vector<float>& points, int& frames, int osc = 0, float morph = 0.0f) const;                                        // frames x kDisplayPoints, message thread
     std::atomic<double> uiPpq { 0.0 };             // position (quarter notes) at the end of the last block

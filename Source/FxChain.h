@@ -523,13 +523,12 @@ private:
         if ((int) b.v[pDriveExt] != 7) { driveFor (b, c, 0); return; }
         for (int at = 0; at < b.n;)
         {
-            const CurveShape& to = b.drawn != nullptr ? *b.drawn : CurveShape {}; int m = b.n - at; const bool other = ! drawnIn || ! same (to, drawnOf);
+            const CurveShape& to = b.drawn != nullptr ? *b.drawn : CurveShape {}; int m = b.n - at; const bool other = ! drawnIn || ! sameCurve (to, drawnOf);
             if (other && (! drawnIn || distL.fading() == 0)) { drawnAt ^= 1; drawnOf = to; drawnIn = true; drawn[drawnAt].make ([&to] (float p) { return to.at (p); }); }
             else if (other) m = std::min (m, distL.fading());
             driveFor (b.at (at, m), c, 9 + drawnAt); at += m;
         }
     }
-    static bool same (const CurveShape& a, const CurveShape& b) noexcept { return a.n == b.n && std::equal (a.x, a.x + kCurvePoints, b.x) && std::equal (a.y, a.y + kCurvePoints, b.y) && std::equal (a.bend, a.bend + kCurvePoints, b.bend); }
     void driveFor (const FxBlock& b, const FxClassic& c, int own) noexcept
     {
         float *ch0 = b.l, *ch1 = b.r; const int n = b.n;

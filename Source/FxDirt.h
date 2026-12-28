@@ -4,6 +4,7 @@
 #include "FxModule.h"
 #include "FxCrush.h"
 #include "DcBlock.h"
+#include "DrawnCurve.h"
 
 namespace wts
 {
@@ -30,18 +31,6 @@ struct DirtCurve
         if (kind == 4) return u < 0.0 ? -logCosh (u) : logCosh (u);
         if (kind == 5) return 1.25 * (logCosh (u) - kGap * kGap * logCosh (u / kGap));
         return u >= 0.0 ? (1.5 * u + std::log1p (std::exp (-3.0 * u)) - 0.69314718055994531) / 2.25 : -u - std::log1p (-u);
-    }
-};
-// A curve drawn by hand ("Eigene Kennlinie": curve 2 of the page "Bewegung" read from left to right as input -1 to 1), flat beyond both ends. Straight pieces with their exact area.
-struct DrawnCurve
-{
-    static constexpr int kPieces = 256; double y[kPieces + 1] {}, area[kPieces + 1] {};
-    template <typename Fn> void make (Fn at) noexcept { for (int k = 0; k <= kPieces; ++k) { y[k] = (double) at ((float) k / (float) kPieces); area[k] = k == 0 ? 0.0 : area[k - 1] + (y[k - 1] + y[k]) / (double) kPieces; } }
-    double shape (double u) const noexcept { const double p = std::min ((double) kPieces, std::max (0.0, 0.5 * (u + 1.0) * kPieces)); const int k = std::min (kPieces - 1, (int) p); return y[k] + (p - k) * (y[k + 1] - y[k]); }
-    double anti (double u) const noexcept
-    {
-        if (u <= -1.0) return y[0] * (u + 1.0); if (u >= 1.0) return area[kPieces] + y[kPieces] * (u - 1.0);
-        const double p = 0.5 * (u + 1.0) * kPieces; const int k = std::min (kPieces - 1, (int) p); const double t = p - k; return area[k] + (2.0 / kPieces) * t * (y[k] + 0.5 * t * (y[k + 1] - y[k]));
     }
 };
 struct DirtShaper      // first-order antiderivative antialiasing, half a sample late

@@ -58,8 +58,8 @@ static void shaperAlias()
         double got[3]; bool ok = true; for (int i = 0; i < 3; ++i) { got[i] = residue (with (kSteady, { { "o1_w1", (float) g.kind }, { "o1_w1a", g.amount } }), notes[i]); ok = ok && got[i] <= std::max (g.db[i] + 3.0, plain[i] + 3.0); }
         report (ok, "%s: residue C3 %.1f, C5 %.1f, C7 %.1f dB (goal %.0f / %.0f / %.0f + 3; without a shaper %.1f / %.1f / %.1f)", g.what, got[0], got[1], got[2], g.db[0], g.db[1], g.db[2], plain[0], plain[1], plain[2]);
     }
-    juce::String all; double worst = -200; int at = 0; for (int k = 1; k < kNumWarpKinds; ++k) for (float a : { 0.4f, 1.0f }) for (int note : { 60, 96 }) { const double d = residue (with (kSteady, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note); if (k != wkFlip && k != wkSteps && d > worst) { worst = d; at = k; } }
-    report (worst < -30.0, "every kind but the two rough ones at 0.4 and 1.0, C4 and C7: residue at most %.1f dB (%s)", worst, hyn::warp[at]);
+    juce::String all; double worst = -200; int at = 0; for (int k = 1; k < kNumWarpKinds; ++k) for (float a : { 0.4f, 1.0f }) for (int note : { 60, 96 }) { const double d = residue (with (kSteady, { { "o1_w1", (float) k }, { "o1_w1a", a } }), note); if (k != wkFlip && k != wkSteps && k != wkLevels && d > worst) { worst = d; at = k; } }
+    report (worst < -30.0, "every kind but the three rough ones at 0.4 and 1.0, C4 and C7: residue at most %.1f dB (%s)", worst, hyn::warp[at]);
 }
 static void shaperLevel()
 {

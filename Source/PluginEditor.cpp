@@ -641,8 +641,16 @@ struct WaveDisplay final : Display
     }
     std::vector<float> values() const override
     {
-        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f, bare() };
-        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), proc.ownTablePlays (1) ? 1.0f : v ("osc2_table"), v ("osc2_pw"), bare() };
+        if (osc == 0) return { live ("wt_pos", 2), (float) proc.displayTableVersion(), v ("o1_w1"), live ("o1_w1a", wts::htO1W1), v ("o1_w2"), live ("o1_w2a", wts::htO1W2), v ("o1_tbl_b") > 0.5f ? live ("o1_morph", wts::htMorph) : 0.0f, drawn(), bare() };
+        return { live ("osc2_pos", 24), (float) proc.displayTableVersion(), v ("o2_w1"), live ("o2_w1a", wts::htO2W1), v ("o2_w2"), live ("o2_w2a", wts::htO2W2), proc.ownTablePlays (1) ? 1.0f : v ("osc2_table"), v ("osc2_pw"), drawn(), bare() };
+    }
+    float drawn() const      // another number when a curve that shapes this oscillator is drawn anew
+    {
+        float sum = 0.0f; for (const char* id : { osc == 0 ? "o1_w1" : "o2_w1", osc == 0 ? "o1_w2" : "o2_w2" }) if (const int k = roundToInt (v (id)); wts::shaper::isDrawn (k))
+        {
+            const auto c = proc.drawnCurve (k - wts::wkCurve1); for (int i = 0; i < wts::kCurvePoints; ++i) sum = sum * 1.37f + c.x[i] + 3.1f * c.y[i] + 7.3f * c.bend[i]; sum = std::fmod (sum + (float) c.n, 9973.0f);
+        }
+        return sum;
     }
     float bare() const { const int k = roundToInt (v ("o_fund")), route = roundToInt (v ("osc2_route")); return k < wts::kNumFundOff && (k & (1 << osc)) != 0 && (osc == 0 || (route != 1 && route != 2)) ? 1.0f : 0.0f; }      // the wave without its fundamental
     void paint (Graphics& g) override
@@ -660,7 +668,7 @@ struct WaveDisplay final : Display
         else if (frames >= 2)
         {
             auto read = [&] (double q) { const double x = q * (double) (N - 1); const int i = jlimit (0, N - 2, (int) x); return at (i) + (at (i + 1) - at (i)) * (float) (x - (double) i); };
-            for (auto& q : shaped (kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
+            for (auto& q : shaped (proc, kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
         }
         if (now.back() > 0.5f && pts.size() > 2)
         {
@@ -672,9 +680,10 @@ struct WaveDisplay final : Display
         pencilLine (g, pts, line, 2.0f, 11.0f);
     }
     // One cycle through the shapers as the engine runs them, as high as the original
-    template <typename Read> static std::vector<Point<float>> shaped (const wts::shaper::Pair& kinds, float a0, float a1, Read read)
+    template <typename Read> static std::vector<Point<float>> shaped (const WTSynthProcessor& proc, const wts::shaper::Pair& kinds, float a0, float a1, Read read)
     {
         constexpr int M = 480; wts::shaper::Run run; run.k = kinds; run.n = 1; const double a[2] { (double) a0, (double) a1 }; for (int s = 0; s < 2; ++s) run.c[s][0] = wts::shaper::coefsOf (kinds.kind[s], a[s], 1.0 / (double) M, 1.0, 0.0);
+        auto curves = std::make_unique<std::array<wts::DrawnMove, 2>>(); for (size_t s = 0; s < 2; ++s) if (wts::shaper::isDrawn (kinds.kind[s])) { (*curves)[s].step (proc.drawnCurve (kinds.kind[s] - wts::wkCurve1), 1.0); run.drawn[s] = &(*curves)[s]; }
         wts::shaper::Memory m; std::vector<Point<float>> out; double was = 0.0, is = 0.0, mean = 0.0;
         for (int round = 0; round < 2; ++round)                               // the first cycle fills the filters
             for (int i = 0; i < M; ++i)
@@ -682,7 +691,7 @@ struct WaveDisplay final : Display
                 const double q = (double) i / (double) M; const float y = wts::shaper::formOne (run, 0, m, wts::shaper::bendOne (run, 0, q, [&] (double z, int) { return read (z); }));
                 if (round > 0) { const float x = read (q); was += (double) (x * x); is += (double) (y * y); mean += (double) y; out.push_back ({ (float) q, y }); }
             }
-        mean /= (double) M; is = is / (double) M - mean * mean; was /= (double) M; const bool forms = wts::shaper::isForm (kinds.kind[0]) || wts::shaper::isForm (kinds.kind[1]);
+        mean /= (double) M; is = is / (double) M - mean * mean; was /= (double) M; const bool forms = wts::shaper::isMatched (kinds.kind[0]) || wts::shaper::isMatched (kinds.kind[1]);
         if (forms) { const float k = (float) std::sqrt (was / jmax (1.0e-6, is)); for (auto& p : out) p.y = (p.y - (float) mean) * k; }
         return out;
     }
@@ -2244,7 +2253,7 @@ struct DetailPage final : Component, Live
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
                 "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz.",
                 "", "", "",
-                "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt.",
+                "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt. Umformen: Kurve 1 oder 2 aus Bewegung ist die Kennlinie, links die tiefsten Ausschl\xc3\xa4ge.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt. Oszillator bewegt Filter 1: nur bei Art \"Aus\", bis zu drei Oktaven auf und ab, so schnell wie der Ton selbst.",
                 "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "", "", "", "", "", "",
                 "Die Oszillatoren modulieren sich, ohne sich zu verstimmen; ganze Verh\xc3\xa4ltnisse klingen rein. Durch null ist am klarsten, Rauschen macht den Ton rau. Die R\xc3\xbc" "ckkopplung wird ab etwa 30 % rau, das ist Absicht. Alles ungeh\xc3\xb6rt.",
