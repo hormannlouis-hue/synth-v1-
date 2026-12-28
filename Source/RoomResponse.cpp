@@ -15,16 +15,22 @@ struct Spectrum                                                            // pl
     {
         for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { std::swap (re[(size_t) i], re[(size_t) j]); std::swap (im[(size_t) i], im[(size_t) j]); } }
         const double sign = back ? 1.0 : -1.0;
-        for (int half = 1; half < n; half <<= 1)
+        part (0, n, sign);
+        if (back) { const double q = 1.0 / n; for (int i = 0; i < n; ++i) { re[(size_t) i] *= q; im[(size_t) i] *= q; } }
+    }
+    // the steps of one piece, small pieces first: the same sums as stage by stage over everything, but a long transform stays in the cache
+    void part (int from, int len, double sign)
+    {
+        int half = 1; if (len > 8192) { part (from, len / 2, sign); part (from + len / 2, len / 2, sign); half = len / 2; }
+        for (; half < len; half <<= 1)
         {
             const int hop = n / (2 * half);
-            for (int base = 0; base < n; base += 2 * half)
+            for (int base = from; base < from + len; base += 2 * half)
             {
                 double *ar = re.data() + base, *ai = im.data() + base, *br = ar + half, *bi = ai + half; const double *cc = c.data(), *ss = s.data();
                 for (int k = 0; k < half; ++k, cc += hop, ss += hop) { const double w = sign * *ss, x = br[k] * *cc - bi[k] * w, y = br[k] * w + bi[k] * *cc; br[k] = ar[k] - x; bi[k] = ai[k] - y; ar[k] += x; ai[k] += y; }
             }
         }
-        if (back) { const double q = 1.0 / n; for (int i = 0; i < n; ++i) { re[(size_t) i] *= q; im[(size_t) i] *= q; } }
     }
     // a real gain per frequency, the same for both halves: the real and the imaginary part stay two separate signals
     template <typename G> void gains (double rate, G&& g) { for (int k = 0; k <= n / 2; ++k) { const double v = g (k * rate / n); re[(size_t) k] *= v; im[(size_t) k] *= v; if (k > 0 && k < n / 2) { re[(size_t) (n - k)] *= v; im[(size_t) (n - k)] *= v; } } }
@@ -176,6 +182,22 @@ RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<floa
     take->seconds = roomSeconds (d); return take;
 }
 
+// Over the logarithm of the levels: its transform folded to one side belongs to the response with the least delay. Two real sides go through every transform as one complex one.
+void toFront (std::vector<double>& l, std::vector<double>& r)
+{
+    const int n = (int) l.size(); Spectrum f (8 * n); for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
+    const int N = f.n, half = N / 2; double top[2] { 1.0e-300, 1.0e-300 }; auto split = [&] (int k, double (&p)[2]) { const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); const double lr = 0.5 * (f.re[a] + f.re[b]), li = 0.5 * (f.im[a] - f.im[b]), rr = 0.5 * (f.im[a] + f.im[b]), ri = 0.5 * (f.re[b] - f.re[a]); p[0] = lr * lr + li * li; p[1] = rr * rr + ri * ri; };
+    for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); for (int c = 0; c < 2; ++c) top[c] = std::max (top[c], p[c]); }
+    for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); f.re[a] = f.re[b] = 0.5 * std::log (std::max (p[0], 1.0e-14 * top[0])); f.im[a] = f.im[b] = 0.5 * std::log (std::max (p[1], 1.0e-14 * top[1])); }      // 140 dB below the loudest place is nothing
+    f.run (true); for (int i = 1; i < half; ++i) { f.re[(size_t) i] *= 2.0; f.im[(size_t) i] *= 2.0; f.re[(size_t) (N - i)] = f.im[(size_t) (N - i)] = 0.0; } f.run (false);
+    for (int k = 0; k <= half; ++k)
+    {
+        const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); const double lr = 0.5 * (f.re[a] + f.re[b]), li = 0.5 * (f.im[a] - f.im[b]), rr = 0.5 * (f.im[a] + f.im[b]), ri = 0.5 * (f.re[b] - f.re[a]);
+        const double gl = std::exp (lr), gr = std::exp (rr), a1 = gl * std::cos (li), b1 = gl * std::sin (li), a2 = gr * std::cos (ri), b2 = gr * std::sin (ri); f.re[a] = a1 - b2; f.im[a] = b1 + a2; f.re[b] = a1 + b2; f.im[b] = a2 - b1;
+    }
+    f.run (true); for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
+}
+
 RoomImpulse makeRoomImpulse (const RoomRequest& q)
 {
     RoomImpulse out; if (! q.any()) return out; const double sr = q.rate, tune = std::exp2 ((double) q.tune / 12.0); std::vector<double> l, r; bool turn = false; int n;
@@ -199,7 +221,7 @@ RoomImpulse makeRoomImpulse (const RoomRequest& q)
         l = roomSide (x[0], d[0], sr, n, longer, 3); r = roomSide (x[1], d[1], sr, n, longer, 11); out.seconds = want;
         const int still = (int) (0.0025 * sr), soft = still; for (int i = 0; i < std::min (n, still + soft); ++i) { const double u = i < still ? 0.0 : (double) (i - still) / soft, g = 0.2 + 0.8 * (0.5 - 0.5 * std::cos (kPi * u)); l[(size_t) i] *= g; r[(size_t) i] *= g; }      // the clap itself
     }
-    colour (l, r, sr, q.tone, turn);
+    colour (l, r, sr, q.tone, turn); if (q.front) toFront (l, r);
     const int a = std::min (n / 4, (int) (0.03 * sr)); for (int i = 0; i < a; ++i) { const double g = (double) i / a; l[(size_t) (n - 1 - i)] *= g; r[(size_t) (n - 1 - i)] *= g; }
     if (q.reverse) { std::reverse (l.begin(), l.end()); std::reverse (r.begin(), r.end()); }
     // each side to the energy 1 (at 48 kHz): white noise comes back as loud as it went in, and the room does not lean to one side

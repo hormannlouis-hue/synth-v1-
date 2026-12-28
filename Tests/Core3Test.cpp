@@ -9,6 +9,8 @@
 #include "TableFile.h"
 #include "SpectralModel.h"
 #include "Fft.h"
+#include "FxChain.h"
+#include "RoomResponse.h"
 #include <chrono>
 #include <cstring>
 #include <complex>
@@ -332,9 +334,90 @@ static void newFormulas()
     auto p = make ({}); juce::String err; p->ownTableFromFormula (0, "sin(2*pi*w)", err, at); ready (*p); p->ownTableFromFormula (0, "tanh(3*in)", err, at); ready (*p); const auto t = p->ownPlace (0).table; report (t != nullptr && t->text == "tanh(3*in)" && own::levelOf (t->level[2]) > 0.05, "in the plugin: what lies in the place, bent"); p->ownTableFromFormula (2, "in*in", err, at); report (ready (*p) && p->ownPlace (2).table != nullptr, "an empty place: the table of oscillator 1");
 }
 
+// ------------------------------------------------ step 4: spirals, the room up front
+static void turnShifter (Shifter& f, const ShifterParams& p, Vec& l, Vec& r, size_t from, size_t to, int blk = 512) { for (size_t at = from; at < to; at += (size_t) blk) { FxBlock b; b.l = l.data() + at; b.r = r.data() + at; b.n = (int) std::min ((size_t) blk, to - at); f.process (b, p); } }
+static double loudAt (const Vec& x, double sr, double hz, double from, double secs) { std::complex<double> z; double w = 0; const size_t a = (size_t) (from * sr), n = (size_t) (secs * sr); for (size_t i = 0; i < n && a + i < x.size(); ++i) { const double h = 0.5 - 0.5 * std::cos (6.283185307179586 * (double) i / (double) n), t = 6.283185307179586 * hz * (double) i / sr; z += h * (double) x[a + i] * std::complex<double> (std::cos (t), -std::sin (t)); w += h; } return 2.0 * std::abs (z) / w; }
+static void spiral()
+{
+    // a short tone goes round: every round is one step higher (or lower), and lies as many milliseconds later at every rate
+    for (double sr : { 44100.0, 48000.0, 96000.0 }) for (float hz : { 60.0f, -60.0f })
+    {
+        auto f = std::make_unique<Shifter>(); f->prepare (sr); ShifterParams p; p.mix = 1; p.hz = hz; p.fb = 0.8f; p.time = 200; p.stereo = false; Vec l ((size_t) (2.0 * sr), 0.0f); const int n = (int) (0.12 * sr); for (int i = 0; i < n; ++i) l[(size_t) (4800 + i)] = (float) (0.3 * std::sin (6.283185307179586 * 1500.0 * i / sr) * std::sin (3.141592653589793 * i / n)); Vec r = l; turnShifter (*f, p, l, r, 0, l.size());
+        const double t0 = 4800 / sr; double wrong = 0, late = 0; for (int k = 0; k < 6; ++k)
+        {
+            const double at = t0 + 0.2 * k; double best = 0, top = 0; for (double d = -100; d <= 100; d += 2) if (const double a = loudAt (l, sr, 1500.0 + hz * (k + 1) + d, at, 0.12); a > top) { top = a; best = d; } wrong = std::max (wrong, std::abs (best));
+            double e = 0, m = 0; for (size_t i = (size_t) ((at - 0.03) * sr); i < (size_t) ((at + 0.16) * sr); ++i) { e += (double) l[i] * l[i]; m += (double) l[i] * l[i] * (double) i / sr; } late = std::max (late, std::abs (m / e - at - 0.06));
+        }
+        report (wrong <= 6 && late < 0.004, "%.1f kHz, %+.0f Hz: six rounds, each one step further (off by at most %.0f Hz) and 200 ms later (off by at most %.1f ms)", sr / 1000, hz, wrong, late * 1000);
+    }
+    // the blur spreads a round in time and leaves its level alone
+    double e[2] {}, wide[2] {}; for (int k = 0; k < 2; ++k) { auto f = std::make_unique<Shifter>(); f->prepare (48000.0); ShifterParams p; p.mix = 1; p.hz = 20; p.fb = 0.8f; p.time = 400; p.blur = (float) k; Vec l (48000, 0.0f); for (int i = 0; i < 480; ++i) l[(size_t) (4800 + i)] = (float) (0.3 * std::sin (0.13 * i) * std::sin (3.141592653589793 * i / 480)); Vec r = l; turnShifter (*f, p, l, r, 0, l.size()); double m = 0, q = 0; for (size_t i = 23000; i < 41000; ++i) { const double v = (double) l[i] * l[i]; e[k] += v; m += v * (double) i; } m /= e[k]; for (size_t i = 23000; i < 41000; ++i) q += (double) l[i] * l[i] * ((double) i - m) * ((double) i - m); wide[k] = std::sqrt (q / e[k]) / 48.0; }
+    report (std::abs (10 * std::log10 (e[1] / e[0])) < 1.0 && wide[1] > 8 * wide[0], "blur: the first round is spread over %.1f instead of %.1f ms, its energy %+.2f dB", wide[1], wide[0], 10 * std::log10 (e[1] / e[0]));
+    // time and blur at rest: bit for bit the shifter as it was, also after they have been away
+    auto a = std::make_unique<Shifter>(), b = std::make_unique<Shifter>(); a->prepare (48000.0); b->prepare (48000.0); ShifterParams p; p.mix = 0.7f; p.hz = 30; p.fb = 0.6f; std::mt19937 rnd (5); std::normal_distribution<float> n (0, 0.2f); Vec x (96000); for (auto& v : x) v = n (rnd); Vec al = x, ar = x, bl = x, br = x; turnShifter (*a, p, al, ar, 0, 96000); auto q = p; turnShifter (*b, q, bl, br, 0, 24000); const bool first = std::equal (al.begin(), al.begin() + 24000, bl.begin()); q.time = 120; q.blur = 0.6f; turnShifter (*b, q, bl, br, 24000, 48000); q.time = q.blur = 0; turnShifter (*b, q, bl, br, 48000, 96000); float off = 0; for (size_t i = 90000; i < 96000; ++i) off = std::max (off, std::abs (al[i] - bl[i])); report (first && off < 1.0e-3f, "at time 0 as before, bit for bit; switched on and off again back to the same sound (off by %.6f)", off);
+}
+template <int K> static void spiralEnds()
+{
+    // full feedback with everything that could drive it up, knobs torn about; then silence
+    double top = 0, worst = -200; bool sane = true; int over = 0;
+    const double sr = K % 2 == 0 ? 44100.0 : 96000.0; const float fb = K < 2 ? 0.85f : -0.85f; for (float ms : { 0.0f, 3.0f, 60.0f, 500.0f }) for (float blur : { 0.0f, 0.5f, 1.0f }) for (float hz : { 0.0f, 0.3f, -90.0f })
+    {
+        auto f = std::make_unique<Shifter>(); f->prepare (sr); ShifterParams p; p.mix = 1; p.fb = fb; p.time = ms; p.blur = blur; p.hz = hz; float v[kNumFxValues]; for (int k = 0; k < kNumFxValues; ++k) v[k] = fxDef (k).def; v[pSlot0] = (float) fxShifter; v[pShMix] = 1; v[pShFb] = fb; v[xShTime] = ms; v[xShBlur] = blur; const double tail = std::max (0.5, (double) FxChain::tailSeconds (v, 0, 0, 0, 0));
+        const size_t in = (size_t) (2.0 * sr), all = in + (size_t) ((tail + 0.1) * sr); Vec l (all, 0.0f); std::mt19937 rnd (3); for (size_t i = 0; i < in; ++i) l[i] = (float) (0.7 * std::sin (0.05 * (double) i) + 0.3 * ((double) (rnd() % 2001u) / 1000.0 - 1.0)); Vec r = l; double loud = 0; for (size_t at = 0; at < all; at += 4800) { if (at < in) { p.time = at % 14400 == 4800 ? ms * 0.5f : ms; p.blur = at % 9600 == 0 ? blur : 0.3f; } else { p.time = ms; p.blur = blur; } turnShifter (*f, p, l, r, at, std::min (all, at + 4800)); }
+        double end = 0; for (size_t i = 0; i < all; ++i) { sane = sane && std::isfinite (l[i]) && std::isfinite (r[i]); const double m = std::max (std::abs (l[i]), std::abs (r[i])); loud = std::max (loud, m); if (i > all - (size_t) (0.1 * sr)) end = std::max (end, m); } top = std::max (top, loud); const double left = db (end / loud); worst = std::max (worst, left); if (left > -60) { if (++over < 6) std::printf ("    %.0f Hz rate, feedback %.2f, %.0f ms, blur %.1f, shift %.1f: %.1f dB after %.1f s\n", sr, fb, ms, blur, hz, left, tail); }
+    }
+    report (sane && top < 3.0, "%.1f kHz, feedback %+.2f, 36 settings, knobs torn about: never louder than %.2f (what goes in: 1.0)", sr / 1000, fb, top); report (over == 0, "after the time told to the host it is silent: %.1f dB at most (goal -60)", worst);
+}
+static const Settings kSpiral { { "fx_slot0", (float) fxShifter }, { "fshift_mix", 0.6f }, { "fshift_hz", 45 }, { "fshift_fb", 0.8f }, { "fshift_time", 40 }, { "fshift_blur", 0.4f }, { "fshift_stereo", 0 }, { "out_trim", -9 } };
+template <int K> static void spiralMoved()
+{
+    if (K == 0) { everywhere ("spiral", kSpiral); everywhere ("spiral without blur, downwards", with (kSpiral, { { "fshift_blur", 0 }, { "fshift_hz", -200 }, { "fshift_time", 7 } })); return; }
+    const Settings calm = with (kSteady, with (kSpiral, { { "fshift_hz", 3 } }));
+    if (K == 1)
+    {
+        torn ("spiral, time 0 and 40 ms", calm, { { "fshift_time", 0 } }, { { "fshift_time", 40 } }); torn ("spiral, time 40 and 90 ms", calm, { { "fshift_time", 40 } }, { { "fshift_time", 90 } }); torn ("spiral, blur 0 and 1", calm, { { "fshift_blur", 0 } }, { { "fshift_blur", 1 } });
+        torn ("spiral, both on and off", calm, { { "fshift_time", 0 }, { "fshift_blur", 0 } }, { { "fshift_time", 60 }, { "fshift_blur", 0.7f } }); torn ("spiral, blur alone on and off", with (calm, { { "fshift_time", 0 } }), { { "fshift_blur", 0 } }, { { "fshift_blur", 0.7f } }); torn ("spiral, place empty and back", calm, { { "fx_slot0", 0 } }, { { "fx_slot0", (float) fxShifter } }); return;
+    }
+    std::mt19937 rnd (77 + K); auto any = [&] (float a, float b) { return a + (b - a) * (float) (rnd() % 1000u) / 999.0f; }; float most = 0; for (int c = 0; c < 4; ++c)
+    {
+        auto some = [&] { return Settings { { "fshift_time", rnd() % 3u == 0 ? 0.0f : any (0, 1) * any (0, 500) }, { "fshift_blur", rnd() % 3u == 0 ? 0.0f : any (0, 1) }, { "fshift_hz", any (-300, 300) }, { "fshift_fb", any (-0.85f, 0.85f) }, { "fshift_stereo", (float) (rnd() % 2u) } }; }; Turns t; for (double at : { 0.071, 0.133, 0.2042, 0.2901, 0.351 }) t.push_back ({ at, some() });
+        most = std::max (most, blockMatters (with (kSpiral, some()), kPlain, kSong, t, 0.45));
+    }
+    report (most == 0, "spiral, knobs moved under sounding notes, four random runs: blocks of 1, 17, 64 and 512 alike (off by %g)", most);
+}
+static double energyOf (const std::vector<float>& x, size_t from, size_t to) { double e = 0; for (size_t i = from; i < std::min (to, x.size()); ++i) e += (double) x[i] * x[i]; return e; }
+// largest difference of the levels in bands of a twelfth of an octave, 30 Hz to 16 kHz, of all bands that are not 60 dB below the loudest; `share`: of the single frequencies no deeper than 40 dB, how many are within half a decibel
+static double levelsApart (const std::vector<float>& a, const std::vector<float>& b, double sr, double& share)
+{
+    const int n = 1 << 20; auto powers = [&] (const std::vector<float>& x) { std::vector<std::complex<double>> z ((size_t) n); for (size_t i = 0; i < x.size(); ++i) z[i] = x[i]; for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap (z[(size_t) i], z[(size_t) j]); }
+        for (int h = 1; h < n; h <<= 1) { std::vector<std::complex<double>> w ((size_t) h); for (int k = 0; k < h; ++k) w[(size_t) k] = std::polar (1.0, -3.141592653589793 * k / h); for (int s0 = 0; s0 < n; s0 += 2 * h) for (int k = 0; k < h; ++k) { const auto u = z[(size_t) (s0 + k)], v = z[(size_t) (s0 + k + h)] * w[(size_t) k]; z[(size_t) (s0 + k)] = u + v; z[(size_t) (s0 + k + h)] = u - v; } } std::vector<double> p ((size_t) (n / 2)); for (int k = 0; k < n / 2; ++k) p[(size_t) k] = std::norm (z[(size_t) k]); return p; };
+    const auto x = powers (a), y = powers (b); double most = 0, top = 0; for (double v : x) top = std::max (top, v); int fine = 0, count = 0; for (size_t k = (size_t) (30.0 * n / sr); k < (size_t) (16000.0 * n / sr); ++k) if (x[k] > 1.0e-4 * top) { ++count; fine += std::abs (10 * std::log10 (y[k] / x[k])) <= 0.5; } share = (double) fine / std::max (1, count);
+    std::vector<std::pair<double, double>> bands; double loudest = 0; for (double f = 30; f < 16000; f *= std::exp2 (1.0 / 12)) { double p = 0, q = 0; for (size_t k = (size_t) (f * n / sr); k < (size_t) (f * std::exp2 (1.0 / 12) * n / sr) + 1; ++k) { p += x[k]; q += y[k]; } bands.push_back ({ p, q }); loudest = std::max (loudest, p); } for (auto& [p, q] : bands) if (p > 1.0e-6 * loudest) most = std::max (most, std::abs (10 * std::log10 (q / p))); return most;
+}
+static void front()
+{
+    juce::SharedResourcePointer<SoundLibrary> lib; lib->useFile (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (SoundLibrary::kFileName)); std::string err;
+    Vec clap (96000); { std::mt19937 rnd (4); std::normal_distribution<float> n; float low = 0; for (size_t i = 0; i < clap.size(); ++i) { low += 0.4f * (n (rnd) - low); clap[i] = 0.25f * low * (float) std::pow (10.0, -3.0 * (double) i / (48000.0 * 0.5)) + 1.0e-4f * n (rnd); } } const auto take = makeRoomTake (clap, {}, 48000.0, err); report (take != nullptr, "a made-up clap is accepted %s", err.c_str());
+    for (double sr : { 44100.0, 48000.0, 96000.0 }) for (const char* id : { "", "gong", "chor-sopran-ee", "meerestrommel" })
+    {
+        RoomRequest q; q.rate = sr; q.seconds = 1.5; if (*id == 0) q.take[0] = take; else q.sound = lib->load (id); if (! q.any()) { report (false, "no sound %s", id); continue; } if (sr != 48000.0 && *id != 0) continue; const auto was = makeRoomImpulse (q); q.front = true; const auto t0 = std::chrono::steady_clock::now(); const auto now = makeRoomImpulse (q); const double took = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        double share = 0, right = 0; const double apart = levelsApart (was.l, now.l, sr, share), apartR = levelsApart (was.r, now.r, sr, right); const size_t early = (size_t) (0.02 * sr); const double before = energyOf (was.l, 0, early), after = energyOf (now.l, 0, early), all = energyOf (now.l, 0, now.l.size()), sum = energyOf (was.l, 0, was.l.size());
+        report (std::max (apart, apartR) <= 0.5 && now.l.size() == was.l.size() && std::abs (all / sum - 1) < 0.01, "%s, %.1f kHz: levels in twelfths of an octave within %.2f dB (goal 0.5), %.1f %% of the single frequencies within 0.5 dB", *id == 0 ? "clap" : id, sr / 1000, std::max (apart, apartR), 100 * std::min (share, right)); report (after > before, "    in the first 20 ms lie %.0f %% of the energy instead of %.0f (worked out in %.2f s)", 100 * after / all, 100 * before / sum, took);
+    }
+    RoomRequest q; q.take[0] = take; q.rate = 96000; q.seconds = 6; q.front = true; const auto t0 = std::chrono::steady_clock::now(); const auto x = makeRoomImpulse (q); std::printf ("  [info] the longest room, 6 s at 96 kHz: %.2f s of work\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count()); report (! x.l.empty() && std::isfinite (x.l[100]), "the longest room can be brought up front as well");
+}
+static void frontInPlugin()
+{
+    const Settings s = with (kSteady, { { "fx_slot0", (float) fxRoom }, { "conv_mix", 0.6f }, { "conv_len", 0.6f }, { "amp_r", 0.2f } }); auto ready = [&] (float on, int blk) { auto p = make (s, 48000.0, blk); p->chooseRoomSound ("gong"); set (*p, "conv_front", on); p->waitForRoom(); settle (*p); return p; };
+    auto a = ready (0, 512), b = ready (1, 512); const auto x = render (*a, kSong, 0.5, 512), y = render (*b, kSong, 0.5, 512); float peak = 0; const bool fine = sound (y, peak) && ! (x == y); report (fine, "the switch is heard (peak %.2f)", peak); bool same = true; for (int blk : { 1, 17, 64 }) { auto p = ready (1, blk); same = same && render (*p, kSong, 0.5, blk) == y; } report (same, "up front: blocks of 1, 17, 64 and 512 alike");
+    juce::MemoryBlock state; b->getStateInformation (state); auto c = std::make_unique<WTSynthProcessor>(); c->setPlayConfigDetails (0, 2, 48000.0, 512); c->setStateInformation (state.getData(), (int) state.getSize()); c->prepareToPlay (48000.0, 512); c->waitForRoom(); settle (*c); b->reset(); report (render (*c, kSong, 0.5, 512) == render (*b, kSong, 0.5, 512), "a project keeps the switch");
+    // switched under a held note; the new response is waited for, so nothing depends on how fast it is worked out
+    const std::vector<Ev> on { { 0.0, 45, 100 } }, none; float calm = 1.0e-4f; for (float k : { 0.0f, 1.0f }) { auto p = ready (k, 512); calm = std::max (calm, bend (render (*p, on, 1.0, 512).l, 4800, 48000)); } auto p = ready (0, 512); render (*p, on, 0.4, 512); float most = 0; for (int k = 0; k < 6; ++k) { set (*p, "conv_front", (float) (1 - k % 2)); p->waitForRoom(); most = std::max (most, bend (render (*p, none, 0.12, 512).l, 2, 5760)); } report (db (most / calm) <= 3.0, "switched six times under a held note: largest bend %.4f, in the steady sounds %.4f", most, calm);
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
-    { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas },
+    { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

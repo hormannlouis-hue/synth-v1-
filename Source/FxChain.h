@@ -160,6 +160,7 @@ public:
             const int mode = (int) v[pSpMode]; const float fb = std::max (0.01f, v[pSpFb]);
             t = std::max (t, mode == SpectralFx::echo ? std::min (60.0f, SpectralEcho::kLongest * (1.0f + std::log (0.001f) / std::log (fb))) : mode == SpectralFx::smear ? v[pSpTime] + 0.3f : v[pSpFreeze] > 0.5f && (int) v[pSpWhen] == 0 ? 60.0f : v[pSpTime] + 0.6f);
         }
+        if (on (fxShifter) && (v[pShMix] > 0.0f || alone (fxShifter)) && std::abs (v[pShFb]) > 0.01f) t = std::max (t, std::min (60.0f, 1.0f + (0.001f * v[xShTime] + ShiftLoop::blurSeconds (v[xShBlur])) * (1.0f + std::log (0.001f) / std::log (std::min (0.85f, std::abs (v[pShFb]))))));
         if (on (fxGranular) && (v[pGrMix] > 0.0f || alone (fxGranular))) t = std::max (t, 1.4f * (1.0f + (v[pGrFb] > 0.01f ? std::log (0.001f) / std::log (v[pGrFb]) : 0.0f)));
         if (on (fxRoom) && (v[pCvMix] > 0.0f || alone (fxRoom))) t = std::max (t, (int) v[pCvSync] > 0 ? 6.5f : std::min (6.5f, 1.3f * v[pCvLen] + 0.001f * v[pCvPre] + 0.1f));
         if (on (fxMelody) && v[pMeMix] > 0.0f) t = std::max (t, 8.0f);
@@ -447,7 +448,7 @@ private:
                 const float* v = b.v; Chorus2Params p; p.kind = (int) v[pChorusExt]; p.mix = c.chorusMix; p.rate = v[pCh2Rate]; p.depth = v[pCh2Depth]; p.tone = v[pCh2Tone]; p.bassHz = bassOf (b); p.mixMod = b.space; chorus2.process (b, p); break;
             }
             case fxRotor: { const float* v = b.v; RotorParams p; p.mix = v[pRotMix]; p.speed = (int) v[pRotSpeed]; p.drive = v[pRotDrive]; p.bal = v[pRotBal]; p.spread = v[pRotSpread]; p.bassHz = bassOf (b); p.speedMod = b.mod[fmRotor]; rotor.process (b, p); break; }
-            case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = bassOf (b); p.mod = b.mod[fmShift]; shifter.process (b, p); break; }
+            case fxShifter: { const float* v = b.v; ShifterParams p; p.mix = v[pShMix]; p.hz = v[pShHz]; p.fine = v[pShFine]; p.fb = v[pShFb]; p.stereo = v[pShStereo] > 0.5f; p.bassHz = bassOf (b); p.mod = b.mod[fmShift]; p.time = v[xShTime]; p.blur = v[xShBlur]; p.timeMod = b.mod[fmShTime]; p.blurMod = b.mod[fmShBlur]; shifter.process (b, p); break; }
             case fxTremolo: { const float* v = b.v; TremoloParams p; p.depth = v[pTrDepth]; p.rate = v[pTrRate]; p.sync = (int) v[pTrSync]; p.mode = (int) v[pTrMode]; p.shape = v[pTrShape]; p.bassHz = bassOf (b); p.depthMod = b.mod[fmTrem]; trem.process (b, p); break; }
             case fxSpectral: spectral.process (b, spectralParams (b)); break;
             case fxGranular: grains.process (b, grainParams (b)); break;

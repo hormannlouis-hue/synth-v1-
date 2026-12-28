@@ -1181,7 +1181,7 @@ wts::RoomRequest WTSynthProcessor::roomRequest (const float* v)
     const auto r = room();
     if (r.key == "own") { q.take[0] = r.take[0]; q.take[1] = r.take[1]; }
     else if (r.sound != nullptr) { q.sound = r.sound; q.hz = roomHz (r.noise); }
-    q.seconds = v[wts::pCvLen]; q.tone = v[wts::pCvTone]; q.tune = v[wts::pCvTune]; q.reverse = v[wts::pCvRev] > 0.5f;
+    q.seconds = v[wts::pCvLen]; q.tone = v[wts::pCvTone]; q.tune = v[wts::pCvTune]; q.reverse = v[wts::pCvRev] > 0.5f; q.front = v[wts::xFront] > 0.5f;
     if (const int sync = (int) v[wts::pCvSync]; sync >= 1 && sync <= 4)
     {   // the whole way from a note to the end of its room is the chosen note value: wet lead-in and pre-delay count
         const double bar = hostBar.load(), beats = sync == 1 ? 1.0 : sync == 2 ? 2.0 : sync == 3 ? bar : 2.0 * bar; double sec = beats * 60.0 / std::max (20.0, hostBpm.load());

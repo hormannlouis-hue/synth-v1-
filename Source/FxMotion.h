@@ -217,33 +217,78 @@ private:
     FxLevel level; double sr = 48000, turn[2] {}, c[2] { 1, 1 }, s[2] {}, rc[2] { 1, 1 }, rs[2] {}, hz[2] { -1, -1 }, u1[2] {}; int count = 0; float lp[2] {}; FxSplit split; Lr4 band[2]; FxLine line[2][2]; FxSlide mix, drive, bal; FxGlide spread; FxRamp cut[2], side[1][2];
 };
 
-struct ShifterParams { float mix = 0, hz = 0, fine = 0, fb = 0, bassHz = 150; bool stereo = true; const float* mod = nullptr; };
+struct ShifterParams { float mix = 0, hz = 0, fine = 0, fb = 0, bassHz = 150; bool stereo = true; const float* mod = nullptr; float time = 0, blur = 0; const float *timeMod = nullptr, *blurMod = nullptr; };
+// The way back of the frequency shifter, longer than one sample ("fshift_time", "fshift_blur", order Hybrid 5b): every round is shifted once more, a spiral without an end. At time 0 and blur 0 it
+// is not there at all. A new time is faded in (30 ms), so a turn of the knob makes no other pitch. Nothing here is ever louder than what goes in: the feedback alone says how long it rings.
+class ShiftLoop
+{
+public:
+    static constexpr float kLongest = 500.0f;
+    void prepare (double s) { sr = s; const size_t n = (size_t) (0.501 * sr) + 32; low = 1.0 - std::exp (-kTwoPi * 50.0 / sr); top = 1.0 - std::exp (-kTwoPi * std::min (14000.0, 0.45 * sr) / sr); for (auto& c : ch) { c.line.assign (n, 0.0f); for (int k = 0; k < kSteps; ++k) c.step[k].assign ((size_t) std::lround (length (k, &c == &ch[1]) * sr) + 1, 0.0f); } reset(); }
+    void reset() noexcept { live = false; at = next = fade = 0; seen = 0; blur.reset(); away.reset(); forget(); }
+    static float together (float ms, float mod) noexcept { const float x = std::max (0.0f, std::min (1.0f, std::sqrt (std::max (0.0f, ms) / kLongest) + mod)); return kLongest * x * x; }      // on the scale of the knob
+    static float turnOf (float blur) noexcept { return 0.9f - 0.4f * blur; }
+    static float shareOf (float blur) noexcept { const float x = std::min (1.0f, blur * (1.0f / 0.15f)); return x * x * (3.0f - 2.0f * x); }
+    // how much longer a round takes where the blur holds on longest (for the tail): about two thirds of what its four steps could do together, measured
+    static float blurSeconds (float blur) noexcept { const float g = turnOf (blur); return blur > 0.0f ? 0.65f * 0.0546f * (1.0f + g) / (1.0f - g) : 0.0f; }
+    // on the grid of 16 samples. true: ask back() and hear()
+    bool tick (float ms, float wantBlur) noexcept
+    {
+        const int want = (int) std::lround (0.001 * (double) std::min (kLongest, std::max (0.0f, ms)) * sr); wantBlur = std::min (1.0f, std::max (0.0f, wantBlur)); const bool on = want > 0 || wantBlur > 0.0f;
+        if (! live) { if (! on) { blur.reset(); away.reset(); blur.to (0.0f, 1.0f); away.to (0.0f, 1.0f); seen = 1; return false; } live = true; forget(); soft = seen != 0 ? std::max (16, (int) (0.03 * sr)) : 1; if (seen == 0) at = next = want; }      // seen: it has already run without, so what comes now is faded in
+        if (fade == 0 && want != at) { next = want; fade = fadeLen = std::max (16, (int) (0.03 * sr)); }
+        seen = 1; const float c = fxCoef (0.02, sr, 16); blur.to (wantBlur, c); away.to (on ? 1.0f : 0.0f, c);
+        if (! on && at == 0 && fade == 0 && std::abs (blur.v) < 1.0e-6f && std::abs (away.v) < 1.0e-6f) { live = false; return false; }
+        turn = turnOf (blur.v); share = shareOf (blur.v); return true;
+    }
+    double back (int q, double last) noexcept      // last: the sample before, which is what comes back at time 0
+    {
+        Ch& c = ch[q]; auto tap = [&] (int d) { if (d == 0) return last; if (d > c.filled) return 0.0; int k = c.w - d; if (k < 0) k += (int) c.line.size(); return (double) c.line[(size_t) k]; };
+        double x = tap (at); if (fade > 0) { const double u = (double) fade / fadeLen; x = u * x + (1.0 - u) * tap (next); }
+        if (share > 0.0f || c.used)      // four allpasses: the same level at every frequency, spread in time
+        {
+            c.used = true; double y = c.in < soft ? x * c.in++ / soft : x; for (int k = 0; k < kSteps; ++k) { auto& l = c.step[k]; const int n = (int) l.size(), p = c.sw[k]; const double d = p < c.sf[k] || c.sf[k] >= n ? (double) l[(size_t) p] : 0.0, v = y - (double) turn * d; l[(size_t) p] = (float) v; y = (double) turn * v + d; if (c.sf[k] < n) ++c.sf[k]; c.sw[k] = p + 1 < n ? p + 1 : 0; }
+            x += (double) share * (y - x);
+        }
+        // partials that have run down to nothing or up to the top leave the loop, they would come back mirrored
+        const double hp = x - c.low; c.low += kLow() * hp; const double hp2 = hp - c.low2; c.low2 += kLow() * hp2; c.top += kTop() * (hp2 - c.top); return x + (double) away.v * (c.top - x);
+    }
+    void hear (int q, double y) noexcept { Ch& c = ch[q]; if (c.filled < soft) y *= (double) c.filled / soft; c.line[(size_t) c.w] = (float) y; if (++c.w >= (int) c.line.size()) c.w = 0; if (c.filled < (int) c.line.size()) ++c.filled; }
+    void step() noexcept { blur.next(); away.next(); if (fade > 0 && --fade == 0) at = next; }
+private:
+    static constexpr int kSteps = 4; static double length (int k, bool right) noexcept { constexpr double ms[kSteps] { 5.3, 8.9, 14.1, 22.7 }; return 0.001 * ms[k] * (right ? 1.07 : 1.0); }
+    struct Ch { std::vector<float> line, step[kSteps]; int w = 0, filled = 0, in = 0, sw[kSteps] {}, sf[kSteps] {}; bool used = false; double low = 0, low2 = 0, top = 0; };
+    // the lines keep their old numbers, `filled` says how many of them count: nothing has to be cleared. Switched on under a sound, what they take in begins softly
+    void forget() noexcept { for (auto& c : ch) { c.w = c.filled = c.in = 0; c.used = false; for (int k = 0; k < kSteps; ++k) c.sw[k] = c.sf[k] = 0; c.low = c.low2 = c.top = 0; } }
+    double kLow() const noexcept { return low; } double kTop() const noexcept { return top; }
+    double sr = 48000, low = 0.0065, top = 0.84; int at = 0, next = 0, fade = 0, fadeLen = 1, seen = 0, soft = 1; bool live = false; float turn = 0.9f, share = 0; FxSlide blur, away; Ch ch[2];
+};
 class Shifter
 {
 public:
-    void prepare (double s) noexcept { sr = s; split.prepare (s); reset(); }
-    void reset() noexcept { count = 0; split.reset(); mix.reset(); fb.reset(); wide.reset(); hz[0].reset(); hz[1].reset(); for (auto& x : st) x = {}; ph[0] = ph[1] = 0; }
+    void prepare (double s) { sr = s; split.prepare (s); loop.prepare (s); reset(); }
+    void reset() noexcept { count = 0; split.reset(); loop.reset(); round = false; mix.reset(); fb.reset(); wide.reset(); hz[0].reset(); hz[1].reset(); for (auto& x : st) x = {}; ph[0] = ph[1] = 0; }
     // knob and matrix meet on the scale of the knob (cubic): +-1 = the whole way
     static float together (float knob, float mod) noexcept { const float x = std::max (-1.0f, std::min (1.0f, std::cbrt (knob / 500.0f) + mod)); return 500.0f * x * x * x; }
     void process (const FxBlock& b, const ShifterParams& p) noexcept
     {
         for (int i = 0; i < b.n; ++i)
         {
-            if (count == 0) { const float s = fxCoef (0.008, sr, 16); split.tick (p.bassHz); mix.to (p.mix, s); fb.to (std::max (-0.85f, std::min (0.85f, p.fb)), s); wide.to (p.stereo ? -1.0f : 1.0f, s); shift = hz[1].step (hz[0].step ((p.mod != nullptr && p.mod[i] != 0.0f ? together (p.hz, p.mod[i]) : p.hz) + p.fine, 0.5f * s), 0.5f * s); }
+            if (count == 0) { const float s = fxCoef (0.008, sr, 16); split.tick (p.bassHz); mix.to (p.mix, s); fb.to (std::max (-0.85f, std::min (0.85f, p.fb)), s); wide.to (p.stereo ? -1.0f : 1.0f, s); shift = hz[1].step (hz[0].step ((p.mod != nullptr && p.mod[i] != 0.0f ? together (p.hz, p.mod[i]) : p.hz) + p.fine, 0.5f * s), 0.5f * s); round = loop.tick (p.timeMod != nullptr && p.timeMod[i] != 0.0f ? ShiftLoop::together (p.time, p.timeMod[i]) : p.time, p.blur + (p.blurMod != nullptr ? p.blurMod[i] : 0.0f)); }
             count = (count + 1) & 15; float lo[2], hi[2]; split.process (b.l[i], b.r[i], lo[0], lo[1], hi[0], hi[1]); const float g = std::sqrt (1.0f - fb.v * fb.v);
             for (int q = 0; q < 2; ++q)
             {
-                St& t = st[q]; const double x = (double) hi[q] + (double) fb.v * std::tanh (t.back), A = chain (t.a, kA, x), B = chain (t.b, kB, x), w = kTwoPi * ph[q], y = t.late * std::cos (w) + B * std::sin (w); t.late = A; t.back = y;
+                St& t = st[q]; const double x = (double) hi[q] + (double) fb.v * std::tanh (round ? loop.back (q, t.back) : t.back), A = chain (t.a, kA, x), B = chain (t.b, kB, x), w = kTwoPi * ph[q], y = t.late * std::cos (w) + B * std::sin (w); t.late = A; t.back = y; if (round) loop.hear (q, y);
                 float& out = q == 0 ? b.l[i] : b.r[i]; out = lo[q] + hi[q] + mix.v * (g * (float) y - hi[q]); ph[q] += (double) shift * (q == 0 ? 1.0 : (double) wide.v) / sr; ph[q] -= std::floor (ph[q]);
             }
-            mix.next(); fb.next(); wide.next();
+            mix.next(); fb.next(); wide.next(); if (round) loop.step();
         }
     }
 private:
     static constexpr double kA[4] { 0.6923878 * 0.6923878, 0.9360654322959 * 0.9360654322959, 0.9882295226860 * 0.9882295226860, 0.9987488452737 * 0.9987488452737 }, kB[4] { 0.4021921162426 * 0.4021921162426, 0.8561710882420 * 0.8561710882420, 0.9722909545651 * 0.9722909545651, 0.9952884791278 * 0.9952884791278 };
     struct Sec { double x1 = 0, x2 = 0, y1 = 0, y2 = 0; }; struct St { Sec a[4], b[4]; double late = 0, back = 0; };
     static double chain (Sec* s, const double* c, double x) noexcept { for (int k = 0; k < 4; ++k) { const double y = c[k] * (s[k].y2 - x) + s[k].x2; s[k].x2 = s[k].x1; s[k].x1 = x; s[k].y2 = s[k].y1; s[k].y1 = y; x = y; } return x; }
-    double sr = 48000, ph[2] {}; float shift = 0; int count = 0; FxSplit split; FxSlide mix, fb, wide; FxGlide hz[2]; St st[2];
+    double sr = 48000, ph[2] {}; float shift = 0; int count = 0; FxSplit split; FxSlide mix, fb, wide; FxGlide hz[2]; St st[2]; ShiftLoop loop; bool round = false;
 };
 
 struct TremoloParams { float depth = 0, rate = 4, shape = 0, bassHz = 150; int sync = 0, mode = 0; const float* depthMod = nullptr; };

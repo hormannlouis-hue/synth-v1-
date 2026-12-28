@@ -310,7 +310,7 @@ static void templates()
         }
         for (auto* s : { t.soundA, t.soundB }) { wts::LibraryEntry e; if (s != nullptr && ! lib->find (s, e)) { known = false; std::printf ("    %s: no sound %s\n", t.name, s); } }
     }
-    report (wts::kNumFxTemplates == 54 && names.size() == 54 && known && range && once, "%d templates (bass %d, lead %d, pad %d, plucked %d, arp %d), all parameters known, in range, set once", wts::kNumFxTemplates, perGroup[0], perGroup[1], perGroup[2], perGroup[3], perGroup[4]);
+    report (wts::kNumFxTemplates == 56 && names.size() == 56 && known && range && once, "%d templates (bass %d, lead %d, pad %d, plucked %d, arp %d), all parameters known, in range, set once", wts::kNumFxTemplates, perGroup[0], perGroup[1], perGroup[2], perGroup[3], perGroup[4]);
     int touched = 0, wrong = 0, undone = 0, loaded = 0, sounds = 0;
     for (int prog : { 40, 91, 180, 215 }) for (auto& t : wts::kFxTemplates)
     {

@@ -25,11 +25,11 @@ struct RoomRequest
     RoomTakePtr take[2];                                                   // ... or one or two recordings (left, right)
     double rate = 48000, seconds = 2.5; float tone = 0, tune = 0;          // seconds: a sound has died away after them; a recorded room is stretched to this reverberation time
     int samples = 0;                                                       // > 0: exact length in time with the beat
-    bool reverse = false;
+    bool reverse = false, front = false;                                   // front: everything begins at once (minimum phase), for loudspeakers and bodies
     bool any() const noexcept { return sound != nullptr || take[0] != nullptr || take[1] != nullptr; }
     bool operator== (const RoomRequest& o) const noexcept
     {
-        return sound == o.sound && take[0] == o.take[0] && take[1] == o.take[1] && hz == o.hz && rate == o.rate && std::abs (seconds - o.seconds) < 1.0e-6 && tone == o.tone && tune == o.tune && samples == o.samples && reverse == o.reverse;
+        return sound == o.sound && take[0] == o.take[0] && take[1] == o.take[1] && hz == o.hz && rate == o.rate && std::abs (seconds - o.seconds) < 1.0e-6 && tone == o.tone && tune == o.tune && samples == o.samples && reverse == o.reverse && front == o.front;
     }
 };
 struct RoomImpulse { std::vector<float> l, r; double seconds = 1; };       // seconds: the time in which it really dies away
@@ -39,5 +39,7 @@ RoomImpulse makeRoomImpulse (const RoomRequest&);
 struct RoomDecay { double seconds = 0, power = 0, noise = 0; int usable = 0; };      // of one octave band: reverberation time, power at the beginning, power of the noise, samples until the noise takes over
 inline constexpr int kRoomBands = 7;
 void roomDecays (const std::vector<float>& x, double rate, RoomDecay (&out)[kRoomBands]);
+// Both sides with the levels they have at every frequency and the least delay: as much of the energy at the beginning as there can be. At least eight times as long a transform as the response
+void toFront (std::vector<double>& l, std::vector<double>& r);
 double roomSeconds (const RoomDecay (&d)[kRoomBands]);
 }

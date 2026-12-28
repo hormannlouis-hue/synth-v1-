@@ -14,11 +14,11 @@ class RoomBuilder
 public:
     explicit RoomBuilder (RoomExchange& b) : box (b) {}
     ~RoomBuilder() { { const std::lock_guard<std::mutex> l (lock); quit = true; } wake.notify_all(); if (worker.joinable()) worker.join(); }
-    enum class When { later, quick, now };                                // quick: at once if that costs next to nothing (a sound of the library, or a room that is still known), otherwise later
+    enum class When { later, quick, now };                                // quick: at once if that costs next to nothing (a sound of the library that is not brought up front, or a room that is still known), otherwise later
     // the response of these settings; now: it lies ready when this returns
     void ask (const RoomRequest& q, When when)
     {
-        std::unique_lock<std::mutex> l (lock); const bool now = when == When::now || (when == When::quick && (q.sound != nullptr || ! q.any() || find (q) != nullptr));
+        std::unique_lock<std::mutex> l (lock); const bool now = when == When::now || (when == When::quick && ((q.sound != nullptr && ! q.front) || ! q.any() || find (q) != nullptr));
         if (known && q == last) { if (now) wake.wait (l, [this] { return done == number; }); return; }
         const bool other = ! known || q.sound != last.sound || q.take[0] != last.take[0] || q.take[1] != last.take[1];
         known = true; last = q; const uint64_t mine = ++number;
@@ -39,7 +39,7 @@ private:
         try
         {
             std::shared_ptr<const RoomImpulse> x; { const std::lock_guard<std::mutex> l (lock); x = find (q); }
-            if (x == nullptr) { x = std::make_shared<const RoomImpulse> (makeRoomImpulse (q)); if (q.sound == nullptr && q.any()) { const std::lock_guard<std::mutex> l (lock); if (kept.size() >= 4) kept.erase (kept.begin()); kept.emplace_back (q, x); } }
+            if (x == nullptr) { x = std::make_shared<const RoomImpulse> (makeRoomImpulse (q)); if ((q.sound == nullptr || q.front) && q.any()) { const std::lock_guard<std::mutex> l (lock); if (kept.size() >= 4) kept.erase (kept.begin()); kept.emplace_back (q, x); } }
             s = x->l.empty() ? 0.0 : x->seconds; plan = RoomPlan::make (*x, q.rate, q.reverse);
         }
         catch (const std::bad_alloc&) {}
