@@ -4,3 +4,4 @@
 27.12.: Hybrid 1 gegen seine Basis 4608c1e, dazu die 12 Presets „Welle 5“
 27.12.: Hybrid 1 nach den Behebungen der unabhängigen Prüfung
 27.12.: Hybrid 2 gegen seine Basis 41a366a, dazu die 12 Presets „Welle 6“
+28.12.: Hybrid 3 gegen seine Basis 6ef71c0, dazu die 12 Presets „Welle 7“

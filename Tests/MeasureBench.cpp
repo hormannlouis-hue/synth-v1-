@@ -1404,7 +1404,7 @@ static void tailReport (int from, int to)
         {
             for (int i = 0; i < nProg; ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
             const auto& t = wts::kFxTemplates[k - nProg]; wts::FxSet set;
-            for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ wts::fxDef (wts::slotAt (s)).id, (float) t.slot[s] });
+            for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ juce::String ("fx_slot") + juce::String (s), (float) t.slot[s] });
             for (const auto& v : t.p) if (v.id != nullptr && v.id[0] != 0) set.values.push_back ({ v.id, v.v });
             if (t.soundA != nullptr) set.soundA = t.soundA; if (t.soundB != nullptr) set.soundB = t.soundB; if (t.room != nullptr) set.room = t.room;
             p->loadEffects (set); name = std::string ("Vorlage ") + t.name;
