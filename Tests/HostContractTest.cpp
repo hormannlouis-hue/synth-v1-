@@ -15,6 +15,7 @@
 #include "TableTest.h"
 #include "WayTest.h"
 #include "PlayTest.h"
+#include "Core2Test.h"
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -397,6 +398,8 @@ int main (int argc, char** argv)
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < waytest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) waytest::run (k, check); std::printf ("way parts %d, failures %d\n", waytest::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "play")    // order "Hybrid 4": one part, or all of them
     { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < playtest::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) playtest::run (k, check); std::printf ("play parts %d, failures %d\n", playtest::count(), failures); return failures > 0 ? 1 : 0; }
+    if (argc > 1 && std::string (argv[1]) == "core2")    // order "Hybrid 5a": one part, or all of them
+    { std::setvbuf (stdout, nullptr, _IONBF, 0); juce::ScopedJuceInitialiser_GUI gui; for (int k = 0; k < core2test::count(); ++k) if (argc < 3 || std::atoi (argv[2]) == k) core2test::run (k, check); std::printf ("core2 parts %d, failures %d\n", core2test::count(), failures); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "arps") { juce::ScopedJuceInitialiser_GUI gui; testArpLevels(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "movement") { juce::ScopedJuceInitialiser_GUI gui; testMovement(); return failures > 0 ? 1 : 0; }
     if (argc > 1 && std::string (argv[1]) == "wave2") { juce::ScopedJuceInitialiser_GUI gui; testWave2(); return failures > 0 ? 1 : 0; }
@@ -612,7 +615,7 @@ int main (int argc, char** argv)
     if (block())
     {
         const char* dir = std::getenv ("WTSYNTH_SCREENSHOT_DIR");
-        const char* names[21] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways", "detail_korn", "detail_table", "detail_chaos", "detail_path", "detail_macros", "detail_zones", "detail_tuning" };
+        const char* names[22] = { "sound", "detail_osc", "detail_fx", "detail_mod", "detail_arp", "detail_expr", "detail_play", "detail_osc2", "detail_move", "detail_sound", "detail_fx_chain", "detail_warp", "detail_kinds", "detail_ways", "detail_korn", "detail_table", "detail_chaos", "detail_path", "detail_macros", "detail_zones", "detail_tuning", "detail_fm" };
         bool allOk = true;
         for (int pg = 2; pg <= WTSynthProcessor::kLastPage; ++pg)
         {
@@ -2409,6 +2412,7 @@ int main (int argc, char** argv)
     for (int k = 0; k < tabletest::count(); ++k) if (block()) tabletest::run (k, check);
     for (int k = 0; k < waytest::count(); ++k) if (block()) waytest::run (k, check);
     for (int k = 0; k < playtest::count(); ++k) if (block (playtest::judgesTimes (k))) playtest::run (k, check);
+    for (int k = 0; k < core2test::count(); ++k) if (block()) core2test::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

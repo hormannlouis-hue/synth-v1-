@@ -181,7 +181,8 @@ const MoveTarget kMoveTargets[] = {
     { "o1_w1a", 64, 0, "Osz 1 Verformer 1" }, { "o1_w2a", 65, 0, "Osz 1 Verformer 2" }, { "o2_w1a", 66, 0, "Osz 2 Verformer 1" }, { "o2_w2a", 67, 0, "Osz 2 Verformer 2" }, { "vs_amt", 68, 0, "Zerre je Note" },
     { "f1_var", 69, 0, "Filter 1 Var" }, { "f2_var", 70, 0, "Filter 2 Var" }, { "flt_bal", 71, 0, "Filter-Balance" }, { "o1_morph", 72, 0, "Tabelle A wird B" }, { "noise_level", 86, 0, "Rauschen" },
     { "korn_level", 73, 0, "K\xc3\xb6rner: Pegel" }, { "korn_semi", 74, 0, "K\xc3\xb6rner: Tonh\xc3\xb6he" }, { "korn_pos", 75, 0, "K\xc3\xb6rner: Position" }, { "korn_size", 76, 0, "K\xc3\xb6rner: Gr\xc3\xb6\xc3\x9f" "e" }, { "korn_dens", 77, 0, "K\xc3\xb6rner: Dichte" }, { "korn_spray", 78, 0, "K\xc3\xb6rner: Streuung" },
-    { "flt_d", wts::ptFltDecay, 0, "Filter: Abklingzeit" } };
+    { "flt_d", wts::ptFltDecay, 0, "Filter: Abklingzeit" },
+    { "o1_fm", wts::ctO1Fm, 0, "Osz 1 FM" }, { "o2_fm", wts::ctO2Fm, 0, "Osz 2 FM" }, { "o1_fb", wts::ctO1Fb, 0, "Osz 1 R\xc3\xbc" "ckkopplung" }, { "f1_y", wts::ctF1Y, 0, "Filter 1 Y" }, { "f2_y", wts::ctF2Y, 0, "Filter 2 Y" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -1519,6 +1520,21 @@ static const DetailTile kTilesKinds[] = {         // four per row: filter 1, fil
     { "f1_fm_src", "Wer bewegt", 1 },
     { "f1_fm_ratio", "Sinus: Verh\xc3\xa4ltnis zur Note", 0 },
 };
+static const DetailTile kTilesFmForm[] = {        // four per row: oscillator 1, oscillator 2, the way back from filter 1, then what "Formwandler" and "Doppelkamm" have besides Var
+    { "o1_fm_kind", "FM: Art", 1 },
+    { "o1_fm", "Tiefe", 0 },
+    { "o1_fm_src", "Wer moduliert", 1 },
+    { "o1_fm_ratio", "Sinus, Rauschen: Verh\xc3\xa4ltnis", 0 },
+    { "o2_fm_kind", "FM: Art", 1 },
+    { "o2_fm", "Tiefe", 0 },
+    { "o2_fm_src", "Wer moduliert", 1 },
+    { "o2_fm_ratio", "Sinus, Rauschen: Verh\xc3\xa4ltnis", 0 },
+    { "f1_y", "Filter 1: Y", 0 },
+    { "f1_set", "Filter 1: Satz", 1 },
+    { "f2_y", "Filter 2: Y", 0 },
+    { "f2_set", "Filter 2: Satz", 1 },
+    { "o1_fb", "Filter 1 \xe2\x86\x92 Oszillator 1", 0 },
+};
 static const DetailTile kTilesWays[] = {          // drive per note (6), then the ways of the sources (5)
     { "vs_type", "Zerre: Art", 1 },
     { "vs_amt", "St\xc3\xa4rke", 0 },
@@ -1536,7 +1552,7 @@ static const DetailTile kTilesWays[] = {          // drive per note (6), then th
 // The switch a control belongs to: while it is off the control steps back (it stays usable)
 static const char* switchOf (const String& id)
 {
-    static const char* const pairs[][2] = { { "o1_w1a", "o1_w1" }, { "o1_w2a", "o1_w2" }, { "o2_w1a", "o2_w1" }, { "o2_w2a", "o2_w2" }, { "o1_morph", "o1_tbl_b" }, { "f1_var", "f1_ext" }, { "f2_var", "f2_ext" }, { "flt_bal", "flt_route" },
+    static const char* const pairs[][2] = { { "o1_w1a", "o1_w1" }, { "o1_w2a", "o1_w2" }, { "o2_w1a", "o2_w1" }, { "o2_w2a", "o2_w2" }, { "o1_morph", "o1_tbl_b" }, { "f1_var", "f1_ext" }, { "f2_var", "f2_ext" }, { "flt_bal", "flt_route" }, { "o1_fm", "o1_fm_kind" }, { "o1_fm_src", "o1_fm_kind" }, { "o1_fm_ratio", "o1_fm_kind" }, { "o2_fm", "o2_fm_kind" }, { "o2_fm_src", "o2_fm_kind" }, { "o2_fm_ratio", "o2_fm_kind" }, { "f1_y", "f1_ext" }, { "f1_set", "f1_ext" }, { "f2_y", "f2_ext" }, { "f2_set", "f2_ext" },
                                             { "vs_amt", "vs_type" }, { "vs_bias", "vs_type" }, { "vs_mix", "vs_type" }, { "vs_pos", "vs_type" } };      // the high-pass is off at 20 Hz by itself
     for (auto& p : pairs) if (id == p[0]) return p[1];
     return nullptr;
@@ -2020,8 +2036,8 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays) };
+        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm };
+        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm) };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -2034,6 +2050,7 @@ struct DetailPage final : Component, Live
                 else if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
                 else if (t == kMoveTab) r = movePlace (i);
                 else if (t == kKindTab) { const int k = i < 10 ? i : i + 2; r = { 36 + (k % 4) * 225, 84 + (k / 4) * 56, 0, 0 }; }
+                else if (t == kFmTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : i < 12 ? 308 : 408, 0, 0 };
                 else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
                 else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : 316 + ((i - 6) / 4) * 56, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
@@ -2060,7 +2077,7 @@ struct DetailPage final : Component, Live
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
         // Two rows: the groups, below them the tabs of the group. The page numbers are saved with the project: a new tab gets a new number and its place in its group here.
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung" };
+        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung", "FM + Formen" };
         static const char* const groupNames[kGroups] = { "Quellen", "Filter", "Bewegung", "Effekte", "Spiel" };
         for (int k = 0; k < kGroups; ++k)
         {
@@ -2121,7 +2138,7 @@ struct DetailPage final : Component, Live
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
-    static constexpr int kGroups = 5, kPerGroup = 6, kOrder[kGroups][kPerGroup] = { { 0, 6, 10, 8, 13, 14 }, { 1, 11, 12, -1, -1, -1 }, { 2, 7, 15, 16, 17, -1 }, { 9, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1 } };
+    static constexpr int kGroups = 5, kPerGroup = 6, kOrder[kGroups][kPerGroup] = { { 0, 6, 10, 8, 13, 14 }, { 1, 11, 12, 20, -1, -1 }, { 2, 7, 15, 16, 17, -1 }, { 9, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1 } };
     static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
     bool idle (const Item& it) const { return it.sw != nullptr && (it.sw->load() < 0.5f) != it.whenOn; }      // its function is off
     void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
@@ -2157,6 +2174,7 @@ struct DetailPage final : Component, Live
         if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); }
+        if (tab == kFmTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("Filterarten Formwandler (Y, Satz) und Doppelkamm (Y = Abstand)"), { 36, 284, 888, 22 }, 18.0f, kInk); text (u8 ("Das Filter wirkt auf den Oszillator zur\xc3\xbc" "ck"), { 36, 384, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
         {
             if (! shows (it)) continue;
@@ -2212,13 +2230,14 @@ struct DetailPage final : Component, Live
                 "", "", "",
                 "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt. Oszillator bewegt Filter 1: nur bei Art \"Aus\", bis zu drei Oktaven auf und ab, so schnell wie der Ton selbst.",
-                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "" };
+                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "", "", "", "", "", "",
+                "Die Oszillatoren modulieren sich, ohne sich zu verstimmen; ganze Verh\xc3\xa4ltnisse klingen rein. Durch null ist am klarsten, Rauschen macht den Ton rau. Die R\xc3\xbc" "ckkopplung wird ab etwa 30 % rau, das ist Absicht. Alles ungeh\xc3\xb6rt." };
             if (tab != 0) pen.note (u8 (notes[tab]), { 36, tab == kOsc2Tab ? 504 : 490, 880, 44 }, 17.0f, 2);
         }
     }
     WTSynthProcessor& proc; const Assets& assets; MoveView& moves; std::function<void (int)> goPage; ChoiceSheet choices;
     std::vector<Item> items; std::vector<std::pair<Component*, int>> slotW; std::vector<RangedAudioParameter*> slotAmt, slotCrv; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 20, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
+    static constexpr int kTabs = 21, kFmTab = 20, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers

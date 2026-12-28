@@ -44,7 +44,7 @@ static double hzOf (const Vec& x, double sr, int from)      // the fundamental o
 // ------------------------------------------------ step 1: parameters, and the three narrow places of the matrix
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumPlParams; int bad = 0, names = 0; std::set<juce::String> ids; std::map<std::string, int> length { { "path_form", 32 }, { "arp_pat", 64 }, { "arp_pmode", 4 }, { "gen_mem", 16 }, { "tuning", 32 }, { "tuning_root", 12 }, { "bend_dn", 32 }, { "steal", 8 } };
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumPlParams - kNumC5Params; int bad = 0, names = 0; std::set<juce::String> ids; std::map<std::string, int> length { { "path_form", 32 }, { "arp_pat", 64 }, { "arp_pmode", 4 }, { "gen_mem", 16 }, { "tuning", 32 }, { "tuning_root", 12 }, { "bend_dn", 32 }, { "steal", 8 } };
     for (int m = 17; m <= 24; ++m) { const auto n = "m" + std::to_string (m); length[n + "_src"] = 64; length[n + "_dst"] = 128; length[n + "_via"] = 64; length[n + "_map"] = 16; } for (int k = 1; k <= 2; ++k) { length["cha" + std::to_string (k) + "_type"] = 8; length["cha" + std::to_string (k) + "_voice"] = 4; } for (int k = 4; k <= 6; ++k) { const auto n = "lfo" + std::to_string (k); length[n + "_shape"] = 32; length[n + "_sync"] = 16; length[n + "_mode"] = 8; } length["path_sync"] = 16; length["path_mode"] = 8;
     for (int k = 0; k < kNumPlParams; ++k)
     {
