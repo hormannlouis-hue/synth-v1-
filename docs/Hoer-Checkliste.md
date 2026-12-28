@@ -6,9 +6,9 @@ Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen
 
 Gehört hat davon noch niemand etwas, auch keinen Prototyp. In FL ist nichts ausprobiert.
 
-- [ ] **1. FM bleibt in der Stimmung:** BAS Eisenherz und LED Lichtbogen neben einem anderen Instrument spielen, Mod-Rad langsam hoch. Wird es schärfer, ohne dass die Tonhöhe wandert? Danach in einem eigenen Klang Details > „FM + Formen“, alle vier Arten bei halber Tiefe durchgehen, dann „Verhältnis“ auf 1,5: Das darf schräg klingen.
+- [ ] **1. FM bleibt in der Stimmung:** BAS Eisenherz und LED Lichtbogen neben einem anderen Instrument spielen, Mod-Rad langsam hoch. Wird es schärfer, ohne dass die Tonhöhe wandert? Danach in einem eigenen Klang Details > „Filter“ > „FM + Formen“, alle vier Arten bei halber Tiefe durchgehen, dann „Verhältnis“ auf 1,5: Das darf schräg klingen.
 - [ ] **2. Das Filter beißt zurück:** BAS Kettenbiss, Mod-Rad langsam hoch. Unten sauber, oben rau. Ab wo ist es zu viel? Regler: „Filter 1 → Oszillator 1“ auf derselben Seite, auch ins Negative drehen.
-- [ ] **3. Sechs neue Filterarten:** ein Preset mit Säge laden, Details > „Filterarten“ > „Filter 1: Art“ nacheinander auf „Leiter genau“, „Leiter sauber“, „Formwandler“, „Farbe“, „Inverter“ und „Doppelkamm“, jeweils Frequenz und Resonanz drehen. Welche behältst du, welche klingen überflüssig?
+- [ ] **3. Sechs neue Filterarten:** ein Preset mit Säge laden, Details > „Filter“ > „Filterarten“ > „Filter 1: Art“ nacheinander auf „Leiter genau“, „Leiter sauber“, „Formwandler“, „Farbe“, „Inverter“ und „Doppelkamm“, jeweils Frequenz und Resonanz drehen. Welche behältst du, welche klingen überflüssig?
 - [ ] **4. Formwandler:** PAD Wandelgang, einen Akkord halten, „Filter 1: Y“ und den Regler der Filterart drehen, danach die acht Sätze durchgehen. Hört man Vokale?
 - [ ] **5. Altes Projekt:** ein Projekt mit Melodie-Echo öffnen, dazu die Vorlagen „Sequenzkanon“ und „Akkordfächer“ spielen. Beide klingen bei dichten Noten jetzt etwas anders (so bestellt). Alles andere muss klingen wie vorher.
 

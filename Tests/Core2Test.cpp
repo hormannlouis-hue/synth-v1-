@@ -144,7 +144,8 @@ template <int K> static void loopMoved()      // everything that touches the loo
 }
 static void loopClicks()
 {
-    const Settings base = kSteady; torn ("feedback on and off", base, loopOf (0), loopOf (0.3f)); torn ("feedback turned round", base, loopOf (-0.3f), loopOf (0.3f)); torn ("low-pass to high-pass in the loop", base, loopOf (0.3f, 0, 0), loopOf (0.3f, 0, 1)); torn ("another kind in the loop", base, loopOf (0.3f, 0), loopOf (0.3f, fkLow24));
+    const Settings base = kSteady; torn ("feedback on and off", base, loopOf (0), loopOf (0.3f)); torn ("feedback turned round", base, loopOf (-0.3f), loopOf (0.3f)); torn ("low-pass to high-pass in the loop", base, loopOf (0.3f, 0, 0), loopOf (0.3f, 0, 1), 3.0, 45, {}, torn (nullptr, base, loopOf (0, 0, 0), loopOf (0, 0, 1)));      // filter 1 has always switched its mode at once: the loop adds nothing to that
+    torn ("another kind in the loop", base, loopOf (0.3f, 0), loopOf (0.3f, fkLow24));
     torn ("feedback with sync", with (base, { { "sync_ratio", 1.5f } }), loopOf (0), loopOf (0.3f));
 }
 static void loopFalse()
@@ -281,11 +282,88 @@ static void wave9()
     report (count == 6 && fm == 3 && back == 1 && form == 1 && comb == 1, "presets \"Welle 9\": %d, with FM %d, feedback %d, Formwandler %d, Doppelkamm %d", count, fm, back, form, comb);
 }
 
+// ---- what the review of "Hybrid 5a" found (protocol, section 52): every one of these was red before
+static double keyHz (double note) { return 440.0 * std::exp2 ((note - 69) / 12.0); }
+static const Settings kBare = with (kSteady, { { "limiter", 0 } });
+static double centsLong (const Vec& x, double sr, double f0, int* which = nullptr)
+{
+    const int n = (int) (0.1 * sr), hop = (int) (0.05 * sr); int bestH = 1; double best = -1; auto at = [&] (int fr, double f) { std::complex<double> z = 0, w = std::polar (1.0, -6.283185307179586 * std::fmod (f * (double) fr / sr, 1.0)); const auto step = std::polar (1.0, -6.283185307179586 * f / sr); for (int i = 0; i < n; ++i) { z += (double) x[(size_t) (fr + i)] * (0.5 - 0.5 * std::cos (6.283185307179586 * i / n)) * w; w *= step; } return z; };
+    const int steps = (int) ((x.size() / sr - 0.6) / 0.05); for (int h = 1; h <= 12 && h * f0 < 0.4 * sr; ++h) { double least = 1e9; for (int k = 0; k < steps; k += 7) least = std::min (least, std::abs (at ((int) (0.45 * sr) + k * hop, h * f0))); if (least > best) { best = least; bestH = h; } }
+    double turn = 0; auto was = at ((int) (0.45 * sr), bestH * f0); for (int k = 1; k < steps; ++k) { const auto z = at ((int) (0.45 * sr) + k * hop, bestH * f0); turn += std::arg (z / was); was = z; } if (which) *which = bestH; return 1200 * std::log2 (1 + turn / 6.283185307179586 / ((steps - 1) * hop / sr) / (bestH * f0));
+}
+
+static void syncKeepsItsClock()      // the FM of oscillator 1 goes to zero while oscillator 2 hangs on it by sync
+{
+    double worst = 0; for (int kind : { 1, 2, 3 }) for (int off : { 0, 1 })
+    {
+        auto p = make (with (kPlain, with (kSource2, { { "osc2_table", 1 }, { "wt_pos", 0 }, { "osc2_pos", 0 }, { "osc2_level", 0.8f }, { "osc2_route", 3 }, { "osc2_semi", 12 }, { "o1_fm_kind", (float) kind }, { "o1_fm", 0.2f }, { "limiter", 0 } })));
+        const auto o = render (*p, { { 0, 45, 100 } }, 1.0, 512, { { 0.4137, { { off ? "o1_fm_kind" : "o1_fm", 0 } } } }); float a = 0, b = 0; for (int i = 4800; i < 47000; ++i) { const float x = std::abs (o.l[(size_t) i] - 2 * o.l[(size_t) i - 1] + o.l[(size_t) i - 2]); (i < 19000 || i > 30000 ? a : b) = std::max (i < 19000 || i > 30000 ? a : b, x); } worst = std::max (worst, 20 * std::log10 ((double) b / a));
+    }
+    report (worst <= 3.0, "FM of oscillator 1 to zero, oscillator 2 in sync: largest bend %+.1f dB against the steady sounds (limit +3.0)", worst);
+}
+template <int Q> static void loopToneAll()      // every other kind of filter in the loop
+{
+    struct K { int ext, mode; }; const K kinds[] { { 0, 1 }, { 0, 2 }, { fkHigh24, 0 }, { fkBand24, 0 }, { fkDiffusor, 0 }, { fkNotch, 0 }, { fkPhaser, 0 }, { fkVowel, 0 }, { fkForm, 0 }, { fkTint, 0 }, { fkInverter, 0 }, { fkLadder, 0 } };
+    for (int n = Q; n < (int) std::size (kinds); n += 4) { double least = 1; juce::String at; int seen = 0; for (int note : { 36, 48, 55, 67 }) for (float cut : { 200.0f, 900.0f, 2500.0f, 9000.0f }) for (float res : { 0.0f, 0.4f })
+    {
+        const K k = kinds[n]; if (onPartials (with (kSteady, loopOf (0, k.ext, k.mode, cut, res)), note) < 0.95) continue; ++seen;
+        for (float fb : { -0.3f, -0.1f, 0.3f }) { const double e = onPartials (with (kSteady, loopOf (fb, k.ext, k.mode, cut, res)), note); if (e < least) { least = e; at = "key " + juce::String (note) + ", corner " + juce::String (cut) + ", resonance " + juce::String (res) + ", depth " + juce::String (fb); } }
+    }
+    report (least >= 0.9 && seen > 8, "feedback up to 0.3 through %s: at least %.1f %% on the partials (%s), 90 wanted", kinds[n].ext ? hyn::filter[kinds[n].ext] : kinds[n].mode == 1 ? "high-pass" : "band-pass", 100 * least, at.toRawUTF8()); }
+    if (Q == 0) { double least = 1; for (int kind : { 1, 2, 3, 4 }) for (float fb : { -0.3f, -0.15f, 0.3f }) for (int note : { 48, 60 }) least = std::min (least, onPartials (with (with (kSteady, fmOf (1, kind, 1.0f, 0)), loopOf (fb, fkLow24, 0, 2500, 0.5f)), note)); report (least >= 0.9, "feedback up to 0.3 together with full FM: at least %.1f %% on the partials, 90 wanted", 100 * least); }
+}
+static void chainsClean()      // oscillator 2 is modulated itself and modulates oscillator 1
+{
+    double worst = -200; juce::String at; for (int k1 : { 1, 2, 3 }) for (int k2 : { 1, 2, 3, 4 }) for (int note : { 60, 84 }) for (float d : { 0.2f, 0.7f }) { const double e = residue (with (with (kBare, kSource2), with (fmOf (1, k1, d, 1), fmOf (2, k2, d, 0))), note); if (e > worst) { worst = e; at = "kinds " + juce::String (k1) + " and " + juce::String (k2) + ", key " + juce::String (note) + ", depth " + juce::String (d); } }
+    report (worst <= -70, "a chain of FM: everything beside the partials at most %.1f dB (%s), -70 allowed", worst, at.toRawUTF8());
+}
+static void othersClean()      // FM with what stands beside it
+{
+    struct A { const char* n; Settings s; int src; }; const A as[] { { "a pulse modulates", with (kSource2, { { "osc2_table", 0 } }), 1 }, { "a square sub modulates", { { "sub_wave", 1 } }, 3 }, { "with sync 2", { { "sync_ratio", 2 } }, 0 }, { "with the shaper \"Biegen\"", { { "o1_w1", 1 }, { "o1_w1a", 0.5f } }, 0 } };
+    for (auto& a : as) { double worst = -200; juce::String at; for (int kind : { 1, 2, 3, 4 }) for (int note : { 60, 72, 84 }) for (float d : { 0.4f, 1.0f }) { const double e = residue (with (with (kBare, a.s), fmOf (1, kind, d, a.src)), note); if (e > worst) { worst = e; at = "kind " + juce::String (kind) + ", key " + juce::String (note) + ", depth " + juce::String (d); } } report (worst <= -70, "%s: everything beside the partials at most %.1f dB (%s), -70 allowed", a.n, worst, at.toRawUTF8()); }
+}
+static void clampedHigh()      // "Geklemmt" with a table as the source, followed over seconds
+{
+    double worst = 0; juce::String at; for (float semi : { 0.0f, 12.0f }) for (int pulse : { 0, 1 }) for (float d : { 0.2f, 0.5f, 1.0f }) for (int note : { 60, 82, 84 }) { auto p = make (with (kBare, with (with (kSource2, { { "osc2_table", pulse ? 0.0f : 1.0f }, { "osc2_semi", semi } }), fmOf (1, okClamped, d, 1)))); const double c = std::abs (centsLong (render (*p, { { 0, note, 100 } }, 4.5, 512).l, 48000, keyHz (note))); if (c > worst) { worst = c; at = juce::String (pulse ? "pulse" : "saw") + ", " + juce::String (semi) + " semitones up, key " + juce::String (note) + ", depth " + juce::String (d); } }
+    report (worst <= 2.0, "clamped by a table up to C6: at most %.2f cents off (%s), 2 allowed", worst, at.toRawUTF8());
+}
+static void ladderAtTheStop()      // noise at 44.1 kHz with the corner as high as it goes
+{
+    std::mt19937 r (3); auto any = [&] { return (double) (r() % 100000) / 99999.0; }; double w = 0; int bad = 0; for (double res : { 0.6, 1.0 }) for (double var : { 0.3, 0.6, 1.0 })
+    {
+        ext::Coefs c; ext::make (c, fkLadder, std::log2 (20000.0), res, var, 60, 44100); ext::State s; s.reset (1); double z[4] {}, y[4] {}; for (int i = 0; i < 9600; ++i)
+        {
+            float x[1] { (float) (0.7 * (2 * any() - 1)) }; const double g = c.c[0], kk = c.c[1], u = c.c[2] * (double) x[0]; ext::Runner::run (fkLadder, s, c, c, nullptr, 0, 44100, x, x, i & 15, 1);
+            auto miss = [&] (double y4) { double p = ext::fastTanh (u - kk * y4); for (int q = 0; q < 4; ++q) { const double t = z[q] + g * p; double lo = t - g, hi = t + g; for (int n = 0; n < 40; ++n) { const double m = 0.5 * (lo + hi); (m + g * ext::fastTanh (m) < t ? lo : hi) = m; } y[q] = 0.5 * (lo + hi); p = ext::fastTanh (y[q]); } return y[3] - y4; };      // halved until nothing is left
+            double lo = z[3] - 2 * g, hi = z[3] + 2 * g; for (int n = 0; n < 40; ++n) { const double m = 0.5 * (lo + hi); (miss (m) > 0 ? lo : hi) = m; } miss (0.5 * (lo + hi)); const double d = std::abs (x[0] - c.c[3] * y[3]); w = std::max (w, d); bad += d > 5.0e-4; for (int q = 0; q < 4; ++q) z[q] = s.z[2 * q];
+        }
+    }
+    report (bad == 0, "exact ladder at its highest corner, 44.1 kHz, noise: %d of 57600 values off by more than 0.0005, at most %.6f", bad, w);
+}
+static void moduleCombHigh()      // the effect module at 176.4 and 192 kHz
+{
+    double worst = 0; for (double sr : { 96000.0, 176400.0, 192000.0 }) for (float var : { 0.0f, 0.1f })
+    {
+        const double want = keyHz (60.0 + 48.0 * (var - 0.5)); auto p = make ({ { "fx_slot0", (float) fxFilter }, { "ffx_kind", (float) fkCombDouble }, { "ffx_res", 0.9f }, { "ffx_mix", 1 }, { "ffx_var", var }, { "ffx_hz", 20000 }, { "limiter", 0 }, { "noise_level", 0.5f }, { "osc1_level", 0 } }, sr); const auto o = render (*p, { { 0, 60, 127 }, { 0.3, 60, 0 } }, 1.4, 512); double best = 0, hz = 0; const int a = (int) (0.6 * sr), n = (int) (0.7 * sr);
+        for (double f = 0.8 * want; f < 1.6 * want; f *= std::exp2 (1.0 / 240)) { std::complex<double> z = 0, w = 1; const auto st = std::polar (1.0, -6.283185307179586 * f / sr); for (int i = 0; i < n; ++i) { z += (double) o.l[(size_t) (a + i)] * w; w *= st; } if (std::abs (z) > best) { best = std::abs (z); hz = f; } } worst = std::max (worst, std::abs (1200 * std::log2 (hz / want)));
+    }
+    report (worst <= 10, "Doppelkamm in the effect module up to 192 kHz: at most %.0f cents off (raster 5, 10 allowed)", worst);
+}
+static void moduleTail()      // what the module says about its tail holds
+{
+    double worst = -99; int at = 0; float hzAt = 0; for (int kind : { (int) fkDiode, (int) fkLadder, (int) fkLadderClean, (int) fkForm, (int) fkTint, (int) fkInverter, (int) fkCombDouble }) for (float hz : { 20.0f, 60.0f, 700.0f }) for (float res : { 0.8f, 1.0f })
+    {
+        auto p = make ({ { "fx_slot0", (float) fxFilter }, { "ffx_kind", (float) kind }, { "ffx_res", res }, { "ffx_mix", 1 }, { "ffx_var", 0.3f }, { "ffx_hz", hz }, { "limiter", 0 } }); const double tl = p->getTailLengthSeconds(); const auto o = render (*p, { { 0, 36, 127 }, { 0.3, 36, 0 } }, 27.0, 512); float pk = 0; for (float x : o.l) pk = std::max (pk, std::abs (x)); double last = 0; for (size_t i = 0; i < o.l.size(); ++i) if (std::abs (o.l[i]) > 1.0e-3f * pk) last = (double) i / 48000; if (last - 0.35 - tl > worst) { worst = last - 0.35 - tl; at = kind; hzAt = hz; }
+    }
+    report (worst <= 0, "filter in the effect module: rings on until %.1f s before the end of the tail it tells (kind %d at %.0f Hz)", -worst, at, hzAt);
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { inTune<okExp> }, { inTune<okClamped> }, { inTune<okAmp> }, { noFalseTones<okThrough> }, { noFalseTones<okExp> }, { noFalseTones<okClamped> }, { noFalseTones<okAmp> },
                               { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels },
                               { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse },
-                              { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds }, { wave9 } };
+                              { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds }, { wave9 },
+                              { syncKeepsItsClock }, { loopToneAll<0> }, { loopToneAll<1> }, { loopToneAll<2> }, { loopToneAll<3> }, { chainsClean }, { othersClean }, { clampedHigh }, { ladderAtTheStop }, { moduleCombHigh }, { moduleTail } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

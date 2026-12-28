@@ -38,8 +38,10 @@ inline Trim pulseTrim (int kind, double a, double w, double height) noexcept
 }
 
 // A short pulse of a high note would be narrower than a sample: the amount ends where the curve is a quarter of a cycle per sample steep
-inline double amountWithin (int kind, double a, double inc) noexcept      // inc: cycles per sample
+// The bends have a corner at both ends of the curve. A steady note stays clear of trouble with it, one that is modulated may run many times as fast for a moment (top): from there on the corner is made flatter.
+inline double amountWithin (int kind, double a, double inc, double top = 1.0) noexcept      // inc: cycles per sample
 {
+    inc *= top; if (top > 1.0 && (kind == wkBendIn || kind == wkBendOut)) { const double q = 0.085 / std::max (1.0e-9, inc); return std::min (a, 0.5 * q * q * q); }
     if (kind != wkPulse && kind != wkSkew && kind != wkSync) return a;
     const double s = std::max (1.0, 0.25 / std::max (1.0e-9, inc)); return std::min (a, kind == wkPulse ? (1.0 - 1.0 / s) / 0.95 : (kind == wkSkew ? (0.5 - 0.5 / s) / 0.48 : (s - 1.0) / 7.0));
 }
@@ -151,13 +153,13 @@ struct Set { Pair k; bool on = false; Line line[2]; bool fund = false; double fu
 struct Run
 {
     Pair k; int n = 0; Coefs c[2][kRun];
-    void prepare (const Set& set, const double* inc, int first, int samples) noexcept      // inc: cycles per sample; first: place in the tick
+    void prepare (const Set& set, const double* inc, int first, int samples, double top = 1.0) noexcept      // inc: cycles per sample; first: place in the tick; top: how much faster than that a modulated phase runs at most
     {
         k = set.k; n = 2 * samples;
         for (int s = 0; s < 2; ++s)
         {
             const int kind = k.kind[s]; if (kind == 0) continue; const Line& l = set.line[s]; const bool still = l.aS == 0.0 && l.gainS == 0.0 && l.meanS == 0.0 && ! isTone (kind);
-            for (int i = 0; i < samples; ++i) { const double t = (double) (first + i); c[s][2 * i] = c[s][2 * i + 1] = still && i > 0 ? c[s][0] : coefsOf (kind, l.a + l.aS * t, 0.5 * inc[i], l.gain + l.gainS * t, l.mean + l.meanS * t); }
+            for (int i = 0; i < samples; ++i) { const double t = (double) (first + i); c[s][2 * i] = c[s][2 * i + 1] = still && i > 0 ? c[s][0] : coefsOf (kind, l.a + l.aS * t, top == 1.0 ? 0.5 * inc[i] : std::min (0.24, 0.5 * top * inc[i]), l.gain + l.gainS * t, l.mean + l.meanS * t); }
         }
     }
 };

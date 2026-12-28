@@ -39,9 +39,10 @@ inline Cycle cycleOfSine (int kind, double depth) noexcept
     const double h = kHub * depth; if (kind == okThrough || h <= 1.0) return { 1.0, 1.0 + h };
     const double a = std::asin (1.0 / h); return { (3.141592653589793 + 2.0 * a + 2.0 * h * std::cos (a)) / 6.283185307179586, 1.0 + h };
 }
-template <typename Fn> inline Cycle cycleOf (int kind, double depth, Fn wave) noexcept      // wave: a modulator by its phase
+template <typename Fn> inline Cycle cycleOf (int kind, double depth, Fn wave, double stride = 0.0) noexcept      // wave: a modulator by its phase. stride: how far it goes in one half sample, for the clamped law, which follows chords of that length
 {
     double sum = 0.0, top = 0.0;
+    if (kind == okClamped && stride > 0.0) { for (int k = 0; k < kPoints; ++k) { const double p = (double) k / (double) kPoints, a = wave (p), b = wave (WavetableSet::wrapUp (p + stride)); sum += clampedOver (depth, a, b); top = std::max (top, 1.0 + kHub * depth * a); } return { sum / (double) kPoints, std::max (1.0, top) }; }
     if (kind == okClamped) { double a = wave (0.0); const double first = a; for (int k = 1; k <= kPoints; ++k) { const double b = k < kPoints ? wave ((double) k / (double) kPoints) : first; sum += clampedOver (depth, a, b); top = std::max (top, 1.0 + kHub * depth * b); a = b; } return { sum / (double) kPoints, std::max (1.0, top) }; }
     for (int k = 0; k < kPoints; ++k) { const double f = lawOf (kind, depth, wave (((double) k + 0.5) / (double) kPoints)); sum += f; top = std::max (top, std::abs (f)); }
     return { kind == okThrough ? 1.0 : sum / (double) kPoints, top };      // a table has no offset: what the sum shows is rounding
@@ -66,26 +67,28 @@ inline Cycle cycleOfNoise (int kind, double depth) noexcept
 // What holds for a voice and a tick. Everything runs in straight lines from its start; places count in samples
 struct Set
 {
-    bool on = false, measured = false; int kind = 0, source = 0; double d = 0, dS = 0, back = 1, backS = 0, ratio = 1, ratioS = 0, top = 1, sub = 0; WavetableSet::Mip mip { 0, 1.0f };      // back: 1 / mean, or the level of the amplitude modulation
+    bool on = false, measured = false; int kind = 0, source = 0; double d = 0, dS = 0, back = 1, backS = 0, ratio = 1, ratioS = 0, top = 1, ends[2] { 1, 1 }, sub = 0; WavetableSet::Mip mip { 0, 1.0f };      // back: 1 / mean, or the level of the amplitude modulation. top: the highest speed against the note, ends: at both ends of the tick
 };
 struct Osc
 {
-    double dev[kCopies] {}, own[kCopies] {}, round = 0, sum = 0, found = 0, last = 0; int count = 0, rounds = 0; double low[2] {}; uint32_t rng = 1; bool heard = false;      // last: what the clamped law heard before
+    double dev[kCopies] {}, own[kCopies] {}, was[kCopies] {}, round = 0, sum = 0, found = 0, last = 0, before = 0; int count = 0, rounds = 0; double low[2] {}; uint32_t rng = 1; bool heard = false;      // last: what the clamped law heard before. was: the factor of the step before, for a sync that falls into a step
     void reset (uint32_t seed, int o) noexcept { *this = {}; rng = (seed + 0x51ED27u * (uint32_t) (o + 1)) * 2654435761u | 1u; }
     void forget() noexcept { round = sum = found = 0.0; count = rounds = 0; heard = false; }      // the mean belongs to one source and kind
     // The mean over the cycles of a modulator that is modulated itself. Its table does not tell it, so it is measured: round after round, the first one runs without
+    // A turn ends inside a step: what belongs to it and what to the next one is told apart along a straight line, or the mean would jitter with the place of the step
     void hear (double x, double step) noexcept
     {
-        sum += x; ++count; round += step; if (round < 1.0) return;
-        round -= std::floor (round); rounds = std::min (rounds + 1, 16); found += (sum / (double) count - found) / (double) rounds; sum = 0.0; count = 0;
+        const double lean = count > 0 || rounds > 0 ? x - before : 0.0; before = x; ++count; round += step; if (round < 1.0) { sum += x * step; return; }
+        const double over = std::min (step, round - 1.0), part = step > 0.0 ? over / step : 0.0, rest = step - over; sum += rest * (x - 0.5 * lean * part);
+        round -= std::floor (round); rounds = std::min (rounds + 1, 16); found += (sum - found) / (double) rounds; sum = over * (x + 0.5 * lean * (1.0 - part)); count = 1;
     }
 };
 // Oscillator 1 through filter 1 and back, as an offset of its phase. A filter of its own beside the one that is heard, because this one has to run half sample by half sample together with the
 // oscillator: the half-band filters of a detour would sit in the loop.
 struct Loop
 {
-    struct Corner { double g = 0.1, k = 1.0, less = 1.0; ext::Coefs ext; };      // less: part of what resonance adds is taken back, or a depth that hums at one setting would shred the tone at the next
-    ext::State state; Corner was, now; double s1 = 0, s2 = 0, y1 = 0, y2 = 0; bool fresh = true;
+    struct Corner { double g = 0.1, k = 1.0, less = 1.0, soft = 1.0; ext::Coefs ext; };      // less: part of what resonance adds is taken back, or a depth that hums at one setting would shred the tone at the next. soft: two low-passes behind a filter that lets the top through (1 = none): what is steep there would turn the loop upon itself
+    ext::State state; Corner was, now; double s1 = 0, s2 = 0, y1 = 0, y2 = 0, low1 = 0, low2 = 0; bool fresh = true;
     void reset() noexcept { *this = {}; }
     double back (double place) const noexcept { const double less = was.less + (now.less - was.less) * place / (double) ext::kRun; return ext::fastTanh (0.5 * less * (y1 + y2)); }      // the mean of two: a loop with a delay of one step would otherwise find a tone at half the rate
     // One half sample; place: of the tick, 0 to 15.5
@@ -98,7 +101,7 @@ struct Loop
             s1 = Svf::stateSat (k * (2.0 * v1 - s1)) / k; s2 = 2.0 * v2 - s2; y = mode == 1 ? x - k * v1 - v2 : mode == 2 ? k * v1 : v2; if (! (std::abs (s1) < 1.0e6 && std::abs (s2) < 1.0e6)) s1 = s2 = y = 0.0;
         }
         else { float io = (float) x; ext::Runner::run (kind, state, was.ext, now.ext, comb, mask, sr2, &io, &io, (int) place, 1); y = std::isfinite (io) ? (double) io : 0.0; }
-        y2 = y1; y1 = y;
+        const double c = was.soft + (now.soft - was.soft) * place / (double) ext::kRun; low1 += c * (y - low1); low2 += c * (low1 - low2); y = low2; y2 = y1; y1 = y;
     }
 };
 struct Voice
@@ -134,5 +137,8 @@ struct Run
         return to;
     }
 };
+// A sync in the middle of a step of h, `left` of it before the wrap: how far the slave goes before and behind it. f: the factor of this step, was: of the one before
+inline double beforeWrap (double f, double was, double left, double h) noexcept { const double q = h > 0.0 ? left / h : 0.0; return left * (f - 0.5 * (f - was) * (1.0 - q)); }
+inline double behindWrap (double f, double was, double left, double h) noexcept { const double q = h > 0.0 ? left / h : 0.0; return (h - left) * (f + 0.5 * (f - was) * q); }
 inline double moved (double dev, double by) noexcept { dev += by; return dev >= 0.0 && dev < 1.0 ? dev : WavetableSet::wrapped (dev); }
 }

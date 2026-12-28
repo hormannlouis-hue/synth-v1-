@@ -6,7 +6,7 @@ Gemessen im Cloud-Container am fertigen Prozessor (48 kHz), wenn nichts anderes 
 Grundlinie ist der Stand nach Stufe 0. Gegen `53666ba` sind dort nur die Vorlagen „Sequenzkanon“ und „Akkordfächer“ anders (bestellt). Alle 770 Prüfsummen (Programme 0 bis 330, Vorlagen, dazu derselbe Durchlauf mit 24 gehaltenen Noten) sind seitdem gleich geblieben.
 
 ## Rechenzeit
-Befehle in `processBlock` (`callgrind`, jedes achte der 331 alten Programme) gegen den Stand nach Stufe 1: im Mittel +0,06 %, höchstens +0,23 % (Programm 224).
+Befehle in `processBlock` (`callgrind`, jedes achte der 331 alten Programme) gegen den Stand nach Stufe 1: im Mittel +0,06 %, höchstens +0,23 % (Programm 224). Uhrzeit unter Windows gegen `53666ba` (Lauf 52331560886): im Mittel +0,7 % über 13 Fälle, alle Prüfsummen gleich, auch zwischen Visual Studio und Ninja.
 
 ## Frequenzmodulation (`core2` 2 bis 23)
 - Tonhöhe bei ganzzahligem Verhältnis: höchstens 2 Cent daneben (Ziel 2).
@@ -30,3 +30,18 @@ Befehle in `processBlock` (`callgrind`, jedes achte der 331 alten Programme) geg
 Zwei Einschränkungen:
 - **Inverter:** Für Töne bei 8 kHz sind es zwischen 48 und 96 kHz rund 1,2 dB. Das ist die Stauchung der Frequenzachse, die Filter 1 auch hat. Der Test misst bis 4 kHz.
 - **Doppelkamm:** Liegt die Ecke nahe am Ton oder darunter (4 kHz bei 3520 oder 7040 Hz), rückt die Spitze um 10 bis 38 Cent. Fällt der zweite Ton dicht neben einen Oberton des ersten, ohne ihn zu treffen, verschmelzen beide (Abstand 0,79: 4 Cent). Der Test nimmt solche Abstände nicht.
+
+## Presets „Welle 9“
+| Preset | Spitze eines Tons | Mod-Rad ändert ein Band um | schwerster Block, Windows-CI |
+|---|---|---|---|
+| BAS Eisenherz | −14,3 dBFS | 8,0 dB | 5,0 % |
+| BAS Dampfhammer | −14,9 dBFS | 5,7 dB | 6,5 % |
+| BAS Kettenbiss | −9,8 dBFS | 6,9 dB | 4,1 % |
+| LED Lichtbogen | −18,1 dBFS | 4,1 dB | 5,7 % |
+| PAD Wandelgang | −14,7 dBFS | 7,7 dB | 22,7 % |
+| PLK Zwillingssaite | −15,0 dBFS | 7,1 dB | 16,6 % |
+
+Zeitmessung mit 16 Tasten in Blöcken zu 64 Samples (Lauf 52331560886), Grenze 35 %. Bässe und Lead sind einstimmig. PAD Wandelgang bekam danach seine Chaos-Bewegung auf andere Matrixplätze, der Wert stammt von vorher.
+
+## Oberfläche
+Das Bild einer Filterart rechnet höchstens 0,02 ms, ein Blick auf eine Seite höchstens 0,56 ms (`play` 43, Grenze 5 ms, die Seite „FM + Formen“ ist dabei).

@@ -246,6 +246,27 @@ private:
     }
     // A step from one bent end of the curve to the other would swing back and forth for ever: it stops where the curve is steepest, and from there the way is short
     static D2 notAcross (D2 from, D2 by) noexcept { double a[2], b[2]; from.store (a); by.store (b); for (int k = 0; k < 2; ++k) a[k] = std::abs (a[k]) > 0.25 && a[k] * (a[k] + b[k]) < 0.0 ? 0.0 : a[k] + b[k]; return D2::load (a); }
+    // Where the steps swing for ever (corner at the stop, driven hard, about one value in 300): one unknown is left, the end of the ladder, and the way back makes what it asks for fall with it.
+    // So the answer lies between two bounds that close in from both sides
+    static double stageAlone (double t, double g) noexcept
+    {
+        double lo = t - g, hi = t + g, y = std::min (hi, std::max (lo, t / (1.0 + g))); for (int n = 0; n < 40; ++n) { const double f = y + g * fastTanh (y) - t; (f < 0.0 ? lo : hi) = y; const double v = std::min (3.0, std::max (-3.0, y)), q = v * v, r = (9.0 - q) / (9.0 + 3.0 * q), by = f / (1.0 + g * r * r); y -= by; if (std::abs (by) < 1.0e-9) break; if (! (y > lo && y < hi)) y = 0.5 * (lo + hi); } return y;
+    }
+    static void ladderAlone (const D2* z, D2* y, D2 in, double g, double k) noexcept
+    {
+        double zz[4][2], yy[4][2], u[2]; for (int j = 0; j < 4; ++j) z[j].store (zz[j]); in.store (u);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            auto asks = [&] (double end) { double p = fastTanh (u[ch] - k * end); for (int j = 0; j < 4; ++j) { yy[j][ch] = stageAlone (zz[j][ch] + g * p, g); p = fastTanh (yy[j][ch]); } return yy[3][ch] - end; };
+            double lo = zz[3][ch] - 2.0 * g, hi = zz[3][ch] + 2.0 * g, fl = asks (lo), fh = asks (hi); int side = 0;
+            for (int n = 0; n < 60 && hi - lo > 1.0e-7; ++n)
+            {
+                double m = fl > fh ? lo + (hi - lo) * fl / (fl - fh) : 0.5 * (lo + hi); if (! (m > lo && m < hi) || n % 4 == 3) m = 0.5 * (lo + hi); const double f = asks (m); if (std::abs (f) < 1.0e-7) break;
+                if (f > 0.0) { lo = m; fl = f; if (side == 1) fh *= 0.5; side = 1; } else { hi = m; fh = f; if (side == -1) fl *= 0.5; side = -1; }
+            }
+        }
+        for (int j = 0; j < 4; ++j) y[j] = D2::load (yy[j]);
+    }
     // Four stages with a curve each, solved by Newton's method for all four and the way back at once: the loop has no delay, so pitch and resonance hold up to the top. Two steps are enough up to 8 kHz,
     // above it and driven hard it takes more: it goes on until the last step was small (they shrink with their square), twelve at most.
     static void ladder (State& s, Ramp& c, D2* x, int n) noexcept
@@ -255,7 +276,7 @@ private:
         for (int i = 0; i < n; ++i)
         {
             const D2 g = D2::all (c[0]), k = D2::all (c[1]), in = D2::all (c[2]) * x[i];
-            for (int round = 0; round < kMostRounds; ++round)
+            bool done = false; for (int round = 0; round < kMostRounds; ++round)
             {
                 D2 su, sl[4], t[4]; const D2 tu = bend (in - k * y[3], su); for (int j = 0; j < 4; ++j) t[j] = bend (y[j], sl[j]);
                 D2 a = D2::all (0.0) - k * su * g, b = D2::all (0.0), before = tu, step[4], lean[4];      // step = b + a * (step of the last stage)
@@ -265,8 +286,9 @@ private:
                 }
                 const D2 last = step[3] / (one - lean[3]); double most = 0.0; for (int j = 0; j < 4; ++j) { step[j] = step[j] + lean[j] * last; const D2 d = step[j].abs(); most = std::max (most, std::max (d.low(), d.high())); }
                 if (most > 0.5) for (int j = 0; j < 4; ++j) y[j] = notAcross (y[j], step[j]); else for (int j = 0; j < 4; ++j) y[j] = y[j] + step[j];
-                if (! (most > kEnough)) break;
+                if (! (most > kEnough)) { done = true; break; }
             }
+            if (! done) ladderAlone (z, y, in, c[0], c[1]);
             for (int j = 0; j < 4; ++j) z[j] = y[j] + y[j] - z[j]; x[i] = D2::all (c[3]) * y[3]; c.next();
         }
         for (int k = 0; k < 4; ++k) { z[k].store (s.z + 2 * k); y[k].store (s.z + 8 + 2 * k); }

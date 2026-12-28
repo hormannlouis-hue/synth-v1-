@@ -18,8 +18,8 @@ struct FilterFxParams { int kind = 0; float hz = 1000, res = 0.3f, var = 0.5f, d
 class FilterFx
 {
 public:
-    static constexpr int kComb = 4096;                                    // pairs; the longest comb needs 2954 of them at 192 kHz
-    void prepare (double s) { sr = s; for (auto& c : comb) c.assign ((size_t) (2 * kComb), 0.0f); fadeLen = 16 * std::max (1, (int) std::ceil (0.010 * sr / 16.0)); reset(); }
+    int kComb = 4096;                                    // pairs, half of them for each of two combs; the longest one needs 2954 at 192 kHz
+    void prepare (double s) { sr = s; kComb = 4096; while (kComb / 2 < (int) (sr / 60.0)) kComb *= 2; for (auto& c : comb) c.assign ((size_t) (2 * kComb), 0.0f); fadeLen = 16 * std::max (1, (int) std::ceil (0.010 * sr / 16.0)); reset(); }
     void reset() noexcept
     {
         count = 0; at = fadeLen; for (auto* f : { &oct[0], &oct[1], &res, &resB, &var, &varB, &drv, &drvB }) f->reset(); mix.reset(); g.on = m.on = heat.on = false; now = 0; fresh = true;

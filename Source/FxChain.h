@@ -151,7 +151,7 @@ public:
         if (on (fxFilter) && v[wFfMix] > 0.0f)                              // a comb rings for 20 ms to 20 s by its resonance, the other kinds are over quickly
         {
             const int kind = (int) v[wFfKind]; const float res = std::min (1.0f, std::max (0.0f, v[wFfRes]));
-            t = std::max (t, ext::isComb (kind) ? std::min (20.0f, 0.02f * std::pow (1000.0f, res)) + 0.2f : 2.0f);
+            t = std::max (t, ext::isComb (kind) ? std::min (20.0f, 0.02f * std::pow (1000.0f, res)) + 0.2f : std::max (2.0f, std::min (25.0f, (res <= 0.7f ? 0.0f : kind == fkLadder ? 460.0f : 125.0f) / std::max (20.0f, v[wFfHz]))));      // near singing the time grows with the length of a cycle
         }
         if (on (fxBody) && (v[pBoMix] > 0.0f || alone (fxBody))) t = std::max (t, v[pBoDecay] * 1.3f + 0.2f);
         if (on (fxChord) && (v[pChMix] > 0.0f || alone (fxChord))) t = std::max (t, v[pChDecay] * 1.3f + 0.2f);
