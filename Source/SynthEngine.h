@@ -1342,14 +1342,16 @@ private:
     void fillGate (float* g, int n) const noexcept { float v = 0.0f; for (auto& x : voices) if (x.active && x.gate) v = 1.0f; for (int i = 0; i < n; ++i) g[i] = v; }
 
     // A stretch ends where the first waiting note of a stolen voice begins (see renderSplit): two that begin inside one tick then get age, count and chance in the order of time, not of their voices.
-    // The voices of the melody echo do without it: with it the effect templates "Sequenzkanon" and "Akkordfaecher" sound different (protocol, section 51).
+    // The voices of the melody echo are taken over the same way.
     int untilStart (int m, bool hasRight) noexcept
     {
-        for (auto& v : voices)
+        auto look = [&] (Voice& v, bool right)
         {
-            if (! v.active || ! v.pending) continue;
-            Adsr env = v.ampEnv; const Tick& tick = tickOf (v, hasRight); for (int i = 0; i + 1 < m; ++i) if (env.next (tick.aCoef, fastCoef) < 1.0e-4f) m = i + 1;
-        }
+            if (! v.active || ! v.pending) return;
+            Adsr env = v.ampEnv; const Tick& tick = tickOf (v, right); for (int i = 0; i + 1 < m; ++i) if (env.next (tick.aCoef, fastCoef) < 1.0e-4f) m = i + 1;
+        };
+        for (auto& v : voices) look (v, hasRight);
+        if (fxOut != nullptr && fxOut->melodyL != nullptr) for (auto& v : echoVoices) look (v, true);
         return m;
     }
 

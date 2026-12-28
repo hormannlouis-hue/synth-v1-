@@ -570,11 +570,26 @@ static void resetForgetsPlay()
     }
     report (other == 0 && e > 1.0, "reset() in the middle of the playing, whatever is set: %d of 24 draws differ from a fresh instance", other);
 }
+// The answers of the melody echo have voices of their own, and they are taken over like the others: where the waiting answer begins must not depend on the block
+template <int K> static void answersInOrder()
+{
+    static constexpr const char* names[] { "Sequenzkanon", "Akkordf\xc3\xa4" "cher", "Skalenkanon" }; int at = -1; for (int k = 0; k < kNumFxTemplates; ++k) if (std::string (kFxTemplates[k].name) == names[K]) at = k; report (at >= 0, "template %s is there", names[K]); if (at < 0) return;
+    const std::vector<Ev> notes { { 0, 48, 100 }, { 0.25, 55, 127 }, { 0.6, 48, 0 }, { 0.7, 60, 60 }, { 1.0, 55, 0 }, { 1.1, 60, 0 }, { 1.2, 36, 120 }, { 1.2, 48, 110 }, { 1.3, 52, 110 }, { 1.3, 59, 110 }, { 1.8, 36, 0 }, { 1.8, 48, 0 }, { 1.8, 52, 0 }, { 1.8, 59, 0 } };      // chords: several answers wait at once
+    Stereo first; float most = 0; double from = -1, e = 0;
+    for (int blk : { 512, 1, 17, 64 })
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->prepareToPlay (48000.0, blk); p->setNonRealtime (true); p->setCurrentProgram (40); p->loadEffects (fxSetOf (kFxTemplates[at])); p->syncWavetable(); p->prepareToPlay (48000.0, blk); settle (*p);
+        const auto o = render (*p, notes, 2.5, blk); if (blk == 512) { first = o; for (float x : o.l) e += (double) x * x; continue; }
+        for (size_t i = 0; i < o.l.size(); ++i) { const float d = std::max (std::abs (o.l[i] - first.l[i]), std::abs (o.r[i] - first.r[i])); if (d > 0 && from < 0) from = (double) i / 48000.0; most = std::max (most, d); }
+    }
+    report (most == 0.0f && e > 1.0, "%s: many answers one after the other, bit-identical in blocks of 1, 17, 64 and 512 (largest difference %.5f, from %.3f s)", names[K], most, from);
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace }, { stolenVoiceForgets }, { resetForgetsPlay } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace }, { stolenVoiceForgets }, { resetForgetsPlay },
+                              { answersInOrder<0> }, { answersInOrder<1> }, { answersInOrder<2> } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

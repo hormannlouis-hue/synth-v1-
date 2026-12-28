@@ -472,3 +472,44 @@ Jedes Beispiel wird im Plugin als Preset nachgebaut und gegen den Prototyp vergl
 | Diffusor | 28 Stufen, Schärfe 0,9, Mitte je Note 220 / 420 / 300 / 700 Hz |
 | Saiten-Kamm | Anstoß 20 ms Säge und Rauschen, Rückkopplung 0,996, Dämpfung 0,35, rechts 4 ct höher |
 | Vokalfilter | drei Sägen ±9 ct, Vokale auf Achteln, Schärfe 7, Größe +1,5 Halbtöne |
+
+## 13. Hybrid 5a: Klangkern 2
+Auftrag von Louis, Basis 53666ba. Unisono, Verformer, Tabellen und Effekte kommen in Hybrid 5b. Die Zahlen des Auftrags stammen von einem Prototyp, alles ist ungehört.
+
+**Reihenfolge:** 0 Melodie-Echo (Protokoll 51), 1 Parameter, 2 Frequenzmodulation, 3 Rückkopplung, 4 Filter, 5 Presets „Welle 9“, 6 Prüfung durch einen frischen Prüfer, eine Runde.
+
+**13.1 Parameter** (`Source/CoreParams2.h`, ganz am Ende hinter Hybrid 4)
+
+| Kennung | Bereich | Voreinstellung |
+|---|---|---|
+| `o1_fm_kind`, `o2_fm_kind` | Aus, Durch null, Exponentiell, Geklemmt, Amplitude (Liste 16) | Aus |
+| `o1_fm`, `o2_fm` | 0 bis 1 | 0 |
+| `o1_fm_src` | Eigener Sinus, Oszillator 2, Oszillator 3, Sub, Rauschen (Liste 8) | Eigener Sinus |
+| `o2_fm_src` | Eigener Sinus, Oszillator 3, Sub, Rauschen (Liste 8) | Eigener Sinus |
+| `o1_fm_ratio`, `o2_fm_ratio` | 0,25 bis 8, rastet an ganzen Zahlen ein | 1 |
+| `o1_fb` | −1 bis 1 | 0 |
+| `f1_y`, `f2_y` | 0 bis 1 | 0,5 |
+| `f1_set`, `f2_set` | acht Sätze (Liste 32) | Vokale |
+
+Ziele der Matrix ab 92: Osc 1 FM, Osc 2 FM, Osc 1 Feedback, Filter 1 Y, Filter 2 Y.
+
+**13.2 Frequenzmodulation**
+- Durch null: Hub bis 8-mal Grundton, die Phase läuft auch rückwärts. Exponentiell und Geklemmt verstimmen sonst (Prototyp: 202 und 341 Cent bei Tiefe 0,25, 2429 und 1940 bei 1), deshalb wird die mittlere Frequenz über einen Zyklus des Modulators herausgeteilt. Ziel: höchstens 2 Cent bei ganzzahligem Verhältnis, nicht bei Rauschen.
+- Immer doppelte Rate, Mip-Stufe nach der höchsten Momentanfrequenz. Ziel: Störtöne unter −70 dB bis C6. Keine vierfache Rate, kein Qualitätsschalter.
+
+**13.3 Rückkopplung**
+- Filter 1 wirkt als Phase auf Oszillator 1 zurück, höchstens ±0,5 Zyklus. Beide laufen dafür Sample für Sample gemeinsam auf der doppelten Rate. Nur diese eine Schleife, kein Signalgraph.
+- Ziel: bei 0,3 mindestens 90 % der Energie auf den Obertönen. Bei jeder Einstellung begrenzt.
+
+**13.4 Sechs Filterarten** aus der Reserve von `kFilterList`, für Filter 1 und 2 und das Effekt-Modul „Filter“. `f2_type` bleibt, wie es ist.
+
+| Art | Ziel |
+|---|---|
+| Leiter genau | Fehler gegen die auskonvergierte Lösung höchstens 0,0005, überall |
+| Leiter sauber | dieselbe mit −24 dB davor und +24 dB dahinter |
+| Formwandler | drei Bänder, vier Eckpunkte in X (`fN_var`) und Y (`fN_y`), acht Sätze (`fN_set`). Kein Punkt mehr als 6 dB über dem Original |
+| Farbe | links Tiefpass, rechts Hochpass, in der Mitte bitgleich zum Eingang |
+| Inverter | klingt bei voller Resonanz mindestens so lange nach wie Filter 1, 48 gegen 96 kHz höchstens 0,5 dB |
+| Doppelkamm | zweiter Kamm im Abstand `fN_y` (bis 2 Oktaven), höchstens 2 Cent daneben |
+
+**13.5 Grenzen:** Bestehende Programme und Vorlagen bitgleich bei 48 kHz (außer Stufe 0), auch mit 24 gehaltenen Noten. Latenz 38. Alte Presets im Mittel höchstens 2 % mehr Befehle. Neue Presets höchstens 35 % im schwersten Block auf der Windows-CI. Nicht gebaut werden: 2x/4x-Umschaltung, Signalgraph, Speicher-Umbau, MPE.

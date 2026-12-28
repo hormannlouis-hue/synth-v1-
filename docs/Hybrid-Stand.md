@@ -118,4 +118,17 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Tonleiter | bleibt beim Presetwechsel stehen, die Stimmung wechselt mit | Tonart und Skala gehören zum Song, die Stimmung zum Klang |
 | Eigene Stimmung | der Grundton liegt in der Oktave um C5 (FL-Zählung), `.kbm` wird nicht gelesen | eine Datei genügt; Zuordnungen lädt sonst niemand |
 | Aktive Stimmen | zählt die Hüllkurven, eine Taste = 0, acht = 1 | so bleibt ein Einzelton unverändert, und das Ausklingen springt nicht |
-| Melodie-Echo, geklaute Stimmen | hängen weiter von der Blockgröße ab, wartet auf Louis | Die Behebung änderte die Vorlagen „Sequenzkanon“ und „Akkordfächer“ (Protokoll 51) |
+| Melodie-Echo, geklaute Stimmen | behoben (Hybrid 5a, Stufe 0), bei jeder Blockgröße bitgleich | Von Louis freigegeben. Welche Klänge sich ändern, steht unten bei Hybrid 5a |
+
+## Hybrid 5a: Klangkern 2
+Auftrag und Bauweise: Plan, Abschnitt 13. Grundlinie ist der Stand nach Stufe 0. Alles Klangliche ist ungehört.
+
+| Punkt | Stand |
+|---|---|
+| Stufe 0, Melodie-Echo | fertig. `untilStart` läuft auch über die Echo-Stimmen. Test vorher rot (ab 1,577 s, größte Abweichung 0,034 und 0,020), jetzt bei 1, 17, 64 und 512 bitgleich. Verglichen: 331 Programme, 54 Vorlagen auf drei Programmen, dazu alles mit 24 gehaltenen Noten. Geändert haben sich genau zwei: die Vorlagen „Sequenzkanon“ und „Akkordfächer“ |
+| Stufe 1, Parameter und Ziele | offen |
+| Stufe 2, Frequenzmodulation | offen |
+| Stufe 3, Rückkopplung Filter 1 auf Oszillator 1 | offen |
+| Stufe 4, sechs Filterarten | offen |
+| Stufe 5, Presets „Welle 9“ | offen |
+| Stufe 6, Prüfung | offen |

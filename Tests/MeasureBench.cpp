@@ -1376,6 +1376,26 @@ static void hashReport (int from, int to, bool noDrift, int blk = 512, double ra
     }
 }
 // The same for the effect templates from..to-1, each on a bass, a lead and a pad
+// Hybrid 5a: 24 held notes on 16 voices, so eight of them are taken over, then more notes over the same pedal. The passage above never takes a voice over. Entries: the programs, then the effect templates on program 40.
+static void stealHashReport (int from, int to)
+{
+    const int nProg = 331, blk = 512, s = (int) kSr;      // the programs of the stand before this order keep their places in the list
+    for (int k = from; k < std::min (to, nProg + wts::kNumFxTemplates); ++k)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, blk); p->prepareToPlay (kSr, blk); p->setNonRealtime (true); p->setCurrentProgram (k < nProg ? k : 40);
+        const std::string nm = k < nProg ? p->getProgramName (k).toStdString() : wts::kFxTemplates[k - nProg].name; if (k >= nProg) p->loadEffects (wts::fxSetOf (wts::kFxTemplates[k - nProg])); p->syncWavetable(); settle (*p);
+        uint64_t h = 1469598103934665603ull; juce::AudioBuffer<float> b (2, blk);
+        for (int pos = 0; pos < s * 5 / 4; pos += blk)
+        {
+            b.clear(); juce::MidiBuffer m;
+            for (int i = 0; i < 24; ++i) if (const int at = i * 911 + (i % 3) * 5; at >= pos && at < pos + blk) m.addEvent (juce::MidiMessage::noteOn (1, 36 + (i * 7) % 48, (juce::uint8) (60 + (i * 13) % 60)), at - pos);
+            for (int i = 0; i < 8; ++i) if (const int at = s * 3 / 4 + i * 700; at >= pos && at < pos + blk) m.addEvent (juce::MidiMessage::noteOn (1, 40 + (i * 5) % 40, (juce::uint8) 100), at - pos);
+            p->processBlock (b, m);
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < blk; ++i) { uint32_t u; const float v = b.getSample (ch, i); std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
+        }
+        std::printf ("%d,%s,%016llx\n", k, nm.c_str(), (unsigned long long) h); std::fflush (stdout);
+    }
+}
 static void fxHashReport (int from, int to)
 {
     for (int k = from; k < std::min (to, wts::kNumFxTemplates); ++k)
@@ -1776,6 +1796,7 @@ int main (int argc, char** argv)
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "sound") { soundReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "hash") { hashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000, argc > 5); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "stealhash") { stealHashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 2 && std::string (argv[2]) == "fxhash") { fxHashReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }
     if (argc > 4 && std::string (argv[2]) == "tail") { tailReport (std::atoi (argv[3]), std::atoi (argv[4])); return 0; }
     if (argc > 6 && std::string (argv[2]) == "hashat") { hashReport (std::atoi (argv[3]), std::atoi (argv[4]), false, std::atoi (argv[5]), std::atof (argv[6])); return 0; }      // hashat <from> <to> <block> <rate>
