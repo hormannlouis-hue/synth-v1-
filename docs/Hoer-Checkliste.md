@@ -12,6 +12,8 @@ Gehört hast du nur den Geister-Weg im Prototyp. Alles andere ist ungehört und 
 - [ ] **4. Filter schreit:** BAS Flusspferd, Mod-Rad langsam hoch. Danach in einem eigenen Klang Filter, Seite „Zerre + Wege“, „Filter-FM“ aufdrehen, Quelle und Verhältnis wechseln.
 - [ ] **5. WT Synth FX auf Vocals und einem Beat:** Vorlagen durchgehen, Akkordhall einmal mit der Tonart im Fenster und einmal mit MIDI-Noten aus einem Kanal. Kommen die Noten in FL an (Wrapper: MIDI-Eingang gleiche Portnummer)?
 
+Nebenbei, wenn du das Filter als Effekt benutzt: Die Art „Diode“ singt bei voller Resonanz nur, solange etwas hereinkommt, und verstummt in Pausen. Passt das?
+
 **Kurzurteil Welle 7** (behalten / ändern / weg):
 
 | Preset | Was es ist | Urteil |

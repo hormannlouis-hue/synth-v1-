@@ -726,8 +726,27 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
 - **Klangkörper:** Klang A und B wählt man im FX-Plugin direkt beim Modul, die Seite „Aufnahme“ gibt es dort nicht. Eine gezeichnete Kennlinie auch nicht.
 - **Tests:** `Tests/InputTest.cpp`, eigenes Programm `WTSynthFxTests`, zehn Teile (`input_*`). CI: pluginval Stufe 10 für beide, beide Ordner im selben Download.
 
-### Bekannt, hält nichts auf
+### Stufe 8: Prüfung
+- **Windows-CI nach Stufe 7:** ein roter Test, derselbe wie auf Linux (`host_311`, Mono-Anzeige), 351 von 352 grün.
+- **Frischer Prüfer, eine Runde** (rund 40 Minuten, nur Linux). Drei Funde waren zu beheben, jeder mit einem Test, der vorher rot war:
+  - **Filter-Effekt „Diode“** sang ab Resonanz 0,84 endlos weiter (−13,5 dBFS), auch nach dem Loslassen und nach „All Notes Off“. In der Stimme beendet das die Hüllkurve. Jetzt: Kommt 0,25 s lang nichts herein (unter −100 dBFS), wird er knapp unter das Schwingen genommen. Solange etwas hereinkommt, klingt er wie vorher. Dazu kennt der gemeldete Ausklang das Filter-Modul (Kamm nach Resonanz bis 20 s, sonst 2 s).
+  - **„Spektral“:** „Wann“ innerhalb von 117 ms nach einem Anschlag auf „von Hand“ gestellt ließ ein Standbild endlos stehen. Der Fehler ist älter als Hybrid 3. Behoben, weil er eine hängende Note ist; Presets klingen gleich.
+  - **Weg und Blockgröße** (WT Synth FX): Ein Puffer aus lauter Nullen weckte den Weg, je nach Blockgröße früher oder gar nicht. Jetzt zählt nur, was wirklich ankommt.
+- **Danach:** 307 alte Programme und 38 alte Vorlagen bitgleich zur Basis, die 16 neuen Vorlagen und die neuen Presets wie vor den Behebungen.
+
+### Stand am Ende von Hybrid 3
+
+**Offen, muss vor Hybrid 4 gelöst sein**
+- nichts
+
+**Bekannt, hält nichts auf**
 - WT Synth FX rauscht mit „Schmutznebel“ auch ohne Eingang leise (−69 dBFS): Das ist das Dither des Bitcrushers. Im Synth hört es mit der letzten Stimme auf.
 - Würfel: Einzelne Töne können lauter werden als die Sonde gemessen hat (gemessen bis −1,6 dBFS Spitze, der Limiter fängt es ab). Grund sind die zufälligen Startphasen, das war schon vor Hybrid 3 so.
 - `body_decay` verliert in der Voreinstellung beim Speichern eine Stelle (Unterschied −138 dB). Stammt aus der Zeit vor Hybrid 3.
+- **Alles Neue ist ungehört und in FL ungeprüft,** auch dass FL beide Plugins in einem Projekt lädt.
+- „Werkzeug“ auf „Seiten“ wirkt nur mit Pegel, Filtern und Lage; Breite, „Mono unter“ und „Rechts drehen“ ändern nichts, auf „Mitte“ Breite und „Mono unter“. Die Regler sind nicht ausgegraut.
+- „Abtaster“ als Filter-Effekt mit Resonanz 1 und Antrieb ab 0,3 wird ganz still. Vermutung: Der Antrieb senkt den Pegel unter die gröbste Stufe.
+- Zerre je Note „Oktave“ mit Unisono: auf A1 liegt der Grundton bei zwei geprüften Tabellen nur 13,1 bis 15 dB unter der Oktave (Ziel 15). Ohne Unisono halten alle acht geprüften.
+- Aus der Zeit vor Hybrid 3, in der Basis gleich gemessen oder nur gelesen (nicht behoben): Zweites Umstecken rund 300 Samples nach dem ersten weicht je nach Blockgröße bis 0,2 ab; „Körner im Takt“ nach Songsprung bis 0,005; eine sehr seltene Speicheranforderung im Audio-Thread aus dem MIDI-Puffer (vermutet `midi.swapWith`); Vorlage „Trommelraum“ lädt 49 ms auf dem Oberflächen-Thread; der Akkord von „Akkordhall“ mit „Halten“ überlebt ein `reset()` (nur gemessen im neuen Stand).
+- Schwerster Fall im Cloud-Container: alles Neue zusammen mit 16 Noten 36,3 % je Block, das teuerste Preset 26,3 %. Die Grenze von 35 % gilt für Presets auf der Windows-CI.
 - „Bass trocken“ der Verzerrung ohne Bandwahl dreht die Phase gegen den sauberen Sub, bis 7,6 dB bei A2. Das ist alter Klang und bleibt, damit alte Projekte gleich klingen. Mit Bandwahl tritt es nicht auf.
