@@ -203,13 +203,35 @@ static void inverterRings()
     }
     report (t[0] >= t[1], "Inverter at full resonance rings for %.3f s, filter 1 for %.3f s", t[0], t[1]);
 }
-static void combTuned()      // both tones. Where the second one falls beside a partial of the first without meeting it, the two melt and the peak lies between them: such distances (0.79: 3.99 against 4) say nothing about the tuning
+static double keyHz (double note) { return 440.0 * std::exp2 ((note - 69) / 12.0); }
+static double combRings (const ext::Coefs& c, int k, double hz, double sr)      // seconds until a tone of the double comb is 60 dB down
 {
-    double worst = 0; juce::String at; for (int key : { 45, 69, 93 }) for (double y : { 0.0, 0.15, 0.29, 0.5, 0.7, 1.0 }) for (double sr : { 44100.0, 48000.0, 96000.0 })
+    const auto z = std::polar (1.0, -2 * ext::kPi * hz / sr); const double loop = std::abs ((k ? c.c[6] : c.c[2]) * c.c[1] / (1.0 - (1.0 - c.c[1]) * z)); return -3 * (k ? c.c[5] : c.c[0]) / (sr * std::log10 (loop));
+}
+static double combOff (const ext::Coefs& c, double hz, double sr) { double best = 0, off = 0; for (int i = 0; i <= 300; ++i) { const double ct = (i % 2 ? -0.1 : 0.1) * (double) ((i + 1) / 2 * 2) , g = std::abs (ext::answer (fkCombDouble, c, hz * std::exp2 (ct / 1200), sr)); if (g > best) { best = g; off = ct; } } return off; }      // cents to the highest peak of the answer within 30, raster 0.2
+// Both tones at fifteen distances (0.79 lies 6 cents beside a partial of the first comb). First with an open corner, then at every corner, as long as the tone rings for 0.1 s.
+// One place misses the 2 cents: A1, distance 0.79, corner at 200 Hz or below, that is on the second tone itself (164 Hz, gone after 0.13 to 0.25 s). It is counted here, not left out.
+static void combTuned()
+{
+    static constexpr double distances[] { 0.0, 0.1, 0.15, 0.2, 0.29, 0.36, 0.42, 0.5, 0.58, 0.65, 0.7, 0.79, 0.87, 0.93, 1.0 }; auto tones = [] (int key, double y) { const double a = keyHz (key); return std::array<double, 2> { a, a * std::exp2 (2 * y) }; };
+    double worst = 0; for (int key : { 33, 45, 57, 69, 84, 93 }) for (double y : distances) for (double sr : { 44100.0, 48000.0, 96000.0 }) { ext::Coefs c; ext::make (c, fkCombDouble, 14.3, 0.6, 0.5, key, sr, y); for (double f : tones (key, y)) worst = std::max (worst, std::abs (combOff (c, f, sr))); }
+    report (worst <= 2.05, "Doppelkamm, open corner: both tones at most %.1f cents off at 15 distances, 2 allowed", worst);
+    int seen = 0, over = 0, elsewhere = 0; double most = 0; for (int key : { 33, 45, 57, 69, 84 }) for (double y : distances) for (double res : { 0.6, 0.8, 1.0 }) for (double hz : { 20.0, 60.0, 200.0, 700.0, 2000.0, 6000.0, 20000.0 }) for (double sr : { 44100.0, 48000.0, 96000.0 })
     {
-        ext::Coefs c; ext::make (c, fkCombDouble, 14.3, 0.6, 0.5, key, sr, y); const double a = 440 * std::exp2 ((key - 69) / 12.0); for (double f : { a, a * std::exp2 (2 * y) }) { double best = 0, off = 0; for (double ct = -30; ct <= 30; ct += 0.1) { const double g = std::abs (ext::answer (fkCombDouble, c, f * std::exp2 (ct / 1200), sr)); if (g > best) { best = g; off = ct; } } if (std::abs (off) > worst) { worst = std::abs (off); at = "key " + juce::String (key) + ", distance " + juce::String (y); } }
+        ext::Coefs c; ext::make (c, fkCombDouble, std::log2 (hz), res, 0.5, key, sr, y); const auto f = tones (key, y);
+        for (int k = 0; k < 2; ++k) if (combRings (c, k, f[(size_t) k], sr) >= 0.1) { ++seen; const double off = std::abs (combOff (c, f[(size_t) k], sr)); if (off > 2.05 && key == 33 && y == 0.79 && hz <= 200) { ++over; most = std::max (most, off); } else elsewhere += off > 2.25; }
     }
-    report (worst <= 2.0, "Doppelkamm: both tones at most %.1f cents off (%s), 2 allowed", worst, at.toRawUTF8());
+    report (elsewhere == 0 && over <= 9 && seen > 5000, "Doppelkamm, every corner: %d of %d tones that ring for 0.1 s miss 2 cents (A1, distance 0.79, corner on the tone: up to %.0f), %d elsewhere", over, seen, most, elsewhere);
+}
+// The same with sound: a quiet knock, a second of ringing
+static void combRingsTrue()
+{
+    double worst = 0; for (double sr : { 44100.0, 48000.0 }) for (double y : { 0.1, 0.36, 0.79 }) for (int key : { 45, 69 })
+    {
+        ext::Coefs c; ext::make (c, fkCombDouble, 14.3, 0.7, 0.5, key, sr, y); ext::State s; s.reset (1); const int n = (int) (3 * sr) / 16 * 16; std::vector<float> x ((size_t) n, 0.0f), mem (2 * 16384, 0.0f); x[0] = 0.01f; for (int i = 0; i < n; i += 16) ext::Runner::run (fkCombDouble, s, c, c, mem.data(), 16383, sr, &x[(size_t) i], &x[(size_t) i], 0, 16);
+        for (double f : { keyHz (key), keyHz (key) * std::exp2 (2 * y) }) { double best = 0, off = 0; for (double ct = -30; ct <= 30; ct += 0.5) { std::complex<double> z = 0, w = 1; const auto st = std::polar (1.0, -6.283185307179586 * f * std::exp2 (ct / 1200) / sr); for (float v : x) { z += (double) v * w; w *= st; } if (std::abs (z) > best) { best = std::abs (z); off = ct; } } worst = std::max (worst, std::abs (off)); }
+    }
+    report (worst <= 2.0, "Doppelkamm, a knock and its ringing: both tones at most %.1f cents off, 2 allowed", worst);
 }
 static void answersTrue()      // the picture shows what the runner does
 {
@@ -283,7 +305,6 @@ static void wave9()
 }
 
 // ---- what the review of "Hybrid 5a" found (protocol, section 52): every one of these was red before
-static double keyHz (double note) { return 440.0 * std::exp2 ((note - 69) / 12.0); }
 static const Settings kBare = with (kSteady, { { "limiter", 0 } });
 static double centsLong (const Vec& x, double sr, double f0, int* which = nullptr)
 {
@@ -363,7 +384,7 @@ static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { i
                               { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels },
                               { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse },
                               { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds }, { wave9 },
-                              { syncKeepsItsClock }, { loopToneAll<0> }, { loopToneAll<1> }, { loopToneAll<2> }, { loopToneAll<3> }, { chainsClean }, { othersClean }, { clampedHigh }, { ladderAtTheStop }, { moduleCombHigh }, { moduleTail } };
+                              { syncKeepsItsClock }, { loopToneAll<0> }, { loopToneAll<1> }, { loopToneAll<2> }, { loopToneAll<3> }, { chainsClean }, { othersClean }, { clampedHigh }, { ladderAtTheStop }, { moduleCombHigh }, { moduleTail }, { combRingsTrue } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

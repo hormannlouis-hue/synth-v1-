@@ -513,3 +513,34 @@ Ziele der Matrix ab 92: Osc 1 FM, Osc 2 FM, Osc 1 Feedback, Filter 1 Y, Filter 2
 | Doppelkamm | zweiter Kamm im Abstand `fN_y` (bis 2 Oktaven), höchstens 2 Cent daneben |
 
 **13.5 Grenzen:** Bestehende Programme und Vorlagen bitgleich bei 48 kHz (außer Stufe 0), auch mit 24 gehaltenen Noten. Latenz 38. Alte Presets im Mittel höchstens 2 % mehr Befehle. Neue Presets höchstens 35 % im schwersten Block auf der Windows-CI. Nicht gebaut werden: 2x/4x-Umschaltung, Signalgraph, Speicher-Umbau, MPE.
+
+## 14. Hybrid 5b: Klangkern 2, zweiter Teil
+Auftrag von Louis, Basis 27f42e6 (Code wie 8876d47). Danach ist der Hauptplan abgeschlossen. Die Zahlen des Auftrags stammen von einem Prototyp, alles ist ungehört.
+
+**Reihenfolge:** 0 Doppelkamm stimmen, 1 Parameter, 2 Unisono und Verformer, 3 Tabellen, 4 Effekte und zwei Vorlagen, 5 sechs Presets „Welle 9“ dazu, 6 Prüfung durch einen frischen Prüfer, eine Runde, und Schlussbilanz.
+
+**14.0 Doppelkamm:** 2 Cent von A1 bis C6, bei allen Abständen von `fN_y` und jeder Ecke, solange der Ton mindestens 100 ms nachklingt. Nur Klänge mit Doppelkamm dürfen sich ändern. Danach ist dieser Stand die Grundlinie.
+
+**14.1 Parameter** (`Source/CoreParams3.h`, ganz am Ende hinter Hybrid 5a)
+
+| Kennung | Bereich | Voreinstellung |
+|---|---|---|
+| `o1_uni_crv`, `o2_uni_crv` | Wie bisher, Gleichmäßig, Super, Innen dicht, Außen dicht, Zufall (Liste 16) | Wie bisher |
+| `o1_uni_blend`, `o2_uni_blend` | 0 bis 1, Pegel der äußeren gegen die mittleren Kopien | 1 |
+| `uni_sym` | Schalter, für beide Oszillatoren | Aus |
+| `wt_smooth` | Schalter, zwischen vier statt zwei Bildern lesen | Aus |
+| `fshift_time` | 0 bis 500 ms | 0 |
+| `fshift_blur` | 0 bis 1 | 0 |
+| `conv_front` | Schalter „Vorn“ (Minimalphase) | Aus |
+
+Ziele der Matrix ab 97: Osc 1 Unison Blend, Osc 2 Unison Blend, Shift Zeit, Shift Unschärfe. Die drei letzten Parameter gehören zum Effektteil und gelten auch in WT Synth FX.
+
+**14.2 Unisono:** Die äußersten Kopien liegen bei jeder Kurve am eingestellten Wert, außer bei „Zufall“ (hängt am Notenzähler). Lautheit bei `oN_uni_blend` auf 0,5 dB gleich. `uni_sym` spiegelt die Kopien paarweise und verteilt sie abwechselnd. Höchstzahlen bleiben (7 und 5).
+
+**14.3 Verformer** aus der Reserve von `kWarpList`: Nur ungerade, Nur gerade, Pegelstufen, Umformen mit Kurve 1, Umformen mit Kurve 2. Störtöne nach 4.1, „Pegelstufen“ darf rauschen (messen und nennen). Alle Verformer einmal mit starker FM über C5: höchstens −50 dB.
+
+**14.4 Tabellen:** `wt_smooth`. Import „Original“ neben „Aus Klang“ (echte Wellenzüge, jedes Bild an das vorige gedreht, in der Mitte zwischen zwei Bildern höchstens 1 dB weniger im schlechtesten Zehntel). WAV-Tabellen laden und speichern (2048 Werte je Bild, Block „clm “). Formeln: `in`, `sel`, `sum`, `avg`, `asinh`, `acosh`, `atanh`, `mod`, `clamp`, `atan2`, `**`, dazu `rrnd` und `rfix`.
+
+**14.5 Effekte:** Frequenzschieber mit Zeit und Unschärfe in der Rückkopplung (endlose Spiralen, bei jeder Einstellung begrenzt, klingt aus). „Eigener Raum“ mit „Vorn“, Betrag auf 0,5 dB erhalten.
+
+**14.6 Grenzen:** wie 13.5. Nicht gebaut werden: 2x/4x-Umschaltung, Signalgraph, Speicher-Umbau, MPE, SFZ, 16-faches Unisono, zweiter Spektral-Oszillator.

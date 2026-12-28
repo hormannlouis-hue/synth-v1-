@@ -1379,7 +1379,7 @@ static void hashReport (int from, int to, bool noDrift, int blk = 512, double ra
 // Hybrid 5a: 24 held notes on 16 voices, so eight of them are taken over, then more notes over the same pedal. The passage above never takes a voice over. Entries: the programs, then the effect templates on program 40.
 static void stealHashReport (int from, int to)
 {
-    const int nProg = 331, blk = 512, s = (int) kSr;      // the programs of the stand before this order keep their places in the list
+    const int nProg = 337, blk = 512, s = (int) kSr;      // the programs of the stand before this order keep their places in the list
     for (int k = from; k < std::min (to, nProg + wts::kNumFxTemplates); ++k)
     {
         auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, kSr, blk); p->prepareToPlay (kSr, blk); p->setNonRealtime (true); p->setCurrentProgram (k < nProg ? k : 40);

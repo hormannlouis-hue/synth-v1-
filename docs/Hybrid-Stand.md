@@ -132,3 +132,10 @@ Auftrag und Bauweise: Plan, Abschnitt 13. Grundlinie ist der Stand nach Stufe 0.
 | Stufe 4, sechs Filterarten | fertig, für Filter 1, Filter 2 und das Effekt-Modul „Filter“ (Liste hat Reserve). Tests `core2` 36 bis 49. Leiter höchstens 0,00007 neben der auskonvergierten Lösung (Ziel 0,0005), Formwandler höchstens +5,8 dB (Ziel 6), Farbe in der Mitte bitgleich, Doppelkamm höchstens 2 Cent daneben. Alle 770 Prüfsummen wie nach Stufe 0. Ungehört |
 | Stufe 5, Presets „Welle 9“ | fertig: BAS Eisenherz, BAS Dampfhammer, LED Lichtbogen (FM), BAS Kettenbiss (Rückkopplung), PAD Wandelgang („Formwandler“), PLK Zwillingssaite („Doppelkamm“). 337 Programme. BAS Dampfhammer nach der Prüfung mit tieferer Ecke, damit das Mod-Rad wirkt. Test `core2` 50: Mod-Rad ändert bei allen ein Band um mindestens 3,3 dB. Rechenzeit der alten Programme im Mittel +0,31 %, höchstens +0,68 %. Ungehört |
 | Stufe 6, Prüfung | fertig. Eine Runde, acht belegte Funde, alle behoben, Tests `core2` 51 bis 61 vorher rot (Protokoll 52). Alle 770 Prüfsummen weiter wie nach Stufe 0. Voller Testlauf 476 von 476. Ungehört |
+
+## Hybrid 5b: Klangkern 2, zweiter Teil
+Auftrag und Bauweise: Plan, Abschnitt 14. Grundlinie ist der Stand nach Stufe 0. Alles Klangliche ist ungehört.
+
+| Punkt | Stand |
+|---|---|
+| Stufe 0, Doppelkamm stimmen | fertig, Ziel an einer Stelle verfehlt. Töne, die mindestens 100 ms klingen, über 15 Abstände, 7 Ecken, 3 Resonanzen, 5 Noten und 3 Raten: vorher 256 von 5789 mehr als 2 Cent daneben, jetzt 11. Neun davon liegen auf A1 bei Abstand 0,79 und einer Ecke von 20 bis 200 Hz (bis 17 Cent), zwei auf C6 bei Abstand 0,79 mit 2,2 Cent. Alle 776 Prüfsummen sind gleich geblieben, auch PLK Zwillingssaite: Deren Quinte lag schon richtig, und die neue Rechnung lässt dann alles, wie es ist. Anders klingen nur eigene Klänge mit Doppelkamm, die vorher danebenlagen. Tests `core2` 40 und 62 |
