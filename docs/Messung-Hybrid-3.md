@@ -86,3 +86,19 @@ Nur aufgelistet, nichts geändert. Gezählt sind auch leise Stellen bis 20 dB un
 - **Stille** bleibt bei allen Vorlagen unter −200 dBFS, nur „Schmutznebel“ rauscht mit −69 dBFS (Dither des Bitcrushers).
 - **Anschlagsucher:** 16 von 16 Kicks, höchstens 0,2 ms spät. Kein Fehlalarm bei Tremolo-Bass und Rauschen.
 - **Akkordhall:** Akkordtöne liegen 44 bis 80 dB über dem stärksten fremden Ton.
+
+## Rechenzeit auf Windows
+Workflow `tempo-vergleich`, Lauf 52201756784, Stand `757abdb` gegen die Basis `6ef71c0`, beide auf derselben Maschine abwechselnd gemessen. Angaben in Prozent der Zeit, die ein Block dauern darf.
+
+**Die zwölf Presets „Welle 7“**, 16 Tasten, schwerster Block (Ziel höchstens 35 %):
+
+| Preset | schwerster Block | Mittel |
+|---|---|---|
+| PLK Glasbruch | 18,9 % | 10,9 % |
+| PAD Schneetreiben | 15,0 % | 8,3 % |
+| PAD Randlicht | 13,6 % | 6,0 % |
+| PLK Kammerflimmern | 10,1 % | 4,8 % |
+| die übrigen acht | höchstens 6,1 % | höchstens 2,7 % |
+
+**Alte Programme und Fälle** (13 Stück): im Mittel +1,4 % Zeit gegenüber der Basis. Ausreißer: ein Block je Sample (`cpu16-b1`) im Mittel +5,3 %, der schwerste Block bei 16 Stimmen (`cpu16`) von 11,9 auf 13,2 % der erlaubten Zeit (+10,8 %). Die Streuung zwischen zwei Runden desselben Standes lag bei 1,6 bis 3,4 %. Klang: Programme 0 bis 282 auf Windows bitgleich zur Basis.
+

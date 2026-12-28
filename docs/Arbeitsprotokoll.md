@@ -733,6 +733,7 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
   - **„Spektral“:** „Wann“ innerhalb von 117 ms nach einem Anschlag auf „von Hand“ gestellt ließ ein Standbild endlos stehen. Der Fehler ist älter als Hybrid 3. Behoben, weil er eine hängende Note ist; Presets klingen gleich.
   - **Weg und Blockgröße** (WT Synth FX): Ein Puffer aus lauter Nullen weckte den Weg, je nach Blockgröße früher oder gar nicht. Jetzt zählt nur, was wirklich ankommt.
 - **Danach:** 307 alte Programme und 38 alte Vorlagen bitgleich zur Basis, die 16 neuen Vorlagen und die neuen Presets wie vor den Behebungen.
+- **Windows-Zeit** (`tempo-vergleich`, Lauf 52201756784): schwerster Block der neuen Presets 18,9 % (PLK Glasbruch, Ziel 35 %), alte Fälle im Mittel +1,4 % Zeit. Die Messbank muss dafür auch gegen die Basis bauen, also nichts Neues aus `wts::` benutzen (Falle: `tailReport`).
 
 ### Stand am Ende von Hybrid 3
 
