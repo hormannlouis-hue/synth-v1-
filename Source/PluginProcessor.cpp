@@ -1343,7 +1343,7 @@ void WTSynthProcessor::reset()
 #if WTSYNTH_FX
     resetInput();
 #else
-    sequencer.reset(); arp.reset(); ownPpq = 0.0; engine.reset();
+    sequencer.reset(); arp.reset(); playScale.reset(); ownPpq = 0.0; engine.reset();
 #endif
     fx.reset(); mono.reset(); wasPlaying = false;
 }

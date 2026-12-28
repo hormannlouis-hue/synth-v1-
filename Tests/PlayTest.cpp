@@ -483,11 +483,19 @@ static void wiringKept()
     report (same && e > 1.0, "connections moved some 100 times while three notes sound: an engine that remembers them equals one that does not (blocks of 512, 64, 17, 1 and mixed)");
 }
 
+// ------------------------------------------------ found by the independent review of "Hybrid 4"
+static void resetForgetsKeys()
+{
+    auto p = make (with (kSteady, { { "play_scale", 1 }, { "gen_root", 1 }, { "gen_scale", 2 } })); juce::AudioBuffer<float> b (2, 512); float last = 0;
+    auto block = [&] (int status, int note) { juce::MidiBuffer m; if (status != 0) m.addEvent (status == 1 ? juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, note), 0); b.clear(); p->processBlock (b, m); last = b.getMagnitude (0, 0, 512); };
+    block (1, 61); for (int k = 0; k < 20; ++k) block (0, 0); p->reset(); block (1, 60); for (int k = 0; k < 20; ++k) block (0, 0); block (2, 60); for (int k = 0; k < 500; ++k) block (0, 0);
+    report (last < 1.0e-5f, "playing in the scale, reset() with a key held: the next release ends its note (what is left %.4f)", last);
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
