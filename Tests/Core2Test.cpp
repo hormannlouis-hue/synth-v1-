@@ -153,10 +153,115 @@ static void loopFalse()
     report (worst <= -70.0, "feedback up to 0.3: beside the partials at most %.1f dB (%s), -70 allowed", worst, at.toRawUTF8());
 }
 
+// ---- six more kinds of filter. Checked at the filter itself, then in the plugin
+static double level (int kind, const ext::Coefs& c, double sr, double hz, double amp, double secs = 0.5)
+{
+    ext::State s; s.reset (1); std::vector<float> mem (2 * 8192, 0.0f); const int n = (int) (secs * sr); double e = 0; float x[16];
+    for (int i = 0; i + 16 <= n; i += 16) { for (int j = 0; j < 16; ++j) x[j] = (float) (amp * std::sin (6.283185307179586 * std::fmod (hz * (i + j) / sr, 1.0))); ext::Runner::run (kind, s, c, c, mem.data(), 8191, sr, x, x, 0, 16); if (2 * i > n) for (float y : x) e += (double) y * y; } return db ((float) (std::sqrt (4.0 * e / n) / amp));
+}
+static void ladderSolved()      // against a solution by halving, sample by sample
+{
+    double worst = 0; int at = 0; for (double f : { 200., 2000., 8000., 16000., 20000. }) for (double res : { 0.0, 0.7, 1.0 }) for (double var : { 0.0, 0.5, 1.0 }) for (double hz : { 110., 1000., 7000. })
+    {
+        ext::Coefs c; ext::make (c, fkLadder, std::log2 (f), res, var, 60, 48000); ext::State s; s.reset (1); double z[4] {}, y[4] {}; const double g = c.c[0], k = c.c[1];
+        for (int i = 0; i < 1600; i += 16)
+        {
+            float x[16]; double want[16]; for (int j = 0; j < 16; ++j) x[j] = (float) (0.9 * std::sin (6.283185307179586 * hz * (i + j) / 48000));
+            for (int j = 0; j < 16; ++j)
+            {
+                const double in = c.c[2] * (double) x[j]; auto miss = [&] (double y4) { double p = ext::fastTanh (in - k * y4); for (int q = 0; q < 4; ++q) { const double t = z[q] + g * p; double v = t / (1 + g); for (int r = 0; r < 9; ++r) { const double c2 = std::min (3.0, std::max (-3.0, v)), sl = (9 - c2 * c2) / (9 + 3 * c2 * c2); v -= (v + g * ext::fastTanh (v) - t) / (1 + g * sl * sl); } y[q] = v; p = ext::fastTanh (v); } return y[3] - y4; };
+                double lo = -60, hi = 60; for (int r = 0; r < 48; ++r) { const double mid = 0.5 * (lo + hi); (miss (mid) > 0 ? lo : hi) = mid; } miss (0.5 * (lo + hi)); for (int q = 0; q < 4; ++q) z[q] = 2 * y[q] - z[q]; want[j] = c.c[3] * y[3];
+            }
+            ext::Runner::run (fkLadder, s, c, c, nullptr, 0, 48000, x, x, 0, 16); for (int j = 0; j < 16; ++j) if (std::abs (x[j] - want[j]) > worst) { worst = std::abs (x[j] - want[j]); at = (int) f; }
+        }
+    }
+    report (worst <= 5.0e-4, "exact ladder: at most %.6f from the solution (corner %d Hz), 0.0005 allowed", worst, at);
+    double clean = 0, plain = 0; for (int k = 0; k < 2; ++k) { ext::Coefs c; ext::make (c, k == 0 ? fkLadder : fkLadderClean, 11, 0.3, 0.3, 60, 48000); (k == 0 ? plain : clean) = level (k == 0 ? fkLadder : fkLadderClean, c, 48000, 2000, 0.7) - level (k == 0 ? fkLadder : fkLadderClean, c, 48000, 2000, 0.001); } report (std::abs (clean) < 0.1 && plain < -0.5, "clean ladder: a loud tone comes out %.2f dB lower than a quiet one, the other one %.2f dB", -clean, -plain);
+}
+static void formBounds()
+{
+    double top = -200; int at = 0; for (int set = 0; set < kNumFormSets; ++set) for (int ix = 0; ix <= 8; ++ix) for (int iy = 0; iy <= 8; ++iy) for (double res : { 0.0, 0.3, 0.7, 1.0 }) for (double oct : { 4.4, 8.9, 9.965784, 10.9, 14.0 }) for (double sr : { 44100.0, 96000.0 })
+    { ext::Coefs c; ext::make (c, fkForm, oct, res, ix / 8.0, 60, sr, iy / 8.0, &ext::formSet (set)); for (double hz = 20; hz < 20000; hz *= 1.03) { const double g = std::abs (ext::answer (fkForm, c, hz, sr)); if (g > top) { top = g; at = set; } } }
+    report (20 * std::log10 (top) <= 6.0, "Formwandler: highest point of the whole square %.2f dB (set %d), 6 allowed", 20 * std::log10 (top), at);
+}
+static void tintAndInverter()
+{
+    std::vector<float> x (8192), y; std::mt19937 r (1); for (auto& v : x) v = (float) (r() % 2000) / 1000.0f - 1.0f; bool same = true; for (double oct : { 5.0, 10.0, 14.0 }) for (double res : { 0.0, 1.0 }) { y = x; ext::Coefs c; ext::make (c, fkTint, oct, res, 0.5, 60, 48000); ext::State s; s.reset (1); for (int i = 0; i < 8192; i += 32) ext::Runner::run (fkTint, s, c, c, nullptr, 0, 48000, &y[(size_t) i], &y[(size_t) i + 16], 0, 16); same = same && x == y; } report (same, "Farbe in the middle: the input, bit for bit");
+    { ext::Coefs lo, hi; ext::make (lo, fkTint, 10, 0.3, 0.0, 60, 48000); ext::make (hi, fkTint, 10, 0.3, 1.0, 60, 48000); auto at = [] (const ext::Coefs& c, double hz) { return 20 * std::log10 (std::abs (ext::answer (fkTint, c, hz, 48000))); }; report (at (lo, 5000) < -40 && std::abs (at (lo, 20)) < 1 && at (hi, 200) < -40 && std::abs (at (hi, 19000)) < 1.5, "Farbe: low-pass on the left, high-pass on the right (%.0f, %.1f, %.0f, %.1f dB)", at (lo, 5000), at (lo, 20), at (hi, 200), at (hi, 19000)); }
+    double most = 0; for (double var : { 0.0, 0.5, 1.0 }) for (double res : { 0.0, 0.5, 1.0 }) for (double f : { 200., 1000., 4000. }) for (double rel : { 0.5, 1.0, 2.0 }) { if (f * rel > 5000) continue; double v[2]; for (int q = 0; q < 2; ++q) { ext::Coefs c; ext::make (c, fkInverter, std::log2 (f), res, var, 60, q ? 96000 : 48000); v[q] = level (fkInverter, c, q ? 96000 : 48000, f * rel, 0.5, 1.0); } most = std::max (most, std::abs (v[1] - v[0])); } report (most <= 0.5, "Inverter: 48 and 96 kHz differ by at most %.2f dB up to 4 kHz, 0.5 allowed", most);
+}
+// how long it sings: time in which it loses 60 dB, against filter 1 at the same corner
+static void inverterRings()
+{
+    double t[2]; for (int k = 0; k < 2; ++k)
+    {
+        const double sr = 48000, f = 300; std::vector<float> y ((size_t) (2 * sr), 0.0f); for (int i = 0; i < 960; ++i) y[(size_t) i] = (float) (0.5 * std::sin (6.283185307179586 * f * i / sr));
+        if (k == 0) { ext::Coefs c; ext::make (c, fkInverter, std::log2 (f), 1.0, 0.5, 60, sr); ext::State s; s.reset (1); for (size_t i = 0; i + 16 <= y.size(); i += 16) ext::Runner::run (fkInverter, s, c, c, nullptr, 0, sr, &y[i], &y[i], 0, 16); }
+        else { Svf f1; f1.setCoefficients (f, resonanceToDamping (1.0f), sr); for (auto& v : y) v = (float) f1.process<Svf::Lowpass> (v); }
+        auto e = [&] (double a) { double q = 0; for (int i = 0; i < 1920; ++i) q += (double) y[(size_t) (a * sr) + (size_t) i] * y[(size_t) (a * sr) + (size_t) i]; return 10 * std::log10 (q); }; t[k] = 60 * 0.1 / (e (0.1) - e (0.2));
+    }
+    report (t[0] >= t[1], "Inverter at full resonance rings for %.3f s, filter 1 for %.3f s", t[0], t[1]);
+}
+static void combTuned()      // both tones. Where the second one falls beside a partial of the first without meeting it, the two melt and the peak lies between them: such distances (0.79: 3.99 against 4) say nothing about the tuning
+{
+    double worst = 0; juce::String at; for (int key : { 45, 69, 93 }) for (double y : { 0.0, 0.15, 0.29, 0.5, 0.7, 1.0 }) for (double sr : { 44100.0, 48000.0, 96000.0 })
+    {
+        ext::Coefs c; ext::make (c, fkCombDouble, 14.3, 0.6, 0.5, key, sr, y); const double a = 440 * std::exp2 ((key - 69) / 12.0); for (double f : { a, a * std::exp2 (2 * y) }) { double best = 0, off = 0; for (double ct = -30; ct <= 30; ct += 0.1) { const double g = std::abs (ext::answer (fkCombDouble, c, f * std::exp2 (ct / 1200), sr)); if (g > best) { best = g; off = ct; } } if (std::abs (off) > worst) { worst = std::abs (off); at = "key " + juce::String (key) + ", distance " + juce::String (y); } }
+    }
+    report (worst <= 2.0, "Doppelkamm: both tones at most %.1f cents off (%s), 2 allowed", worst, at.toRawUTF8());
+}
+static void answersTrue()      // the picture shows what the runner does
+{
+    double worst = 0; int at = 0; for (int kind = fkLadder; kind <= fkCombDouble; ++kind) for (double var : { 0.1, 0.5, 0.8 }) for (double res : { 0.0, 0.4 })
+    {
+        ext::Coefs c; ext::make (c, kind, 10.5, res, var, 60, 48000, 0.3); ext::State s; s.reset (1); std::vector<float> mem (2 * 4096, 0.0f), y (32768, 0.0f); y[0] = 1e-3f; for (size_t i = 0; i < y.size(); i += 16) ext::Runner::run (kind, s, c, c, mem.data(), 4095, 48000, &y[i], &y[i], 0, 16);
+        for (double hz : { 100., 440., 1500., 6000., 15000. }) { std::complex<double> z = 0; for (size_t i = 0; i < y.size(); ++i) z += (double) y[i] * std::polar (1.0, -6.283185307179586 * std::fmod (hz / 48000 * (double) i, 1.0)); const double d = std::abs (20 * std::log10 (std::abs (z) / 1e-3 / std::abs (ext::answer (kind, c, hz, 48000)))); if (d > worst) { worst = d; at = kind; } }
+    }
+    report (worst <= 0.15, "answer of the six against what they do: at most %.3f dB (kind %d)", worst, at);
+}
+static Settings kindSound (int kind, int slot, float res = 0.6f)
+{
+    return slot == 1 ? Settings { { "f1_ext", (float) kind }, { "f1_var", 0.4f }, { "f1_y", 0.3f }, { "f1_set", 1 }, { "cutoff", 1800 }, { "resonance", res }, { "flt_env_amt", 0.5f }, { "voice_width", 0.5f }, { "unison", 3 } } : Settings { { "f2_ext", (float) kind }, { "f2_var", 0.7f }, { "f2_y", 0.8f }, { "f2_set", 6 }, { "f2_cutoff", 900 }, { "f2_res", res }, { "cutoff", 9000 }, { "voice_width", 0.5f }, { "unison", 3 } };
+}
+template <int From, int To> static void kindsEverywhere() { for (int k = From; k < To; ++k) for (int slot : { 1, 2 }) everywhere ((juce::String (hyn::filter[k]) + " in filter " + juce::String (slot)).toRawUTF8(), kindSound (k, slot)); }
+template <int Slot> static void kindsMoved()
+{
+    for (int kind = fkLadder; kind <= fkCombDouble; ++kind)
+    {
+        std::vector<Ev> notes { { 0, 48, 100 }, { 0.05, 55, 127 }, { 0.21, 48, 0 }, { 0.25, 72, 90 } }; if (kind % 2 == 1) for (int k = 0; k < 28; ++k) notes.push_back ({ 0.1 + 0.013 * k, 37 + 2 * k, 90 }); std::mt19937 rng (500 + kind); Turns turns; auto any = [&] { return (float) (rng() % 1000) / 999.0f; }; const juce::String f = Slot == 1 ? "f1_" : "f2_"; static const char* ids[] { Slot == 1 ? "f1_y" : "f2_y", Slot == 1 ? "f1_set" : "f2_set", Slot == 1 ? "f1_var" : "f2_var", Slot == 1 ? "cutoff" : "f2_cutoff", Slot == 1 ? "resonance" : "f2_res", Slot == 1 ? "f1_ext" : "f2_ext" };
+        for (double t = 0.03; t < 0.45; t += 0.0237) { const int k = (int) (rng() % 6); turns.push_back ({ t, { { ids[k], k == 1 ? (float) (rng() % kNumFormSets) : k == 3 ? 60.0f * std::pow (250.0f, any()) : k == 5 ? (float) (rng() % 3 == 0 ? rng() % kNumFilterKinds : (unsigned) kind) : any() } } }); }
+        const float d = blockMatters (with (kindSound (kind, Slot), { { "m1_src", 3 }, { "m1_dst", (float) (Slot == 1 ? ctF1Y : ctF2Y) }, { "m1_amt", 0.6f } }), kPlain, notes, turns, 0.5); report (d == 0.0f, "%s in filter %d turned at random: blocks of 1, 17, 64 and 512 differ by %.6f", hyn::filter[kind], Slot, d);
+    }
+}
+static void kindsTorn()
+{
+    const Settings base = with (kSteady, { { "cutoff", 1500 }, { "resonance", 0.4f }, { "f1_var", 0.4f } }); for (int k = fkLadder; k <= fkCombDouble; ++k) torn ((juce::String (hyn::filter[k]) + " on and off").toRawUTF8(), base, { { "f1_ext", 0 } }, { { "f1_ext", (float) k } });
+    const Settings form = with (base, { { "f1_ext", (float) fkForm } }); torn ("another set", form, { { "f1_set", 0 } }, { { "f1_set", 5 } }); torn ("Y from end to end", form, { { "f1_y", 0 } }, { { "f1_y", 1 } }); torn ("Farbe from left to right", with (base, { { "f1_ext", (float) fkTint } }), { { "f1_var", 0.2f } }, { { "f1_var", 0.8f } });
+}
+static void kindsQuiet()      // full resonance and the way out: every kind falls silent after the note, whatever the corner
+{
+    float tail = 0, peak = 0; int at = 0; bool finite = true; for (int kind = fkLadder; kind <= fkCombDouble; ++kind) for (int slot : { 1, 2 }) for (float cut : { 60.0f, 800.0f, 16000.0f }) for (float var : { 0.0f, 1.0f })
+    {
+        auto p = make (with (kindSound (kind, slot, 1.0f), { { slot == 1 ? "cutoff" : "f2_cutoff", cut }, { slot == 1 ? "f1_var" : "f2_var", var } })); const auto o = render (*p, { { 0, 40, 127 }, { 0.3, 40, 0 } }, 1.2, 512);
+        for (size_t i = 0; i < o.l.size(); ++i) { finite = finite && std::isfinite (o.l[i]); peak = std::max (peak, std::abs (o.l[i])); if (i > 1.15 * 48000 && std::abs (o.l[i]) > tail) { tail = std::abs (o.l[i]); at = kind; } }
+    }
+    report (finite && peak < 4.0f && tail < 1.0e-4f, "the six at full resonance: finite, at most %.2f, 0.85 s after the release %.6f (kind %d)", peak, tail, at);
+}
+static void moduleKinds()      // in the effect module "Filter" nothing ends a note: silence must come by itself
+{
+    float tail = 0, d = 0; int at = 0; for (int kind = fkLadder; kind <= fkCombDouble; ++kind)
+    {
+        const Settings s { { "fx_slot0", (float) fxFilter }, { "ffx_kind", (float) kind }, { "ffx_res", 1.0f }, { "ffx_mix", 1.0f }, { "ffx_var", 0.7f }, { "ffx_hz", 700 } }; auto p = make (s); const auto o = render (*p, { { 0, 48, 100 }, { 0.2, 48, 0 } }, kind == fkCombDouble ? 24.0 : 4.0, 512); for (size_t i = o.l.size() - 4800; i < o.l.size(); ++i) if (std::abs (o.l[i]) > tail) { tail = std::abs (o.l[i]); at = kind; }
+        d = std::max (d, blockMatters (s, kPlain, { { 0, 48, 100 }, { 0.1, 60, 100 } }, { { 0.06, { { "ffx_var", 0.2f } } }, { 0.12, { { "ffx_kind", (float) fkMorph } } } }, 0.25));
+    }
+    report (tail < 1.0e-3f && d == 0.0f, "in the effect module: silent again (%.6f, kind %d), blocks differ by %.6f", tail, at, d);
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { inTune<okExp> }, { inTune<okClamped> }, { inTune<okAmp> }, { noFalseTones<okThrough> }, { noFalseTones<okExp> }, { noFalseTones<okClamped> }, { noFalseTones<okAmp> },
                               { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels },
-                              { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse } };
+                              { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse },
+                              { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

@@ -697,8 +697,8 @@ struct FilterDisplay final : Display
     FilterDisplay (WTSynthProcessor& p, const Assets& a, int which = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), slot (which), paper (onPaper), line (onPaper ? kInk : kPaper) {}
     std::vector<const char*> ids() const override
     {
-        if (slot == 1) return { "f2_cutoff", "f2_res", "f2_type", "f2_ext", "f2_var" };
-        return { "cutoff", "resonance", "filter_mode", "f1_ext", "f1_var", "svf_res_comp", "f2_type", "f2_ext" };
+        if (slot == 1) return { "f2_cutoff", "f2_res", "f2_type", "f2_ext", "f2_var", "f2_y", "f2_set" };
+        return { "cutoff", "resonance", "filter_mode", "f1_ext", "f1_var", "svf_res_comp", "f2_type", "f2_ext", "f1_y", "f1_set" };
     }
     float live (const char* id, int target, float lo, float hi) const
     {
@@ -709,8 +709,9 @@ struct FilterDisplay final : Display
     {
         const float fc = std::round (slot == 0 ? live ("cutoff", 7, 20.0f, 20000.0f) : live ("f2_cutoff", 14, 20.0f, 20000.0f)), res = thousandth (slot == 0 ? live ("resonance", 8, 0.0f, 1.0f) : live ("f2_res", 15, 0.0f, 1.0f));
         const float var = thousandth (slot == 0 ? live ("f1_var", wts::htF1Var, 0.0f, 1.0f) : live ("f2_var", wts::htF2Var, 0.0f, 1.0f));
-        if (slot == 1) return { fc, res, v ("f2_type"), v ("f2_ext"), var, 0.0f, 0.0f, 0.0f };
-        return { fc, res, v ("filter_mode"), v ("f1_ext"), var, v ("svf_res_comp"), v ("f2_type"), v ("f2_ext") };
+        const float y = thousandth (slot == 0 ? live ("f1_y", wts::ctF1Y, 0.0f, 1.0f) : live ("f2_y", wts::ctF2Y, 0.0f, 1.0f)), set = v (slot == 0 ? "f1_set" : "f2_set");
+        if (slot == 1) return { fc, res, v ("f2_type"), v ("f2_ext"), var, 0.0f, 0.0f, 0.0f, y, set };
+        return { fc, res, v ("filter_mode"), v ("f1_ext"), var, v ("svf_res_comp"), v ("f2_type"), v ("f2_ext"), y, set };
     }
     float X (double part) const { return 14.0f + ((float) getWidth() - 28.0f) * (float) part; }
     float Y (double db) const { return (float) getHeight() - 16.0f - (float) ((jlimit (-42.0, 26.0, db) + 42.0) / 68.0) * ((float) getHeight() - 34.0f); }
@@ -725,7 +726,7 @@ struct FilterDisplay final : Display
         auto zero = [&] (float y) { pencilLine (g, { { 14.0f, y }, { w - 14.0f, y } }, line.withAlpha (0.25f), 0.9f, 3.0f); };
         if (kind != 0)
         {
-            wts::ext::Coefs c; wts::ext::make (c, kind, std::log2 (fc), now[1], now[4], kKey, kSr); String extra;
+            wts::ext::Coefs c; wts::ext::make (c, kind, std::log2 (fc), now[1], now[4], kKey, kSr, now[8], &wts::ext::formSet (roundToInt (now[9]))); String extra;
             if (kind == wts::fkSampler || kind == wts::fkRing)
             {
                 constexpr int M = 672; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = std::sin (6.2831853f * 214.2857f * (float) i / (float) kSr); wts::ext::State st; st.reset (3);
@@ -737,9 +738,9 @@ struct FilterDisplay final : Display
                 std::vector<double> ms; double top = 1.0e-3; for (int i = 0; i <= 160; ++i) { ms.push_back (1000.0 * wts::ext::lateness (c, 20.0 * std::pow (1000.0, (double) i / 160.0), kSr)); top = jmax (top, ms.back()); }
                 for (int i = 0; i <= 160; ++i) pts.push_back ({ X ((double) i / 160.0), h - 16.0f - (float) (ms[(size_t) i] / top) * (h - 46.0f) }); zero (h - 16.0f); corner(); extra = String (CharPointer_UTF8 ("sp\xc3\xa4t um ")) + (top < 10.0 ? String (top, 1) : String (roundToInt (top))) + " ms";
             }
-            else { zero (Y (0.0)); over ([&] (double f) { return 20.0 * std::log10 (std::abs (wts::ext::answer (kind, c, f, kSr)) + 1.0e-9); }); if (kind != wts::fkVowel) corner(); }
+            else { zero (Y (0.0)); over ([&] (double f) { return 20.0 * std::log10 (std::abs (wts::ext::answer (kind, c, f, kSr)) + 1.0e-9); }); if (kind != wts::fkVowel && kind != wts::fkForm && kind != wts::fkTint) corner(); }
             pencilLine (g, pts, line, 2.0f, 13.0f);
-            static const char* const var[wts::kNumFilterKinds] { "", "Breite", "Breite", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "Tief, Kerbe, Hoch", "Stimmung", "Stimmung", "Stufen", "a e i o u", "Antrieb", "Stufen", "Zittern", "frei / Taste" };
+            static const char* const var[wts::kNumFilterKinds] { "", "Breite", "Breite", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "Tief, Kerbe, Hoch", "Stimmung", "Stimmung", "Stufen", "a e i o u", "Antrieb", "Stufen", "Zittern", "frei / Taste", "Antrieb", "Antrieb", "X", "Tiefpass, nichts, Hochpass", "Antrieb", "Stimmung" };
             note (g, String (CharPointer_UTF8 (wts::hyn::filter[kind])), Justification::topLeft); note (g, extra.isNotEmpty() ? extra : "Var: " + String (CharPointer_UTF8 (var[kind])), Justification::topRight); return;
         }
         if (slot == 1)

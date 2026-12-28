@@ -27,7 +27,7 @@ inline constexpr const char* way[] { "Haupt", "Weg A", "Weg B" };
 inline constexpr const char* band[] { "Alles", "Nur H\xc3\xb6hen", "Nur Tiefen", "Nur Mitte", "Nur Seiten" };
 inline constexpr const char* fm[] { "Eigener Sinus", "Oszillator 1", "Oszillator 2", "Oszillator 3" };
 // the kinds of the voice filters (enum FilterKind); where those say "Aus", the module is a plain low-pass
-inline constexpr const char* filter[] { "Tiefpass 12", "Kerbe", "Glocke", "Tiefpass 24", "Hochpass 24", "Bandpass 24", "Wandler", "Kamm hell", "Kamm hohl", "Diffusor", "Vokal", "Diode", "Phaser-Kette", "Abtaster", "Ring" };
+inline constexpr const char* filter[] { "Tiefpass 12", "Kerbe", "Glocke", "Tiefpass 24", "Hochpass 24", "Bandpass 24", "Wandler", "Kamm hell", "Kamm hohl", "Diffusor", "Vokal", "Diode", "Phaser-Kette", "Abtaster", "Ring", "Leiter genau", "Leiter sauber", "Formwandler", "Farbe", "Inverter", "Doppelkamm" };
 // the kinds of the drive per note that need no note
 inline constexpr const char* drive[] { "Aus", "R\xc3\xb6hre", "Band", "Diode", "Hart" };
 }

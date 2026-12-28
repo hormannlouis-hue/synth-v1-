@@ -369,7 +369,7 @@ public:
         for (int k = 0; k < kNumHyParams; ++k) hyCur[k] = hyPrev[k] = target.hy[(size_t) k];
         for (int k = 0; k < 4; ++k) { warpKind[k] = target.hy.pick (kWarpSlot[k], kNumWarpKinds); warpGate[k] = warpGatePrev[k] = warpKind[k] != 0 ? 1.0f : 0.0f; }
         for (int o = 0; o < 2; ++o) { fundOn[o] = (target.hy.pick (hOFund, kNumFundOff) & (1 << o)) != 0; fundGate[o] = fundGatePrev[o] = fundOn[o] ? 1.0f : 0.0f; }
-        stackFor = -1; for (auto& w : wayStates) w.reset(); stepSends (true); stepWays (true); rests = false; fmRouted = false; for (auto& f : fmVoices) f.reset(); stepFm (true); ofm_[0].routed = ofm_[1].routed = false; for (auto& f : ofmVoices) f.reset (0); for (auto& k : ofmKept) k = {}; stepOscFm (true); loopRouted = false; stepLoop (true); uniLowCur = target.wa.at (wUniLow);
+        stackFor = -1; for (auto& w : wayStates) w.reset(); stepSends (true); stepWays (true); rests = false; fmRouted = false; for (auto& f : fmVoices) f.reset(); stepFm (true); ofm_[0].routed = ofm_[1].routed = false; for (auto& f : ofmVoices) f.reset (0); for (auto& k : ofmKept) k = {}; stepOscFm (true); loopRouted = false; stepLoop (true); stepForms (true); uniLowCur = target.wa.at (wUniLow);
         dcL.reset(); dcRr.reset(); spreadCur = target.stereoSpread; sideLr.reset(); xoverCur = std::max (20.0f, target.sideMonoHz); sideAmt = target.sideMonoHz >= 20.0f ? 1.0f : 0.0f;
     }
 
@@ -1496,7 +1496,7 @@ private:
             widthPrev = widthCur; snap (widthCur, target.voiceWidth); vSprPrev = vSprCur; snap (vSprCur, target.voiceSpread);
             snap (o2DetCur, target.osc2Detune); snap (o2SprCur, target.osc2Spread); snap (o2PanCur, target.osc2Pan);
             stepSends (false); if (! hybridRests()) stepHybrid();
-            stepFm (false); stepOscFm (false); stepLoop (false); snap (uniLowCur, target.wa.at (wUniLow));
+            stepFm (false); stepOscFm (false); stepLoop (false); stepForms (false); snap (uniLowCur, target.wa.at (wUniLow));
             unison2Cur = std::max (1, std::min (target.osc2Unison, kMaxUnison2)); o2Wide = (unison2Cur > 1 && o2SprCur > 0.0f) || o2PanCur != 0.0f;
             const bool otherSpread = spread2In.changed (unison2Cur, o2SprCur, o2PanCur, o2DetCur); if (otherSpread) side2 = 0.0f;
             if (otherSpread) for (int u = 0; u < unison2Cur; ++u)
@@ -2139,6 +2139,18 @@ private:
         bool usesOld() const noexcept { return kind[side] == 0 || (fading() && kind[1 - side] == 0); }
     };
     static constexpr int kExtThru = kNumFilterKinds; ExtSlot extSlots[2], subSlot; std::vector<float> combMem; int combMask = 0; float compGate = 0.0f, compGatePrev = 0.0f, extIn[kAllVoices][2][kControlPeriod] {}, extOut1[kAllVoices][2][kControlPeriod] {};
+    // "Formwandler": Y and the corners of the set glide, so another set is a way there and no step
+    ext::FormSet forms[2]; float formY[2] { 0.5f, 0.5f }; int formAt[2] { 0, 0 }; bool formRests[2] { false, false };
+    void stepForms (bool now) noexcept
+    {
+        for (int f = 0; f < 2; ++f)
+        {
+            const float y = target.c5[(size_t) (c5F1Y + f)]; const int set = target.c5.pick (c5F1Set + f, kNumFormSets); if (! now && formRests[f] && set == formAt[f] && y == formY[f]) continue;
+            const ext::FormSet& to = ext::formSet (set); formY[f] = now ? y : formY[f] + (y - formY[f]) * smoothCoef; if (std::abs (y - formY[f]) < 1.0e-5f) formY[f] = y;
+            double most = 0.0; for (int c = 0; c < 4; ++c) for (int b = 0; b < 3; ++b) for (int q = 0; q < 4; ++q) { double& x = forms[f].v[c][b][q]; x += (to.v[c][b][q] - x) * (now ? 1.0 : (double) smoothCoef); most = std::max (most, std::abs (to.v[c][b][q] - x)); }
+            if (now || most < 1.0e-5) forms[f] = to; formAt[f] = set; formRests[f] = now || most < 1.0e-5;
+        }
+    }
     float* combOf (int voice, int slot) noexcept { return combMem.data() + (size_t) (2 * voice + slot) * 2 * (size_t) (combMask + 1); }
     std::vector<WayState> wayStates = std::vector<WayState> ((size_t) kAllVoices); drive::HalfBand halfBand;
     bool waysOn = false; int vsFill = 0, vsKind = 0, vsPlace = vpBetween; float vsGate = 0.0f, vsGatePrev = 0.0f, hpGate = 0.0f, hpGatePrev = 0.0f, hpFor = 0.0f, hpTo = 4.3219f, hpOct = 4.3219f, dcCoef8 = 0.001f; drive::Setting hpSet;
@@ -2218,7 +2230,7 @@ private:
     void makeKind (const Voice& v, int slot, int kind, double rate, ext::Coefs& to) const noexcept
     {
         const double var = (double) (hyCur[slot == 0 ? hF1Var : hF2Var] + v.mod.hy[slot == 0 ? hmF1Var : hmF2Var]);
-        ext::make (to, kind, slot == 0 ? v.svfFor : v.f2Oct, (double) (slot == 0 ? v.resEff : v.f2ResE), var, (double) v.pitchCur, rate);
+        ext::make (to, kind, slot == 0 ? v.svfFor : v.f2Oct, (double) (slot == 0 ? v.resEff : v.f2ResE), var, (double) v.pitchCur, rate, (double) (formY[slot] + v.mod.c5[cmF1Y + slot]), &forms[slot]);
     }
     void stepExt (Voice& v) noexcept
     {
