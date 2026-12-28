@@ -173,7 +173,7 @@ struct NameLabel final : Component, Live      // the name of a macro: a click op
     void paint (Graphics& g) override { const auto t = name(); seen.painted (t); pageText (g, assets, t, getLocalBounds(), 19.0f, TilePage::inkAt (getY()), Justification::centredLeft, true); }
     void mouseDown (const MouseEvent&) override
     {
-        if (box != nullptr) return; before = wts::keyboardFocusNow(); box = std::make_unique<TextEditor>(); addAndMakeVisible (*box); box->setBounds (getLocalBounds()); box->setFont (handFont (assets, 18.0f)); box->setInputRestrictions (24); box->setText (proc.playState().macroNames[(size_t) k], false); box->selectAll(); box->grabKeyboardFocus();
+        if (box != nullptr) return; before = wts::keyboardFocusNow(); box = std::make_unique<TextEditor>(); box->setBounds (getLocalBounds()); addAndMakeVisible (*box); box->setFont (handFont (assets, 18.0f)); box->setInputRestrictions (24); box->setText (proc.playState().macroNames[(size_t) k], false); box->selectAll(); box->grabKeyboardFocus();
         box->onReturnKey = box->onFocusLost = [this] { finish (true); }; box->onEscapeKey = [this] { finish (false); };
     }
     void finish (bool take) { if (box == nullptr || leaving) return; leaving = true; const auto t = box->getText().trim(); if (take) proc.changePlay ([&] (WTSynthProcessor::Play& p) { p.macroNames[(size_t) k] = t; }); wts::giveKeyboardFocusBack (before); MessageManager::callAsync ([safe = SafePointer<NameLabel> (this)] { if (safe != nullptr) { safe->box = nullptr; safe->leaving = false; safe->repaint(); } }); repaint(); }
