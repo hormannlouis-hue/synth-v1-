@@ -356,7 +356,7 @@ public:
         nHeld = 0; lastPolyNote = -1; detuneCur = target.detuneCents; for (auto& vv : voices) vv.accMem = 0.0f;
         sustainPedal = false;
         modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; wiringKnown = false; liveCount = fadeCount = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0; modTop = kOldModTargets; slotEnd = kOldModSlots; sourcesUsed = 0;
-        for (int n = 0; n < kNewModSlots; ++n) { bendNow[n] = target.slots[kOldModSlots + n].bend; mapKind[n] = target.slots[kOldModSlots + n].map; mapW[n] = mapShared[n] = 0.0f; mapFresh[n] = true; } mapsOn = 0;
+        for (int n = 0; n < kNewModSlots; ++n) { bendNow[n] = target.slots[kOldModSlots + n].bend; mapKind[n] = target.slots[kOldModSlots + n].map; mapW[n] = mapShared[n] = fadeMapW[n] = 0.0f; fadeMap[n] = smOff; mapFresh[n] = true; } mapsOn = 0;
         zonesOn = zonesSet(); moveSetNow = takeMoves(); kartenCur = target.pl[plKarten]; pointsRouted = false; for (float& x : pointShared) x = 0.0f;
         restartMore(); moreUsed = 0; for (float& x : moreOut) x = 0.0f; for (int k = 0; k < kNumNewMacros; ++k) macroCur[k] = target.pl[(size_t) (plMacro3 + k)]; activeCur = 0.0f;
         lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
@@ -817,12 +817,12 @@ private:
     static float diceOf (const Voice& v, int slot) noexcept { uint32_t b; std::memcpy (&b, &v.rnd, 4); return 2.0f * hashF (b, (uint32_t) slot, 41u) - 1.0f; }      // every connection (and its "via") throws its own
     // Bend and map of the connections 17 to 24 (k from 16). The map comes and goes within 12 ms and its value follows in 5 ms: a step or a threshold is no click.
     float bentSource (int n, int s, const Voice* v, bool withFade) const noexcept { return moves::bent (srcValue (s, v, withFade, kOldModSlots + n), bendNow[n], isBipolar (s)); }
-    float mapOf (int n, float x, bool twoSided) const noexcept { return moves::mapped (mapKind[n], x, twoSided, target.curve[0], target.curve[1]); }
+    float mapOf (int kind, float x, bool twoSided) const noexcept { return moves::mapped (kind, x, twoSided, target.curve[0], target.curve[1]); }
     float slotSource (int k, int s, const Voice* v, bool withFade, bool leaving = false) const noexcept
     {
         if (k < kOldModSlots) return srcValue (s, v, withFade, k);
-        const int n = k - kOldModSlots; const float x = bentSource (n, s, v, withFade); if (mapW[n] <= 0.0f) return x;
-        return x + ((leaving ? mapOf (n, x, isBipolar (s)) : v != nullptr ? v->mapSm[n] : mapShared[n]) - x) * mapW[n];
+        const int n = k - kOldModSlots; const float x = bentSource (n, s, v, withFade); if (leaving) return fadeMapW[n] <= 0.0f ? x : x + (mapOf (fadeMap[n], x, isBipolar (s)) - x) * fadeMapW[n];      // the outgoing route keeps the map it had
+        return mapW[n] <= 0.0f ? x : x + ((v != nullptr ? v->mapSm[n] : mapShared[n]) - x) * mapW[n];
     }
     void stepMaps() noexcept      // once per control tick
     {
@@ -838,7 +838,7 @@ private:
         for (int n = 0; n < kNewModSlots; ++n)
         {
             const int s = target.slots[kOldModSlots + n].src; if ((mapsOn >> n & 1u) == 0 || s <= 0 || s >= kNumModSources) continue;
-            const float x = bentSource (n, s, v, true), y = mapOf (n, x, isBipolar (s)); float& m = v != nullptr ? v->mapSm[n] : mapShared[n]; if (now) m = y; else { if (mapFresh[n]) m = x; m += (y - m) * smoothCoef; }
+            const float x = bentSource (n, s, v, true), y = mapOf (mapKind[n], x, isBipolar (s)); float& m = v != nullptr ? v->mapSm[n] : mapShared[n]; if (now) m = y; else { if (mapFresh[n]) m = x; m += (y - m) * smoothCoef; }
         }
     }
     bool isBipolar (int s) const noexcept { return s == 3 ? ! target.lfo1Uni : kBipolar[s]; }
@@ -1407,7 +1407,7 @@ private:
                 const int key = sl.src | (sl.dst << 8) | (sl.via << 16); const bool gave = slotDepth[k] != 0.0f; rewired = rewired || key != slotKey[k] || fadeDepth[k] != 0.0f;
                 if (key != slotKey[k])                                       // re-routed slot: the new route fades in, the old one fades out (neither jumps)
                 {
-                    if (slotDepth[k] != 0.0f) { fadeKey[k] = slotKey[k]; fadeDepth[k] = slotDepth[k]; }
+                    if (slotDepth[k] != 0.0f) { fadeKey[k] = slotKey[k]; fadeDepth[k] = slotDepth[k]; if (k >= kOldModSlots) { fadeMap[k - kOldModSlots] = mapKind[k - kOldModSlots]; fadeMapW[k - kOldModSlots] = mapW[k - kOldModSlots]; } }
                     slotKey[k] = key; slotDepth[k] = 0.0f;
                 }
                 slotDepth[k] += (sl.depth - slotDepth[k]) * smoothCoef; rewired = rewired || gave != (slotDepth[k] != 0.0f);
@@ -3283,7 +3283,7 @@ private:
     };
     MovesPlace movesNext, movesNow; std::vector<std::shared_ptr<const moves::Set>> movesKept; const moves::Set* moveSetNow = &movesNone;
     moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; double newPos[kNumNewLfos + 1] {}; float moreOut[kNumMore] {}, macroCur[kNumNewMacros] {}, activeCur = 0.0f, kartenCur = 0.0f, pointShared[4] {}; bool pointsRouted = false, zonesOn = false; unsigned moreUsed = 0, playedNotes = 0, echoNotes = 0;
-    float bendNow[kNewModSlots] {}, mapW[kNewModSlots] {}, mapShared[kNewModSlots] {}; int mapKind[kNewModSlots] {}; bool mapFresh[kNewModSlots] {}; unsigned mapsOn = 0;
+    float bendNow[kNewModSlots] {}, mapW[kNewModSlots] {}, mapShared[kNewModSlots] {}, fadeMapW[kNewModSlots] {}; int mapKind[kNewModSlots] {}, fadeMap[kNewModSlots] {}; bool mapFresh[kNewModSlots] {}; unsigned mapsOn = 0;
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};
     double lfo2Phase = 0.0; float lfo2A = 0.0f, lfo2B = 0.0f, lfo2Out = 0.0f; uint32_t lfo2Rng = 0x2545F491u, noteRng = 0x9E3779B1u;
     float fxDrive = 0.0f, fxEchoMix = 0.0f, fxEchoFb = 0.0f, lfoRateMul = 1.0f, lfo1Inc = 0.0f, menvDecayCoef = 0.99f, pmDecayCoef = 0.99f;

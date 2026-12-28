@@ -499,11 +499,20 @@ static void zonesOfStolenVoices()
     for (size_t i = 4800; i < 14400; ++i) held = std::max (held, std::abs (o.l[i])); const float after = swing (o.l, (size_t) (0.306 * 48000), (size_t) (0.34 * 48000));
     report (held > 0.01f && after < 0.02f * held, "a key outside a zone takes the only voice over: it is silent at once (%.4f, held key %.4f)", after, held);
 }
+static void sourceAndMapTogether()
+{
+    const Settings soft = with (kSteady, { { "wt_pos", 0 }, { "cutoff", 400 }, { "macro3", 0.8f }, { "macro4", 0.8f } });
+    const Settings from = with (soft, { WTS_CONNECT (17, srcMacro3, 18, -0.9f), { "m17_map", 7 } }), to = with (soft, { WTS_CONNECT (17, srcMacro3 + 1, 18, -0.9f), { "m17_map", smGate } });
+    const std::vector<Ev> ev { { 0, 45, 100 } }; float calm = 1.0e-4f, worst = 0;
+    for (const auto* s : { &from, &to }) { auto p = make (*s); calm = std::max (calm, bend (render (*p, ev, 0.8, 512).l, 9600, 38400)); }
+    for (int k = 0; k < 12; ++k) { auto p = make (from); worst = std::max (worst, bend (render (*p, ev, 0.8, 512, { { 0.3 + 0.013 * k, to } }).l, 9600, 38400)); }
+    report (db (worst / calm) < 3.0, "source and map of a connection change in the same moment: no click (%+.1f dB against the steady sound)", db (worst / calm));
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices }, { sourceAndMapTogether } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
