@@ -1008,11 +1008,11 @@ static const char* const* const kCatNames = wts::kPresetCategories;
 static bool isBass (const std::string& nm) { return wts::dice::classOfName (nm.c_str()) == wts::dice::kClsBass; }
 static bool isChordPreset (const std::string& nm) { for (const char* pf : { "PAD", "SPC", "KEY", "BEL" }) if (nm.rfind (pf, 0) == 0) return true; return false; }
 static int originOf (int prog) { return prog < 3 ? -1 : wts::kFactoryPresets[prog - 3].origin; }      // category of the level calibration (archive: the old one)
-static void presetsReport (float masterDb, const char* csvPath)
+static void presetsReport (float masterDb, const char* csvPath, int from = 0, int to = 1 << 20)
 {
     std::FILE* csv = csvPath ? std::fopen (csvPath, "w") : nullptr;
     std::printf ("| # | Preset | Kat. | Material | master | out_trim | Spitze dBFS | True Peak dBTP | RMS dBFS | Lautheit M-max LU | Crest dB | Mono-Verlust dB | Korr. < 150 Hz |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
-    for (int prog = 0, nProg = std::make_unique<WTSynthProcessor>()->getNumPrograms(); prog < nProg; ++prog)
+    for (int prog = from, nProg = std::min (to, std::make_unique<WTSynthProcessor>()->getNumPrograms()); prog < nProg; ++prog)
     {
         std::string nm; int cat = -1;
         { auto q = std::make_unique<WTSynthProcessor>(); nm = q->getProgramName (prog).toStdString(); }
@@ -1790,7 +1790,7 @@ int main (int argc, char** argv)
         std::vector<int> progs; if (argc > 3) { std::string a = argv[3]; size_t pos = 0; while (pos < a.size()) { size_t q = a.find (',', pos); if (q == std::string::npos) q = a.size(); progs.push_back (std::atoi (a.substr (pos, q - pos).c_str())); pos = q + 1; } } else progs = { 0, 1, 2 };
         extReport (progs); return 0;
     }
-    if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr); return 0; }
+    if (argc > 2 && std::string (argv[2]) == "presets") { presetsReport (argc > 3 ? (float) std::atof (argv[3]) : -6.0f, argc > 4 ? argv[4] : nullptr, argc > 5 ? std::atoi (argv[5]) : 0, argc > 6 ? std::atoi (argv[6]) : 1 << 20); return 0; }      // from and to: a part of the list
     if (argc > 5 && std::string (argv[2]) == "alive") { aliveReport (argv[3], (float) std::atof (argv[4]), (float) std::atof (argv[5]), argc > 6 ? (float) std::atof (argv[6]) : 0.5f); return 0; }
     if (argc > 3 && std::string (argv[2]) == "image") { imageReport (argv[3], argc > 4 ? argv[4] : ""); return 0; }
     if (argc > 2 && std::string (argv[2]) == "check") { checkReport (argc > 3 ? std::atoi (argv[3]) : 0, argc > 4 ? std::atoi (argv[4]) : 100000); return 0; }

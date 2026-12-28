@@ -327,3 +327,9 @@ KEY Tag und Nacht 4.36
 KEY Samtpfote 0.12
 KEY Chor im Keller -0.56
 KEY Blechglocke -0.52
+BAS Eisenherz 2.38
+BAS Dampfhammer 0.62
+BAS Kettenbiss 6.46
+LED Lichtbogen -1.11
+PAD Wandelgang 0.62
+PLK Zwillingssaite -0.11

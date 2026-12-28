@@ -1311,7 +1311,7 @@ struct SoundPage final : Component, Live
         return wts::finder::search (proc.getNumPrograms(), [this] (int i) { return proc.getProgramName (i); }, [this] (int i) { return proc.programCategory (i); }, [] (int c) { return u8 (wts::kPresetCategories[c]); }, search.getText(), favouritesOnly, favourites, wts::kArchiveCategory);
     }
     static int pagesOf (size_t n) { return jmax (1, ((int) n + kPerPage - 1) / kPerPage); }
-    Rectangle<int> tabRect (int i) const { return { 36 + i * 893 / wts::kNumPresetCategories, 62, 44, 34 }; }
+    Rectangle<int> tabRect (int i) const { return { 36 + i * 893 / wts::kNumPresetCategories, 62, jmin (44, 893 / wts::kNumPresetCategories), 34 }; }
     // always 4 x 5 tiles of one size, more programs go on further pages
     static Rectangle<int> cellRect (int k) { return { 40 + (k % kCols) * 222, 104 + (k / kCols) * 38, 216, 34 }; }
     static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }

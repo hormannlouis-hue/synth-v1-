@@ -257,11 +257,35 @@ static void moduleKinds()      // in the effect module "Filter" nothing ends a n
     report (tail < 1.0e-3f && d == 0.0f, "in the effect module: silent again (%.6f, kind %d), blocks differ by %.6f", tail, at, d);
 }
 
+// ---- the six presets "Welle 9"
+static double peakDb (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); }
+static void wave9()
+{
+    int count = 0, fm = 0, back = 0, form = 0, comb = 0;
+    for (int k = 0; k < kNumFactoryPresets; ++k)
+    {
+        const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 9") continue; ++count; auto has = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
+        fm += has ("o1_fm_kind") > 0; back += has ("o1_fb") != 0; form += has ("f1_ext") == fkForm; comb += has ("f1_ext") == fkCombDouble;
+        const int key = std::string (fp.name).substr (0, 3) == "BAS" ? 36 : 60; auto preset = [&] { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (3 + k); putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 } }); p->syncWavetable(); settle (*p); return p; };
+        auto one = preset(); const auto a = render (*one, { { 0.0, key, 110 }, { 3.0, key, 0 } }, 4.0, 512); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; } const double pk = peakDb (a), lr = std::abs (10.0 * std::log10 (l / r));
+        double lev[2][24]; for (int up : { 0, 1 })
+        {
+            auto p = preset(); juce::AudioBuffer<float> b (2, 512); std::vector<float> x; for (int q = 0; q < 200; ++q) { juce::MidiBuffer m; if (q == 0) m.addEvent (juce::MidiMessage::controllerEvent (1, 1, up * 127), 0); if (q == 12) m.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 110), 0); p->processBlock (b, m); if (q >= 12) x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); }
+            for (int band = 0; band < 24; ++band) { const double f = 40.0 * std::exp2 (band * 8.0 / 23.0), w = std::tan (3.141592653589793 * f / 48000.0), q = 0.35, g = 1.0 / (1.0 + w * (w + q)); double s1 = 0, s2 = 0, e = 1e-9; for (float v : x) { const double v3 = v - s2, v1 = g * s1 + w * g * v3, v2 = s2 + w * v1; s1 = 2 * v1 - s1; s2 = 2 * v2 - s2; e += v1 * v1; } lev[up][band] = 10.0 * std::log10 (e); }
+        }
+        double top = -200, moved = 0; for (int b = 0; b < 24; ++b) top = std::max ({ top, lev[0][b], lev[1][b] }); for (int b = 0; b < 24; ++b) if (std::max (lev[0][b], lev[1][b]) > top - 30.0) moved = std::max (moved, std::abs (lev[1][b] - lev[0][b]));
+        auto four = preset(); const double cp = peakDb (render (*four, { { 0.0, key, 110 }, { 0.0, key + 7, 110 }, { 0.0, key + 12, 110 }, { 0.0, key + 16, 110 } }, 3.0, 512)); const auto o = render (*preset(), { { 0.0, key, 110 }, { 0.5, key, 0 } }, 9.0, 512); float tail = 0; for (size_t i = o.l.size() - 9600; i < o.l.size(); ++i) tail = std::max (tail, std::abs (o.l[i]));
+        report (pk <= -5.0 && pk > -40.0 && lr <= 1.5 && cp <= 0.0 && moved >= 3.3 && tail < 1.0e-3f, "%s: peak %.1f dBFS (goal -5), left/right %.2f dB (1.5), the wheel moves a band by %.1f dB (3.3), four keys %.1f dBFS (0), silent 8 s later (%.5f)", fp.name, pk, lr, moved, cp, tail);
+        const float d = blockMatters ({}, {}, { { 0, key, 100 }, { 0.1, key + 7, 100 }, { 0.2, key, 0 } }, { { 0.05, { { "macro_motion", 0.8f } } } }, 0.4, 3 + k); report (d == 0.0f, "%s: blocks of 1, 17, 64 and 512 differ by %.6f", fp.name, d);
+    }
+    report (count == 6 && fm == 3 && back == 1 && form == 1 && comb == 1, "presets \"Welle 9\": %d, with FM %d, feedback %d, Formwandler %d, Doppelkamm %d", count, fm, back, form, comb);
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { inTune<okExp> }, { inTune<okClamped> }, { inTune<okAmp> }, { noFalseTones<okThrough> }, { noFalseTones<okExp> }, { noFalseTones<okClamped> }, { noFalseTones<okAmp> },
                               { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels },
                               { loopTone }, { loopStays }, { loopEverywhere<0> }, { loopEverywhere<1> }, { loopEverywhere<2> }, { loopEverywhere<3> }, { loopMoved<0> }, { loopMoved<1> }, { loopMoved<2> }, { loopMoved<3> }, { loopClicks }, { loopFalse },
-                              { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds } };
+                              { ladderSolved }, { formBounds }, { tintAndInverter }, { inverterRings }, { combTuned }, { answersTrue }, { kindsEverywhere<fkLadder, fkForm> }, { kindsEverywhere<fkForm, fkInverter> }, { kindsEverywhere<fkInverter, kNumFilterKinds> }, { kindsMoved<1> }, { kindsMoved<2> }, { kindsTorn }, { kindsQuiet }, { moduleKinds }, { wave9 } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

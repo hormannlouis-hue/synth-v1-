@@ -782,7 +782,7 @@ int main (int argc, char** argv)
     if (block())
     {
         WTSynthProcessor p; p.setPlayConfigDetails (0, 2, sr, 512); p.prepareToPlay (sr, 512);
-        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 331 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
+        check (p.getNumPrograms() == 3 + wts::kNumFactoryPresets && p.getNumPrograms() >= 64 && p.getNumPrograms() <= 337 && p.getProgramName (0).isNotEmpty() && p.getProgramName (p.getNumPrograms() - 1).isNotEmpty(), "3 legacy + factory programs, all with names");
         bool ok = true;
         for (int i = 0; i < p.getNumPrograms(); ++i)
         {
@@ -1686,10 +1686,10 @@ int main (int argc, char** argv)
         }
         if (measured)
         {
-        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24), Welle 3 %d (32), Welle 4 %d (16), Welle 5 %d (12), Welle 6 %d (12), Welle 7 %d (12), Welle 8 %d (12)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14], perCat[15], perCat[16], perCat[17], perCat[18], perCat[19], perCat[20]);
+        std::snprintf (m, sizeof m, "categories: Init %d (6), 808/Sub %d (14-18), Saw %d (14-18), Reese %d (10-14), Acid %d (8-12), Echo %d (8-10), Sequenced %d (10-14), Pluck %d (6-8), Showcase %d (15), Lead %d (17), Pad/Spacey %d (22), Arp/Keys/FX %d (17), Kern %d (17), Archiv %d (29), Werkklang %d (24), Welle 3 %d (32), Welle 4 %d (16), Welle 5 %d (12), Welle 6 %d (12), Welle 7 %d (12), Welle 8 %d (12), Welle 9 %d (6)", perCat[0], perCat[1], perCat[2], perCat[3], perCat[4], perCat[5], perCat[6], perCat[7], perCat[8], perCat[9], perCat[10], perCat[11], perCat[12], perCat[13], perCat[14], perCat[15], perCat[16], perCat[17], perCat[18], perCat[19], perCat[20], perCat[21]);
         check (perCat[0] == 6 && perCat[1] >= 14 && perCat[1] <= 18 && perCat[2] >= 14 && perCat[2] <= 18 && perCat[3] >= 10 && perCat[3] <= 14 && perCat[4] >= 8 && perCat[4] <= 12
-               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24 && perCat[15] == 32 && perCat[16] == 16 && perCat[17] == 12 && perCat[18] == 12 && perCat[19] == 12 && perCat[20] == 12, m);
-        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2, 24 of the sound library, 32 of wave 3, 16 of wave 4, 12 of wave 5, 12 of wave 6, 12 of wave 7, 12 of wave 8)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 331, m); }
+               && perCat[5] >= 8 && perCat[5] <= 10 && perCat[6] >= 10 && perCat[6] <= 14 && perCat[7] >= 6 && perCat[7] <= 8 && perCat[8] == 15 && perCat[9] == 17 && perCat[10] == 22 && perCat[11] == 17 && perCat[12] == 17 && perCat[13] == 29 && perCat[14] == 24 && perCat[15] == 32 && perCat[16] == 16 && perCat[17] == 12 && perCat[18] == 12 && perCat[19] == 12 && perCat[20] == 12 && perCat[21] == 6, m);
+        { WTSynthProcessor pc; std::snprintf (m, sizeof m, "program count %d: 3 legacy + %d factory (roadmap target 120, one appended ARP preset, 13 listening presets, 20 of the category Kern, the start sound, 24 of wave 1, 32 of wave 2, 24 of the sound library, 32 of wave 3, 16 of wave 4, 12 of wave 5, 12 of wave 6, 12 of wave 7, 12 of wave 8, 6 of wave 9)", pc.getNumPrograms(), wts::kNumFactoryPresets); check (pc.getNumPrograms() == 337, m); }
         {   // every stored value lies inside the range of its parameter; choices are whole indices (roadmap step 5)
             WTSynthProcessor pr; bool inR = true, idsOk = true; int nChecked = 0;
             for (int k = 0; k < wts::kNumFactoryPresets; ++k)

@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6", "Welle 7", "Welle 8"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6", "Welle 7", "Welle 8", "Welle 9"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -1138,6 +1138,33 @@ w8("KEY Blechglocke", ways(("echo", WA), ("hall", WA)), echo2(TAPE, 0.4, 4, 0.35
 _w8 = [p for p in presets if p[1] == W8]
 assert len(_w8) == 12 and [sum(p[0][:3] == k for p in _w8) for k in ("PAD", "ARP", "KEY")] == [4, 4, 4] and sum(any(k.startswith("cha") for k in p[2]) for p in _w8) >= 4
 
+# --------------------------------------------------------------------------------------- wave 9 (docs/Hybrid-Plan.md 13): oscillators that modulate each other, feedback, new filters. Nobody has heard them yet.
+W9 = 21
+FM1, FM2, BACK1, Y1, Y2 = range(92, 97)      # targets
+THROUGH, EXPO, CLAMPED, RINGING = 1, 2, 3, 4      # o1_fm_kind
+LADDER, CLEANL, FORMS, TINT, INVERT, TWOCOMB = range(15, 21)      # f1_ext
+def fm(o, kind, depth, src=0, ratio=1): return {f"o{o}_fm_kind": kind, f"o{o}_fm": depth, f"o{o}_fm_src": src, f"o{o}_fm_ratio": ratio}
+def w9(name, *parts, **kw): mk(W9, name, CLEAN, **{**{k: v for m in parts for k, v in m.items()}, **kw})
+_tief = dict(unison=0, phase_mode=1, voice_mode=2, timbre_drift=0.0)
+# ---- basses (C2)
+w9("BAS Eisenherz", _tief, ways(("drive2", MAIN, HIGHS), ("comp", MAIN)), zr2(VTAPE, 0.25, hp=200), comp(0.5, -18, 3, 10, 100, 120), fm(1, THROUGH, 0.07), fx_split=250, glide=0.03, wt_pos=0.0, osc1_level=0.85, sub_level=0.45, sub_oct=1, cutoff=2600, resonance=0.1, f1_ext=CLEANL, f1_var=0.3,
+   **env34(3, 0.001, 0.28, 0.15, 0.12), **env(0.002, 0.5, 0.85, 0.12), **slots((E3, FM1, 0.28), (E3, FM1, 0.2, VEL), (WH, FM1, 0.3), (WH, 7, 0.2), MOT(FM1, 0.15), MOT(ZR2, 0.4)))      # a sine through zero: hard at the stroke, round behind it, always in tune
+w9("BAS Dampfhammer", _tief, ways(("drive2", MAIN, HIGHS), ("space", MAIN, HIGHS)), zr2(VTUBE, 0.3, hp=200), chor(1, 0.2, 0.4, 0.4), fm(1, CLAMPED, 0.05, 1), fx_split=280, glide=0.04, wt_pos=0.667, osc1_level=0.9, osc2_level=0.0, osc2_table=1, osc2_pos=0.0, osc2_semi=12, sub_level=0.4, sub_oct=1, cutoff=1200, resonance=0.25, f1_ext=LADDER, f1_var=0.35,
+   **env(0.003, 0.5, 0.9, 0.13), **steps("1/8", [0.15, 0.7, 0.3, 1.0, 0.1, 0.5, 0.85, 0.25], 0.3), **slots((ST, FM1, 0.25), (ST, 7, 0.25), (WH, FM1, 0.55), (WH, 7, 0.5), MOT(ZR2, 0.4), MOT(8, 0.3)))      # oscillator 2 only pushes the first one, the ladder growls along in eighths
+w9("BAS Kettenbiss", _tief, ways(("drive2", MAIN, HIGHS), ("comp", MAIN)), zr2(VDIODE, 0.25, hp=200), comp(0.5, -18, 3, 10, 100, 120), dict(o1_fb=0.12), fx_split=250, glide=0.03, wt_pos=0.667, osc1_level=0.85, sub_level=0.45, sub_oct=1, cutoff=700, resonance=0.35,
+   **env34(3, 0.001, 0.3, 0.1, 0.12), **env(0.003, 0.5, 0.9, 0.13), **slots((E3, 7, 0.3), (E3, BACK1, 0.12, VEL), (WH, BACK1, 0.3), (WH, 7, 0.25), MOT(BACK1, 0.15), MOT(ZR2, 0.4)))      # the filter bites its own oscillator: clean at rest, rough with the wheel
+# ---- lead (C4)
+w9("LED Lichtbogen", ways(("echo", WA), ("hall", WB)), echo2(TAPE, 0.5, 4, 0.32, 5000, 350, 4), hall2(PLATE, 0.5, 1.6, low=280), VIBSET, fm(1, EXPO, 0.08, 0, 2), sa_sum=1, sb_sum=1, way_a=0.28, way_b=0.28, way_a_hp=250, way_b_hp=300, unison=0, voice_mode=2, glide=0.05, wt_pos=0.0, osc1_level=0.8, osc2_level=0.4, osc2_table=1, osc2_pos=0.667, osc2_fine=5,
+   cutoff=4200, resonance=0.1, **env34(3, 0.002, 0.35, 0.3, 0.2), **env(0.004, 0.6, 0.88, 0.2), **slots(VIB, (E3, FM1, 0.15), (VEL, FM1, 0.1), (WH, FM1, 0.5), (WH, 7, 0.3), MOT(FM1, 0.15), MOT(TWA, 0.4)))      # bright sparks an octave up, without leaving the note
+# ---- pad (C4)
+w9("PAD Wandelgang", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.24, 3.0, low=240), chaos(1, LORENZ, 0.25, 1), f1_ext=FORMS, f1_set=0, f1_var=0.4, f1_y=0.4, wt_pos=0.667, unison=2, detune=9, spread=0.6, uni_rand_phase=1, osc2_level=0.4, osc2_table=1, osc2_pos=0.667, osc2_semi=-12, osc2_fine=4, cutoff=1000, resonance=0.25, timbre_drift=0.0,
+   **env(0.5, 1.5, 0.9, 1.8), **slots((CH1X, F1V, 0.45), (CH1Y, Y1, 0.4), (WH, Y1, 0.6), (WH, 7, 0.25), MOT(F1V, 0.4), MOT(HTIME, 0.4)), **more((CH1X, PANO, 0.2), FULLER))      # four vowels at the corners of a square, chaos walks between them
+# ---- pluck (C4)
+w9("PLK Zwillingssaite", ways(("echo", MAIN), ("hall", MAIN)), echo2(DIGITAL, 0.14, 3, 0.3, 6000, 320), hall2(PLATE, 0.14, 1.4, low=280), echo_mode=1, f1_ext=TWOCOMB, f1_var=0.5, f1_y=0.29167, wt_pos=0.667, unison=0, phase_mode=1, osc1_level=0.8, cutoff=5000, resonance=0.55, voice_spread=0.3, timbre_drift=0.0,
+   **env34(3, 0.001, 0.09, 0.0, 0.08), **env(0.001, 1.4, 0.0, 0.5), **slots((VEL, 7, 0.25), (WH, 7, -0.5), (WH, 8, 0.25), MOT(8, 0.25), MOT(7, -0.3)))      # two strings a fifth apart, the first sets the second ringing
+_w9 = [p for p in presets if p[1] == W9]
+assert len(_w9) == 6
+
 # --------------------------------------------------------------------------------------- output
 masters = {}
 if len(sys.argv) > 1 and os.path.exists(sys.argv[1]):
@@ -1150,7 +1177,7 @@ ids = set(re.findall(r'ParameterID \{ "([a-z0-9_]+)"', src)) | set(re.findall(r'
     | set(re.findall(r'(?:choice|rate|range) \("([a-z0-9_]+)"', src)) | {f"env{k}_{x}" for k in (3, 4) for x in "adsr"} | {f"curve{k}_{x}" for k in (1, 2) for x in ("sync", "rate", "mode", "loop", "n")} \
     | {f"c{k}_x{i}" for k in (1, 2) for i in range(2, 16)} | {f"c{k}_{a}{i}" for k in (1, 2) for a in "yb" for i in range(1, 17)} | {f"st_v{i}" for i in range(1, 33)} \
     | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'FxParams.h')).read() + open(os.path.join(ROOT, 'Source', 'HybridParams.h')).read() + open(os.path.join(ROOT, 'Source', 'KornParams.h')).read() + open(os.path.join(ROOT, 'Source', 'WayParams.h')).read())) | {f"fx_{a}{k}" for a in ("slot", "way", "band", "thru") for k in range(10)} \
-    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'PlayParams.h')).read())) | {f"m{k}_{x}" for k in range(17, 25) for x in ("src", "dst", "amt", "via", "crv", "map")} | {f"cha{k}_{x}" for k in (1, 2) for x in ("type", "rate", "voice")} \
+    | set(re.findall(r'\{ "([a-z0-9_]+)", "', open(os.path.join(ROOT, 'Source', 'PlayParams.h')).read() + open(os.path.join(ROOT, 'Source', 'CoreParams2.h')).read())) | {f"m{k}_{x}" for k in range(17, 25) for x in ("src", "dst", "amt", "via", "crv", "map")} | {f"cha{k}_{x}" for k in (1, 2) for x in ("type", "rate", "voice")} \
     | {f"lfo{k}_{x}" for k in (4, 5, 6) for x in ("shape", "rate", "sync", "mode", "phase", "fade")} | {f"path_{a}{k}" for a in "xyb" for k in range(1, 17)} | {f"macro{k}" for k in range(3, 9)} | {f"z_{a}_{x}" for a in ("o1", "o2", "o3", "spc", "korn", "sub") for x in ("kl", "kh", "vl", "vh")}
 names = set()
 out = ['// Generated by Tools/gen_presets.py - do not edit by hand. Factory presets (Paket 4): parameter overrides on top of the parameter defaults.',
