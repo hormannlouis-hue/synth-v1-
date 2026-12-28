@@ -1162,8 +1162,27 @@ w9("PAD Wandelgang", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HAL
 # ---- pluck (C4)
 w9("PLK Zwillingssaite", ways(("echo", MAIN), ("hall", MAIN)), echo2(DIGITAL, 0.14, 3, 0.3, 6000, 320), hall2(PLATE, 0.14, 1.4, low=280), echo_mode=1, f1_ext=TWOCOMB, f1_var=0.5, f1_y=0.29167, wt_pos=0.667, unison=0, phase_mode=1, osc1_level=0.8, cutoff=5000, resonance=0.55, voice_spread=0.3, timbre_drift=0.0,
    **env34(3, 0.001, 0.09, 0.0, 0.08), **env(0.001, 1.4, 0.0, 0.5), **slots((VEL, 7, 0.25), (WH, 7, -0.5), (WH, 8, 0.25), MOT(8, 0.25), MOT(7, -0.3)))      # two strings a fifth apart, the first sets the second ringing
+# ---- second half (order Hybrid 5b): unison, shapers, waves of a sound, smooth frames, spirals
+UB1, UB2, SHT, SHB = range(97, 101)      # targets
+SUPER, INNER, OUTER, ONLYODD = 2, 3, 4, 16
+def original(name, sound): assert sound in _ids, sound; TABLES[name] = "original:" + sound      # the waves of the sound with their phases
+w9("LED Weitwinkel", ways(("echo", WA), ("hall", WB)), echo2(TAPE, 0.5, 4, 0.3, 5500, 350, 4), hall2(PLATE, 0.5, 1.7, low=280), VIBSET, dict(o1_uni_crv=SUPER, o1_uni_blend=0.6, uni_sym=1), sa_sum=1, sb_sum=1, way_a=0.25, way_b=0.25, way_a_hp=280, way_b_hp=300, unison=6, detune=20, spread=0.85, uni_rand_phase=1, voice_mode=2, glide=0.05, wt_pos=0.667, osc1_level=0.85, sub_level=0.2, sub_oct=1,
+   cutoff=2000, resonance=0.08, **env34(3, 0.002, 0.4, 0.25, 0.2), **env(0.004, 0.6, 0.9, 0.22), **slots(VIB, (E3, 7, 0.2), (VEL, 7, 0.1), (WH, UB1, 0.4), (WH, 7, 0.45), MOT(UB1, -0.5), MOT(TWA, 0.4)))      # seven saws, dense in the middle, as much high as low on either side
+w9("BAS Hohlkehle", _tief, ways(("drive2", MAIN, HIGHS), ("comp", MAIN)), zr2(VTUBE, 0.25, hp=200), comp(0.5, -18, 3, 10, 100, 120), dict(o1_w1=ONLYODD, o1_w1a=0.9), fx_split=250, glide=0.03, wt_pos=0.667, osc1_level=0.9, sub_level=0.4, sub_oct=1, cutoff=520, resonance=0.25, f1_ext=CLEANL, f1_var=0.3,
+   **env34(3, 0.001, 0.26, 0.1, 0.12), **env(0.002, 0.5, 0.85, 0.12), **slots((E3, 7, 0.3), (E3, 7, 0.15, VEL), (WH, W1A, -0.7), (WH, 7, 0.4), MOT(W1A, -0.5), MOT(ZR2, 0.4)))      # hollow like a pipe; the wheel lets the even partials back in
+original("LED Zinkruf", "cyborg-zink")
+w9("LED Zinkruf", ways(("echo", WA), ("hall", WB)), echo2(TAPE, 0.5, 4, 0.3, 5000, 350, 4), hall2(HALL, 0.5, 2.0, low=280), VIBSET, dict(o1_own=PRESET), sa_sum=1, sb_sum=1, way_a=0.25, way_b=0.3, way_a_hp=280, way_b_hp=300, unison=0, voice_mode=2, glide=0.06, wt_pos=0.25, osc1_level=0.9, cutoff=1500, resonance=0.08, timbre_drift=0.0, lfo2_rate=0.25,
+   **env34(3, 0.01, 0.8, 0.3, 0.3), **env(0.02, 0.6, 0.9, 0.2), **slots(VIB, (E3, POS, 0.2), (L2, POS, 0.12), (VEL, 7, 0.15), (WH, POS, 0.5), (WH, 7, 0.5), MOT(POS, 0.4), MOT(TWA, 0.4)))      # the waves of a horn that is half machine
+original("PAD Stopfhorn", "horn-gestopft")
+w9("PAD Stopfhorn", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.25, 3.0, low=240), dict(o1_own=PRESET, wt_smooth=1), wt_pos=0.35, unison=2, detune=8, spread=0.6, uni_rand_phase=1, sub_ext=1, sub_level=0.12, cutoff=1000, resonance=0.08, timbre_drift=0.0, lfo2_rate=0.09,
+   **env(0.45, 1.5, 0.9, 1.7), **slots((L2, POS, 0.4), (RND, POS, 0.2), (VEL, 7, 0.15), (WH, 7, 0.55), (WH, POS, 0.3), MOT(POS, 0.5), MOT(HTIME, 0.4)), **more(FULLER))      # stopped horns, every voice at another place of the breath
+TABLES["PAD Weichzeichner"] = "formel:asinh(6*y*sin(2*pi*w) + 3*y**2*sin(2*pi*3*w + 2*pi*y)) + (1 - y)*sin(2*pi*w)"
+w9("PAD Weichzeichner", chain("space", "hall"), chor(1, 0.25, 0.3, 0.5), hall2(CLOUD, 0.25, 3.6, low=240), chaos(1, LORENZ, 0.2, 1), dict(o1_own=PRESET, wt_smooth=1), wt_pos=0.35, unison=2, detune=9, spread=0.6, uni_rand_phase=1, osc2_level=0.3, osc2_table=1, osc2_pos=0.0, osc2_semi=-12, osc2_fine=3, cutoff=2600, resonance=0.1, timbre_drift=0.0, lfo2_rate=0.07,
+   **env(0.5, 1.5, 0.9, 1.8), **slots((L2, POS, 0.55), (VEL, 7, 0.12), (WH, 7, 0.45), (WH, POS, 0.4), MOT(POS, 0.5), MOT(HTIME, 0.4)), **more((CH1X, POS, 0.25), (CH1Y, PANO, 0.2), FULLER))      # one long walk through the table without a corner
+w9("PAD Schneckenhaus", chain("shift", "hall"), shifter(0.5, 24, 0.0, 0.72), hall2(CLOUD, 0.25, 3.2, low=260), dict(fshift_stereo=0, fshift_time=190, fshift_blur=0.4, wt_smooth=1), wt_pos=0.5, unison=1, detune=6, spread=0.5, uni_rand_phase=1, osc2_level=0.35, osc2_table=1, osc2_pos=0.0, osc2_semi=12, osc2_fine=2, cutoff=2200, resonance=0.1, timbre_drift=0.0,
+   **env(0.35, 1.2, 0.85, 1.6), **slots((VEL, 7, 0.15), (WH, 7, 0.45), (WH, 56, 0.25), MOT(SHB, 0.4), MOT(SHT, 0.15)), **more(FULLER))      # every chord climbs its own endless stair
 _w9 = [p for p in presets if p[1] == W9]
-assert len(_w9) == 6
+assert len(_w9) == 12
 
 # --------------------------------------------------------------------------------------- output
 masters = {}

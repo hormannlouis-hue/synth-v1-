@@ -280,15 +280,15 @@ static void moduleKinds()      // in the effect module "Filter" nothing ends a n
     report (tail < 1.0e-3f && d == 0.0f, "in the effect module: silent again (%.6f, kind %d), blocks differ by %.6f", tail, at, d);
 }
 
-// ---- the six presets "Welle 9"
+// ---- the twelve presets "Welle 9"
 static double peakDb (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); }
 static void wave9()
 {
-    int count = 0, fm = 0, back = 0, form = 0, comb = 0;
+    int count = 0, fm = 0, back = 0, form = 0, comb = 0, curve = 0, odd = 0, waves = 0, smooth = 0, spiral = 0;
     for (int k = 0; k < kNumFactoryPresets; ++k)
     {
         const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 9") continue; ++count; auto has = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
-        fm += has ("o1_fm_kind") > 0; back += has ("o1_fb") != 0; form += has ("f1_ext") == fkForm; comb += has ("f1_ext") == fkCombDouble;
+        fm += has ("o1_fm_kind") > 0; back += has ("o1_fb") != 0; form += has ("f1_ext") == fkForm; comb += has ("f1_ext") == fkCombDouble; curve += has ("o1_uni_crv") > 0; odd += has ("o1_w1") == wkOdd; smooth += has ("wt_smooth") > 0 && fp.table != nullptr && std::string (fp.table).rfind ("formel:", 0) == 0; waves += fp.table != nullptr && std::string (fp.table).rfind ("original:", 0) == 0; spiral += has ("fshift_time") > 0;
         const int key = std::string (fp.name).substr (0, 3) == "BAS" ? 36 : 60; auto preset = [&] { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (3 + k); putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 } }); p->syncWavetable(); settle (*p); return p; };
         auto one = preset(); const auto a = render (*one, { { 0.0, key, 110 }, { 3.0, key, 0 } }, 4.0, 512); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; } const double pk = peakDb (a), lr = std::abs (10.0 * std::log10 (l / r));
         double lev[2][24]; for (int up : { 0, 1 })
@@ -301,7 +301,7 @@ static void wave9()
         report (pk <= -5.0 && pk > -40.0 && lr <= 1.5 && cp <= 0.0 && moved >= 3.3 && tail < 1.0e-3f, "%s: peak %.1f dBFS (goal -5), left/right %.2f dB (1.5), the wheel moves a band by %.1f dB (3.3), four keys %.1f dBFS (0), silent 8 s later (%.5f)", fp.name, pk, lr, moved, cp, tail);
         const float d = blockMatters ({}, {}, { { 0, key, 100 }, { 0.1, key + 7, 100 }, { 0.2, key, 0 } }, { { 0.05, { { "macro_motion", 0.8f } } } }, 0.4, 3 + k); report (d == 0.0f, "%s: blocks of 1, 17, 64 and 512 differ by %.6f", fp.name, d);
     }
-    report (count == 6 && fm == 3 && back == 1 && form == 1 && comb == 1, "presets \"Welle 9\": %d, with FM %d, feedback %d, Formwandler %d, Doppelkamm %d", count, fm, back, form, comb);
+    report (count == 12 && fm == 3 && back == 1 && form == 1 && comb == 1 && curve == 1 && odd == 1 && waves == 2 && smooth == 1 && spiral == 1, "presets \"Welle 9\": %d, with FM %d, feedback %d, Formwandler %d, Doppelkamm %d, unison curve %d, Nur ungerade %d, Original %d, formula with smooth frames %d, spiral %d", count, fm, back, form, comb, curve, odd, waves, smooth, spiral);
 }
 
 // ---- what the review of "Hybrid 5a" found (protocol, section 52): every one of these was red before

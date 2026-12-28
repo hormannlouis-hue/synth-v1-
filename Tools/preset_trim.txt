@@ -333,3 +333,9 @@ BAS Kettenbiss 6.46
 LED Lichtbogen -1.11
 PAD Wandelgang 2.26
 PLK Zwillingssaite -0.11
+LED Weitwinkel 0.43
+BAS Hohlkehle 3.49
+LED Zinkruf 0.28
+PAD Stopfhorn -2.6
+PAD Weichzeichner -2.76
+PAD Schneckenhaus 2.48
