@@ -1,4 +1,4 @@
-# code.txt: Quelltext-Listing, Stand 477dec5 (ohne erzeugte Dateien FactoryPresets.cpp, MelodyData.cpp, preset_trim.txt)
+# code.txt: Quelltext-Listing, Stand 05d1ea7 (ohne erzeugte Dateien FactoryPresets.cpp, MelodyData.cpp, preset_trim.txt)
 ===== .github/sccache.txt =====
 1: # Compiler cache of the CI (Mozilla, Apache-2.0), a build tool only: nothing of it gets into the plug-in.
 2: # Pinned to one version and to the checksums of its files on PyPI (Linux x64, Windows x64); pip refuses anything else.
@@ -12,6 +12,7 @@
 4: 27.12.: Hybrid 1 gegen seine Basis 4608c1e, dazu die 12 Presets „Welle 5“
 5: 27.12.: Hybrid 1 nach den Behebungen der unabhängigen Prüfung
 6: 27.12.: Hybrid 2 gegen seine Basis 41a366a, dazu die 12 Presets „Welle 6“
+7: 28.12.: Hybrid 3 gegen seine Basis 6ef71c0, dazu die 12 Presets „Welle 7“
 ===== .github/workflows/build.yml =====
 1: name: build
 2: # Ein Lauf je Commit statt zweier:
@@ -162,7 +163,7 @@
 10:     inputs:
 11:       basis:
 12:         description: Commit, gegen den verglichen wird (ganze Kennung)
-13:         default: 41a366a8e75c8b4a6b079cd86ae4019daded8446
+13:         default: 6ef71c0b80ccedee0b59063aeb995fc928796241
 14:   push:
 15:     branches: [claude/wt-synth-mvp-1765790000]
 16:     paths: [.github/tempo-lauf.txt]
@@ -180,7 +181,7 @@
 28:     timeout-minutes: 150
 29:     env:
 30:       # Beide Stände mit denselben Schaltern, ohne Zwischenspeicher.
-31:       BASIS: ${{ inputs.basis || '41a366a8e75c8b4a6b079cd86ae4019daded8446' }}
+31:       BASIS: ${{ inputs.basis || '6ef71c0b80ccedee0b59063aeb995fc928796241' }}
 32:     steps:
 33:       - uses: actions/checkout@v4
 34:         with:
@@ -206,13 +207,13 @@
 54:         run: foreach ($s in "basis", "neu") { Copy-Item "$s/Klaenge/WT-Synth-Klaenge.wtlib" "$s/build/Release/" -ErrorAction Stop }
 55:       - name: Messen und Prüfsummen vergleichen
 56:         run: python -I neu/Tools/tempo_vergleich.py basis/build/Release/WTSynthMeasure.exe neu/build/Release/WTSynthMeasure.exe ergebnis
-57:       # Programme 295 bis 306 gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
-58:       - name: Schwerster Block der Presets „Welle 6“
+57:       # Programme 307 bis 318 gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
+58:       - name: Schwerster Block der Presets „Welle 7“
 59:         if: always() && hashFiles('neu/build/Release/WTSynthMeasure.exe') != ''
 60:         shell: pwsh
 61:         run: |
 62:           New-Item ergebnis -ItemType Directory -Force | Out-Null
-63:           neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p295-306 | Tee-Object ergebnis/welle6.txt
+63:           neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p307-318 | Tee-Object ergebnis/welle7.txt
 64:       # build.yml baut das Plugin mit Ninja, hier baut der Visual-Studio-Generator. Beide müssen denselben Ton rechnen; ein Unterschied steht als Warnung im Bericht.
 65:       - name: Neuen Stand mit Ninja bauen
 66:         id: ninja
@@ -237,7 +238,7 @@
 85:         run: |
 86:           Add-Content $env:GITHUB_STEP_SUMMARY "Basis $env:BASIS gegen $env:GITHUB_SHA, $env:NUMBER_OF_PROCESSORS Kerne, $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)`n" -Encoding utf8
 87:           if (Test-Path ergebnis/bericht.md) { Get-Content ergebnis/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Kein Bericht: Der Lauf ist vor dem Messen gescheitert." }
-88:           if (Test-Path ergebnis/welle6.txt) { Add-Content $env:GITHUB_STEP_SUMMARY ("`nWelle 6, 16 Tasten:`n``````" ) -Encoding utf8; Get-Content ergebnis/welle6.txt | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Add-Content $env:GITHUB_STEP_SUMMARY "``````" -Encoding utf8 }
+88:           if (Test-Path ergebnis/welle7.txt) { Add-Content $env:GITHUB_STEP_SUMMARY ("`nWelle 7, 16 Tasten:`n``````" ) -Encoding utf8; Get-Content ergebnis/welle7.txt | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8; Add-Content $env:GITHUB_STEP_SUMMARY "``````" -Encoding utf8 }
 89:           if (Test-Path ergebnis/ninja/bericht.md) { Get-Content ergebnis/ninja/bericht.md -Encoding utf8 | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8 } else { Add-Content $env:GITHUB_STEP_SUMMARY "Visual Studio gegen Ninja: nicht verglichen." }
 90:       - uses: actions/upload-artifact@v4
 91:         if: always()
@@ -30584,7 +30585,7 @@
 1404:         {
 1405:             for (int i = 0; i < nProg; ++i) if (p->getProgramName (i) == "INIT Saw") p->setCurrentProgram (i);
 1406:             const auto& t = wts::kFxTemplates[k - nProg]; wts::FxSet set;
-1407:             for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ wts::fxDef (wts::slotAt (s)).id, (float) t.slot[s] });
+1407:             for (int s = 0; s < wts::kFxSlots; ++s) set.values.push_back ({ juce::String ("fx_slot") + juce::String (s), (float) t.slot[s] });
 1408:             for (const auto& v : t.p) if (v.id != nullptr && v.id[0] != 0) set.values.push_back ({ v.id, v.v });
 1409:             if (t.soundA != nullptr) set.soundA = t.soundA; if (t.soundB != nullptr) set.soundB = t.soundB; if (t.room != nullptr) set.room = t.room;
 1410:             p->loadEffects (set); name = std::string ("Vorlage ") + t.name;
