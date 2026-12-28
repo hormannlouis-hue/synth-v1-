@@ -1342,12 +1342,24 @@ private:
     // 1 while at least one key is held (a voice with its gate on); constant between MIDI events. Used for the echo wet ducking.
     void fillGate (float* g, int n) const noexcept { float v = 0.0f; for (auto& x : voices) if (x.active && x.gate) v = 1.0f; for (int i = 0; i < n; ++i) g[i] = v; }
 
+    // A stretch ends where the first waiting note of a stolen voice begins (see renderSplit): two that begin inside one tick then get age, count and chance in the order of time, not of their voices.
+    // The voices of the melody echo do without it: with it the effect templates "Sequenzkanon" and "Akkordfaecher" sound different (protocol, section 51).
+    int untilStart (int m, bool hasRight) noexcept
+    {
+        for (auto& v : voices)
+        {
+            if (! v.active || ! v.pending) continue;
+            Adsr env = v.ampEnv; const Tick& tick = tickOf (v, hasRight); for (int i = 0; i + 1 < m; ++i) if (env.next (tick.aCoef, fastCoef) < 1.0e-4f) m = i + 1;
+        }
+        return m;
+    }
+
     void renderChunk (float* dst, float* dstR, float* sub, int n, int off) noexcept
     {
         while (n > 0)
         {
             if (countdown == 0) startTick();
-            const int m = juce::jmin (n, countdown);
+            const int m = untilStart (juce::jmin (n, countdown), dstR != nullptr);
             if (fxOut != nullptr)
             {
                 for (int i = 0; i < m; ++i) { fxOut->drive[off + i] = fxDrive; fxOut->echoMix[off + i] = fxEchoMix; fxOut->echoFb[off + i] = fxEchoFb; if (fxOut->echoTime != nullptr) fxOut->echoTime[off + i] = fxEchoTime; if (fxOut->spaceMix != nullptr) fxOut->spaceMix[off + i] = fxSpaceMix; if (fxOut->reverbTime != nullptr) fxOut->reverbTime[off + i] = fxReverbTime; }

@@ -491,6 +491,21 @@ static void resetForgetsKeys()
     block (1, 61); for (int k = 0; k < 20; ++k) block (0, 0); p->reset(); block (1, 60); for (int k = 0; k < 20; ++k) block (0, 0); block (2, 60); for (int k = 0; k < 500; ++k) block (0, 0);
     report (last < 1.0e-5f, "playing in the scale, reset() with a key held: the next release ends its note (what is left %.4f)", last);
 }
+// Three settings together let two waiting notes start inside one stretch; which voice was older then hung on the block size, and with it the next theft.
+static void waitingNotesInOrder()
+{
+    struct Msg { int at; unsigned char d[3]; };
+    const std::vector<Msg> ev { { 842, { 0x90, 72, 88 } }, { 1731, { 0x80, 72, 0 } }, { 2265, { 0x90, 68, 113 } }, { 3903, { 0x80, 68, 0 } }, { 6647, { 0x90, 48, 37 } }, { 7420, { 0x90, 36, 122 } }, { 8026, { 0x90, 40, 62 } }, { 8640, { 0x90, 61, 42 } }, { 10553, { 0x80, 36, 0 } }, { 10588, { 0x80, 40, 0 } },
+                                { 11040, { 0x90, 83, 124 } }, { 11050, { 0x90, 65, 36 } }, { 13118, { 0xB0, 64, 127 } }, { 15116, { 0x90, 48, 91 } }, { 17141, { 0x90, 33, 34 } }, { 17193, { 0x90, 59, 58 } } };
+    auto run = [&] (int block)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, block); p->prepareToPlay (48000.0, block); p->setCurrentProgram (87); putAll (*p, { { "karten", 0.720863f }, { "amp_rel_crv", -0.808531f }, { "poly_max", 4 } }); p->syncWavetable(); p->prepareToPlay (48000.0, block); settle (*p);
+        Vec out; juce::AudioBuffer<float> b (2, block); for (int done = 0; done < 24000; done += block) { juce::MidiBuffer m; for (const auto& e : ev) if (e.at >= done && e.at < done + block) m.addEvent (e.d, 3, e.at - done); b.clear(); p->processBlock (b, m); out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + block); }
+        out.resize (24000); return out;
+    };
+    const auto a = run (512); float most = 0; for (int block : { 1, 17, 64 }) { const auto o = run (block); for (size_t i = 0; i < a.size(); ++i) most = std::max (most, std::abs (o[i] - a[i])); }
+    report (most == 0.0f, "stolen voices with sound cards, a bent release and four voices: the same in all blocks (largest difference %.2g)", most);
+}
 // How far a sound swings within 2 ms: the DC blocker lets the end of any note ring out as a smooth slope for some 30 ms, and that is no tone
 static float swing (const Vec& x, size_t from, size_t to) { float most = 0; for (size_t i = from; i + 96 <= to; i += 48) { const auto [lo, hi] = std::minmax_element (x.begin() + (long) i, x.begin() + (long) i + 96); most = std::max (most, *hi - *lo); } return most; }
 static void zonesOfStolenVoices()
@@ -519,7 +534,7 @@ struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
