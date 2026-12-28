@@ -46,3 +46,4 @@ Alle zwölf Presets, Taste C4 (FL C5), Anschlag 110. Ziel in Klammern:
 
 ## Rechenzeit alter Presets
 Befehle gezählt mit `callgrind` an 40 der 319 alten Programme (jedes achte), gegen die Basis: im Mittel −0,1 %, höchster Wert +0,6 % (Programm 49), niedrigster Wert −2,6 % (Programm 1). Vor den Kürzungen waren es im Mittel +3,2 % (13 Programme), erlaubt sind 2 %.
+Nach den Behebungen der Prüfung (`52c6d67`, dieselben 40 Programme): im Mittel −0,1 %, höchstens +0,3 % (Programm 216).

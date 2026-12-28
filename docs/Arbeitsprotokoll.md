@@ -842,4 +842,8 @@ Auftrag: die Funde aus Abschnitt 50 beheben, je Fund ein Commit, keine neuen Fun
 - **Patch-Datei:** Sie ersetzte in drei Prüfungen `smGate` durch 6. Es gibt keinen Grund dafür (Wert 6, kein Namenskonflikt, `834b97d` baut mit dem Namen auf beiden Systemen), der Name ist geblieben.
 - **Nach demselben Muster gesucht:** `play 61` (40 gewürfelte Einstellungen, eine Stimme, davor zwei verschiedene Noten) und `play 62` (24 Würfe mit Arp, Mustern, Melodie-Plätzen, `reset()` mitten im Spiel gegen eine frische Instanz). Kein weiterer Fund. Ohne die Behebungen 1 und 2 werden beide rot.
 
-**Messwerte:** Prüfsummen aller 319 Programme und 54 Vorlagen gegen `e1a34a9`: gleich bis auf LED Geisterzug und Vorlage „Geister-Weg“ (Stufe 0). Voller Testlauf, Befehlszählung, pluginval und CI zu `52c6d67` (Lauf 52302809202) laufen noch, Ergebnis folgt hier.
+**Messwerte zum Endstand `52c6d67`:**
+- Prüfsummen aller 319 Programme und 54 Vorlagen gegen `e1a34a9`: gleich bis auf LED Geisterzug und die Vorlage „Geister-Weg“ (Stufe 0).
+- Befehle (`callgrind`, jedes achte der 319 alten Programme): im Mittel −0,1 %, höchstens +0,3 % (Programm 216).
+- Voller Testlauf: 422 von 422. CI (52302809202): Linux und Windows grün, samt pluginval 10 für beide Plugins.
+- pluginval 10 hier im Container: WT Synth FX grün. WT Synth stürzte beim ersten Lauf ab und war danach allein fünfmal grün. Ursache ist pluginvals eigene Linux-Ereignisschleife (`juce::RunLoop::Impl::registerEventHandler`, Hauptthread), kein Code von uns in der Aufrufkette. 32 Läufe unter Last mit `gdb` gaben sechs Abstürze, alle an dieser Stelle, und die Kernel-Meldung des ersten Absturzes nennt dieselbe Adresse. Das kann auch ohne Last vorkommen: dann wiederholen und die Stelle mit `gdb` ansehen.
