@@ -27,7 +27,7 @@ static void table()
     auto* b = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("o1_tbl_b")); bool list = b != nullptr && b->choices[0] == "Aus"; for (int i = 0; list && i < wt->choices.size(); ++i) list = b->choices[i + 1] == wt->choices[i];
     report (bad == 0 && names == 0 && list, "30 parameters behind the effect section and in front of those of \"Hybrid 2\", in the order of the plan, lists 32/32/16/4/8 long, table B names the list of wt_table behind \"Aus\" (%d wrong)", bad);
     auto* dst = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("m1_dst")); int spare = 0, named = 0; std::set<juce::String> unique (dst->choices.begin(), dst->choices.end());
-    for (int t : { kEndC5Targets, 110, 127 }) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
+    for (int t : { (int) kEndC5Targets, 110, 127 }) spare += dst->choices[t].startsWith ("(frei"); for (int k = 0; k < kNumHyMod; ++k) named += dst->choices[kHyModTarget[k]] == kHyModNames[k];
     report (dst->choices.size() == 128 && (int) unique.size() == 128 && spare == 3 && named == kNumHyMod && kHyModTarget[0] == 64 && kHyModTarget[8] == 72 && kHyModTarget[9] == 86, "targets: 64 to 72 and 86 have their names (%d), those from %d on stay free (%d of 3)", named, (int) kEndC5Targets, spare);
 }
 static void silentWhileOff()
