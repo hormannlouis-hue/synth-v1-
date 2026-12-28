@@ -537,11 +537,44 @@ static void autoScaleOfPlace()
     const auto heard = run ({ { "play_scale", 1 }, { "gen_mem", 1 } }, true), meant = run ({ { "play_scale", 1 }, { "gen_root", 1 }, { "gen_scale", 1 } }, false);
     report (heard == meant, "key and scale on Auto follow the chosen place for melodies, also while no melody runs");
 }
+// What a voice or an instance may not keep: any setting of the new parameters, two songs that differ only in what was played before
+static Settings anyPlay (std::mt19937& rng, bool withArp)
+{
+    Settings s = kSteady; for (int k = 0; k < kNumPlParams; ++k) { const std::string id = kPlParams[k].id; if (id == "poly_max" || (! withArp && id.rfind ("arp_", 0) == 0) || rng() % 3 == 0) continue; s.push_back ({ kPlParams[k].id, chance (rng, k) }); }
+    const int from[] { srcChaos1X, srcChaos2Y, srcLfo4, srcLfo5, srcLfo6, srcPathX, srcPathY, srcAlternate, srcDice, srcVoice, 5, 6, 7, 13 }, to[] { 7, 18, 1, 3, 30, 27, 5, 19 };      // the connections go to places that are heard
+    for (int m = 17; m <= 24; ++m) { static std::set<std::string> kept; auto id = [&] (const char* tail) { return kept.insert ("m" + std::to_string (m) + tail).first->c_str(); }; s.push_back ({ id ("_src"), (float) from[rng() % std::size (from)] }); s.push_back ({ id ("_dst"), (float) to[rng() % std::size (to)] }); s.push_back ({ id ("_amt"), 0.4f }); }
+    return s;
+}
+static void stolenVoiceForgets()
+{
+    std::mt19937 rng (41); int differ = 0, heard = 0, at = -1; float most = 0;
+    for (int k = 0; k < 40; ++k)
+    {
+        Settings s = with (anyPlay (rng, false), { { "poly_max", 1 }, { "play_scale", 0 } }); if (k % 4 != 0) for (const char* id : { "z_o1_kl", "z_o1_vl" }) s.push_back ({ id, 0 }); if (k % 4 != 0) for (const char* id : { "z_o1_kh", "z_o1_vh" }) s.push_back ({ id, 127 });      // else most draws are silent
+        auto run = [&] (int note, int vel) { auto p = make (s); return render (*p, { { 0, note, vel }, { 0.1, 60, 90 } }, 0.3, 512); }; const auto a = run (43, 120), b = run (74, 30); auto d = a; for (size_t i = 0; i < a.l.size(); ++i) { d.l[i] -= b.l[i]; d.r[i] -= b.r[i]; }
+        // compared is the bend of the wave: what the DC blocker lets ring out has none
+        const size_t from = 5088, to = a.l.size(); const float top = std::max (bend (a.l, from, to), bend (a.r, from, to)), rel = std::max (bend (d.l, from, to), bend (d.r, from, to)) / std::max (1.0e-5f, top); heard += swing (a.l, from, to) > 0.01f; differ += rel > 0.01f; if (rel > most) { most = rel; at = k; }
+    }
+    report (differ == 0 && heard > 20, "a voice that was taken over keeps nothing of the note before: %d of 40 draws differ, %d are heard (largest share %.4f, draw %d)", differ, heard, most, at);
+}
+static void resetForgetsPlay()
+{
+    std::mt19937 rng (43); int other = 0; double e = 0;
+    for (int k = 0; k < 24; ++k)
+    {
+        const Settings s = with (anyPlay (rng, true), { { "arp_on", (float) (k % 2) }, { "arp_latch", (float) (k / 2 % 2) }, { "gen_on", (float) (k / 4 % 2) }, { "gen_mem", (float) (k % 3) }, { "poly_max", (float) (k % 5) } });
+        auto fresh = [&] { auto p = make (s); p->changePlay ([] (WTSynthProcessor::Play& a) { GenSettings g; g.profile = 1; g.rs = 11; g.ts = 12; g.root = 0; g.scale = 0; a.melodies[0] = g; a.arp[0] = suggestArp (0, 3, 13); }); settle (*p); return p; };
+        const std::vector<Ev> song { { 0.01, 48, 100 }, { 0.05, 61, 80 }, { 0.12, 66, 110 }, { 0.2, 48, 0 }, { 0.3, 61, 0 }, { 0.33, 66, 0 } };
+        auto p = fresh(), q = fresh(); renderSong (*p, { { 0, 49, 100 }, { 0.03, 54, 60 }, { 0.07, 63, 127 }, { 0.1, 63, 0 }, { 0.15, 70, 90 } }, 0.21, 512, {}, {}, 5.3); p->reset(); const auto a = renderSong (*p, song, 0.4, 512, {}, {}), b = renderSong (*q, song, 0.4, 512, {}, {});
+        if (! (a == b)) { ++other; float d = 0; size_t first = 0; for (size_t i = 0; i < a.l.size(); ++i) { const float x = std::abs (a.l[i] - b.l[i]); if (x > 0 && first == 0) first = i; d = std::max (d, x); } std::printf ("    draw %d: from sample %d, %.4f\n", k, (int) first, d); } for (float x : a.l) e += (double) x * x;
+    }
+    report (other == 0 && e > 1.0, "reset() in the middle of the playing, whatever is set: %d of 24 draws differ from a fresh instance", other);
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace }, { stolenVoiceForgets }, { resetForgetsPlay } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
