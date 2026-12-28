@@ -87,7 +87,7 @@ struct Rig
     void hands()                                                              // every widget of the page once with the left button, sliders also with the right one
     {
         std::vector<juce::Component*> all; std::function<void (juce::Component&)> walk = [&] (juce::Component& c) { for (auto* k : c.getChildren()) { all.push_back (k); walk (*k); } }; walk (*ed);
-        auto opensFile = [] (const juce::String& id) { return id == "load" || id == "loadScale" || id.startsWith ("roomLoad"); };
+        auto opensFile = [] (const juce::String& id) { return id == "load" || id == "loadScale" || id == "tblLoad" || id == "tblSave" || id.startsWith ("roomLoad"); };
         for (auto* c : all)
         {
             bool box = false; for (auto* k = c; k != nullptr; k = k->getParentComponent()) box |= dynamic_cast<juce::TextEditor*> (k) != nullptr || dynamic_cast<juce::ResizableCornerComponent*> (k) != nullptr;

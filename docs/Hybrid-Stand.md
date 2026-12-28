@@ -1,93 +1,99 @@
 # Hybrid-Ausbau: Stand je Zeile der Gesamtliste
 
-Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nach jeder Stufe nachgeführt.
-„Fertig“ heißt gebaut und geprüft, nicht gehört. Commits aus der Zeit vor dem Hybrid-Ausbau sind nicht einzeln genannt.
+## Schlussbilanz des Hauptplans (Hybrid 1 bis 5b)
 
-| Liste | Stand | Bemerkung |
-|---|---|---|
-| 1.1 Reines 64 Bit, VST3 | vorhanden | JUCE, Windows und Linux in der CI |
-| 1.1 Mac, ARM, weitere Formate | entfällt | Louis arbeitet unter Windows in FL; kein Testgerät. CLAP brächte in FL nichts Hörbares |
-| 1.1 Effekt-Version | fertig (Stufe 7) | WT Synth FX, eigene Kennung `Wts2`. Ungehört, in FL ungeprüft |
-| 1.1 Alte Presets klangtreu | vorhanden | Prüfsummen, Archiv |
-| 1.2 Gepacktes Presetformat, eigene Klänge im Projekt | vorhanden | zlib + Base64, bis 4 Aufnahmen und Raumaufnahmen |
-| 1.2 Skin-System | entfällt | die gezeichnete Oberfläche ist die Signatur |
-| 1.2 Slicing-Fenster | fertig (214d1e9) | Seite „Körner“: Schnitte im Bild ziehen, setzen, löschen; „Als Melodie“ zum Ziehen nach FL. Scheiben ungehört |
-| 1.2 Multisample-Befehle (SFZ) | entfällt | bis 4 Aufnahmen in verschiedenen Höhen gehen schon; Instrumentenpakete spielt FL besser |
-| 1.2 Legato nach Anschlag, Haltepedal-Option, „In Matrix zeigen“ | bleibt, wie es ist | Legato und Haltepedal vorhanden; Legato nach Anschlag entfällt laut Plan |
-| 1.2 MPE-Slides | entfällt | FL gibt kein MPE aus. Ungeprüft, Stand der eigenen Recherche vom 15.12. |
-| 1.2 Fünf Ansichten | teils fertig (6ceb214, 214d1e9) | Reiter in fünf Gruppen und zwei Zeilen; neu „Körner“ und „Tabelle“. Weitere Seiten in Hybrid 3 und 4 |
-| 1.2 Acht Makros sichtbar | fertig (Hybrid 4, Stufe 2) | Seite „Makros“: Grit, Motion und Makro 3 bis 8, mit Namen, die im Projekt stehen. Ungehört |
-| 1.3 Stimmen, Wege, None als Modulator | fertig (a39f2d8) | Wege je Quelle, „Nur Modulator“; seit Hybrid 2 auch für die Körner (`way_korn`) |
-| 1.3 Transponieren und Skala am Eingang | teils fertig (Hybrid 4, Stufe 5) | Louis, 28.12.: „In der Tonleiter spielen“. Transponieren macht FL |
-| 1.3 Drei Busse, Direct Out | fertig (0c4729a) | Hauptweg, Weg A und B, zehn Plätze; der alte Send bleibt |
-| 1.4 Grenze Stimme / Summe | teils fertig (261b6dc) | volle Zerre je Note und Filter als Effekt fertig |
-| 2.1 Bandbegrenzte Tabellen | vorhanden | 2048 Werte, 19 Mip-Stufen mit weicher Überblendung (feiner als die Liste), bis 64 Bilder |
-| 2.1 256 Bilder | entfällt | mit Überblendung hört man ab etwa 64 keinen Gewinn, Speicher und Ladezeit vervierfachen sich. Annahme, nicht gehört |
-| 2.1 Aliasing bei Verformern | fertig (97a9088) | doppelte Rate, Stammfunktion bei Faltern |
-| 2.2 Good / High / Ultra, „Render High“ | entfällt | Doppelte Rate, vierfache beim Falter und ADAA laufen schon immer dort, wo sie nötig sind. Ein anderer Klang im Export als beim Hören wäre schlechter |
-| 2.2 Zwei Threads, keine internen | vorhanden | nur Laden und Messen laufen im Hintergrund |
-| 2.2 OpenGL abschalten | entfällt | das Plugin benutzt kein OpenGL |
-| 2.3 Kennlinien 1 bis 8 | entfällt | Eigenheiten des Vorbilds. Unsere Pegel sind je Preset gemessen und angeglichen |
-| 3.1 Drei Oszillatoren frei stimmbar | bleibt, wie es ist | Halbtöne und Cent reichen laut Plan |
-| 3.1 Tastenverfolgung abschalten | fertig (214d1e9), weicht ab | kein eigener Schalter: Scheiben spielen immer in Originalhöhe, Körner und Band folgen der Taste |
-| 3.2 Fünf Engines | fertig (214d1e9) | Körner, Band und Scheiben als vierte Quelle. Band und Scheiben ungehört |
-| 3.3 Weiche Zwischenbilder | vorhanden | überall |
-| 3.3 Spektrales Morphen | vorhanden | Bank „Core“ mit gemeinsamen Phasen; eigene Tabellen ebenso |
-| 3.3 Teilton-Editor, Formeln, Import, Einfrieren | fertig (214d1e9) | Seite „Tabelle“. Formeln in üblicher Schreibweise (x, w, y, z, q), siehe Plan 5.5. Formel und Handzeichnung ungehört |
-| 3.3 Sechs Import-Verfahren zur Wahl | entfällt | eins, das der Tonhöhe folgt; bei Geräuschen ein Hinweis |
-| 3.3 Sprachausgabe als Tabelle | entfällt | Vokalfilter und Aufnahmen können mehr |
-| 3.3 Unisono bis 16 | entfällt | 7 reichen; die Liste rät selbst zu 3 bis 5, und „zu breit“ war Louis' Kritik am Fat Saw |
-| 3.3 Verstimmkurven, Breite | vorhanden | `uni_shape`, `spread` |
-| 3.3 Stapel (12, 12+7) | fertig (5f4f7e6) |  |
-| 3.3 Startphasen | vorhanden | `phase_mode`, `phase_angle`, `sub_phase`, Weiterlaufen |
-| 3.3 Zwei Verformer | fertig (97a9088) | je zwei für Oszillator 1 und 2 |
-| 3.3 PD / FM / AM / RM über Kreuz | bleibt, wie es ist | PM, Ring, Sync und Kette vorhanden; echte lineare FM entfällt laut Plan |
-| 3.4 Multisample | bleibt, wie es ist | 1 bis 4 Höhen je Klang, jetzt auch für Körner und Band |
-| 3.4 Sample, Slices, Tailed Loop | fertig (214d1e9) | „Tailed Loop“ heißt „Schwanz“. Ungehört |
-| 3.4 Granular | fertig (214d1e9) | Quelle „Körner“; Klangfarbe im Prototyp gehört |
-| 3.4 Spectral | vorhanden | Motor 2: Tempo frei, Formant, Dehnen, Gerade/Ungerade, Morph A>B; Effekt „Spektral“ |
-| 3.4 Spektralgrenzen, Maske, Vocoder | entfällt | Vokalfilter, Formantregler und Morph A>B decken den hörbaren Teil |
-| 3.4 Bilder als Spektrum | entfällt | selten musikalisch, viel Aufwand |
-| 3.4 Sub mit 6 Wellen | fertig (5f4f7e6) | sechs Formen |
-| 3.4 Rauschen als Sample, Klick | vorhanden | Rauschen mit Farbe und Hochpass, Klick; Geräusche über Werkklänge |
-| 4.1 Zwei Filter, Reihe / parallel | fertig (a39f2d8) | Reihe und nebeneinander, Balance |
-| 4.1 100 Modelle | fertig (99f26f5) | 14 neue Arten; kein Sammeln um der Zahl willen |
-| 4.1 Lage, Anteil und Pegel je Filter | fertig (a39f2d8) | Balance und Wege; Stereo-Versatz der Ecke entfällt |
-| 4.1 Gezeichnetes Morph-Filter (8 Bänder, X/Y) | entfällt | „Wandler“ und „Vokal“ sind stufenlos; Zeichnen kostet Rechenzeit und Bedienung |
-| 4.1 Clean Mode | entfällt | Filter 1 ist bis zur Resonanzspitze sauber |
-| 4.1 Phase, Spektrum im Bild | fertig (99f26f5) | Kurve je Art, Laufzeit beim Diffusor |
-| 4.2 Sends je Quelle | fertig (0c4729a) | sieben Quellen je Weg, auch die Körner |
-| 4.2 „Env 1 Ignore“ | bleibt, wie es ist | über Wege und Env 3/4 auf Pegel |
-| 4.3 Splitter | fertig (0c4729a) | Bandwahl je Platz: Höhen, Tiefen, Mitte, Seiten; der saubere Sub dreht mit |
-| 4.3 Frequenzschieber, Faltung, EQ, Kompressor, 3-Band, Phaser, Flanger, Chorus, Delay, Hall | vorhanden | dazu Rotor, Tremolo, Transienten, Klangkörper, Akkordhall, Melodie-Echo |
-| 4.3 Utility, Filter-FX, zweite Zerre, Kennlinie zeichnen | fertig (Stufe 5) | dazu EQ 2, Sinusfalter, Gleichrichter, Nulldurchgang; Zerre 2 ohne „Oktave“, die braucht die Note |
-| 4.3 Faltung mit Minimalphase für Drums | entfällt | „Eigener Raum“ ist als Raum gebaut (Hochpass 180 Hz). Für Kicks: Diffusor und Transienten |
-| 4.3 Unbegrenzt duplizieren | entfällt | jeder Regler müsste vervielfacht werden; zweite Zerre und EQ genügen für die Rezepte der Liste |
-| 5.1 Hüllkurven | fertig (Hybrid 4, Stufe 3) | Halten, gemeinsames Tempo, Zeiten nach Songtempo, Ausklangform, Filter auch gebunden neu. Ungehört |
-| 5.1 10 LFOs, Pfad, Chaos, S&H | fertig (Hybrid 4, Stufe 2) | 6 LFOs, 2 Chaos, gezeichneter Weg. Chaos als Prototyp gehört, Rest ungehört |
-| 5.1 Kurvenpunkte modulieren | fertig (Hybrid 4, Stufe 3) | Louis, 28.12.: je Kurve ein beweglicher Punkt (Ziele 88 bis 91). Ungehört |
-| 5.1 LFO als Wavetable | fertig (Hybrid 4, Stufe 2) | Louis, 28.12.: LFO 4 bis 6 spielen „Eigene 1 bis 4“, je Umlauf ein Bild. Ungehört |
-| 5.2 Remap, Aux | fertig (Hybrid 4, Stufe 3) | Biegung und Kennlinie für Verbindung 17 bis 24. Die alten 16 bleiben, wie sie sind |
-| 5.2 Wechsel, Zufall je Ziel, Stimmenzahl, Voice-Cards | fertig (Hybrid 4, Stufen 2 und 3) | Wechsel, Würfel, Stimme Nr., Aktive Stimmen, Klangkarte; Klangkarten auch als Regler. Ungehört |
-| 5.2 Ziele Makro, Hüllkurvenbiegung, Neustart; Makro einbacken | entfällt | Verbindungen auf Verbindungen machen Klänge schwer lesbar; Abklingzeit als Ziel kommt (85) |
-| 5.2 Tonfrequente Matrix | entfällt | Raster 16 Samples; dafür PM, Ring, Sync |
-| 5.2 Mikrotonal | fertig (Hybrid 4, Stufe 5) | vier Stimmungen, eigene aus `.scl`. Akkordhall bleibt gleichstufig. Ungehört |
-| 5.3 Clip-Sequenzer | fertig (Hybrid 4, Stufe 5) | acht Melodie-Plätze, Wechsel am Taktanfang |
-| 5.3 Arp mit Mustern, Strum | fertig (Hybrid 4, Stufe 4) | 24 Werkmuster, 4 eigene, Zeichenseite. „Vierzehn“ als Prototyp gehört, Rest ungehört |
-| 5.3 Zwölf Arp-Plätze auf Tasten, Falten | bleibt, wie es ist | `arp_pat` lässt sich automatisieren |
-| 5.3 MIDI-Ausgang | entfällt | ändert den Aufbau des Plugins in alten Projekten. Ziehen nach FL geht schon |
-| 5.3 Zonen | fertig (Hybrid 4, Stufe 5) | sechs Quellen, Tasten hart, Anschlag über acht Stufen. Ungehört |
-| 5.3 32 Stimmen | entfällt | 16 + 8 Echo-Stimmen; Begrenzung und Vorrang fertig (Hybrid 4, Stufe 5) |
-| 6.1 Zerre je Note | fertig (261b6dc) |  |
-| 6.2 Vier Bassregeln | fertig (261b6dc, 15f1ae4) | `vs_hp` und `o_fund` dazugekommen |
-| 6.3 Mehrere sanfte Zerren, Hochpass davor | fertig (Stufe 5) | Zerre 2, Hochpass davor, mit Schieflage auch dahinter |
-| 6.4 Mikro-Tonhöhe, Klick | vorhanden | `pitch_env_*`, `mod_env_pitch`, Klick |
-| 6.4 Anschlag auf Ecke und Abklingen | fertig (Hybrid 4, Stufe 3) | Abklingzeit als Ziel 85. Ungehört |
-| 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören |
-| 6.5 Chaos, Klangkarten | fertig (Hybrid 4, Stufen 2 und 3) | Drift und „Lebendig“ bleiben daneben |
-| 7 Vier Rezepte | fertig (Hybrid 4, Stufe 6) | Welle 5 bis 8 |
-| 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
-| 8.2 Sechs Hebel | fertig (Hybrid 4, Stufe 5) | Einfrieren, Filter als Effekt, `poly_max` |
+Alle 83 Zeilen aus `docs/Hybrid-Plan.md`, Abschnitt 9, sind entschieden: **59 fertig, 24 entfallen** (davon bleiben 5, wie sie schon waren), **keine offen**. „Fertig“ heißt gebaut und geprüft, nicht gehört. Die letzte Spalte nennt Datei und Stelle, per Skript am Quelltext nachgesehen. Commits aus der Zeit vor dem Hybrid-Ausbau sind nicht einzeln genannt.
+
+Offen ist nur noch, was kein Test beantworten kann:
+- **Hören:** alles, was mit „ungehört“ markiert ist, der Reihe nach in `docs/Hoer-Checkliste.md`.
+- **FL Studio:** kein Handgriff ist dort ausprobiert, auch WT Synth FX nicht.
+- **Verfehlte Ziele, mit Zahl:** Doppelkamm, 11 von 5789 Tönen mehr als 2 Cent daneben (Hybrid 5b, Stufe 0). „Original“, fünf Werkklänge ohne sichere Tonhöhe verlieren 1,33 bis 2,03 dB statt höchstens 1 (Stufe 3).
+
+| Liste | Stand | Bemerkung | Beleg im Code |
+|---|---|---|---|
+| 1.1 Reines 64 Bit, VST3 | fertig, war vorhanden | JUCE, Windows und Linux in der CI | `CMakeLists.txt`: `FORMATS` |
+| 1.1 Mac, ARM, weitere Formate | entfallen | Louis arbeitet unter Windows in FL; kein Testgerät. CLAP brächte in FL nichts Hörbares | – |
+| 1.1 Effekt-Version | fertig (Stufe 7) | WT Synth FX, eigene Kennung `Wts2`. Ungehört, in FL ungeprüft | `Source/Edition.h`: `kFxEdition` |
+| 1.1 Alte Presets klangtreu | fertig, war vorhanden | Prüfsummen, Archiv | `Tests/MeasureBench.cpp`: `stealHashReport` |
+| 1.2 Gepacktes Presetformat, eigene Klänge im Projekt | fertig, war vorhanden | zlib + Base64, bis 4 Aufnahmen und Raumaufnahmen | `Source/PluginProcessor.cpp`: `getStateInformation` |
+| 1.2 Skin-System | entfallen | die gezeichnete Oberfläche ist die Signatur | – |
+| 1.2 Slicing-Fenster | fertig (214d1e9) | Seite „Körner“: Schnitte im Bild ziehen, setzen, löschen; „Als Melodie“ zum Ziehen nach FL. Scheiben ungehört | `Source/PluginEditorKorn.h`: `sch_n` |
+| 1.2 Multisample-Befehle (SFZ) | entfallen | bis 4 Aufnahmen in verschiedenen Höhen gehen schon; Instrumentenpakete spielt FL besser | – |
+| 1.2 Legato nach Anschlag, Haltepedal-Option, „In Matrix zeigen“ | entfallen, bleibt wie es ist | Legato und Haltepedal vorhanden; Legato nach Anschlag entfällt laut Plan | `Source/SynthEngine.h`: `setSustainPedal` |
+| 1.2 MPE-Slides | entfallen | FL gibt kein MPE aus. Ungeprüft, Stand der eigenen Recherche vom 15.12. | – |
+| 1.2 Fünf Ansichten | fertig | Reiter in fünf Gruppen und zwei Zeilen, dazu „Körner“, „Tabelle“, „Makros“, „Chaos + LFO“, „Weg“, „Arp“, „Stimmung“, „FM + Formen“ und „Unisono“ | `Source/PluginEditor.cpp`: `Verformer` |
+| 1.2 Acht Makros sichtbar | fertig (Hybrid 4, Stufe 2) | Seite „Makros“: Grit, Motion und Makro 3 bis 8, mit Namen, die im Projekt stehen. Ungehört | `Source/PlayParams.h`: `srcMacro3` |
+| 1.3 Stimmen, Wege, None als Modulator | fertig (a39f2d8) | Wege je Quelle, „Nur Modulator“; seit Hybrid 2 auch für die Körner (`way_korn`) | `Source/HybridParams.h`: `wyModOnly` |
+| 1.3 Transponieren und Skala am Eingang | fertig (Hybrid 4, Stufe 5) | Louis, 28.12.: „In der Tonleiter spielen“. Das Transponieren entfällt, das macht FL | `Source/PlayParams.h`: `play_scale` |
+| 1.3 Drei Busse, Direct Out | fertig (0c4729a) | Hauptweg, Weg A und B, zehn Plätze; der alte Send bleibt | `Source/WayParams.h`: `way_b_hp` |
+| 1.4 Grenze Stimme / Summe | fertig (261b6dc) | volle Zerre je Note und Filter als Effekt | `Source/NoteDrive.h`: `class Channel` |
+| 2.1 Bandbegrenzte Tabellen | fertig, war vorhanden | 2048 Werte, 19 Mip-Stufen mit weicher Überblendung (feiner als die Liste), bis 64 Bilder | `Source/Wavetable.h`: `readMorphMip` |
+| 2.1 256 Bilder | entfallen | mit Überblendung hört man ab etwa 64 keinen Gewinn, Speicher und Ladezeit vervierfachen sich. Annahme, nicht gehört | – |
+| 2.1 Aliasing bei Verformern | fertig (97a9088) | doppelte Rate, Stammfunktion bei Faltern | `Source/Shaper.h`: `underFm` |
+| 2.2 Good / High / Ultra, „Render High“ | entfallen | Doppelte Rate, vierfache beim Falter und ADAA laufen schon immer dort, wo sie nötig sind. Ein anderer Klang im Export als beim Hören wäre schlechter | – |
+| 2.2 Zwei Threads, keine internen | fertig, war vorhanden | nur Laden und Messen laufen im Hintergrund | `Source/PluginProcessor.cpp`: `setNonRealtime` |
+| 2.2 OpenGL abschalten | entfallen | das Plugin benutzt kein OpenGL | – |
+| 2.3 Kennlinien 1 bis 8 | entfallen | Eigenheiten des Vorbilds. Unsere Pegel sind je Preset gemessen und angeglichen | – |
+| 3.1 Drei Oszillatoren frei stimmbar | entfallen, bleibt wie es ist | Halbtöne und Cent reichen laut Plan | `Source/PluginProcessor.cpp`: `osc3_semi` |
+| 3.1 Tastenverfolgung abschalten | fertig (214d1e9), weicht ab | kein eigener Schalter: Scheiben spielen immer in Originalhöhe, Körner und Band folgen der Taste | `Source/KornVoice.h`: `kmSlices` |
+| 3.2 Fünf Engines | fertig (214d1e9) | Körner, Band und Scheiben als vierte Quelle. Band und Scheiben ungehört | `Source/KornVoice.h`: `class Voice` |
+| 3.3 Weiche Zwischenbilder | fertig, war vorhanden | überall; seit Hybrid 5b auf Wunsch über vier statt zwei Bilder (`wt_smooth`). Ungehört | `Source/Wavetable.h`: `readSoft` |
+| 3.3 Spektrales Morphen | fertig, war vorhanden | Bank „Core“ mit gemeinsamen Phasen; eigene Tabellen ebenso | `Source/WtGen.cpp`: `flatPhases` |
+| 3.3 Teilton-Editor, Formeln, Import, Einfrieren | fertig (214d1e9) | Seite „Tabelle“. Formeln in üblicher Schreibweise (x, w, y, z, q), siehe Plan 5.5. Formel und Handzeichnung ungehört | `Source/OwnTable.cpp`: `fromFormula` |
+| 3.3 Sechs Import-Verfahren zur Wahl | fertig (Hybrid 5b, Stufe 3), weicht ab | zwei Verfahren statt sechs: „Aus Klang“ (Teiltöne) und „Original“ (echte Wellenzüge mit Phasen), dazu WAV-Tabellen laden und sichern. Ungehört | `Source/OwnTable.cpp`: `fromSoundOriginal` |
+| 3.3 Sprachausgabe als Tabelle | entfallen | Vokalfilter und Aufnahmen können mehr | – |
+| 3.3 Unisono bis 16 | entfallen | 7 reichen; die Liste rät selbst zu 3 bis 5, und „zu breit“ war Louis' Kritik am Fat Saw | – |
+| 3.3 Verstimmkurven, Breite | fertig (Hybrid 5b, Stufe 2) | `uni_shape`, `spread`, dazu sechs Verteilungen, Pegel der Außenkopien, Seitenausgleich. Ungehört | `Source/UniShape.h`: `curveAt` |
+| 3.3 Stapel (12, 12+7) | fertig (5f4f7e6) |  | `Source/HybridParams.h`: `usMiddle24` |
+| 3.3 Startphasen | fertig, war vorhanden | `phase_mode`, `phase_angle`, `sub_phase`, Weiterlaufen | `Source/PluginProcessor.cpp`: `phase_angle` |
+| 3.3 Zwei Verformer | fertig (97a9088, Hybrid 5b Stufe 2) | je zwei für Oszillator 1 und 2, 20 Arten; fünf davon neu und ungehört | `Source/Shaper.h`: `wkCurve2` |
+| 3.3 PD / FM / AM / RM über Kreuz | fertig (Hybrid 5a, Stufen 2 und 3) | vier Arten FM und die Rückkopplung von Filter 1, neben PM, Ring, Sync und Kette. Ungehört | `Source/OscFm.h`: `Loop` |
+| 3.4 Multisample | entfallen, bleibt wie es ist | 1 bis 4 Höhen je Klang, jetzt auch für Körner und Band | `Source/SpectralModel.h`: `zones` |
+| 3.4 Sample, Slices, Tailed Loop | fertig (214d1e9) | „Tailed Loop“ heißt „Schwanz“. Ungehört | `Source/KornParams.h`: `band_loop` |
+| 3.4 Granular | fertig (214d1e9) | Quelle „Körner“; Klangfarbe im Prototyp gehört | `Source/KornParams.h`: `korn_size` |
+| 3.4 Spectral | fertig, war vorhanden | Motor 2: Tempo frei, Formant, Dehnen, Gerade/Ungerade, Morph A>B; Effekt „Spektral“ | `Source/SpectralVoice.h`: `tempo` |
+| 3.4 Spektralgrenzen, Maske, Vocoder | entfallen | Vokalfilter, Formantregler und Morph A>B decken den hörbaren Teil | – |
+| 3.4 Bilder als Spektrum | entfallen | selten musikalisch, viel Aufwand | – |
+| 3.4 Sub mit 6 Wellen | fertig (5f4f7e6) | sechs Formen | `Source/HybridParams.h`: `sub_ext` |
+| 3.4 Rauschen als Sample, Klick | fertig, war vorhanden | Rauschen mit Farbe und Hochpass, Klick; Geräusche über Werkklänge | `Source/SynthEngine.h`: `noiseCol` |
+| 4.1 Zwei Filter, Reihe / parallel | fertig (a39f2d8) | Reihe und nebeneinander, Balance | `Source/HybridParams.h`: `flt_route` |
+| 4.1 100 Modelle | fertig (99f26f5, Hybrid 5a Stufe 4) | 20 Arten; kein Sammeln um der Zahl willen. Sechs davon neu und ungehört | `Source/HybridParams.h`: `kNumFilterKinds` |
+| 4.1 Lage, Anteil und Pegel je Filter | fertig (a39f2d8) | Balance und Wege; Stereo-Versatz der Ecke entfällt | `Source/HybridParams.h`: `flt_bal` |
+| 4.1 Gezeichnetes Morph-Filter (8 Bänder, X/Y) | entfallen | „Wandler“ und „Vokal“ sind stufenlos; Zeichnen kostet Rechenzeit und Bedienung | – |
+| 4.1 Clean Mode | entfallen | Filter 1 ist bis zur Resonanzspitze sauber | – |
+| 4.1 Phase, Spektrum im Bild | fertig (99f26f5) | Kurve je Art, Laufzeit beim Diffusor | `Source/PluginEditor.cpp`: `lateness` |
+| 4.2 Sends je Quelle | fertig (0c4729a) | sieben Quellen je Weg, auch die Körner | `Source/WayParams.h`: `sa_korn` |
+| 4.2 „Env 1 Ignore“ | entfallen, bleibt wie es ist | über Wege und Env 3/4 auf Pegel | `Source/HybridParams.h`: `way_o1` |
+| 4.3 Splitter | fertig (0c4729a) | Bandwahl je Platz: Höhen, Tiefen, Mitte, Seiten; der saubere Sub dreht mit | `Source/WayParams.h`: `fx_split` |
+| 4.3 Frequenzschieber, Faltung, EQ, Kompressor, 3-Band, Phaser, Flanger, Chorus, Delay, Hall | fertig, war vorhanden | dazu Rotor, Tremolo, Transienten, Klangkörper, Akkordhall, Melodie-Echo; Frequenzschieber seit Hybrid 5b mit Zeit und Unschärfe. Ungehört | `Source/FxMotion.h`: `ShiftLoop` |
+| 4.3 Utility, Filter-FX, zweite Zerre, Kennlinie zeichnen | fertig (Stufe 5) | dazu EQ 2, Sinusfalter, Gleichrichter, Nulldurchgang; Zerre 2 ohne „Oktave“, die braucht die Note | `Source/WayFx.h`: `class FilterFx` |
+| 4.3 Faltung mit Minimalphase für Drums | fertig (Hybrid 5b, Stufe 4) | Schalter „Vorn“ am „Eigenen Raum“, für Lautsprecher und Körper. Der Hochpass bei 180 Hz bleibt, für Kicks also weiter Diffusor und Transienten. Ungehört | `Source/RoomResponse.cpp`: `toFront` |
+| 4.3 Unbegrenzt duplizieren | entfallen | jeder Regler müsste vervielfacht werden; zweite Zerre und EQ genügen für die Rezepte der Liste | – |
+| 5.1 Hüllkurven | fertig (Hybrid 4, Stufe 3) | Halten, gemeinsames Tempo, Zeiten nach Songtempo, Ausklangform, Filter auch gebunden neu. Ungehört | `Source/PlayParams.h`: `amp_hold` |
+| 5.1 10 LFOs, Pfad, Chaos, S&H | fertig (Hybrid 4, Stufe 2) | 6 LFOs, 2 Chaos, gezeichneter Weg. Chaos als Prototyp gehört, Rest ungehört | `Source/PlayParams.h`: `path_form` |
+| 5.1 Kurvenpunkte modulieren | fertig (Hybrid 4, Stufe 3) | Louis, 28.12.: je Kurve ein beweglicher Punkt (Ziele 88 bis 91). Ungehört | `Source/PlayParams.h`: `curve1_pt` |
+| 5.1 LFO als Wavetable | fertig (Hybrid 4, Stufe 2) | Louis, 28.12.: LFO 4 bis 6 spielen „Eigene 1 bis 4“, je Umlauf ein Bild. Ungehört | `Source/PlayMoves.h`: `kNumLfoTables` |
+| 5.2 Remap, Aux | fertig (Hybrid 4, Stufe 3) | Biegung und Kennlinie für Verbindung 17 bis 24. Die alten 16 bleiben, wie sie sind | `Source/PlayParams.h`: `_map` |
+| 5.2 Wechsel, Zufall je Ziel, Stimmenzahl, Voice-Cards | fertig (Hybrid 4, Stufen 2 und 3) | Wechsel, Würfel, Stimme Nr., Aktive Stimmen, Klangkarte; Klangkarten auch als Regler. Ungehört | `Source/PlayParams.h`: `karten` |
+| 5.2 Ziele Makro, Hüllkurvenbiegung, Neustart; Makro einbacken | entfallen | Verbindungen auf Verbindungen machen Klänge schwer lesbar; Abklingzeit als Ziel kommt (85) | – |
+| 5.2 Tonfrequente Matrix | entfallen | Raster 16 Samples; dafür PM, Ring, Sync | – |
+| 5.2 Mikrotonal | fertig (Hybrid 4, Stufe 5) | vier Stimmungen, eigene aus `.scl`. Akkordhall bleibt gleichstufig. Ungehört | `Source/PlayParams.h`: `tuning_root` |
+| 5.3 Clip-Sequenzer | fertig (Hybrid 4, Stufe 5) | acht Melodie-Plätze, Wechsel am Taktanfang | `Source/PlayParams.h`: `gen_mem` |
+| 5.3 Arp mit Mustern, Strum | fertig (Hybrid 4, Stufe 4) | 24 Werkmuster, 4 eigene, Zeichenseite. „Vierzehn“ als Prototyp gehört, Rest ungehört | `Source/ArpPattern.h`: `struct ArpPattern` |
+| 5.3 Zwölf Arp-Plätze auf Tasten, Falten | entfallen, bleibt wie es ist | `arp_pat` lässt sich automatisieren | `Source/PlayParams.h`: `arp_pat` |
+| 5.3 MIDI-Ausgang | entfallen | ändert den Aufbau des Plugins in alten Projekten. Ziehen nach FL geht schon | – |
+| 5.3 Zonen | fertig (Hybrid 4, Stufe 5) | sechs Quellen, Tasten hart, Anschlag über acht Stufen. Ungehört | `Source/PlayParams.h`: `ZoneSource` |
+| 5.3 32 Stimmen | entfallen | 16 + 8 Echo-Stimmen; Begrenzung und Vorrang fertig (Hybrid 4, Stufe 5) | – |
+| 6.1 Zerre je Note | fertig (261b6dc) |  | `Source/HybridParams.h`: `vs_type` |
+| 6.2 Vier Bassregeln | fertig (261b6dc, 15f1ae4) | `vs_hp` und `o_fund` dazugekommen | `Source/HybridParams.h`: `o_fund` |
+| 6.3 Mehrere sanfte Zerren, Hochpass davor | fertig (Stufe 5) | Zerre 2, Hochpass davor, mit Schieflage auch dahinter | `Source/WayParams.h`: `zr2_hp` |
+| 6.4 Mikro-Tonhöhe, Klick | fertig, war vorhanden | `pitch_env_*`, `mod_env_pitch`, Klick | `Source/PluginProcessor.cpp`: `pitch_env` |
+| 6.4 Anschlag auf Ecke und Abklingen | fertig (Hybrid 4, Stufe 3) | Abklingzeit als Ziel 85. Ungehört | `Source/PlayParams.h`: `ptFltDecay` |
+| 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören | `Source/FxChain.h`: `wetOnly` |
+| 6.5 Chaos, Klangkarten | fertig (Hybrid 4, Stufen 2 und 3) | Drift und „Lebendig“ bleiben daneben | `Source/PlayParams.h`: `chaos` |
+| 7 Vier Rezepte | fertig (Hybrid 4, Stufe 6) | Welle 5 bis 8 | `Source/FactoryPresets.h`: `Welle` |
+| 8.1 Lastgleichung | fertig, war vorhanden | Auftrag „Tempo“; Körner gedeckelt | `Tests/MeasureBench.cpp`: `cpuReport` |
+| 8.2 Sechs Hebel | fertig (Hybrid 4, Stufe 5) | Einfrieren, Filter als Effekt, `poly_max` | `Source/PlayParams.h`: `poly_max` |
 
 ## Was außerhalb der Liste dazukam
 | Punkt | Stand |
