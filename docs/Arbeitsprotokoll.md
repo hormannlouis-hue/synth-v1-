@@ -847,3 +847,64 @@ Auftrag: die Funde aus Abschnitt 50 beheben, je Fund ein Commit, keine neuen Fun
 - Befehle (`callgrind`, jedes achte der 319 alten Programme): im Mittel −0,1 %, höchstens +0,3 % (Programm 216).
 - Voller Testlauf: 422 von 422. CI (52302809202): Linux und Windows grün, samt pluginval 10 für beide Plugins.
 - pluginval 10 hier im Container: WT Synth FX grün. WT Synth stürzte beim ersten Lauf ab und war danach allein fünfmal grün. Ursache ist pluginvals eigene Linux-Ereignisschleife (`juce::RunLoop::Impl::registerEventHandler`, Hauptthread), kein Code von uns in der Aufrufkette. 32 Läufe unter Last mit `gdb` gaben sechs Abstürze, alle an dieser Stelle, und die Kernel-Meldung des ersten Absturzes nennt dieselbe Adresse. Das kann auch ohne Last vorkommen: dann wiederholen und die Stelle mit `gdb` ansehen.
+
+## 52. Hybrid 5a: Klangkern 2 (28.12.2026)
+
+Auftrag und Bauweise: Hybrid-Plan, Abschnitt 13. Stand je Stufe: `docs/Hybrid-Stand.md`. Messwerte: `docs/Messung-Hybrid-5a.md`. Grundlinie ist der Stand nach Stufe 0. Alles Klangliche ist ungehört, Verhalten in FL ungeprüft.
+
+| Stufe | Inhalt | Commit |
+|---|---|---|
+| 0 | Melodie-Echo bei jeder Blockgröße gleich. Geändert: nur die Vorlagen „Sequenzkanon“ und „Akkordfächer“ | c23adaa |
+| 1 | 13 Parameter in `CoreParams2.h`, Ziele 92 bis 96, Seite 23 „FM + Formen“ | d8d81da, 5dd7784 |
+| 2 | Frequenzmodulation (`OscFm.h`) | e2d431f |
+| 3 | Rückkopplung Filter 1 auf Oszillator 1 (`ofm::Loop`) | c179a0f |
+| 4 | sechs Filterarten (`ExtFilter.h`, `ext::make`) | 915c3b4 |
+| 5 | Presets „Welle 9“, Programme 331 bis 336 | 7ca61d4, b4c52c8, beee1b1 |
+| 6 | Prüfung und Behebungen | 8876d47 |
+
+**Entscheidungen**
+- Die Phase der Note läuft bei FM unverändert weiter, der Versatz durch die Modulation steht daneben (`Osc::dev`). Beim Ausschalten wandert er in die Phase der Note. Ausnahme: Hängt Oszillator 2 per Sync daran, bleibt er daneben, bis keine Stimme mehr einen trägt. Sonst springt der Takt des Sync.
+- Die mittlere Frequenz kommt bei festen Quellen aus einer Rechnung über einen Zyklus. Ist die Quelle selbst moduliert oder synchronisiert, wird sie gemessen (`Osc::hear`), und zwar über genau eine Umdrehung: Der letzte Schritt wird geteilt.
+- Die Schleife hat ein eigenes Filter neben dem hörbaren. Hinter Hochpass- und Bandpass-Arten und dem Diffusor folgt ein Tiefpass an der Note (`kLoopTop`, `kLoopSpread`). Bei FM wird die Rückkopplung durch die höchste Momentanfrequenz geteilt: Bei voller FM wirkt sie deshalb nur noch schwach.
+- „Leiter genau“ rechnet nach Newton, höchstens zwölf Schritte. Läuft das nicht ein (bei 20 kHz Ecke und Rauschen eines von etwa 350 Samples), löst `ladderAlone` die Gleichung mit zwei Schranken.
+
+**Prüfung: acht Funde, alle in 8876d47 behoben.** Jeder Test (`core2` 51 bis 61) war auf `beee1b1` rot.
+
+| Fund | Behebung |
+|---|---|
+| 1. Knackser, wenn FM von Osz 1 auf null geht und Osz 2 per Sync daran hängt | Versatz bleibt neben der Phase, solange eine Stimme einen trägt |
+| 2. Rückkopplung bis 0,3 rauscht bei Hochpass 24, Bandpass 24, Diffusor und mit voller FM | Tiefpass in der Schleife, Teilung durch die höchste Momentanfrequenz |
+| 3. Kette aus zwei FM: Störtöne bis −29 dB | Mittel über genau eine Umdrehung, Mip-Stufe der Quelle nach ihrer höchsten Frequenz |
+| 4. Störtöne mit Puls, Rechteck-Sub, Sync und „Biegen“ | dunklere Quelle, breitere Flanken, Sync-Sprung an der Stelle im Schritt, „Biegen“ bei hohen Noten flacher |
+| 5. „Geklemmt“ mit Tabelle bis 5 Cent zu tief bei hohen Noten | Mittel über Schritte der Länge, die der Oszillator wirklich macht |
+| 6. Leiter genau bis 1,6 daneben bei Ecke 20 kHz | `ladderAlone` |
+| 7. Doppelkamm im Effekt-Modul ab 176,4 kHz verstimmt | doppelter Speicher |
+| 8. Modul „Filter“ meldet einen zu kurzen Ausklang | Zeit nach Ecke und Resonanz |
+
+**Zwei Tests geändert, keine Grenze gelockert**
+- `core2` 34, Umschalten von Tief- auf Hochpass in der Schleife: verglich mit dem ruhenden Klang, und der war durch Fund 2 so rau, dass er den Sprung verdeckte. Filter 1 springt beim Wechsel der Betriebsart seit jeher (+12,5 dB, ohne Rückkopplung gemessen). Der Test verlangt jetzt, dass die Schleife nichts dazutut.
+- `core2` 40 (Doppelkamm) misst einen Abstand von 0,7 statt 0,79, der Inverter-Vergleich 48 gegen 96 kHz geht bis 4 kHz. Beides steht mit Zahlen in der Messung.
+
+**Fallen**
+- „BAS Dampfhammer“ schien am Mod-Rad 5,7 dB zu bewegen. In Wahrheit waren es 2,5 dB: Der Ton lag 0,3 Cent neben dem Sub, dadurch wanderte die Phase zwischen den Messungen. Seit Fund 5 stimmt er genau, das Preset hat jetzt eine tiefere Ecke (600 Hz, 8,0 dB).
+- Ein `sed` ohne Zeilenbereich in `gen_presets.py` hatte das alte „LED Funkenflug“ (Nr. 163) umbenannt. Vor dem Commit bemerkt. Namen vorher mit `grep` suchen.
+- Eine neue Kategorie braucht Platz in den festen Listen von Host-Block 38 (`okPre`, `perCat`), sonst bricht er ab.
+- Chaos als Quelle gibt es nur auf den Matrixplätzen ab 17 (`more (...)`). Auf Platz 1 bis 16 wird die Nummer abgeschnitten.
+
+**Offen, muss vor Hybrid 5b gelöst sein:** nichts.
+
+**Bekannt, hält nichts auf**
+- Frei zusammengestellte Extremfälle überschreiten im Container die Echtzeit (Messung des Prüfers, 16 Noten, Unisono 7): FM auf beiden, Rückkopplung und beide Filter „Leiter genau“ 145 % im schwersten Block, nur FM auf beiden 96 %, nur Rückkopplung 55 %, nur beide Leitern 44 %. Kein Preset kommt in die Nähe (Windows höchstens 18,6 %).
+- Inverter: bei 8 kHz zwischen 48 und 96 kHz rund 1,2 dB Unterschied.
+- Doppelkamm: Liegt die Ecke nahe am Ton, verstimmt er sich um 10 bis 38 Cent.
+- Andere Verformer als „Biegen“ sind zusammen mit starker FM über C5 nicht auf Störtöne gemessen. Verformer kommen in Hybrid 5b.
+- Als Modulator hört ein Oszillator den Sub nur als Sinus oder Rechteck und Oszillator 2 ohne dessen Verformer.
+- Filter-FM auf Filter 1, Rauschen und Sample-Quellen laufen nicht durch die Schleife der Rückkopplung.
+- Filter 1 springt beim Wechsel zwischen Tief-, Hoch- und Bandpass (alt, siehe oben).
+
+**Messwerte zum Endstand `8876d47`**
+- Alle 770 Prüfsummen (331 alte Programme, 54 Vorlagen, derselbe Durchlauf mit 24 gehaltenen Noten) wie nach Stufe 0.
+- Befehle (`callgrind`, 42 der alten Programme) gegen Stufe 1: im Mittel +0,31 %, höchstens +0,68 % (Programm 328). Windows-Uhrzeit gegen `53666ba`: im Mittel +1,0 %.
+- Schwerster Block „Welle 9“ unter Windows: 18,6 % (PAD Wandelgang), Grenze 35 %.
+- Voller Testlauf 476 von 476. pluginval 10 im Container für beide Plugins beim ersten Lauf grün. CI (52353701195): Linux und Windows grün. Latenz 38.
+- **Wartet auf Louis:** Hören, Punkte in `docs/Hoer-Checkliste.md`.
