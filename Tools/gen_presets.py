@@ -1108,7 +1108,7 @@ w8("PAD Quallenlicht", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(H
 # the LFO plays a formula: every turn another picture, after 64 turns from the beginning
 TABLES["PAD Formelnebel"] = "formel:sin(2*pi*w + 4*y*sin(2*pi*2*w)) * (1 - 0.5*y*sin(2*pi*5*w))"
 w8("PAD Formelnebel", chain("space", "hall"), chor(1, 0.25, 0.3, 0.5), hall2(HALL, 0.25, 3.4, low=240), chaos(1, LORENZ, 0.25, 1), wt_table=t1("Analog Warmth"), wt_pos=0.5, unison=2, detune=8, spread=0.6, uni_rand_phase=1, cutoff=1500, resonance=0.12, timbre_drift=0.0, lfo4_shape=11, lfo4_rate=0.22,
-   **env(0.5, 1.5, 0.9, 1.8), **slots((VEL, 7, 0.15), WHEELD, MOT(HTIME, 0.4), MOT(8, 0.3)), **more((LF4, 7, 0.22), (LF4, POS, 0.45), (CH1X, PANO, 0.2), (CH1Y, DET, 0.08), FULLER))
+   **env(0.5, 1.5, 0.9, 1.8), **slots((VEL, 7, 0.15), (WH, 7, -0.55), MOT(HTIME, 0.4), MOT(8, 0.3)), **more((LF4, 7, 0.22), (LF4, POS, 0.45), (CH1X, PANO, 0.2), (CH1Y, DET, 0.08), FULLER))
 # the drawn way: a slack loop, five points, one round in eleven seconds
 def way(points, rate, closed=1): return {**dict(path_form=6, path_n=len(points), path_closed=closed, path_rate=rate), **{f"path_{a}{i}": q[k] for i, q in enumerate(points, 1) for k, a in enumerate("xyb")}}
 w8("PAD Trampelpfad", chain("space", "hall"), chor(1, 0.22, 0.3, 0.5), hall2(CLOUD, 0.22, 3.2, low=260), way([(-0.8, -0.5, 0.4), (-0.3, 0.8, 0.3), (0.5, 0.35, -0.4), (0.9, -0.7, 0.5), (0.0, -0.2, -0.3)], 0.09), chaos(1, ROESSLER, 0.2, 1), wt_table=t1("Harmonic Stack"), wt_pos=0.45, unison=2, detune=8, spread=0.65, uni_rand_phase=1,

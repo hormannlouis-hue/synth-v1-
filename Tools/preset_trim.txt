@@ -317,7 +317,7 @@ PLK Glasbruch 5.23
 ARP Regentanz 4.2
 PAD Wetterleuchten -2.21
 PAD Quallenlicht -2.48
-PAD Formelnebel -1.73
+PAD Formelnebel -2.66
 PAD Trampelpfad -2.39
 ARP Vierzehnender 6.38
 ARP Zugvogel 5.55
