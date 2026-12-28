@@ -54,7 +54,7 @@ public:
     // Continuous mip position: two adjacent *safe* levels (both free of aliasing for this increment) and the weight of the
     // lower one. The weight falls smoothly to 0 where the lower level would stop being safe, so a pitch sweep never
     // switches levels with a jump. (log-linear in the increment between the two level thresholds.)
-    struct Mip { int level; float w; };
+    struct Mip { int level; float w; float soft = 0.0f; };                 // soft: 0 = between two frames in a straight line, 1 = a curve through four of them ("Tabellen weich lesen")
     WTS_INLINE Mip mipFor (double cyclesPerSample) const noexcept
     {
         const int L = levelForIncrement (cyclesPerSample);
@@ -103,6 +103,7 @@ public:
     // Same as readMorph, with a smooth crossfade between the two mip levels `m.level` and `m.level + 1`.
     inline float readMorphMip (double phase, float pos, Mip m, bool nf = false) const noexcept
     {
+        if (m.soft > 0.0f) return readSoft (phase, pos, m, nf);
 #if WTS_SSE2
         // The four tables (two frames, two levels) at once: one lane per table, every lane does exactly what read() does.
         pos = pos > 0.0f ? (pos < 1.0f ? pos : 1.0f) : 0.0f;
@@ -129,6 +130,17 @@ public:
         const float b = readMorph (phase, pos, m.level + 1, nf);
         return b + (a - b) * m.w;
 #endif
+    }
+
+    // The same through four frames, without a kink at any of them; at the ends of the table the last frame stands in for the one beyond. Weights sum up to one.
+    WTS_INLINE static void softWeights (float t, float soft, float* w) noexcept
+    {
+        const float t2 = t * t, t3 = t2 * t, a = 1.0f - t;
+        w[0] = soft * (0.5f * (2.0f * t2 - t - t3)); w[1] = a + soft * (0.5f * (2.0f - 5.0f * t2 + 3.0f * t3) - a); w[2] = t + soft * (0.5f * (t + 4.0f * t2 - 3.0f * t3) - t); w[3] = soft * (0.5f * (t3 - t2));
+    }
+    float readSoft (double phase, float pos, Mip m, bool nf) const noexcept
+    {
+        Places p; Frames fr; alignas (16) float at[4] { pos, 0, 0, 0 }, out[4]; placeOf (phase, p, 0); for (int k = 1; k < 4; ++k) { p.at[k] = 0; p.f[k] = 0.0f; } framesOf (at, 1, fr); readRunSoft (p, fr, 1, m, nf, out); return out[0];
     }
 
     // --- a stretch of samples of one oscillator at once -------------------------------------------------------------------------------
@@ -182,9 +194,30 @@ public:
 #endif
     }
 
+    // readRun through four frames. One sample or many: the same operations
+    void readRunSoft (const Places& p, const Frames& fr, int n, Mip m, bool nf, float* out) const noexcept
+    {
+        const float* const base = table (0, m.level, nf) - 1; constexpr int next = kNumLevels * kStride; const int last = (numFrames - 2) * next; const bool one = m.w >= 1.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            float w[4]; softWeights (fr.mix[i], m.soft, w); const int off = fr.off[i]; const float* t = base + p.at[i] + off; const float *q[4] { off > 0 ? t - next : t, t, t + next, off < last ? t + 2 * next : t + next };
+            auto level = [&] (int by) noexcept
+            {
+#if WTS_SSE2
+                alignas (16) float y[4]; __m128 a = _mm_loadu_ps (q[0] + by), b = _mm_loadu_ps (q[1] + by), c = _mm_loadu_ps (q[2] + by), d = _mm_loadu_ps (q[3] + by); _MM_TRANSPOSE4_PS (a, b, c, d); _mm_store_ps (y, curve (a, b, c, d, _mm_set1_ps (p.f[i])));
+#else
+                float y[4]; for (int k = 0; k < 4; ++k) y[k] = curve (q[k] + by, p.f[i]);
+#endif
+                return (y[0] * w[0] + y[1] * w[1]) + (y[2] * w[2] + y[3] * w[3]);
+            };
+            const float x = level (0); if (one) { out[i] = x; continue; } const float z = level (kStride); out[i] = z + (x - z) * m.w;
+        }
+    }
+
     // `at` has to hold valid places up to the next multiple of four
     void readRun (const Places& p, const Frames& fr, int n, Mip m, bool nf, float* out) const noexcept
     {
+        if (m.soft > 0.0f) { readRunSoft (p, fr, n, m, nf, out); return; }
         const float* const base = table (0, m.level, nf) - 1; constexpr int next = kNumLevels * kStride;
 #if WTS_SSE2
         const bool one = m.w >= 1.0f; const __m128 w = _mm_set1_ps (m.w);

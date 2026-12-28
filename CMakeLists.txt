@@ -81,7 +81,7 @@ juce_add_binary_data(WTSynthAssets SOURCES
     docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
-set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp Source/RawSound.cpp Source/Formula.cpp Source/OwnTable.cpp)
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp Source/RawSound.cpp Source/Formula.cpp Source/OwnTable.cpp Source/TableFile.cpp)
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 
@@ -202,7 +202,7 @@ if(WTSYNTH_BUILD_TESTS)
         wtsynth_test(input_${part} 30 WTSynthFxTests ${part})
     endforeach()
 
-    set(WTSYNTH_HOST_BLOCKS 493)
+    set(WTSYNTH_HOST_BLOCKS 505)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
         if(n EQUAL 38)      # all presets: by far the longest block, in five sections

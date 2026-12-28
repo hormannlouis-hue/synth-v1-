@@ -32,7 +32,7 @@ public:
     void selectWavetable3 (int index, bool inUse, bool now = true);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
     void syncWavetable (bool wait = true, bool setsNow = false);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
     WTSynthProcessor();
-    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); }
+    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); finishSaving(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -126,7 +126,7 @@ public:
     static constexpr int kOwnPlaces = wts::kNumOwnTables, kPresetPlace = kOwnPlaces - 1;
     struct OwnPlace { wts::own::OwnTablePtr table; juce::String source, next; wts::own::TableWork work; };      // next: what it waits for, empty = nothing
     bool ownTablePlays (int osc) const noexcept { return (ownMask.load() & (1 << osc)) != 0; } OwnPlace ownPlace (int) const; bool tablesBusy() const; juce::String takeTableProblem();       // message thread
-    bool ownTableFromSound (int place, int slot); bool ownTableFromFormula (int place, const juce::String& text, juce::String& error, int& at); void freezeSound (int place); void clearOwnTable (int place);      // each one step of undo
+    bool ownTableFromSound (int place, int slot, bool original = false); bool ownTableFromFormula (int place, const juce::String& text, juce::String& error, int& at, int chosen = 0); void ownTableFromFile (int place, const juce::File&); bool saveOwnTable (int place, const juce::File&); void freezeSound (int place); void clearOwnTable (int place);      // each one step of undo
     void ownTableFromBars (int place, std::vector<wts::own::Bars> keys, const juce::String& name = {}); std::vector<wts::own::Bars> barsOfOscillator (int osc, int keys) const;
     void loadRecording (const juce::Array<juce::File>&, int slot);                      // analysis in the background; the result arrives through soundPoll()
     void cancelLoading() { loader.cancel(); }
@@ -202,8 +202,8 @@ private:
     SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
     juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
     std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
-    std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; wts::own::SetMaker setMaker; std::array<bool, 3> setAwaited {}; juce::String tableProblem;      // under buildMutex
-    void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
+    std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; wts::own::Maker<const std::string> tableSaver; std::string savingTable; wts::own::SetMaker setMaker; std::array<bool, 3> setAwaited {}; juce::String tableProblem;      // under buildMutex
+    void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void finishSaving(); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
     void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
     wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
     void applyFactory (int index);

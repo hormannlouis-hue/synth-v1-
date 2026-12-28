@@ -84,9 +84,11 @@ struct TableTab final : Component, Live
         auto button = [&] (const String& id, Rectangle<int> r, std::function<String()> text, std::function<void()> click, float size = 18.0f) { auto* b = new PencilButton (as, std::move (text), std::move (click)); b->fontHeight = size; buttons.add (b); add (*b, r, id); };
         auto fixed = [] (const char* t) { return [s = u8 (t)] { return s; }; };
         for (int k = 0; k < WTSynthProcessor::kOwnPlaces; ++k) button ("tblPlace" + String (k), { 36 + 178 * k, 54, 176, 30 }, [this, k] { return placeName (k); }, [this, k] { choose (k); }, 17.0f);
-        waves = std::make_unique<TableWaves> (p, as, place); add (*waves, { 36, 88, 424, 150 }, "tblWaves"); bars = std::make_unique<TableBars> (p, as, place, [this] { return target(); }); add (*bars, { 468, 88, 456, 150 }, "tblBars");
-        for (int k = 0; k < 2; ++k) button (k == 0 ? "tblFromA" : "tblFromB", { 36 + 107 * k, 242, 105, 31 }, [k] { return k == 0 ? String ("Aus Klang A") : String ("Aus Klang B"); }, [this, k] { if (const int t = target(); t >= 0 && ! proc.ownTableFromSound (t, k)) say (k == 0 ? u8 ("Klang A ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.") : u8 ("Klang B ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.")); });
-        button ("tblFreeze", { 250, 242, 105, 31 }, fixed ("Einfrieren"), [this] { if (const int t = target(); t >= 0) proc.freezeSound (t); }); button ("tblClear", { 357, 242, 103, 31 }, fixed ("Leeren"), [this] { if (place < WTSynthProcessor::kPresetPlace) proc.clearOwnTable (place); });
+        waves = std::make_unique<TableWaves> (p, as, place); add (*waves, { 36, 88, 424, 117 }, "tblWaves"); bars = std::make_unique<TableBars> (p, as, place, [this] { return target(); }); add (*bars, { 468, 88, 456, 150 }, "tblBars");
+        static const char* const ways[] { "tblFromA", "tblFromB", "tblOrigA", "tblOrigB" }, * const names[] { "Aus Klang A", "Aus Klang B", "Original A", "Original B" };
+        for (int k = 0; k < 4; ++k) button (ways[k], { 36 + 107 * k, 209, k == 3 ? 103 : 105, 31 }, fixed (names[k]), [this, k] { if (const int t = target(); t >= 0 && ! proc.ownTableFromSound (t, k % 2, k > 1)) say (k % 2 == 0 ? u8 ("Klang A ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.") : u8 ("Klang B ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.")); }, 17.0f);
+        button ("tblFreeze", { 36, 242, 105, 31 }, fixed ("Einfrieren"), [this] { if (const int t = target(); t >= 0) proc.freezeSound (t); }); button ("tblClear", { 143, 242, 105, 31 }, fixed ("Leeren"), [this] { if (place < WTSynthProcessor::kPresetPlace) proc.clearOwnTable (place); });
+        button ("tblLoad", { 250, 242, 105, 31 }, fixed ("WAV laden"), [this] { browse (false); }, 17.0f); button ("tblSave", { 357, 242, 103, 31 }, fixed ("WAV sichern"), [this] { if (proc.ownPlace (place).table == nullptr) say (u8 ("Dieser Platz ist leer, es gibt nichts zu speichern.")); else browse (true); }, 17.0f);
         button ("tblNoFund", { 468, 242, 113, 31 }, fixed ("Grundton weg"), [this] { bars->change ([] (wts::own::Bars& b) { b[0] = 0; }); }, 17.0f); button ("tblOdd", { 583, 242, 113, 31 }, fixed ("Nur ungerade"), [this] { bars->change ([] (wts::own::Bars& b) { for (size_t i = 1; i < b.size(); i += 2) b[i] = 0; }); }, 17.0f);
         for (int way : { -1, 1 }) button (way < 0 ? "tblDark" : "tblLight", { way < 0 ? 698 : 812, 242, 112, 31 }, fixed (way < 0 ? "Dunkler" : "Heller"), [this, way] { bars->change ([way] (wts::own::Bars& b) { for (size_t i = 1; i < b.size(); ++i) if (b[i] > 0) b[i] = (uint8_t) jlimit (1, 255, (int) b[i] + roundToInt (3.0 * way * std::log2 ((double) i + 1.0) / 0.4)); }); }, 17.0f);      // 3 dB per octave
         addAndMakeVisible (field); field.setBounds (100, 295, 716, 28); field.setComponentID ("tblFormula"); field.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::plain))); field.setInputRestrictions (wts::formula::kMaxText);
@@ -95,6 +97,16 @@ struct TableTab final : Component, Live
         for (int k = 0; k < wts::formula::kNumExamples && k < 15; ++k) button ("tblExample" + String (k), { 36 + 178 * (k % 5), 350 + 31 * (k / 5), 176, 29 }, [k] { return u8 (wts::formula::kExamples[k].name); }, [this, k] { field.setText (wts::formula::kExamples[k].text, false); compute(); }, 15.0f);
         static const char* const own[] { "o1_own", "o2_own", "o3_own" }; for (int k = 0; k < 3; ++k) { auto* w = new ProfileButton (*p.apvts.getParameter (own[k]), as); choices.add (w); addAndMakeVisible (w); w->setBounds (112 + 296 * k, 450, 200, 32); }
         setInterceptsMouseClicks (false, true); choose (0);
+    }
+    void browse (bool save)
+    {
+        const auto name = File::createLegalFileName (u8 (proc.ownPlace (place).table != nullptr ? proc.ownPlace (place).table->name.c_str() : "Tabelle")); chooser = std::make_unique<FileChooser> (u8 (save ? "Tabelle als WAV speichern" : "Wavetable laden (WAV)"), File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (save ? name + ".wav" : String()), "*.wav");
+        chooser->launchAsync (save ? FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting : FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = SafePointer<TableTab> (this), save, from = place] (const FileChooser& c) { if (safe != nullptr && c.getResult() != File()) safe->take (c.getResult(), save, from); });
+    }
+    void take (const File& f, bool save, int from)
+    {
+        if (save) { say (proc.saveOwnTable (from, f.withFileExtension ("wav")) ? u8 ("wird gespeichert \xe2\x80\xa6") : u8 ("Dieser Platz ist leer, es gibt nichts zu speichern.")); return; }
+        if (const int t = target(); t >= 0) proc.ownTableFromFile (t, f);
     }
     void add (Component& c, Rectangle<int> r, const String& id) { addAndMakeVisible (c); c.setBounds (r); c.setComponentID (id); }
     String placeName (int k) const { const auto p = proc.ownPlace (k); return (k == place ? "* " : "") + (k == WTSynthProcessor::kPresetPlace ? String ("Preset") : String (k + 1)) + ": " + (p.table != nullptr ? u8 (p.table->name.c_str()) : p.next.isNotEmpty() ? u8 ("\xe2\x80\xa6") : String ("leer")); }
@@ -107,8 +119,9 @@ struct TableTab final : Component, Live
     }
     void compute()
     {
-        const int t = target(); if (t < 0) return; String error; int at = 0; if (! proc.ownTableFromFormula (t, field.getText(), error, at)) { say ("Zeichen " + String (at + 1) + ": " + error); field.setHighlightedRegion ({ at, jmin (at + 1, field.getTotalNumChars()) }); }
+        const int t = target(); if (t < 0) return; String error; int at = 0; if (! proc.ownTableFromFormula (t, field.getText(), error, at, chosenFrame())) { say ("Zeichen " + String (at + 1) + ": " + error); field.setHighlightedRegion ({ at, jmin (at + 1, field.getTotalNumChars()) }); }
     }
+    int chosenFrame() const { const int n = (int) bars->state().k.size(); return n > 1 ? roundToInt (63.0f * (float) bars->state().key / (float) (n - 1)) : 0; }      // the picture chosen among the bars: `sel`
     void say (const String& s) { notice = s; }
     void look() override
     {
@@ -117,8 +130,11 @@ struct TableTab final : Component, Live
     void paint (Graphics& g) override { Pen pen { &g, assets, {} }; write (pen); list.painted (pen.list); }
     String about() const
     {
+        if (field.hasKeyboardFocus (true)) return u8 ("rand w\xc3\xbcrfelt in jedem Bild neu (anderswo hei\xc3\x9ft das rrnd, geht auch), rfix in allen gleich; in = was der Platz jetzt enth\xc3\xa4lt, sel = davon das an den Balken gew\xc3\xa4hlte Bild.");
         const auto p = proc.ownPlace (place); if (p.next.isNotEmpty()) return u8 ("Die neue Tabelle wird gerechnet; bis dahin klingt weiter, was vorher da war."); if (p.table == nullptr) return u8 ("x \xe2\x88\x92" "1 bis 1 und w 0 bis 1 im Zyklus, y 0 bis 1 und z \xe2\x88\x92" "1 bis 1 \xc3\xbc" "ber die 64 Bilder; mit q beschreibt die Formel Teilt\xc3\xb6ne.");
-        const auto& t = *p.table; if (t.kind == wts::own::kSound) return t.sure < 0.5f ? u8 ("Aus einem Klang. Seine Tonh\xc3\xb6he war unsicher (") + String (t.sure, 2) + u8 ("): ein einzelner, gehaltener Ton geht besser.") : u8 ("Aus einem Klang, Tonh\xc3\xb6he sicher erkannt (") + String (t.sure, 2) + ").";
+        const auto& t = *p.table; if (t.kind == wts::own::kFile) { const int n = String (t.text).getIntValue(); return u8 ("Aus einer WAV-Datei mit ") + String (n) + (n == 1 ? " Bild" : " Bildern") + (n > 64 ? u8 (", davon 64 gleichm\xc3\xa4\xc3\x9fig ausgew\xc3\xa4hlt.") : n < 64 ? u8 (", dazwischen gleichm\xc3\xa4\xc3\x9fig \xc3\xbc" "bergeblendet.") : String (".")); }
+        if (t.kind == wts::own::kOriginal) return u8 ("Echte Wellenz\xc3\xbcge der Aufnahme mit ihren Phasen") + (t.sure < 0.5f ? u8 (". Die Tonh\xc3\xb6he war unsicher (") + String (t.sure, 2) + u8 ("): ein einzelner, gehaltener Ton geht besser.") : u8 (", Tonh\xc3\xb6he sicher erkannt (") + String (t.sure, 2) + ").");
+        if (t.kind == wts::own::kSound) return t.sure < 0.5f ? u8 ("Aus einem Klang. Seine Tonh\xc3\xb6he war unsicher (") + String (t.sure, 2) + u8 ("): ein einzelner, gehaltener Ton geht besser.") : u8 ("Aus einem Klang, Tonh\xc3\xb6he sicher erkannt (") + String (t.sure, 2) + ").";
         if (t.kind == wts::own::kFrozen) return u8 ("Eingefroren: Oszillatoren und Verformer, Position 0 bis 1 von Osz 1, ohne Filter und Bewegung. Verformer jetzt ausschalten, sie sind schon darin."); if (t.kind == wts::own::kFormula) return u8 ("Aus einer Formel. Ungeh\xc3\xb6rt."); return u8 ("Von Hand gezeichnet. Ungeh\xc3\xb6rt.");
     }
     void write (Pen& pen) const
@@ -127,5 +143,5 @@ struct TableTab final : Component, Live
         for (int k = 0; k < 3; ++k) pen.text ("Osz " + String (k + 1), { 40 + 296 * k, 450, 70, 32 }, 18.0f, kInk, Justification::centredLeft, true);
         pen.note (u8 ("Hier w\xc3\xa4hlen, welcher Oszillator eine eigene Tabelle spielt; Aus = die Tabelle aus der Liste. Einfrieren macht aus dem jetzigen Klang der Oszillatoren eine Tabelle. Balken ziehen oder Bilder dazunehmen (+) zeichnet von Hand weiter."), { 36, 492, 880, 48 }, 17.0f, 2);
     }
-    WTSynthProcessor& proc; const Assets& assets; int place = 0; String notice; std::unique_ptr<TableWaves> waves; std::unique_ptr<TableBars> bars; OwnedArray<PencilButton> buttons; OwnedArray<ProfileButton> choices; Field field; PageList list;
+    WTSynthProcessor& proc; const Assets& assets; int place = 0; String notice; std::unique_ptr<TableWaves> waves; std::unique_ptr<TableBars> bars; OwnedArray<PencilButton> buttons; OwnedArray<ProfileButton> choices; Field field; PageList list; std::unique_ptr<FileChooser> chooser;
 };

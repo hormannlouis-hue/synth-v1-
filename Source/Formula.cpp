@@ -11,13 +11,14 @@ namespace
 {
 constexpr double kPi = 3.14159265358979323846;
 enum Op : uint8_t { oNumber, oX, oW, oY, oZ, oQ, oRand, oNeg, oNot, oAdd, oSub, oMul, oDiv, oMod, oPow, oLt, oLe, oGt, oGe, oEq, oNe, oAnd, oOr, oPick, oMin, oMax,
-                  oSin, oCos, oTan, oAsin, oAcos, oAtan, oSinh, oCosh, oTanh, oExp, oLn, oLog2, oLog10, oSqrt, oAbs, oSign, oFloor, oCeil, oRint, oFrac };
-struct Name { const char* text; uint8_t op; int args; };      // args 2: two or more
+                  oSin, oCos, oTan, oAsin, oAcos, oAtan, oSinh, oCosh, oTanh, oExp, oLn, oLog2, oLog10, oSqrt, oAbs, oSign, oFloor, oCeil, oRint, oFrac, oAsinh, oAcosh, oAtanh, oAtan2, oClamp, oIn, oSel, oFix };
+struct Name { const char* text; uint8_t op; int args; };      // args 2: two or more, -2 and -3: exactly so many, 0: any number
 constexpr Name kFunctions[] { { "sin", oSin, 1 }, { "cos", oCos, 1 }, { "tan", oTan, 1 }, { "asin", oAsin, 1 }, { "acos", oAcos, 1 }, { "atan", oAtan, 1 }, { "sinh", oSinh, 1 }, { "cosh", oCosh, 1 }, { "tanh", oTanh, 1 }, { "exp", oExp, 1 },
                               { "ln", oLn, 1 }, { "log", oLn, 1 }, { "log2", oLog2, 1 }, { "log10", oLog10, 1 }, { "sqrt", oSqrt, 1 }, { "abs", oAbs, 1 }, { "sign", oSign, 1 }, { "floor", oFloor, 1 }, { "ceil", oCeil, 1 }, { "rint", oRint, 1 }, { "round", oRint, 1 }, { "frac", oFrac, 1 },
-                              { "min", oMin, 2 }, { "max", oMax, 2 }, { "pow", oPow, 2 } };
+                              { "min", oMin, 2 }, { "max", oMax, 2 }, { "pow", oPow, -2 },
+                              { "asinh", oAsinh, 1 }, { "acosh", oAcosh, 1 }, { "atanh", oAtanh, 1 }, { "mod", oMod, -2 }, { "atan2", oAtan2, -2 }, { "clamp", oClamp, -3 }, { "sum", oAdd, 0 }, { "avg", oAdd, 0 } };
 
-// Precedence, loosest first: ? :   ||   &&   == != < <= > >=   + -   * / %   sign   ^ (to the right)
+// Precedence, loosest first: ? :   ||   &&   == != < <= > >=   + -   * / %   sign   ^ ** (to the right)
 struct Parser
 {
     const std::string& s; Program& p; size_t at = 0; int depth = 0, high = 0, now = 0; bool failed = false, wave = false;
@@ -52,7 +53,7 @@ struct Parser
     {
         const Deeper d (*this); if (failed) return; const char c = next(); if (c == '-') { ++at; signedOne(); put (oNeg, 0); return; } if (c == '+') { ++at; signedOne(); return; }
         if (c == '!' && s.compare (at, 2, "!=") != 0) { ++at; signedOne(); put (oNot, 0); return; }
-        one(); if (! failed && take ("^")) { signedOne(); put (oPow, -1); }
+        one(); if (! failed && (take ("^") || take ("**"))) { signedOne(); put (oPow, -1); }
     }
     static bool letter (char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; } static bool digit (char c) { return c >= '0' && c <= '9'; }
     void one()
@@ -74,14 +75,20 @@ struct Parser
         {
             std::string n; while (at < s.size() && (letter (s[at]) || digit (s[at]))) { const char k = s[at++]; n += k >= 'A' && k <= 'Z' ? (char) (k + 32) : k; }
             if (n == "x") { wave = true; put (oX, 1); return; } if (n == "w") { wave = true; put (oW, 1); return; } if (n == "y") { put (oY, 1); return; } if (n == "z") { put (oZ, 1); return; } if (n == "q") { p.partials = true; put (oQ, 1); return; }
-            if (n == "pi") { put (oNumber, 1, kPi); return; } if (n == "e") { put (oNumber, 1, 2.71828182845904523536); return; } if (n == "rand") { if (take ("(") && ! take (")")) fail ("\"rand\" braucht nichts in der Klammer.", at); put (oRand, 1); return; }
+            if (n == "pi") { put (oNumber, 1, kPi); return; } if (n == "e") { put (oNumber, 1, 2.71828182845904523536); return; } if (n == "in" || n == "sel") { p.reads = true; put (n == "in" ? oIn : oSel, 1); return; }
+            if (n == "rand" || n == "rrnd" || n == "rfix") { if (take ("(") && ! take (")")) fail ("\"" + n + "\" braucht nichts in der Klammer.", at); put (n == "rfix" ? oFix : oRand, 1); return; }      // rrnd is rand under the name it has elsewhere; there `rand` is what is called rfix here
             for (auto& f : kFunctions) if (n == f.text)
             {
                 if (! take ("(")) { fail ("Nach \"" + n + "\" fehlt eine Klammer auf.", at); return; }
-                choice(); int args = 1; while (! failed && take (",")) { choice(); ++args; if (f.args == 1) { fail ("\"" + n + "\" nimmt nur einen Wert. Dezimalzahlen schreibt man mit Punkt.", at); return; } if (f.op == oPow && args > 2) { fail ("\"pow\" nimmt zwei Werte.", at); return; } put (f.op, -1); }
-                if (failed) return; if (args < f.args) { fail ("\"" + n + "\" braucht zwei Werte, getrennt durch ein Komma.", at); return; }
+                const int exact = f.args < 0 ? -f.args : 0; choice(); int args = 1;
+                while (! failed && take (","))
+                {
+                    choice(); ++args; if (f.args == 1) { fail ("\"" + n + "\" nimmt nur einen Wert. Dezimalzahlen schreibt man mit Punkt.", at); return; }
+                    if (exact > 0 && args > exact) { fail ("\"" + n + (exact == 3 ? "\" nimmt drei Werte." : "\" nimmt zwei Werte."), at); return; } if (exact == 0) put (f.op, -1);
+                }
+                if (failed) return; if (args < exact || args < f.args) { fail ("\"" + n + (exact == 3 ? "\" braucht drei Werte, getrennt durch Kommas." : "\" braucht zwei Werte, getrennt durch ein Komma."), at); return; }
                 if (! take (")")) { fail ("Hier fehlt eine schlie\xc3\x9f" "ende Klammer.", at); return; }
-                if (f.args == 1) put (f.op, 0);
+                if (f.args == 1) put (f.op, 0); else if (exact > 0) put (f.op, 1 - exact); else if (n == "avg" && args > 1) { put (oNumber, 1, (double) args); put (oDiv, -1); }
                 return;
             }
             fail ("\"" + n + "\" kenne ich nicht.", from); return;
@@ -105,7 +112,7 @@ Program compile (const std::string& text)
     p.ok = true; return p;
 }
 
-int evaluate (const Program& p, double y, int frame, int n, double* out)
+int evaluate (const Program& p, double y, int frame, int n, double* out, const double* in, const double* sel)
 {
     constexpr int B = 128; std::vector<double> stack ((size_t) (kMaxStack * B)); int fine = 0;
     for (int from = 0; from < n; from += B)
@@ -123,6 +130,14 @@ int evaluate (const Program& p, double y, int frame, int n, double* out)
                 case oZ: each (t, [&] (int) { return 2.0 * y - 1.0; }); ++top; break;
                 case oQ: each (t, [&] (int i) { return (double) (from + i + 1); }); ++top; break;
                 case oRand: each (t, [&] (int i) { return noise (frame, from + i); }); ++top; break;
+                case oFix: each (t, [&] (int i) { return noise (0, from + i); }); ++top; break;
+                case oIn: each (t, [&] (int i) { return in != nullptr ? in[from + i] : 0.0; }); ++top; break;
+                case oSel: each (t, [&] (int i) { return sel != nullptr ? sel[from + i] : 0.0; }); ++top; break;
+                case oAsinh: each (a, [&] (int i) { return std::asinh (a[i]); }); break;
+                case oAcosh: each (a, [&] (int i) { return std::acosh (a[i]); }); break;
+                case oAtanh: each (a, [&] (int i) { return std::atanh (a[i]); }); break;
+                case oAtan2: each (b, [&] (int i) { return std::atan2 (b[i], a[i]); }); --top; break;
+                case oClamp: each (c, [&] (int i) { return std::max (b[i], std::min (a[i], c[i])); }); top -= 2; break;      // value, lowest, highest
                 case oNeg: each (a, [&] (int i) { return -a[i]; }); break;
                 case oNot: each (a, [&] (int i) { return a[i] == 0.0 ? 1.0 : 0.0; }); break;
                 case oAdd: each (b, [&] (int i) { return b[i] + a[i]; }); --top; break;

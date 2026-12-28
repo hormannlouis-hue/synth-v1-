@@ -2,6 +2,7 @@
 // A place names what it waits for (`next`) and goes on holding what it had until that is ready. Nothing here is touched by the audio thread.
 #include "PluginProcessor.h"
 #include "Formula.h"
+#include "TableFile.h"
 
 static juce::String utf (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); }
 static juce::String utf (const std::string& t) { return utf (t.c_str()); }
@@ -20,23 +21,23 @@ static std::vector<float> soundOf (const WTSynthProcessor::SoundSlot& s, double&
     if (s.takes != nullptr && s.takes->zones.size() == s.sound->zones.size()) { const auto& o = s.takes->zones[k]; std::vector<float> x; x.reserve (o.l.size()); for (size_t i = 0; i < o.l.size(); ++i) x.push_back (o.scale / 32767.0f * (i < o.r.size() ? 0.5f * ((float) o.l[i] + (float) o.r[i]) : (float) o.l[i])); return x; }
     return wts::spec::renderNatural (z, 0);
 }
-static wts::own::TableWork workFromSound (WTSynthProcessor::SoundSlot s)
+static wts::own::TableWork workFromSound (WTSynthProcessor::SoundSlot s, bool original)
 {
-    return [s] (std::string& error) -> wts::own::OwnTablePtr
+    return [s, original] (std::string& error) -> wts::own::OwnTablePtr
     {
-        double root = 0; const auto x = soundOf (s, root); auto t = wts::own::fromSound (x, root, error); if (t == nullptr) return {};
+        double root = 0; const auto x = soundOf (s, root); auto t = original ? wts::own::fromSoundOriginal (x, root, error) : wts::own::fromSound (x, root, error); if (t == nullptr) return {};
         auto named = std::make_shared<wts::own::OwnTable> (*t); named->name = s.name.toStdString(); return named;
     };
 }
-static wts::own::TableWork workFromFormula (std::string text)
+static wts::own::TableWork workFromFormula (std::string text, wts::own::OwnTablePtr now = nullptr, std::vector<float> frames = {}, int chosen = 0)      // now, frames: what `in` and `sel` stand for
 {
-    return [text] (std::string& error) -> wts::own::OwnTablePtr
+    return [text, now, frames, chosen] (std::string& error) -> wts::own::OwnTablePtr
     {
-        int at = 0; auto t = wts::own::fromFormula (text, error, at); if (t == nullptr) return {}; auto named = std::make_shared<wts::own::OwnTable> (*t); named->name = "Formel"; return named;
+        int at = 0; std::vector<float> is = frames; if (now != nullptr) wts::own::toFrames (*now, is); auto t = wts::own::fromFormula (text, error, at, is.empty() ? nullptr : &is, chosen); if (t == nullptr) return {}; auto named = std::make_shared<wts::own::OwnTable> (*t); named->name = "Formel"; return named;
     };
 }
 
-// A preset brings its table along as the way it is made: "klang:<sound of the library>" or "formel:<text>". It has a place of its own, those of the user stay.
+// A preset brings its table along as the way it is made: "klang:<sound of the library>", "original:<the same>" or "formel:<text>". It has a place of its own, those of the user stay.
 void WTSynthProcessor::setPresetTable (const char* source)
 {
     const std::lock_guard<std::recursive_mutex> only (buildMutex); auto& p = places[kPresetPlace]; const juce::String want = source != nullptr ? utf (source) : juce::String();
@@ -51,7 +52,7 @@ void WTSynthProcessor::serveTables (bool now)      // under buildMutex
         auto& p = places[(size_t) k]; if (p.next.isEmpty()) continue; const auto key = p.next.toStdString(); auto t = tableStore->find (key); std::string error;
         if (t == nullptr)
         {
-            if (p.next.startsWith ("klang:")) { const auto s = slotFor (p.next.substring (6)); if (s.sound == nullptr) { p.source = p.next; p.next.clear(); continue; } tableMaker.ask (k, key, workFromSound (s)); }      // no library: the table of the list plays
+            if (const bool original = p.next.startsWith ("original:"); original || p.next.startsWith ("klang:")) { const auto s = slotFor (p.next.fromFirstOccurrenceOf (":", false, false)); if (s.sound == nullptr) { p.source = p.next; p.next.clear(); continue; } tableMaker.ask (k, key, workFromSound (s, original)); }      // no library: the table of the list plays
             else if (p.next.startsWith ("formel:")) tableMaker.ask (k, key, workFromFormula (key.substr (7)));
             else if (p.work) tableMaker.ask (k, key, p.work);
             const auto d = tableMaker.fetch (k, key, now); if (! d.here) continue; t = d.table; error = d.error; if (t != nullptr) tableStore->keep (key, t);
@@ -60,7 +61,11 @@ void WTSynthProcessor::serveTables (bool now)      // under buildMutex
     }
 }
 bool WTSynthProcessor::tablesBusy() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); for (auto& p : places) if (p.next.isNotEmpty()) return true; return setAwaited[0] || setAwaited[1] || setAwaited[2]; }
-juce::String WTSynthProcessor::takeTableProblem() { const std::lock_guard<std::recursive_mutex> only (buildMutex); auto s = tableProblem; tableProblem.clear(); return s; }
+juce::String WTSynthProcessor::takeTableProblem()
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex); if (const auto d = tableSaver.fetch (0, savingTable, false); d.here) { tableProblem = d.table != nullptr ? utf (*d.table) : utf (d.error); savingTable.clear(); }
+    auto s = tableProblem; tableProblem.clear(); return s;
+}
 
 // The user fills a place: one step of undo. An oscillator that nobody told otherwise plays it: the first one, if none uses this place yet.
 void WTSynthProcessor::fillPlace (int k, wts::own::OwnTablePtr ready, wts::own::TableWork work)
@@ -75,11 +80,37 @@ void WTSynthProcessor::fillPlace (int k, wts::own::OwnTablePtr ready, wts::own::
     syncWavetable (false);
 }
 void WTSynthProcessor::clearOwnTable (int k) { fillPlace (k, nullptr, nullptr); syncWavetable (false); }
-bool WTSynthProcessor::ownTableFromSound (int k, int slot) { const auto s = soundSlot (slot); if (s.sound == nullptr) return false; fillPlace (k, nullptr, workFromSound (s)); return true; }
-bool WTSynthProcessor::ownTableFromFormula (int k, const juce::String& text, juce::String& error, int& at)
+bool WTSynthProcessor::ownTableFromSound (int k, int slot, bool original) { const auto s = soundSlot (slot); if (s.sound == nullptr) return false; fillPlace (k, nullptr, workFromSound (s, original)); return true; }
+void WTSynthProcessor::ownTableFromFile (int k, const juce::File& f)      // read and worked out in the background
+{
+    fillPlace (k, nullptr, [f] (std::string& error) -> wts::own::OwnTablePtr
+    {
+        juce::MemoryBlock b; juce::FileInputStream in (f); if (! in.openedOk()) { error = "Die Datei l\xc3\xa4sst sich nicht \xc3\xb6" "ffnen."; return {}; } in.readIntoMemoryBlock (b, (int) (wts::own::kMostFileBytes + 1));
+        auto t = wts::own::fromFile (static_cast<const uint8_t*> (b.getData()), b.getSize(), error); if (t == nullptr) return {}; auto named = std::make_shared<wts::own::OwnTable> (*t); named->name = f.getFileNameWithoutExtension().substring (0, 80).toStdString(); return named;
+    });
+}
+bool WTSynthProcessor::saveOwnTable (int k, const juce::File& f)      // written in the background, beside the old file first; takeTableProblem() says how it went
+{
+    const std::lock_guard<std::recursive_mutex> only (buildMutex); const auto t = places[(size_t) juce::jlimit (0, kOwnPlaces - 1, k)].table; if (t == nullptr) return false; if (! savingTable.empty() && ! tableSaver.fetch (0, savingTable, false).here) { tableProblem = utf ("Die vorige Datei wird noch geschrieben, gleich noch einmal."); return true; }      // never two at once, and nobody waits
+    static std::atomic<int> counter { 0 }; savingTable = "datei:" + std::to_string (++counter);
+    tableSaver.ask (0, savingTable, [t, f] (std::string& error) -> std::shared_ptr<const std::string>
+    {
+        const auto b = wts::own::toFile (*t); juce::TemporaryFile half (f); { juce::FileOutputStream out (half.getFile()); if (! out.openedOk() || ! out.write (b.data(), b.size())) { error = "Die Datei l\xc3\xa4sst sich nicht schreiben."; return {}; } out.flush(); if (out.getStatus().failed()) { error = "Die Datei l\xc3\xa4sst sich nicht schreiben."; return {}; } }
+        if (! half.overwriteTargetFileWithTemporary()) { error = "Die Datei l\xc3\xa4sst sich nicht schreiben."; return {}; } return std::make_shared<const std::string> ("Gespeichert: " + f.getFileName().toStdString());
+    });
+    return true;
+}
+void WTSynthProcessor::finishSaving() { const std::lock_guard<std::recursive_mutex> only (buildMutex); if (! savingTable.empty()) tableSaver.fetch (0, savingTable, true); savingTable.clear(); }
+bool WTSynthProcessor::ownTableFromFormula (int k, const juce::String& text, juce::String& error, int& at, int chosen)
 {
     const auto t = text.toStdString(); const auto p = wts::formula::compile (t); if (! p.ok) { error = utf (p.error); at = p.at; return false; }
-    fillPlace (k, nullptr, workFromFormula (t)); return true;
+    wts::own::OwnTablePtr now; std::vector<float> frames;
+    if (p.reads)      // the table of this place, else the one oscillator 1 plays
+    {
+        const std::lock_guard<std::recursive_mutex> only (buildMutex); if (k >= 0 && k < kOwnPlaces) now = places[(size_t) k].table; if (now == nullptr) now = ownTableOf (0);
+        if (now == nullptr) { constexpr int n = wts::WavetableSet::kFrameSize, all = wts::own::kFrames; const auto& set = engine.activeWavetables(); frames.resize ((size_t) (all * n)); for (int f = 0; f < all && set.numFrames > 1; ++f) for (int i = 0; i < n; ++i) frames[(size_t) (f * n + i)] = set.readMorph ((double) i / n, (float) f / (float) (all - 1), 0); }
+    }
+    fillPlace (k, nullptr, workFromFormula (t, now, std::move (frames), chosen)); return true;
 }
 void WTSynthProcessor::ownTableFromBars (int k, std::vector<wts::own::Bars> keys, const juce::String& name)
 {
@@ -133,11 +164,11 @@ void WTSynthProcessor::writeTables (juce::ValueTree& extra) const      // under 
 }
 void WTSynthProcessor::readTables (const juce::ValueTree& extra)
 {
-    std::array<OwnPlace, kOwnPlaces> next; constexpr int kMost = 200000;      // a whole table is 33 KB before packing
+    std::array<OwnPlace, kOwnPlaces> next; constexpr int kMost = 400000;      // a whole table is 33 KB before packing, with the phases of every frame 131 KB
     for (const auto& c : extra.getChildWithName ("Tables"))
     {
         const int k = c.getProperty ("place", -1); const auto data = c["data"].toString(); juce::MemoryBlock packed; if (! c.hasType ("Table") || k < 0 || k >= kOwnPlaces || data.length() > kMost || ! packed.fromBase64Encoding (data)) continue;
-        juce::MemoryInputStream in (packed, false); juce::GZIPDecompressorInputStream z (in); std::vector<uint8_t> bytes ((size_t) 40000); int got = 0; while (got < (int) bytes.size()) { const int n = z.read (bytes.data() + got, (int) bytes.size() - got); if (n <= 0) break; got += n; } bytes.resize ((size_t) got);
+        juce::MemoryInputStream in (packed, false); juce::GZIPDecompressorInputStream z (in); std::vector<uint8_t> bytes ((size_t) 140000); int got = 0; while (got < (int) bytes.size()) { const int n = z.read (bytes.data() + got, (int) bytes.size() - got); if (n <= 0) break; got += n; } bytes.resize ((size_t) got);
         auto t = std::make_shared<wts::own::OwnTable>(); if (! wts::own::fromBytes (bytes, *t)) continue;
         t->kind = juce::jlimit (1, (int) wts::own::kNumKinds - 1, (int) c.getProperty ("kind", 1)); t->name = c["name"].toString().substring (0, 80).toStdString(); t->text = c["text"].toString().substring (0, wts::formula::kMaxText).toStdString(); t->sure = juce::jlimit (0.0f, 1.0f, (float) c.getProperty ("sure", 1.0));
         next[(size_t) k].table = t; if (k == kPresetPlace) next[(size_t) k].source = c["source"].toString().substring (0, wts::formula::kMaxText + 10);

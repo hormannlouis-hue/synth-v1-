@@ -5,6 +5,12 @@
 #include "PluginEditor.h"
 #include "Core3Test.h"
 #include "UniShape.h"
+#include "Formula.h"
+#include "TableFile.h"
+#include "SpectralModel.h"
+#include "Fft.h"
+#include <chrono>
+#include <cstring>
 #include <complex>
 #include <map>
 #include <random>
@@ -195,8 +201,140 @@ static void shapedFm (int fm)      // all shapers with strong FM above C5 (open 
 }
 
 struct Part { void (*run)(); };
+// ------------------------------------------------ step 3: tables
+static bool ready (WTSynthProcessor& p) { for (int k = 0; k < 4000 && p.tablesBusy(); ++k) { juce::Thread::sleep (2); ((juce::Timer&) p).timerCallback(); } return ! p.tablesBusy(); }
+static void smoothRead()
+{
+    // on a frame nothing changes, and the slope over the position is the same on both sides of it; half on is half way
+    std::string e; int at = 0; const auto t = own::fromFormula ("sin(2*pi*w + 6*y*sin(2*pi*3*w))", e, at); WavetableSet set (false); own::build (*t, set); double same = 0, kinkOld = 0, kinkNew = 0, half = 0, runs = 0; const WavetableSet::Mip line { 2, 0.6f, 0.0f }, soft { 2, 0.6f, 1.0f }, mid { 2, 0.6f, 0.5f };
+    for (int f = 1; f < 62; ++f) for (int i = 0; i < 40; ++i)
+    {
+        const double ph = (i + 0.37) / 40.0; auto pos = [&] (double d) { return (float) ((f + d) / 63.0); }; same = std::max (same, std::abs ((double) set.readMorphMip (ph, pos (0), line) - set.readMorphMip (ph, pos (0), soft)));
+        auto kink = [&] (WavetableSet::Mip m) { constexpr double d = 0.02; const double a = set.readMorphMip (ph, pos (-d), m), b = set.readMorphMip (ph, pos (0), m), c = set.readMorphMip (ph, pos (d), m); return std::abs (a - 2.0 * b + c) / d; }; kinkOld = std::max (kinkOld, kink (line)); kinkNew = std::max (kinkNew, kink (soft));
+        half = std::max (half, std::abs (0.5 * ((double) set.readMorphMip (ph, pos (0.4), line) + set.readMorphMip (ph, pos (0.4), soft)) - set.readMorphMip (ph, pos (0.4), mid)));
+    }
+    { WavetableSet::Places at4; WavetableSet::Frames fr; alignas (16) float out[32]; std::vector<double> ph; std::vector<float> pos; for (int i = 0; i < 32; ++i) { ph.push_back (std::fmod (0.137 * i, 1.0)); pos.push_back ((float) i / 31.0f); } WavetableSet::placesOf (ph.data(), 32, at4); set.framesOf (pos.data(), 32, fr); set.readRun (at4, fr, 32, soft, false, out); for (int i = 0; i < 32; ++i) runs = std::max (runs, std::abs ((double) out[i] - set.readMorphMip (ph[(size_t) i], pos[(size_t) i], soft))); }
+    report (same < 1.0e-6 && kinkNew < 0.12 * kinkOld && half < 1.0e-6 && runs == 0.0, "smooth reading: on a frame off by %.1g, kink at the frames %.4f instead of %.4f, half on off by %.1g, a run against single reads %.1g", same, kinkNew, kinkOld, half, runs);
+    // what it costs: eight notes with five copies, the shortest of nine runs each, in turns
+    double secs[2] { 1e9, 1e9 }; std::unique_ptr<WTSynthProcessor> two[2]; std::vector<Ev> eight; for (int k = 0; k < 8; ++k) eight.push_back ({ 0.0, 40 + 5 * k, 100 }); for (int k = 0; k < 2; ++k) two[k] = make (with (kSteady, { { "unison", 5 }, { "detune", 15 }, { "wt_table", 34 }, { "wt_pos", 0.4f }, { "wt_smooth", (float) k } }));
+    for (int n = 0; n < 9; ++n) for (int k = 0; k < 2; ++k) { const auto t0 = std::chrono::steady_clock::now(); render (*two[k], eight, 0.5, 512); secs[k] = std::min (secs[k], std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count()); two[k]->reset(); }
+    std::printf ("  [info] smooth reading: %.2f %% of one core instead of %.2f (eight notes, five copies each)\n", secs[1] * 200.0, secs[0] * 200.0);
+    // the switch under a sounding note, half way between two frames
+    torn ("smooth reading on and off", with (kSteady, { { "wt_table", 34 }, { "wt_pos", 0.5f / 63.0f * 41.0f } }), { { "wt_smooth", 0 } }, { { "wt_smooth", 1 } });
+}
+static Settings smoothSound (int k)
+{
+    const Settings lfo { { "wt_smooth", 1 }, { "wt_table", 34 }, { "wt_pos", 0.4f }, { "m1_src", 1 }, { "m1_dst", 2 }, { "m1_amt", 0.6f }, { "lfo_rate", 5.3f } };
+    if (k == 0) return with (lfo, { { "unison", 4 }, { "detune", 14 }, { "spread", 0.7f }, { "osc2_level", 0.6f }, { "osc2_table", 9 }, { "osc2_unison", 2 }, { "osc2_detune", 9 }, { "osc3_table", 5 }, { "osc3_level", 0.3f } });
+    if (k == 1) return with (lfo, { { "o1_fm_kind", 1 }, { "o1_fm", 0.6f }, { "o1_fm_ratio", 2 }, { "o1_w1", wkSkew }, { "o1_w1a", 0.5f }, { "o1_tbl_b", 12 }, { "o1_morph", 0.4f } });
+    return with (lfo, { { "o1_w1", wkOdd }, { "o1_w1a", 0.8f }, { "o1_w2", wkCurve1 }, { "o1_w2a", 0.6f }, { "timbre_drift", 0.6f }, { "voice_var", 0.4f }, { "o1_uni_crv", ucRandom }, { "unison", 2 }, { "detune", 11 }, { "uni_wt_spread", 0.7f } });
+}
+template <int K> static void smoothEverywhere()
+{
+    everywhere (("smooth reading " + juce::String (K)).toRawUTF8(), smoothSound (K)); std::mt19937 dice (300u + (unsigned) K); Turns turns; for (int i = 0; i < 24; ++i) turns.push_back ({ 0.011 + 0.0263 * i, Settings { { "wt_smooth", (float) (dice() % 2u) }, { "wt_pos", (float) (dice() % 100u) / 99.0f }, { "wt_table", (float) (dice() % 40u) }, { "o1_uni_blend", (float) (dice() % 100u) / 99.0f } } });
+    const float d = blockMatters (smoothSound (K), kPlain, kSong, turns, 0.65); report (d == 0.0f, "smooth reading %d turned at random: blocks of 1, 17, 64 and 512 differ by %.7f", K, (double) d);
+}
+// How much goes missing half way between two frames, in dB against the mean of both: every pair, sorted
+static std::vector<double> middles (const own::OwnTable& t)
+{
+    std::vector<float> x; own::toFrames (t, x); std::vector<double> out; constexpr size_t n = 2048; for (size_t f = 0; f + 1 < (size_t) own::kFrames; ++f) { double a = 1e-12, b = 1e-12, m = 1e-12; for (size_t i = 0; i < n; ++i) { const double u = x[f * n + i], v = x[(f + 1) * n + i]; a += u * u; b += v * v; m += 0.25 * (u + v) * (u + v); } out.push_back (10.0 * std::log10 (m / (0.5 * (a + b)))); }
+    std::sort (out.begin(), out.end()); return out;
+}
+// A blown or sung tone: vibrato, breath, formants, partials with phases of their own that wander slowly
+static std::vector<float> blown (double hz, double vibrato, const std::vector<std::pair<double, double>>& formants, unsigned seed, double secs = 2.0)
+{
+    std::mt19937 rnd (seed); auto r = [&rnd] { return (double) (rnd() >> 8) / 16777216.0; }; const int n = (int) (48000 * secs), H = std::min (60, (int) (16000.0 / hz)); std::vector<double> ph, slow; for (int h = 0; h < H; ++h) { ph.push_back (6.283 * r()); slow.push_back (6.283 * r()); } std::vector<float> x ((size_t) n); double at = 0, breath = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / 48000.0, f = hz * std::exp2 (vibrato / 1200.0 * std::sin (6.283185 * 5.4 * t)); at += f / 48000.0; double y = 0; for (int h = 1; h <= H; ++h) { double g = 1.0 / h; for (auto& [c, w] : formants) { const double d = (h * f - c) / w; g += 0.8 * std::exp (-d * d); } y += g * std::sin (6.283185307 * h * at + ph[(size_t) h - 1] + 0.7 * std::sin (6.283 * 0.4 * t + slow[(size_t) h - 1])); }
+        breath += 0.3 * ((r() - 0.5) - breath); x[(size_t) i] = (float) (0.12 * std::min (1.0, std::min (t / 0.05, (secs - t) / 0.1)) * (y + 0.15 * breath));
+    }
+    return x;
+}
+static void original()
+{
+    struct S { const char* name; double hz, vib; std::vector<std::pair<double, double>> f; }; const S sounds[] { { "reed, A2", 110, 12, { { 500, 150 }, { 1400, 300 } } }, { "reed, D4", 293.66, 25, { { 600, 200 }, { 1500, 300 } } }, { "soprano, C6", 1046.5, 60, { { 1050, 200 }, { 2900, 400 } } }, { "bass, E1", 41.2, 5, { { 200, 100 }, { 700, 200 } } } };
+    for (auto& s : sounds)
+    {
+        const auto x = blown (s.hz, s.vib, s.f, 7); std::string e; const auto t = own::fromSoundOriginal (x, 0.0, e); if (t == nullptr) { report (false, "%s: %s", s.name, e.c_str()); continue; } const auto m = middles (*t); report (m[6] >= -1.0, "\"Original\", %s: half way between two frames %.2f dB in the worst tenth (-1 wanted), %.2f at worst, %.2f in the middle; pitch %.2f sure", s.name, m[6], m[0], m[31], (double) t->sure);
+    }
+    // the wave itself, phases and all: a steady tone comes back as it was, turned by one angle
+    std::vector<float> x; const double hz = 220.0; const double a[] { 1.0, 0.6, 0.0, 0.35, 0.2 }, p[] { 0.0, 1.1, 0.0, -2.0, 0.6 }; for (int i = 0; i < 72000; ++i) { double y = 0; for (int h = 0; h < 5; ++h) y += a[h] * std::sin (6.283185307179586 * hz * (h + 1) * i / 48000.0 + p[h]); x.push_back ((float) (0.2 * y)); }
+    std::string e; const auto t = own::fromSoundOriginal (x, 0.0, e); std::vector<float> fr; own::toFrames (*t, fr); double worst = 0; for (int f : { 0, 20, 63 }) { std::vector<std::complex<double>> s (2048); for (size_t i = 0; i < 2048; ++i) s[i] = (double) fr[(size_t) f * 2048 + i]; fft (s, false); const double turn = std::arg (s[1]) + 1.5707963 - p[0]; for (int h = 1; h <= 5; ++h) worst = std::max (worst, std::abs (s[(size_t) h] / std::abs (s[1]) - std::polar (a[h - 1], p[h - 1] - 1.5707963 + h * turn))); }
+    report (worst < 0.01, "a steady tone: levels and phases of its partials come back, off by at most %.4f of the first", worst);
+    // the search an octave off for a while: a tone whose second partial takes over now and then
+    std::vector<float> y; for (int i = 0; i < 96000; ++i) { const double t1 = i / 48000.0, w = 6.283185307179586 * 196.0 * t1, k = std::fmod (t1, 0.5) > 0.35 ? 0.03 : 1.0; y.push_back ((float) (0.2 * (k * std::sin (w) + 0.8 * std::sin (2 * w) + 0.3 * k * std::sin (3 * w) + 0.3 * std::sin (4 * w)))); }
+    std::vector<double> f0, conf; spec::trackPitch (y, f0, conf); int astray = 0; for (double f : f0) astray += std::abs (std::log2 (f / 196.0)) > 0.5; const auto o = own::fromSoundOriginal (y, 0.0, e); own::toFrames (*o, fr); int wrong = 0; for (int f = 0; f < 64; ++f) { std::vector<std::complex<double>> s (2048); for (size_t i = 0; i < 2048; ++i) s[i] = (double) fr[(size_t) f * 2048 + i]; fft (s, false); wrong += std::abs (s[1]) > 0.7 * std::abs (s[2]) && std::abs (s[3]) < 0.05 * std::abs (s[1]); }
+    report (astray > 0 && wrong == 0, "the pitch search is an octave off in %d of %d places: %d frames took it over", astray, (int) f0.size(), wrong);
+    for (int len : { 0, 1, 2399, 2400, 3000 }) for (float v : { 0.0f, 0.1f }) { std::vector<float> z ((size_t) len, v); std::string why; const auto q = own::fromSoundOriginal (z, 0, why); if (q == nullptr && why.empty()) report (false, "%d samples of %.1f: no table and no word", len, (double) v); }
+    std::mt19937 rnd (5); std::vector<float> hiss; for (int i = 0; i < 48000; ++i) hiss.push_back (0.1f * (float) ((double) (rnd() >> 8) / 8388608.0 - 1.0)); const auto h = own::fromSoundOriginal (hiss, 220.0, e); report (h != nullptr && h->sure < 0.5f, "noise: a table, and it says how unsure it was (%.2f)", h != nullptr ? (double) h->sure : -1.0);
+}
+template <int K> static void originalLibrary()      // the sounds that come with the plugin, every fourth
+{
+    juce::SharedResourcePointer<SoundLibrary> lib; const auto list = lib->entries(); int n = 0, bad = 0, sure = 0; double worst = 0; juce::String who; for (size_t i = (size_t) K; i < list.size(); i += 4)
+    {
+        const auto s = lib->load (list[i].id); if (s == nullptr || s->zones.empty()) continue; const auto& z = s->zones[s->zones.size() / 2]; std::string e; const auto t = own::fromSoundOriginal (spec::renderNatural (z, 0), z.rootHz, e); if (t == nullptr) { std::printf ("    %s: %s\n", list[i].id.toRawUTF8(), e.c_str()); continue; }
+        const auto m = middles (*t); ++n; if (t->sure < 0.8f) { std::printf ("    [info] %s: pitch %.2f sure, %.2f dB\n", list[i].id.toRawUTF8(), (double) t->sure, m[6]); continue; } ++sure; if (m[6] < -1.0) { ++bad; std::printf ("    %s: %.2f dB in the worst tenth\n", list[i].id.toRawUTF8(), m[6]); } if (m[6] < worst) { worst = m[6]; who = list[i].id; }
+    }
+    report (n > 0 && bad == 0, "library sounds as \"Original\": %d, %d with a sure pitch, %d of them lose more than 1 dB in the worst tenth, at most %.2f (%s)", n, sure, bad, worst, who.toRawUTF8());
+}
+static void put (std::vector<uint8_t>& b, uint32_t v, int n) { for (int k = 0; k < n; ++k) b.push_back ((uint8_t) (v >> (8 * k))); }
+static std::vector<uint8_t> wavOf (const std::vector<float>& x, int bits, bool real, int channels, const char* clm, bool clmLast = false)
+{
+    std::vector<uint8_t> b, d; auto id = [] (std::vector<uint8_t>& o, const char* s) { o.insert (o.end(), s, s + 4); }; const int bytes = bits / 8; for (float v : x) for (int c = 0; c < channels; ++c) { const float y = c == 0 ? v : 0.3f; if (real) { uint32_t u; std::memcpy (&u, &y, 4); put (d, u, 4); } else if (bits == 8) put (d, (uint32_t) std::lround (128.0 + 127.0 * y), 1); else put (d, (uint32_t) (int32_t) std::lround ((double) y * (std::exp2 (bits - 1) - 1.0)), bytes); }
+    id (b, "RIFF"); put (b, 0, 4); id (b, "WAVE"); id (b, "fmt "); put (b, 16, 4); put (b, real ? 3 : 1, 2); put (b, (uint32_t) channels, 2); put (b, 48000, 4); put (b, (uint32_t) (48000 * channels * bytes), 4); put (b, (uint32_t) (channels * bytes), 2); put (b, (uint32_t) bits, 2);
+    auto mark = [&] { if (clm == nullptr) return; const auto n = std::strlen (clm); id (b, "clm "); put (b, (uint32_t) n, 4); b.insert (b.end(), clm, clm + n); if (n % 2 != 0) b.push_back (0); }; if (! clmLast) mark(); id (b, "data"); put (b, (uint32_t) d.size(), 4); b.insert (b.end(), d.begin(), d.end()); if (d.size() % 2 != 0) b.push_back (0); if (clmLast) mark(); const auto all = (uint32_t) b.size() - 8; for (int k = 0; k < 4; ++k) b[(size_t) (4 + k)] = (uint8_t) (all >> (8 * k)); return b;
+}
+static std::vector<float> pictures (int count, int size) { std::vector<float> x; for (int f = 0; f < count; ++f) for (int i = 0; i < size; ++i) { const double w = 6.283185307179586 * i / size; x.push_back ((float) (0.4 * std::sin (w) + 0.4 * (f + 1.0) / count * std::sin (3 * w + 0.9))); } return x; }
+static double third (const own::OwnTable& t, int f) { return std::hypot ((double) t.wave[(size_t) (2 * (f * own::kPartials + 2))], (double) t.wave[(size_t) (2 * (f * own::kPartials + 2) + 1)]) / std::max (1.0, std::hypot ((double) t.wave[(size_t) (2 * f * own::kPartials)], (double) t.wave[(size_t) (2 * f * own::kPartials + 1)])); }
+static void files()
+{
+    struct K { const char* name; int count, size, bits; bool real; int channels; const char* clm; bool last; }; const K good[] { { "16 bit, no mark", 64, 2048, 16, false, 1, nullptr, false }, { "24 bit, mark at the end", 16, 2048, 24, false, 1, "<!>2048 01000000 wavetable", true }, { "32 bit whole, two channels", 5, 2048, 32, false, 2, nullptr, false }, { "8 bit", 3, 2048, 8, false, 1, nullptr, false }, { "float, 256 frames", 256, 2048, 32, true, 1, "<!>2048 ", false }, { "frames of 512", 40, 512, 32, true, 1, "<!>512 x", false }, { "one frame", 1, 2048, 16, false, 1, nullptr, false } };
+    for (auto& k : good)
+    {
+        const auto b = wavOf (pictures (k.count, k.size), k.bits, k.real, k.channels, k.clm, k.last); std::string e; const auto t = own::fromFile (b.data(), b.size(), e); if (t == nullptr) { report (false, "%s: %s", k.name, e.c_str()); continue; }
+        double worst = 0; for (int f : { 0, 10, 31, 63 }) { const double at = (double) f * (k.count - 1) / 63.0, src = k.count > 64 ? std::round (at) : at; worst = std::max (worst, std::abs (third (*t, f) - (src + 1.0) / k.count)); } report (worst < 0.012 && t->text == std::to_string (k.count) && t->kind == own::kFile, "%s: %s frames in the file, third partial off by at most %.4f", k.name, t->text.c_str(), worst);
+    }
+    // out and in again: the same table, and a file that keeps to the rules
+    const auto made = wavOf (pictures (64, 2048), 32, true, 1, nullptr); std::string e; const auto t = own::fromFile (made.data(), made.size(), e); const auto out = own::toFile (*t); const auto back = own::fromFile (out.data(), out.size(), e); int off = 0; if (back != nullptr) for (size_t i = 0; i < t->wave.size(); ++i) off = std::max (off, std::abs ((int) t->wave[i] - (int) back->wave[i])); const std::string text (out.begin(), out.begin() + 120);
+    report (back != nullptr && off <= 1 && text.find ("clm ") != std::string::npos && text.find ("<!>2048 ") != std::string::npos && (uint32_t) (out.size() - 8) == ((uint32_t) out[4] | (uint32_t) out[5] << 8 | (uint32_t) out[6] << 16 | (uint32_t) out[7] << 24), "saved and loaded again: at most %d step of 32767 away, %d KB", off, (int) out.size() / 1024);
+    // the levels of the frames against each other stay: a table that fades out
+    auto fade = pictures (64, 2048); for (size_t i = 0; i < fade.size(); ++i) fade[i] *= 1.0f - (float) (i / 2048) / 80.0f; const auto fb = wavOf (fade, 32, true, 1, nullptr); const auto ft = own::fromFile (fb.data(), fb.size(), e); report (ft != nullptr && std::abs (std::abs ((double) ft->wave[(size_t) (2 * 63 * own::kPartials + 1)]) / std::abs ((double) ft->wave[1]) - 17.0 / 80.0) < 0.002, "a table that fades out stays one");
+    // damaged ones: a word about it or a table, never a read past the end (every file lies at the end of its own block of memory)
+    int words = 0, tables = 0, dumb = 0; std::mt19937 rnd (11); const auto whole = wavOf (pictures (3, 2048), 16, false, 1, "<!>2048 01000000 wavetable"); auto tryIt = [&] (const std::vector<uint8_t>& b) { std::unique_ptr<uint8_t[]> exact (new uint8_t[std::max<size_t> (1, b.size())]); std::copy (b.begin(), b.end(), exact.get()); std::string why; const auto q = own::fromFile (exact.get(), b.size(), why); if (q != nullptr) ++tables; else if (! why.empty()) ++words; else ++dumb; };
+    for (size_t n = 0; n < 130; ++n) tryIt ({ whole.begin(), whole.begin() + (long) n }); for (int k = 0; k < 3000; ++k) { auto b = whole; b.resize (100 + rnd() % (b.size() - 100)); for (int c = 1 + (int) (rnd() % 4u); --c >= 0;) b[rnd() % 90u] = (uint8_t) (rnd() % 3u == 0 ? 255u : rnd()); tryIt (b); }
+    for (uint32_t len : { 0u, 1u, 0x7FFFFFFFu, 0xFFFFFFFEu, 0xFFFFFFFFu }) for (size_t at : { (size_t) 4, (size_t) 16, (size_t) 40, whole.size() - 12292 }) { auto b = whole; for (int k = 0; k < 4; ++k) b[at + (size_t) k] = (uint8_t) (len >> (8 * k)); tryIt (b); }
+    auto nan = wavOf (std::vector<float> (2048, std::numeric_limits<float>::quiet_NaN()), 32, true, 1, nullptr), huge = wavOf (std::vector<float> (4096, 3.0e38f), 32, true, 1, nullptr); tryIt (nan); tryIt (huge); tryIt (wavOf (std::vector<float> (5000, 0.1f), 16, false, 1, nullptr)); tryIt (wavOf (std::vector<float> (2048, 0.0f), 16, false, 1, nullptr));
+    report (dumb == 0 && words > 100 && tables > 100, "3154 damaged files: %d give a table, %d a word about it, %d neither", tables, words, dumb);
+}
+static void filesInPlugin()
+{
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wts-core3-" + juce::String (juce::Time::getHighResolutionTicks())); dir.createDirectory(); const auto f = dir.getChildFile ("Meine Tabelle.wav"), g = dir.getChildFile ("zurueck.wav"); const auto b = wavOf (pictures (200, 2048), 24, false, 1, nullptr); f.replaceWithData (b.data(), b.size());
+    auto p = make ({ { "wt_pos", 0.6f } }); p->ownTableFromFile (0, f); const bool in = ready (*p); const auto t = p->ownPlace (0).table; report (in && t != nullptr && t->kind == own::kFile && t->name == "Meine Tabelle" && t->text == "200", "loaded in the background, named like the file, %s frames", t != nullptr ? t->text.c_str() : "?");
+    juce::String word; const bool asked = p->saveOwnTable (0, g); for (int k = 0; k < 5000 && word.isEmpty(); ++k) { word = p->takeTableProblem(); juce::Thread::sleep (2); } report (asked && word == "Gespeichert: zurueck.wav" && g.getSize() > 500000 && dir.getNumberOfChildFiles (juce::File::findFiles) == 2, "saved in the background: \"%s\", %d KB, nothing else left behind", word.toRawUTF8(), (int) (g.getSize() / 1024));
+    word.clear(); p->saveOwnTable (0, dir.getChildFile ("gibt/es/nicht.wav")); for (int k = 0; k < 5000 && word.isEmpty(); ++k) { word = p->takeTableProblem(); juce::Thread::sleep (2); } report (word.isNotEmpty() && ! word.startsWith ("Gespeichert"), "a folder that is not there: \"%s\"", word.toRawUTF8()); report (! p->saveOwnTable (3, g), "an empty place: nothing to save");
+    p->ownTableFromFile (1, dir.getChildFile ("fehlt.wav")); ready (*p); word = p->takeTableProblem(); report (word.isNotEmpty() && p->ownPlace (1).table == nullptr, "a file that is not there: \"%s\"", word.toRawUTF8());
+    // a project keeps it with its phases; undo takes it back; the plugin gone while it writes: the file is whole
+    set (*p, "o1_own", 1); p->syncWavetable(); juce::MemoryBlock state; p->getStateInformation (state); auto q = std::make_unique<WTSynthProcessor>(); q->setPlayConfigDetails (0, 2, 48000.0, 512); q->setStateInformation (state.getData(), (int) state.getSize()); q->prepareToPlay (48000.0, 512); settle (*q); p->prepareToPlay (48000.0, 512); settle (*p);
+    report (q->ownPlace (0).table != nullptr && *q->ownPlace (0).table == *t && render (*p, kSong, 0.4, 512) == render (*q, kSong, 0.4, 512), "a project keeps the table with its phases, the same sound bit for bit (%d KB)", (int) state.getSize() / 1024);
+    p->undo(); ready (*p); { auto r = make ({}); r->ownTableFromFile (0, g); ready (*r); const auto h = dir.getChildFile ("schluss.wav"); r->saveOwnTable (0, h); r.reset(); report (h.getSize() == g.getSize(), "closed while saving: the file is whole (%d KB)", (int) (h.getSize() / 1024)); } dir.deleteRecursively();
+}
+static void newFormulas()
+{
+    struct C { const char* text; double want; }; const C cases[] { { "asinh(2)", std::asinh (2.0) }, { "acosh(3)", std::acosh (3.0) }, { "atanh(0.5)", std::atanh (0.5) }, { "mod(7, 4)", 3 }, { "clamp(5, -1, 2)", 2 }, { "clamp(-5, -1, 2)", -1 }, { "clamp(0.5, -1, 2)", 0.5 }, { "atan2(1, -1)", std::atan2 (1.0, -1.0) }, { "2**3**2", 512 }, { "2*3**2", 18 }, { "-2**2", -4 }, { "2 ** -1", 0.5 }, { "sum(1, 2, 3, 4)", 10 }, { "sum(5)", 5 }, { "avg(1, 2, 6)", 3 }, { "avg(4)", 4 }, { "avg(min(1, 2, 3), max(1, 2, 7))", 4 }, { "pow(2, 5)", 32 }, { "in + sel", 0 } };
+    int wrong = 0; for (auto& c : cases) { const auto p = formula::compile (c.text); double v[4] {}; if (p.ok) formula::evaluate (p, 0.3, 5, 4, v); if (! p.ok || std::abs (v[1] - c.want) > 1.0e-12) { ++wrong; std::printf ("    %s: %g, %s\n", c.text, v[1], p.error.c_str()); } } report (wrong == 0, "%d new formulas, %d wrong", (int) std::size (cases), wrong);
+    wrong = 0; for (const char* s : { "clamp(1, 2)", "clamp(1,2,3,4)", "mod(1)", "atan2(1)", "atan2(1,2,3)", "sum()", "avg()", "sum(1,)", "2 ** ", "2 * * 3", "2***3", "asinh", "rfix(1)", "clamp(", "in(1)", "sel x" }) { const auto p = formula::compile (s); if (p.ok || p.error.empty()) { ++wrong; std::printf ("    %s goes through\n", s); } } report (wrong == 0, "mistakes in them get a word (%d do not)", wrong);
+    double a[64], b[64], c[64], d[64]; auto run = [] (const char* s, int frame, double* o) { formula::evaluate (formula::compile (s), 0.0, frame, 64, o); }; run ("rand", 3, a); run ("rrnd", 3, b); run ("rfix", 3, c); run ("rfix", 40, d); double e[64]; run ("rand", 40, e); report (std::equal (a, a + 64, b) && std::equal (c, c + 64, d) && ! std::equal (a, a + 64, e) && ! std::equal (a, a + 64, c), "rrnd is rand (another in every frame), rfix is the same in all");
+    // in and sel: the table as it was, wave and partials
+    std::string why; int at = 0; const auto base = own::fromFormula ("sin(2*pi*w) + y*sin(4*pi*w + 1)", why, at); std::vector<float> now; own::toFrames (*base, now); const auto same = own::fromFormula ("in", why, at, &now, 0), last = own::fromFormula ("sel", why, at, &now, 63), dark = own::fromFormula ("q > 1 ? in/2 : in", why, at, &now, 0);
+    auto two = [] (const own::OwnTable& t, int f) { return own::levelOf (t.level[(size_t) (f * own::kPartials + 1)]) / own::levelOf (t.level[(size_t) (f * own::kPartials)]); }; double worst = 0; for (int f = 8; f < 64; f += 5) worst = std::max ({ worst, std::abs (20 * std::log10 (two (*same, f) / (f / 63.0))), std::abs (20 * std::log10 (two (*last, f))), std::abs (20 * std::log10 (two (*dark, f) / (0.5 * f / 63.0))) });
+    report (worst < 0.6, "in, sel and in with q: levels of the second partial off by at most %.2f dB (steps of 0.4)", worst); const auto none = own::fromFormula ("in", why, at); report (none == nullptr && ! why.empty(), "in without a table: \"%s\"", why.c_str());
+    auto p = make ({}); juce::String err; p->ownTableFromFormula (0, "sin(2*pi*w)", err, at); ready (*p); p->ownTableFromFormula (0, "tanh(3*in)", err, at); ready (*p); const auto t = p->ownPlace (0).table; report (t != nullptr && t->text == "tanh(3*in)" && own::levelOf (t->level[2]) > 0.05, "in the plugin: what lies in the place, bent"); p->ownTableFromFormula (2, "in*in", err, at); report (ready (*p) && p->ownPlace (2).table != nullptr, "an empty place: the table of oscillator 1");
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
+    { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
