@@ -1,0 +1,122 @@
+#pragma once
+// Oscillators that modulate each other (docs/Hybrid-Plan.md, section 13). The phase of the note runs on as if nothing were there; what the modulation adds to it is kept beside it (dev), so sync,
+// the shapers and everything else that hangs on the note keep their footing. Everything runs at the doubled rate; the tables are read at the mip level of the highest momentary frequency.
+#include "CoreParams2.h"
+#include "ExtFilter.h"
+#include "FilterFm.h"
+#include "Wavetable.h"
+
+namespace wts::ofm
+{
+inline constexpr int kHalf = 32, kCopies = 7, kPoints = 128;
+inline constexpr double kHub = 8.0, kOctaves = 4.0, kPeak = 1.4142135623730951;      // depth 1: +-8 times the note, +-4 octaves; a table (rms 0.5) is made as strong as the sine
+inline constexpr double kSquare = 0.70710678118654752;                              // a square as strong as the sine
+inline constexpr double kDarkest = 1.0 / 64.0;                                       // a table that modulates keeps 32 partials at most: its mean over a cycle is found with kPoints reads
+
+// sin (2 pi x) for x in 0..1, to 1e-9 and the same on every machine
+inline double sineOf (double x) noexcept
+{
+    const double s = 0.5 - x, a = s < 0.0 ? -s : s, b = a - 0.25, w = 6.283185307179586 * (0.25 - (b < 0.0 ? -b : b)), q = w * w;
+    const double y = w * (1.0 + q * (-1.0 / 6 + q * (1.0 / 120 + q * (-1.0 / 5040 + q * (1.0 / 362880 + q * (-1.0 / 39916800 + q / 6227020800.0)))))); return s < 0.0 ? -y : y;
+}
+// The momentary frequency against the note, before it is put back in tune. m: the modulator, +-1 for a sine
+inline double lawOf (int kind, double depth, double m) noexcept
+{
+    if (kind == okExp) return ffm::exp2Of (kOctaves * depth * m);
+    const double f = 1.0 + kHub * depth * m; return kind == okClamped && f < 0.0 ? 0.0 : f;
+}
+// The clamped law over one step from a to b, in a straight line between them: the corner falls between two values, and taken at the values alone it leaves false tones (-58 dB at C6)
+inline double clampedOver (double depth, double a, double b) noexcept
+{
+    const double p = 1.0 + kHub * depth * a, q = 1.0 + kHub * depth * b; if (p >= 0.0 && q >= 0.0) return 0.5 * (p + q); if (p <= 0.0 && q <= 0.0) return 0.0;
+    const double up = p > q ? p : q; return 0.5 * up * up / (p > q ? p - q : q - p);
+}
+// How far the mean frequency lies above the note, and the highest one
+struct Cycle { double mean = 1.0, top = 1.0; };
+inline Cycle cycleOfSine (int kind, double depth) noexcept
+{
+    if (kind == okExp) { const double x = 0.5 * kOctaves * depth * 0.6931471805599453, q = x * x; double t = 1.0, sum = 1.0; for (int k = 1; k < 16; ++k) { t *= q / (double) (k * k); sum += t; } return { sum, std::exp2 (kOctaves * depth) }; }
+    const double h = kHub * depth; if (kind == okThrough || h <= 1.0) return { 1.0, 1.0 + h };
+    const double a = std::asin (1.0 / h); return { (3.141592653589793 + 2.0 * a + 2.0 * h * std::cos (a)) / 6.283185307179586, 1.0 + h };
+}
+template <typename Fn> inline Cycle cycleOf (int kind, double depth, Fn wave) noexcept      // wave: a modulator by its phase
+{
+    double sum = 0.0, top = 0.0;
+    if (kind == okClamped) { double a = wave (0.0); const double first = a; for (int k = 1; k <= kPoints; ++k) { const double b = k < kPoints ? wave ((double) k / (double) kPoints) : first; sum += clampedOver (depth, a, b); top = std::max (top, 1.0 + kHub * depth * b); a = b; } return { sum / (double) kPoints, std::max (1.0, top) }; }
+    for (int k = 0; k < kPoints; ++k) { const double f = lawOf (kind, depth, wave (((double) k + 0.5) / (double) kPoints)); sum += f; top = std::max (top, std::abs (f)); }
+    return { kind == okThrough ? 1.0 : sum / (double) kPoints, top };      // a table has no offset: what the sum shows is rounding
+}
+
+// The sub between sine and square: both sides of the edge taken by themselves
+inline Cycle cycleOfSub (int kind, double depth, double square) noexcept
+{
+    double sum = 0.0, top = 0.0; for (int k = 0; k < kPoints; ++k) { const double p = ((double) k + 0.5) / (double) kPoints, f = lawOf (kind, depth, (1.0 - square) * sineOf (p) + kSquare * square * (p < 0.5 ? 1.0 : -1.0)); sum += f; top = std::max (top, std::abs (f)); }
+    return { kind == okThrough ? 1.0 : sum / (double) kPoints, top };
+}
+
+// Noise has no cycle: the mean of a normal distribution (rms 0.5, as strong as the sine)
+inline constexpr double kLoudest = 1.5;      // where the noise ends
+inline Cycle cycleOfNoise (int kind, double depth) noexcept
+{
+    const double top = std::abs (lawOf (kind, depth, kLoudest)); if (kind == okThrough || depth <= 0.0) return { 1.0, top };
+    if (kind == okExp) { const double s = kOctaves * depth * 0.6931471805599453 * kSquare; return { std::exp (0.5 * s * s), top }; }
+    const double s = kHub * depth * kSquare, z = 1.0 / s; return { 0.5 * std::erfc (-z * 0.70710678118654752) + s * 0.3989422804014327 * std::exp (-0.5 * z * z), top };
+}
+
+// What holds for a voice and a tick. Everything runs in straight lines from its start; places count in samples
+struct Set
+{
+    bool on = false, measured = false; int kind = 0, source = 0; double d = 0, dS = 0, back = 1, backS = 0, ratio = 1, ratioS = 0, top = 1, sub = 0; WavetableSet::Mip mip { 0, 1.0f };      // back: 1 / mean, or the level of the amplitude modulation
+};
+struct Osc
+{
+    double dev[kCopies] {}, own[kCopies] {}, round = 0, sum = 0, found = 0, last = 0; int count = 0, rounds = 0; double low[2] {}; uint32_t rng = 1; bool heard = false;      // last: what the clamped law heard before
+    void reset (uint32_t seed, int o) noexcept { *this = {}; rng = (seed + 0x51ED27u * (uint32_t) (o + 1)) * 2654435761u | 1u; }
+    void forget() noexcept { round = sum = found = 0.0; count = rounds = 0; heard = false; }      // the mean belongs to one source and kind
+    // The mean over the cycles of a modulator that is modulated itself. Its table does not tell it, so it is measured: round after round, the first one runs without
+    void hear (double x, double step) noexcept
+    {
+        sum += x; ++count; round += step; if (round < 1.0) return;
+        round -= std::floor (round); rounds = std::min (rounds + 1, 16); found += (sum / (double) count - found) / (double) rounds; sum = 0.0; count = 0;
+    }
+};
+struct Loop      // oscillator 1 through filter 1 and back
+{
+    ext::State ext; ext::Coefs was, now; double s1 = 0, s2 = 0, oct = 0, octNow = 0, k = 1, kNow = 1, y1 = 0, y2 = 0; bool fresh = true;
+    void reset() noexcept { *this = {}; }
+};
+struct Voice
+{
+    Osc osc[2]; Loop loop;
+    void reset (uint32_t seed) noexcept { for (int o = 0; o < 2; ++o) osc[o].reset (seed, o); loop.reset(); }
+};
+
+// The factors of one stretch, n half samples from place `first` on. What the frequency adds to the note (0 = nothing), or the gain of the amplitude modulation.
+struct Run
+{
+    const Set* set = nullptr; Osc* osc = nullptr; int n = 0; double first = 0.0; bool own = true;      // own: every copy has a sine of its own, otherwise all of them hear x
+    double x[kHalf + 1], to[kHalf], turn[kHalf]; const double* square = nullptr; double high = 0.0;          // turn: steps of the source, for the measured mean. square: +-1 with rounded edges, `high` tall, on top of x
+    explicit operator bool() const noexcept { return set != nullptr; }
+    bool gain() const noexcept { return set != nullptr && set->kind == okAmp; }
+    // The factors of copy u, whose steps are `steps`
+    const double* of (int u, const double* steps) noexcept
+    {
+        const Set& s = *set; if (own) { double p = osc->own[u]; for (int j = 0; j < n; ++j) { x[j] = sineOf (p); p = WavetableSet::wrapUp (p + steps[j] * (s.ratio + s.ratioS * (first + 0.5 * (double) j))); } osc->own[u] = p; x[n] = sineOf (p); }
+        else if (u > 0) return to;
+        const bool bends = s.kind == okClamped; if (bends && ! own) { if (! osc->heard) { osc->heard = true; osc->last = x[0]; } for (int j = n; j > 0; --j) x[j] = x[j - 1]; x[0] = osc->last; osc->last = x[n]; }
+        auto law = [&] (double d, int j, double by) { return bends ? clampedOver (d, x[j] + by, x[j + 1] + by) : lawOf (s.kind, d, x[j] + by); };
+        for (int j = 0; j < n; ++j)
+        {
+            const double t = first + 0.5 * (double) j, d = s.d + s.dS * t, back = s.back + s.backS * t;
+            if (s.kind == okAmp) { to[j] = (1.0 + d * (square != nullptr ? x[j] + high * square[j] : x[j])) * back; continue; }
+            double f; if (square == nullptr) f = law (d, j, 0.0);
+            else { const double up = law (d, j, high), down = law (d, j, -high); f = 0.5 * (up + down) + 0.5 * (up - down) * square[j]; }      // in a straight line between the two halves: the rounded edges leave the mean alone
+            f *= back; if (! s.measured) { to[j] = f - 1.0; continue; }
+            if (s.kind == okThrough) to[j] = f - (osc->rounds > 0 ? osc->found : 1.0); else to[j] = (osc->rounds > 0 ? f / std::max (0.05, osc->found) : f) - 1.0;
+            osc->hear (f, turn[j]);
+        }
+        return to;
+    }
+};
+inline double moved (double dev, double by) noexcept { dev += by; return dev >= 0.0 && dev < 1.0 ? dev : WavetableSet::wrapped (dev); }
+}

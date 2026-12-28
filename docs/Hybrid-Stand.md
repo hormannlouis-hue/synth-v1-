@@ -127,7 +127,7 @@ Auftrag und Bauweise: Plan, Abschnitt 13. Grundlinie ist der Stand nach Stufe 0.
 |---|---|
 | Stufe 0, Melodie-Echo | fertig. `untilStart` läuft auch über die Echo-Stimmen. Test vorher rot (ab 1,577 s, größte Abweichung 0,034 und 0,020), jetzt bei 1, 17, 64 und 512 bitgleich. Verglichen: 331 Programme, 54 Vorlagen auf drei Programmen, dazu alles mit 24 gehaltenen Noten. Geändert haben sich genau zwei: die Vorlagen „Sequenzkanon“ und „Akkordfächer“ |
 | Stufe 1, Parameter und Ziele | fertig. 13 Parameter in `Source/CoreParams2.h` ganz am Ende, Ziele 92 bis 96, eigener Reiter „FM + Formen“ (Seite 23). Alle 770 Prüfsummen wie nach Stufe 0 |
-| Stufe 2, Frequenzmodulation | offen |
+| Stufe 2, Frequenzmodulation | fertig. `Source/OscFm.h`, Tests `core2` 2 bis 23. Tonhöhe höchstens 2 Cent daneben (Ziel 2), Störtöne höchstens −87 dB bis C6 (Ziel −70). „Geklemmt“ hatte erst −58 dB, weil die Kennlinie knickt: Sie wird jetzt über jeden Schritt gemittelt. Alle 770 Prüfsummen wie nach Stufe 0. Ungehört |
 | Stufe 3, Rückkopplung Filter 1 auf Oszillator 1 | offen |
 | Stufe 4, sechs Filterarten | offen |
 | Stufe 5, Presets „Welle 9“ | offen |

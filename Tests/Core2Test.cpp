@@ -38,8 +38,71 @@ static void carried()
     juce::MemoryBlock old; juce::File (WTSYNTH_TESTS_DIR).getChildFile ("projekt_7936d97.bin").loadFileAsData (old); q->setStateInformation (old.getData(), (int) old.getSize()); report (old.getSize() > 0 && off (*q) == 0, "a project from before: all new parameters on their defaults (%d are not)", off (*q));
 }
 
+// ------------------------------------------------ step 2: oscillators that modulate each other
+// How far a held note is off its pitch, in cents: the strongest of its first partials, how its phase turns over a third of a second. off: share of everything that is no partial, dB
+static double centsOff (const Settings& s, int note, double sr = 48000.0)
+{
+    auto p = make (s, sr); const auto o = render (*p, { { 0.0, note, 100 } }, 1.3, 512); const double f0 = 440.0 * std::exp2 ((note - 69) / 12.0); const int n = (int) (0.4 * sr), a = (int) (0.45 * sr), gap = (int) (0.33 * sr); double best = 0, cents = 1.0e3;
+    auto at = [&] (int from, double f) { std::complex<double> z = 0; const std::complex<double> step = std::polar (1.0, -6.283185307179586 * f / sr); std::complex<double> w = std::polar (1.0, -6.283185307179586 * std::fmod (f * (double) from / sr, 1.0)); for (int i = 0; i < n; ++i) { z += (double) o.l[(size_t) (from + i)] * (0.5 - 0.5 * std::cos (6.283185307179586 * i / n)) * w; w *= step; } return z; };
+    for (int h = 1; h <= 16 && h * f0 < 0.4 * sr; ++h) { const auto x = at (a, h * f0); if (std::abs (x) <= best) continue; best = std::abs (x); const double turn = std::arg (at (a + gap, h * f0) / x) / 6.283185307179586; cents = 1200.0 * std::log2 (1.0 + turn / ((double) gap / sr) / (h * f0)); }
+    return cents;
+}
+static const char* const kKindNames[] { "off", "through zero", "exponential", "clamped", "amplitude" };
+static Settings fmOf (int osc, int kind, float depth, int source, float ratio = 1.0f)      // osc 1 or 2
+{
+    return osc == 1 ? Settings { { "o1_fm_kind", (float) kind }, { "o1_fm", depth }, { "o1_fm_src", (float) source }, { "o1_fm_ratio", ratio } } : Settings { { "o2_fm_kind", (float) kind }, { "o2_fm", depth }, { "o2_fm_src", (float) source }, { "o2_fm_ratio", ratio } };
+}
+static const Settings kSource2 { { "osc2_semi", 0 }, { "osc2_fine", 0 }, { "osc2_pos", 0.667f }, { "osc2_table", 1 }, { "osc2_level", 0 } }, kSource3 { { "osc3_semi", 0 }, { "osc3_fine", 0 }, { "osc3_table", 1 }, { "osc3_pos", 0.667f }, { "osc3_level", 0 } };
+template <int Kind> static void inTune()
+{
+    double worst = 0; juce::String at; auto look = [&] (const Settings& s, int note, const juce::String& what) { const double c = std::abs (centsOff (with (kSteady, s), note)); if (c > worst) { worst = c; at = what + " on key " + juce::String (note); } };
+    for (float depth : { 0.05f, 0.25f, 0.6f, 1.0f }) for (int note : { 36, 60, 84 }) for (float ratio : { 1.0f, 2.0f, 5.0f }) look (fmOf (1, Kind, depth, osSine, ratio), note, "own sine, depth " + juce::String (depth) + ", ratio " + juce::String (ratio));
+    for (float depth : { 0.25f, 1.0f }) for (int note : { 36, 72 })
+    {
+        const juce::String d = ", depth " + juce::String (depth); look (with (kSource2, fmOf (1, Kind, depth, osOsc2)), note, "oscillator 2" + d); look (with (kSource3, fmOf (1, Kind, depth, osOsc3)), note, "oscillator 3" + d); look (with (with (kSource2, { { "osc2_table", 0 }, { "osc2_pw", 0.3f }, { "osc2_semi", 12 } }), fmOf (1, Kind, depth, osOsc2)), note, "pulse an octave up" + d);
+        look (with ({ { "sub_level", 0 }, { "sub_oct", 1 }, { "sub_wave", 1 } }, fmOf (1, Kind, depth, osSub)), note, "square sub" + d); look (with (with (with (kSource2, { { "osc1_level", 0 }, { "osc2_level", 1 } }), fmOf (2, Kind, depth, 0, 2)), {}), note, "oscillator 2 itself" + d);
+        look (with (with (kSource2, fmOf (1, Kind, depth, osOsc2)), fmOf (2, Kind, 0.5f * depth, 0, 1)), note, "a chain of two" + d);
+    }
+    report (worst <= 2.0, "%s: 1, 2 and 5 times the note, own sine, oscillators 2 and 3, sub and a chain: at most %.2f cents off (%s), 2 allowed", kKindNames[Kind], worst, at.toRawUTF8());
+}
+template <int Kind> static void noFalseTones()
+{
+    double worst = -200; int at = 0; float dep = 0; for (int note : { 48, 72, 84 }) for (float depth : { 0.3f, 1.0f }) { const double d = residue (with (kSteady, fmOf (1, Kind, depth, osSine, 1)), note); if (d > worst) { worst = d; at = note; dep = depth; } }
+    double other = residue (with (kSteady, with (with (kSource2, { { "osc1_level", 0 }, { "osc2_level", 1 } }), fmOf (2, Kind, 1.0f, 0, 1))), 84); report (worst <= -70.0 && other <= -70.0, "%s: everything beside the partials up to 16 kHz at most %.1f dB (key %d, depth %.1f), oscillator 2 %.1f dB, -70 allowed", kKindNames[Kind], worst, at, dep, other);
+}
+
+// What every step has to pass. Three sounds with everything around them that the new parts touch: sync, shapers, unison, the other ways of oscillator 2
+static const Settings kBusy { { "osc2_level", 0.6f }, { "osc2_pos", 0.4f }, { "osc3_level", 0.3f }, { "osc3_semi", 12 }, { "unison", 2 }, { "detune", 12 }, { "spread", 0.6f }, { "sub_level", 0.4f }, { "cutoff", 2200 }, { "resonance", 0.5f }, { "flt_env_amt", 0.4f } };
+static Settings fmSound (int k)
+{
+    const Settings both = with (fmOf (1, 1 + k % 4, 0.35f, k % 5, 2), fmOf (2, 1 + (k + 1) % 4, 0.3f, (k + 2) % 4, 1));
+    static const Settings around[] { {}, { { "osc2_route", 3 }, { "osc2_semi", 7 } }, { { "osc2_route", 1 } }, { { "sync_ratio", 2.3f } }, { { "o1_w1", 1 }, { "o1_w1a", 0.5f }, { "o2_w1", 3 }, { "o2_w1a", 0.4f } }, { { "osc2_table", 0 }, { "osc2_unison", 3 } } };
+    return with (with (kBusy, both), around[k % 6]);
+}
+template <int K> static void fmEverywhere() { everywhere (("FM sound " + juce::String (K)).toRawUTF8(), fmSound (K)); }
+using Turns = std::vector<std::pair<double, Settings>>;
+template <int K> static void fmMoved()      // every new control turned under sounding notes, stolen ones among them
+{
+    std::vector<Ev> notes { { 0, 48, 100 }, { 0.05, 55, 127 }, { 0.21, 48, 0 }, { 0.25, 72, 90 }, { 0.4, 55, 0 }, { 0.45, 36, 120 } }; if (K % 3 == 2) for (int k = 0; k < 28; ++k) notes.push_back ({ 0.1 + 0.013 * k, 37 + 2 * k, 90 }); std::mt19937 rng (100 + K); Turns turns; auto any = [&] { return (float) (rng() % 1000) / 999.0f; };
+    for (double t = 0.03; t < 0.6; t += 0.0237) { const int o = 1 + (int) (rng() % 2); auto f = fmOf (o, (int) (rng() % 5), any(), (int) (rng() % (o == 1 ? 5 : 4)), 0.25f + 7.75f * any()); turns.push_back ({ t, { f[rng() % 4], f[rng() % 4] } }); if (rng() % 6 == 0) turns.back().second.push_back ({ "sync_ratio", 1.0f + 2.0f * any() }); if (rng() % 6 == 0) turns.back().second.push_back ({ "osc2_route", (float) (rng() % 4) }); }
+    Settings s = with (fmSound (K), { { "m1_src", 3 }, { "m1_dst", (float) (ctO1Fm + K % 2) }, { "m1_amt", 0.5f } }); const float d = blockMatters (s, kPlain, notes, turns, 0.65); report (d == 0.0f, "FM turned at random %d: blocks of 1, 17, 64 and 512 differ by %.6f", K, d);
+}
+static void fmClicks()
+{
+    const Settings s2 = with (kSteady, kSource2), base = with (s2, { { "cutoff", 5000 } });
+    for (int kind = 1; kind < kNumOscFmKinds; ++kind) torn ((juce::String (kKindNames[kind]) + " on and off").toRawUTF8(), base, fmOf (1, 0, 0.25f, 0), fmOf (1, kind, 0.25f, 0));
+    torn ("one kind to another", base, fmOf (1, 1, 0.25f, 0), fmOf (1, 2, 0.25f, 0)); torn ("one source to another", base, fmOf (1, 1, 0.25f, 0), fmOf (1, 1, 0.25f, 1)); torn ("depth", base, fmOf (1, 1, 0.05f, 0), fmOf (1, 1, 0.3f, 0)); torn ("ratio", base, fmOf (1, 1, 0.2f, 0, 1), fmOf (1, 1, 0.2f, 0, 2), 3.0, 45, { fmOf (1, 1, 0.2f, 0, 1.05f), fmOf (1, 1, 0.2f, 0, 1.41f), fmOf (1, 1, 0.2f, 0, 1.93f) });
+    const Settings two = with (base, { { "osc1_level", 0 }, { "osc2_level", 1 } }); torn ("oscillator 2 on and off", two, fmOf (2, 0, 0.25f, 0), fmOf (2, 1, 0.25f, 0)); torn ("with sync on and off", with (base, { { "sync_ratio", 1.5f } }), fmOf (1, 0, 0.2f, 0), fmOf (1, 1, 0.2f, 0));
+}
+static void fmLevels()      // not louder than without by more than the ear forgives, and silent after the release
+{
+    double most = 0; for (int kind = 1; kind < kNumOscFmKinds; ++kind) for (float d : { 0.2f, 1.0f }) for (int src : { 0, 4 }) most = std::max (most, std::abs (loudness (with (kSteady, fmOf (1, kind, d, src)), 48) - loudness (kSteady, 48))); report (most <= 6.0, "loudness with FM at most %.1f LU beside the plain saw, 6 allowed", most);
+    float tail = 0; for (int k = 0; k < 6; ++k) { auto p = make (fmSound (k)); const auto o = render (*p, { { 0, 48, 100 }, { 0.2, 48, 0 } }, 1.4, 512); for (size_t i = (size_t) (1.2 * 48000); i < o.l.size(); ++i) tail = std::max (tail, std::abs (o.l[i])); } report (tail < 1.0e-4f, "one second after the release at most %.6f", tail);
+}
+
 struct Part { void (*run)(); };
-static const Part parts[] = { { table }, { carried } };
+static const Part parts[] = { { table }, { carried }, { inTune<okThrough> }, { inTune<okExp> }, { inTune<okClamped> }, { inTune<okAmp> }, { noFalseTones<okThrough> }, { noFalseTones<okExp> }, { noFalseTones<okClamped> }, { noFalseTones<okAmp> },
+                              { fmEverywhere<0> }, { fmEverywhere<1> }, { fmEverywhere<2> }, { fmEverywhere<3> }, { fmEverywhere<4> }, { fmEverywhere<5> }, { fmMoved<0> }, { fmMoved<1> }, { fmMoved<2> }, { fmMoved<3> }, { fmMoved<4> }, { fmMoved<5> }, { fmClicks }, { fmLevels } };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }
