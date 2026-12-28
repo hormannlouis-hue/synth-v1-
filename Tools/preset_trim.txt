@@ -315,7 +315,7 @@ PAD Schneetreiben -2.34
 PLK Kammerflimmern 8.49
 PLK Glasbruch 5.23
 ARP Regentanz 4.2
-PAD Wetterleuchten -2.21
+PAD Wetterleuchten -2.47
 PAD Quallenlicht -2.48
 PAD Formelnebel -2.66
 PAD Trampelpfad -2.39

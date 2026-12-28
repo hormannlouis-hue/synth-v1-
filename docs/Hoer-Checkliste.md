@@ -7,7 +7,7 @@ Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen
 Gehört hast du davon die Chaos-Bewegung und das Muster mit 14 Schritten, beide im Prototyp. Alles andere ist ungehört und in FL ungeprüft.
 
 - [ ] **1. Geister-Weg noch einmal:** LED Geisterzug spielen. Das Ping-Pong ist jetzt direkt zu hören, der Hall liegt nur dazu, wie in der Hörprobe. Stimmt es? Der Schalter heißt „Original mitgeben“ (Details > Effekte, Effekt auf Weg A oder B antippen).
-- [ ] **2. Chaos:** PAD Wetterleuchten, einen Akkord 20 Sekunden halten. Bewegt es sich wie in der Hörprobe? Danach Details > „Chaos + LFO“, Tempo drehen, Lorenz gegen Rössler.
+- [ ] **2. Chaos:** PAD Wetterleuchten, einen Akkord 20 Sekunden halten. Bewegt es sich wie in der Hörprobe? (Neu ist nur ein Hauch Hall, 12 %, die Probe war trocken.) Danach Details > „Chaos + LFO“, Tempo drehen, Lorenz gegen Rössler.
 - [ ] **3. Arp-Muster zeichnen:** ARP Vierzehnender im Song laufen lassen, Details > „Arp“, einen Ton anklicken und verschieben. Projekt speichern, FL neu starten: Ist dein Muster noch da? Dann Tempo automatisieren und einen Loop setzen: Bleibt es im Takt, hängt nichts?
 - [ ] **4. Linie zeichnen:** Details > „Weg“, einen Punkt ziehen, die Linie biegen, unten „Weg X“ auf einen Regler ziehen. Versteht man die Seite ohne Anleitung?
 - [ ] **5. In der Tonleiter spielen:** Details > „Stimmung“, einschalten, auf der Melodie-Seite Tonart und Skala wählen, auf weißen und schwarzen Tasten spielen. Dann eine Taste halten und die Skala wechseln: Hängt etwas?

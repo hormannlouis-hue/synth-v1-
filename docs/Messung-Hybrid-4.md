@@ -38,3 +38,11 @@ Der Prototyp nahm für „Y“ die dritte Größe, (z − 24)/17. Im Synth ist Y
 ## Umschalten im klingenden Ton
 Größter Knick der Welle gegen den ruhigen Klang: bei allen 24 geprüften Schaltern und Rissen höchstens +0,5 dB (erlaubt +3, bei Bewegungen +4,5).
 
+## Stufe 6
+Alle zwölf Presets, Taste C4 (FL C5), Anschlag 110. Ziel in Klammern:
+- Spitze −9 dBFS oder leiser (höchstens −5). Links und rechts höchstens 1,2 dB auseinander (1,5).
+- Mod-Rad: bewegt überall ein Band um mindestens 4,7 dB (3,3).
+- „Aktive Stimmen“ in den Flächen: Sieben Tasten sind höchstens 1,3 dB lauter als drei (2), ohne die Verbindung 3,2 bis 4,4 dB.
+
+## Rechenzeit alter Presets
+Befehle gezählt mit `callgrind` an 40 der 319 alten Programme (jedes achte), gegen die Basis: im Mittel −0,1 %, höchster Wert +0,6 % (Programm 49), niedrigster Wert −2,6 % (Programm 1). Vor den Kürzungen waren es im Mittel +3,2 % (13 Programme), erlaubt sind 2 %.
