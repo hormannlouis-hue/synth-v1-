@@ -1158,7 +1158,7 @@ w9("LED Lichtbogen", ways(("echo", WA), ("hall", WB)), echo2(TAPE, 0.5, 4, 0.32,
    cutoff=4200, resonance=0.1, **env34(3, 0.002, 0.35, 0.3, 0.2), **env(0.004, 0.6, 0.88, 0.2), **slots(VIB, (E3, FM1, 0.15), (VEL, FM1, 0.1), (WH, FM1, 0.5), (WH, 7, 0.3), MOT(FM1, 0.15), MOT(TWA, 0.4)))      # bright sparks an octave up, without leaving the note
 # ---- pad (C4)
 w9("PAD Wandelgang", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.24, 3.0, low=240), chaos(1, LORENZ, 0.25, 1), f1_ext=FORMS, f1_set=0, f1_var=0.4, f1_y=0.4, wt_pos=0.667, unison=2, detune=9, spread=0.6, uni_rand_phase=1, osc2_level=0.4, osc2_table=1, osc2_pos=0.667, osc2_semi=-12, osc2_fine=4, cutoff=1000, resonance=0.25, timbre_drift=0.0,
-   **env(0.5, 1.5, 0.9, 1.8), **slots((CH1X, F1V, 0.45), (CH1Y, Y1, 0.4), (WH, Y1, 0.6), (WH, 7, 0.25), MOT(F1V, 0.4), MOT(HTIME, 0.4)), **more((CH1X, PANO, 0.2), FULLER))      # four vowels at the corners of a square, chaos walks between them
+   **env(0.5, 1.5, 0.9, 1.8), **slots((WH, Y1, 0.6), (WH, 7, 0.25), MOT(F1V, 0.4), MOT(HTIME, 0.4)), **more((CH1X, F1V, 0.45), (CH1Y, Y1, 0.4), (CH1X, PANO, 0.2), FULLER))      # four vowels at the corners of a square, chaos walks between them
 # ---- pluck (C4)
 w9("PLK Zwillingssaite", ways(("echo", MAIN), ("hall", MAIN)), echo2(DIGITAL, 0.14, 3, 0.3, 6000, 320), hall2(PLATE, 0.14, 1.4, low=280), echo_mode=1, f1_ext=TWOCOMB, f1_var=0.5, f1_y=0.29167, wt_pos=0.667, unison=0, phase_mode=1, osc1_level=0.8, cutoff=5000, resonance=0.55, voice_spread=0.3, timbre_drift=0.0,
    **env34(3, 0.001, 0.09, 0.0, 0.08), **env(0.001, 1.4, 0.0, 0.5), **slots((VEL, 7, 0.25), (WH, 7, -0.5), (WH, 8, 0.25), MOT(8, 0.25), MOT(7, -0.3)))      # two strings a fifth apart, the first sets the second ringing

@@ -331,5 +331,5 @@ BAS Eisenherz 2.38
 BAS Dampfhammer 0.62
 BAS Kettenbiss 6.46
 LED Lichtbogen -1.11
-PAD Wandelgang 0.62
+PAD Wandelgang 2.26
 PLK Zwillingssaite -0.11
