@@ -508,11 +508,18 @@ static void sourceAndMapTogether()
     for (int k = 0; k < 12; ++k) { auto p = make (from); worst = std::max (worst, bend (render (*p, ev, 0.8, 512, { { 0.3 + 0.013 * k, to } }).l, 9600, 38400)); }
     report (db (worst / calm) < 3.0, "source and map of a connection change in the same moment: no click (%+.1f dB against the steady sound)", db (worst / calm));
 }
+static void autoScaleOfPlace()
+{
+    auto run = [] (const Settings& s, bool place) { auto p = make (with (kSteady, s)); if (place) p->changePlay ([] (WTSynthProcessor::Play& a) { GenSettings g; g.profile = 1; g.rs = 11; g.ts = 12; g.root = 0; g.scale = 0; a.melodies[0] = g; });
+        std::vector<Ev> ev; for (int k = 0; k < 7; ++k) { ev.push_back ({ 0.1 * k, 60 + k, 100 }); ev.push_back ({ 0.1 * k + 0.08, 60 + k, 0 }); } return render (*p, ev, 0.75, 512); };
+    const auto heard = run ({ { "play_scale", 1 }, { "gen_mem", 1 } }, true), meant = run ({ { "play_scale", 1 }, { "gen_root", 1 }, { "gen_scale", 1 } }, false);
+    report (heard == meant, "key and scale on Auto follow the chosen place for melodies, also while no melody runs");
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices }, { sourceAndMapTogether } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

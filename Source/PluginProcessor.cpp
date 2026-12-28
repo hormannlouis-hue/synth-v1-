@@ -1118,7 +1118,7 @@ void WTSynthProcessor::playInScale (juce::MidiBuffer& midi) noexcept      // "In
     const bool on = pPlay[wts::plPlayScale]->load() > 0.5f, change = on || playScale.busy(); if (midi.isEmpty()) return; int root = 0; unsigned scale = 0;
     if (on)      // the key and scale of the melody page; where they stand on "Auto", those of the melody
     {
-        root = (int) pGenRoot->load() - 1; int which = (int) pGenScale->load() - 1; if (const auto* g = root < 0 || which < 0 ? sequencer.pattern (patternExchange) : nullptr; g != nullptr && g->valid) { if (root < 0) root = g->root % 12; if (which < 0) which = g->scaleIdx; }
+        root = (int) pGenRoot->load() - 1; int which = (int) pGenScale->load() - 1; if (const auto* g = root < 0 || which < 0 ? sequencer.pattern (patternExchange, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load() }) : nullptr; g != nullptr && g->valid) { if (root < 0) root = g->root % 12; if (which < 0) which = g->scaleIdx; }
         root = std::max (0, root); if (which >= 0 && which < wts::numScales()) scale = (unsigned) wts::scaleMask (which);
     }
     if (change) scaleMidi.clear();
@@ -1139,7 +1139,7 @@ void WTSynthProcessor::setMelodyEcho() noexcept
         p.mode = (int) val (wts::pMeMode); p.oct = (int) val (wts::pMeOct); p.fb = val (wts::pMeFb); p.spread = val (wts::pMeSpread); p.bassHz = val (wts::pBassHz); p.voices = pCore[cSpcSaving]->load() > 0.5f ? 4 : 8;
         const int sync = (int) val (wts::pMeSync); const double beats = sync > 0 && sync < wts::kNumEchoSyncs ? (double) wts::kEchoBeats[sync] : 0.0;
         p.step = getSampleRate() * (beats > 0.0 ? beats * 60.0 / hostBpm : (double) pEchoTime->load() * 0.001);
-        if (const auto* g = sequencer.pattern (patternExchange); g != nullptr && g->valid)
+        if (const auto* g = sequencer.pattern (patternExchange, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load() }); g != nullptr && g->valid)
         {
             p.root = g->root % 12; if (g->scaleIdx >= 0 && g->scaleIdx < wts::numScales()) p.scale = wts::scaleMask (g->scaleIdx);
             if (p.mode == 2) { p.seqLen = std::min (128, g->len); for (int k = 0; k < p.seqLen; ++k) p.seq[k] = (int8_t) (g->steps[k].on ? juce::jlimit (0, 127, g->steps[k].pitch) : -1); }

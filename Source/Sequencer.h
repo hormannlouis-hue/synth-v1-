@@ -87,8 +87,8 @@ public:
     int process (PatternExchange& ex, bool enabled, bool playing, bool havePpq, double ppqStart, double bpm, double sampleRate,
                  int numSamples, float buildup, SeqEvent* out, int maxOut, bool autoBuild = false, const PlaceWish& wish = {}) noexcept;
     static float autoBuildAt (double ppq, int len) noexcept;
-    // the pattern that is played, or the newest one while the sequencer is off (audio thread)
-    const GenPattern* pattern (PatternExchange& ex) noexcept { if (! clock.running() || cur == nullptr || ! cur->valid) cur = ex.acquire(); return fromPlace != nullptr ? fromPlace : cur; }
+    // the pattern that is played, or the newest one while the sequencer is off (audio thread). While it is off the chosen place counts at once, there is no bar to wait for
+    const GenPattern* pattern (PatternExchange& ex, const PlaceWish& wish) noexcept { if (! clock.running() || cur == nullptr || ! cur->valid) cur = ex.acquire(); if (! clock.running() && other (wish)) choose (wish); return fromPlace != nullptr ? fromPlace : cur; }
     int playingPlace() const noexcept { return fromPlace != nullptr ? place : 0; }
     int currentLen() const noexcept { return fromPlace != nullptr ? fromPlace->len : cur != nullptr && cur->valid ? cur->len : 64; }
 
@@ -99,6 +99,7 @@ private:
     void addPending (Pending* pend, int& np, long long smp, int order, int status, int d1, int d2) noexcept;
     void allOff (long long smp, Pending* pend, int& np) noexcept;
 
+    bool other (const PlaceWish& w) const noexcept { return w.places != nullptr && (w.want != place || (w.want > 0 && w.places->hasNew())); }      // not what plays now
     void choose (const PlaceWish& w) noexcept { const auto* all = w.places != nullptr ? w.places->acquire() : nullptr; place = w.want; fromPlace = all != nullptr && w.want > 0 && w.want <= MelodyPlaces::kPlaces && all->p[w.want - 1].valid ? &all->p[w.want - 1] : nullptr; }
     const GenPattern *cur = nullptr, *fromPlace = nullptr; int place = 0;      // fromPlace: the melody of a place, nullptr = that of the knobs
     Active active[kMaxActive] {};

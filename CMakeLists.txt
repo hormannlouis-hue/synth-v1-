@@ -202,7 +202,7 @@ if(WTSYNTH_BUILD_TESTS)
         wtsynth_test(input_${part} 30 WTSynthFxTests ${part})
     endforeach()
 
-    set(WTSYNTH_HOST_BLOCKS 385)
+    set(WTSYNTH_HOST_BLOCKS 386)
     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
     foreach(n RANGE ${last})
         if(n EQUAL 38)      # all presets: by far the longest block, in five sections
