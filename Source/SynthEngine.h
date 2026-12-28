@@ -426,12 +426,11 @@ public:
         for (const auto meta : midi)
         {
             const int t = juce::jlimit (0, num, meta.samplePosition);
-            if (t > pos) { if (gateOut != nullptr) fillGate (gateOut + pos, t - pos); renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos, pos); pos = t; }
+            if (t > pos) { renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, t - pos, pos, gateOut); pos = t; }
             handleMidi (meta.data, meta.numBytes); reportChord (std::min (pos, num - 1)); if (isStart (meta.data, meta.numBytes)) reportStart (std::min (pos, num - 1));
             if (isAllOff (meta.data, meta.numBytes)) reportOff (std::min (pos, num - 1));
         }
-        if (num > pos && gateOut != nullptr) fillGate (gateOut + pos, num - pos);
-        if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos, pos);
+        if (num > pos) renderChunk (left + pos, right != nullptr ? right + pos : nullptr, subSep != nullptr ? subSep + pos : nullptr, num - pos, pos, gateOut);
 
         for (int i = 0; i < num; ++i) left[i] = softClip (left[i]);   // output can never exceed +-1
         if (right != nullptr) for (int i = 0; i < num; ++i) right[i] = softClip (right[i]);
@@ -1339,7 +1338,7 @@ private:
         fxOut->chord[fxOut->chordEvents - 1] = e;
     }
 
-    // 1 while at least one key is held (a voice with its gate on); constant between MIDI events. Used for the echo wet ducking.
+    // 1 while at least one key is held (a voice with its gate on); changes with MIDI events and where the waiting note of a stolen voice begins. Used for the echo wet ducking.
     void fillGate (float* g, int n) const noexcept { float v = 0.0f; for (auto& x : voices) if (x.active && x.gate) v = 1.0f; for (int i = 0; i < n; ++i) g[i] = v; }
 
     // A stretch ends where the first waiting note of a stolen voice begins (see renderSplit): two that begin inside one tick then get age, count and chance in the order of time, not of their voices.
@@ -1354,12 +1353,12 @@ private:
         return m;
     }
 
-    void renderChunk (float* dst, float* dstR, float* sub, int n, int off) noexcept
+    void renderChunk (float* dst, float* dstR, float* sub, int n, int off, float* gateOut) noexcept
     {
         while (n > 0)
         {
             if (countdown == 0) startTick();
-            const int m = untilStart (juce::jmin (n, countdown), dstR != nullptr);
+            const int m = untilStart (juce::jmin (n, countdown), dstR != nullptr); if (gateOut != nullptr) fillGate (gateOut + off, m);
             if (fxOut != nullptr)
             {
                 for (int i = 0; i < m; ++i) { fxOut->drive[off + i] = fxDrive; fxOut->echoMix[off + i] = fxEchoMix; fxOut->echoFb[off + i] = fxEchoFb; if (fxOut->echoTime != nullptr) fxOut->echoTime[off + i] = fxEchoTime; if (fxOut->spaceMix != nullptr) fxOut->spaceMix[off + i] = fxSpaceMix; if (fxOut->reverbTime != nullptr) fxOut->reverbTime[off + i] = fxReverbTime; }

@@ -506,6 +506,13 @@ static void waitingNotesInOrder()
     const auto a = run (512); float most = 0; for (int block : { 1, 17, 64 }) { const auto o = run (block); for (size_t i = 0; i < a.size(); ++i) most = std::max (most, std::abs (o[i] - a[i])); }
     report (most == 0.0f, "stolen voices with sound cards, a bent release and four voices: the same in all blocks (largest difference %.2g)", most);
 }
+static void duckOfStolenVoices()
+{
+    // sixteen notes die away, the echo is loud again; the seventeenth takes the voice of one of them over, and only when that one is silent does a key count as held
+    std::vector<Ev> ev; for (int k = 0; k < 16; ++k) { ev.push_back ({ 0.002 * k, 40 + k, 100 }); ev.push_back ({ 0.15 + 0.002 * k, 40 + k, 0 }); } ev.push_back ({ 0.6, 72, 100 }); ev.push_back ({ 0.75, 72, 0 });
+    const float most = blockMatters (with (kSteady, { { "fx_slot0", fxEcho }, { "echo_mix", 0.5f }, { "echo_fb", 0.6f }, { "echo_duck", 12 }, { "amp_r", 4 } }), kPlain, ev, {}, 0.9);
+    report (most == 0.0f, "a stolen voice and the ducking of the echo: the same in all blocks (largest difference %.2g)", most);
+}
 // How far a sound swings within 2 ms: the DC blocker lets the end of any note ring out as a smooth slope for some 30 ms, and that is no tone
 static float swing (const Vec& x, size_t from, size_t to) { float most = 0; for (size_t i = from; i + 96 <= to; i += 48) { const auto [lo, hi] = std::minmax_element (x.begin() + (long) i, x.begin() + (long) i + 96); most = std::max (most, *hi - *lo); } return most; }
 static void zonesOfStolenVoices()
@@ -534,7 +541,7 @@ struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
