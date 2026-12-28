@@ -315,3 +315,15 @@ PAD Schneetreiben -2.34
 PLK Kammerflimmern 8.49
 PLK Glasbruch 5.23
 ARP Regentanz 4.2
+PAD Wetterleuchten -2.21
+PAD Quallenlicht -2.48
+PAD Formelnebel -1.73
+PAD Trampelpfad -2.39
+ARP Vierzehnender 6.38
+ARP Zugvogel 5.55
+ARP Pfuetzenregen 11.23
+ARP Akkordpresse 6.14
+KEY Tag und Nacht 4.36
+KEY Samtpfote 0.12
+KEY Chor im Keller -0.56
+KEY Blechglocke -0.52

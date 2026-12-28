@@ -375,6 +375,13 @@ static void pagesComplete()
     int missing = 0; for (auto& d : kPlParams) if (! shown.count (d.id)) { ++missing; std::printf ("    no control for %s\n", d.id); } report (missing == 0, "every new parameter has a place in the window (%d have not)", missing);
     const std::pair<int, const char*> pages[] { { kPageMod, "h4_verbindungen" }, { kPageArp, "h4_arp" }, { kPageCurves, "h4_kurven" }, { kPageChaos, "h4_chaos" }, { kPagePath, "h4_weg" }, { kPageMacros, "h4_makros" }, { kPageZones, "h4_zonen" }, { kPageTuning, "h4_stimmung" }, { 1, "h4_melodie" } }; for (auto& [n, name] : pages) { w.open (n); if (n == kPageMod) { w.click ("slotPager"); w.click ("slotPager"); } w.shot (name); }
 }
+static void ownMixShown()
+{
+    Window w; w.p->setCurrentProgram (312); int page = -1; for (int k = 2; k <= 22 && page < 0; ++k) { w.open (k); if (Window::find (*w.ed, "fxTile1") != nullptr) page = k; } report (page > 0, "the page of the effects (%d)", page); if (page < 0) return;
+    auto shown = [&] (int k) { auto* c = Window::find (*w.ed, "fx_thru" + juce::String (k)); return c != nullptr && c->isVisible(); };
+    w.click ("fxTile1"); const bool echo = shown (1) && ! shown (0) && ! shown (2); w.shot ("h4_original"); w.click ("fxTile3"); const bool tool = shown (3); set (*w.p, "fx_way1", 0); w.click ("fxTile1"); const bool mainWay = shown (1);
+    report (echo && ! tool && ! mainWay, "\"Original mitgeben\" shows for the echo on way A (%d), not for a module without an effect of its own (%d), not in the main way (%d)", echo, tool, mainWay);
+}
 static void drawingPath()
 {
     Window w ({}, kPagePath); auto& pad = w.at ("pathPad"); const float half = 0.5f * (float) pad.getWidth() - 14, mid = 0.5f * (float) pad.getWidth(); auto pos = [&] (float x, float y) { return juce::Point<float> (mid + x * half, mid - y * half); }; const char* const drawn[] { "path_n", "path_closed", "path_form", "path_x1", "path_y1" }; juce::ignoreUnused (drawn);
@@ -408,10 +415,79 @@ static void quickPages()
     report (middle (a) < 5 && middle (b) < 5 && middle (c) < 5 && middle (d) < 5 && slow.empty(), "on the thread of the window, median: a step of a pattern %.2f ms, a point of the path %.2f, a melody kept %.2f, a tuning %.2f, one look at a page at most %.2f (limit 5%s%s)", middle (a), middle (b), middle (c), middle (d), *std::max_element (e.begin(), e.end()), slow.empty() ? "" : ", too slow: page", slow.c_str());
 }
 
+// ------------------------------------------------ the 12 presets "Welle 8"
+static int wave8() { for (int k = 0; k < kNumFactoryPresets; ++k) if (std::string (kPresetCategories[kFactoryPresets[k].category]) == "Welle 8") return 3 + k; return -1; }
+static double dbOf (const Stereo& o, double from, double to) { double e = 1e-15; const size_t a = (size_t) (from * 48000.0), b = std::min (o.l.size(), (size_t) (to * 48000.0)); for (size_t i = a; i < b; ++i) e += (double) o.l[i] * o.l[i] + (double) o.r[i] * o.r[i]; return 10.0 * std::log10 (e / (double) (2 * (b - a))); }
+static std::unique_ptr<WTSynthProcessor> preset (int program, const Settings& s) { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->setCurrentProgram (program); putAll (*p, { { "limiter", 0 }, { "timbre_drift", 0 }, { "voice_spread", 0 } }); putAll (*p, s); p->syncWavetable(); settle (*p); return p; }
+static void wave8Count()
+{
+    const int first = wave8(); int count = 0, plainOnes = 0, chaosPads = 0, patterns = 0, zoned = 0, formula = 0, drawn = 0;
+    for (int k = first - 3; k >= 0 && k < kNumFactoryPresets; ++k)
+    {
+        const auto& fp = kFactoryPresets[k]; if (std::string (kPresetCategories[fp.category]) != "Welle 8") continue; ++count; const std::string kind = std::string (fp.name).substr (0, 3); auto has = [&] (const std::string& id) { for (int q = 0; q < fp.count; ++q) if (id == fp.params[q].id) return fp.params[q].v; return 0.0f; };
+        bool wheel = false, motion = false, chaos = false, limits = false, full = false; for (int q = 1; q <= kNumModSlots; ++q) { const auto id = "m" + std::to_string (q); const int src = (int) has (id + "_src"); wheel |= src == 8; motion |= src == 10; chaos |= src >= srcChaos1X && src <= srcChaos2Y; full |= src == srcActive && has (id + "_dst") == 18 && has (id + "_amt") < 0; formula += src == srcLfo4 && has (id + "_dst") == 7 && has ("lfo4_shape") == 11; drawn += src == srcPathX && has (id + "_dst") == 2 && has ("path_form") == pfOwn; } for (int q = 0; q < fp.count; ++q) limits |= std::string (fp.params[q].id).rfind ("z_", 0) == 0;
+        plainOnes += ! (wheel && motion); chaosPads += kind == "PAD" && chaos && full; patterns += kind == "ARP" && has ("arp_pat") > 0 && has ("arp_on") > 0; zoned += kind == "KEY" && limits;
+    }
+    report (count == 12 && plainOnes == 0 && chaosPads == 4 && patterns == 4 && zoned == 4 && formula == 1 && drawn == 1, "presets \"Welle 8\": %d, %d without wheel or Motion; pads with chaos that get softer with more keys %d, arps with a pattern %d, layered ones %d, with a formula as movement %d, with a drawn way %d", count, plainOnes, chaosPads, patterns, zoned, formula, drawn);
+}
+template <int Q> static void wave8Rules()
+{
+    for (int k = Q; k < 12; k += 4)
+    {
+        const int program = wave8() + k; const std::string n = kFactoryPresets[program - 3].name; const bool pad = n.substr (0, 3) == "PAD"; auto peakOf = [] (const Stereo& o) { double x = 1e-10; for (size_t i = 0; i < o.l.size(); ++i) x = std::max ({ x, (double) std::abs (o.l[i]), (double) std::abs (o.r[i]) }); return 20.0 * std::log10 (x); };
+        auto one = preset (program, { { "arp_on", 0 } }); const auto a = render (*one, { { 0.0, 60, 110 }, { 3.0, 60, 0 } }, 4.0, 512); double l = 1e-12, r = 1e-12; for (size_t i = 0; i < a.l.size(); ++i) { l += (double) a.l[i] * a.l[i]; r += (double) a.r[i] * a.r[i]; } const double pk = peakOf (a), lr = std::abs (10.0 * std::log10 (l / r));
+        double lev[2][24]; for (int up : { 0, 1 }) { auto p = preset (program, { { "arp_on", 0 } }); juce::AudioBuffer<float> b (2, 512); Vec x; for (int q = 0; q < 200; ++q) { juce::MidiBuffer m; if (q == 0) m.addEvent (juce::MidiMessage::controllerEvent (1, 1, up * 127), 0); if (q == 12) m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 110), 0); p->processBlock (b, m); if (q >= 12) x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + 512); }
+            for (int band = 0; band < 24; ++band) { const double f = 40.0 * std::exp2 (band * 8.0 / 23.0), w = std::tan (fxtest::kPi * f / 48000.0), q = 0.35, g = 1.0 / (1.0 + w * (w + q)); double s1 = 0, s2 = 0, e = 1e-9; for (float v : x) { const double v3 = v - s2, v1 = g * s1 + w * g * v3, v2 = s2 + w * v1; s1 = 2 * v1 - s1; s2 = 2 * v2 - s2; e += v1 * v1; } lev[up][band] = 10.0 * std::log10 (e); } }
+        double top = -200, moved = 0; for (int b = 0; b < 24; ++b) top = std::max ({ top, lev[0][b], lev[1][b] }); for (int b = 0; b < 24; ++b) if (std::max (lev[0][b], lev[1][b]) > top - 30.0) moved = std::max (moved, std::abs (lev[1][b] - lev[0][b]));
+        auto four = preset (program, {}); const double cp = peakOf (render (*four, { { 0.0, 48, 110 }, { 0.0, 55, 110 }, { 0.0, 60, 110 }, { 0.0, 64, 110 } }, 3.0, 512));
+        // a dense chord of the pads: how much louder seven keys are than three. Without the connection they would be 10 log (7/3) = 3.7 dB louder
+        const auto& fp = kFactoryPresets[program - 3]; const char* full = "m24_amt"; for (int q = 0; q < fp.count; ++q) if (std::string (fp.params[q].id).size() == 7 && std::string (fp.params[q].id).substr (3) == "_dst" && fp.params[q].v == 18) for (int w = 0; w < fp.count; ++w) if (std::string (fp.params[w].id) == std::string (fp.params[q].id).substr (0, 3) + "_amt") full = fp.params[w].id;
+        double more = 0, plainMore = 0; if (pad) for (int with1 : { 1, 0 }) { double v[2]; for (int dense : { 0, 1 }) { std::vector<Ev> e; for (int key : dense ? std::vector<int> { 48, 52, 55, 59, 62, 64, 67 } : std::vector<int> { 48, 55, 64 }) e.push_back ({ 0, key, 100 }); auto p = preset (program, with1 ? Settings {} : Settings { { full, 0 } }); v[dense] = dbOf (render (*p, e, 4.0, 512), 1.0, 4.0); } (with1 ? more : plainMore) = v[1] - v[0]; }
+        report (pk <= -5.0 && pk > -40.0 && lr <= 1.5 && cp <= 0.0 && moved >= 3.3 && more <= 2.0, "%s: peak %.1f dBFS (goal -5), left/right %.2f dB (1.5), the wheel moves a band by %.1f dB (3.3), four keys or arp %.1f dBFS (0)%s%s", n.c_str(), pk, lr, moved, cp, pad ? ", seven keys against three " : "", pad ? (juce::String (more, 1) + " dB (goal 2, without \"Aktive Stimmen\" " + juce::String (plainMore, 1) + ")").toRawUTF8() : "");
+    }
+}
+template <int Q> static void wave8Play()
+{
+    const int first = wave8(); float most = 0; int hang = 0, mute = 0; std::string at;
+    for (int k = Q; k < 12; k += 4)
+    {
+        const int program = first + k; const std::vector<Ev> song { { 0.0, 48, 100 }, { 0.021, 55, 90 }, { 0.053, 60, 110 }, { 0.31, 48, 0 }, { 0.35, 41, 100 } }; const float d = blockMatters ({}, {}, song, { { 0.1503, { { "macro_motion", 0.8f }, { "karten", 0.3f } } }, { 0.2507, { { "z_o1_kh", 50 }, { "cha1_type", 1 } } } }, 0.45, program); if (d > most) { most = d; at = kFactoryPresets[program - 3].name; }
+        for (int to : { 48, 283, first + (k + 5) % 12 })
+        {
+            auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); p->setCurrentProgram (program); p->syncWavetable(); juce::AudioBuffer<float> b (2, 256); auto play = [&] (juce::MidiBuffer m, int blocks) { float x = 0; for (int q = 0; q < blocks; ++q) { p->processBlock (b, m); m.clear(); x = std::max (x, b.getMagnitude (0, 256)); } return x; };
+            auto keys = [] (bool down) { juce::MidiBuffer m; for (int q : { 48, 55, 60 }) m.addEvent (down ? juce::MidiMessage::noteOn (1, q, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, q), 0); return m; }; mute += play (keys (true), 60) < 0.002f; p->setCurrentProgram (to); p->syncWavetable(); play ({}, 40); play (keys (false), 1); play ({}, 4200); hang += play ({}, 20) > 1.0e-4f;
+        }
+    }
+    report (most == 0.0f, "three presets with moving controls: largest difference between block sizes %.2g (%s)", most, at.c_str()); report (hang == 0 && mute == 0, "keys held over a change of preset, then let go: %d of 9 go on sounding, %d silent from the start", hang, mute);
+}
+
+// What follows from the connections alone is kept from tick to tick: against an engine that works it out anew in every block, while connections begin, end, fade, move and go to nothing
+static void wiringKept()
+{
+    auto run = [] (int block, bool anew)
+    {
+        auto eng = std::make_unique<SynthEngine>(); Params p; p.unison = 3; p.detuneCents = 9.0f; p.stereoSpread = 0.5f; p.cutoffHz = 900.0f; p.osc2Level = 0.4f; eng->setParams (p); eng->prepare (48000.0);
+        std::vector<float> tab (2048 * 4); for (int f = 0; f < 4; ++f) for (int i = 0; i < 2048; ++i) { const double w = 2.0 * fxtest::kPi * i / 2048.0; tab[(size_t) (f * 2048 + i)] = (float) (std::sin (w) + 0.3 * f * std::sin ((2.0 + f) * w)); } eng->spareWavetables().buildFromFrames (tab.data(), 4);
+        std::mt19937 g (11), cut (5); constexpr int total = 48000; Vec out; juce::AudioBuffer<float> buf (2, 1024); juce::MidiBuffer midi; int next = 700;
+        const int src[] { 0, 1, 3, 8, 12, 13, 14, 16, srcChaos1X, srcChaos2Y, srcLfo4, srcMacro3, srcActive, srcPathX }, dst[] { 0, 1, 2, 7, 14, 18, 19, 26, 42, 70, ptFltDecay, ptCurve1X };
+        for (int done = 0; done < total;)
+        {
+            const int n = std::min ({ block > 0 ? block : 1 + (int) (cut() % 90), total - done, next - done }); buf.clear(); midi.clear();
+            if (done == 0) for (int k : { 43, 55, 62 }) midi.addEvent (juce::MidiMessage::noteOn (1, k, (juce::uint8) 100), 0); if (done <= 30011 && done + n > 30011) midi.addEvent (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 80), 30011 - done);
+            eng->setParams (p); if (anew) eng->forgetAll(); eng->render (buf, midi, 0, n); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + n); done += n;
+            if (done == next) { auto& sl = p.slots[g() % (unsigned) kNumModSlots]; switch (g() % 4) { case 0: sl.depth = 0.0f; break; case 1: sl.src = 0; sl.dst = 0; break; default: sl.src = src[g() % std::size (src)]; sl.dst = dst[g() % std::size (dst)]; sl.via = g() % 3 == 0 ? src[g() % std::size (src)] : 0; sl.depth = 0.5f * ((float) (g() % 201) / 100.0f - 1.0f); } next = done + 40 + (int) (g() % 900); }
+        }
+        return out;
+    };
+    const Vec want = run (512, true); double e = 0; for (float x : want) e += (double) x * x; bool same = true; for (int b : { 512, 64, 17, 1, 0 }) same = same && run (b, false) == want;
+    report (same && e > 1.0, "connections moved some 100 times while three notes sound: an engine that remembers them equals one that does not (blocks of 512, 64, 17, 1 and mixed)");
+}
+
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
-                              { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages } };
+                              { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

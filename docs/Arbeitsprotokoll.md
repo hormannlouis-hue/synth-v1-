@@ -751,3 +751,52 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
 - Aus der Zeit vor Hybrid 3, in der Basis gleich gemessen oder nur gelesen (nicht behoben): Zweites Umstecken rund 300 Samples nach dem ersten weicht je nach Blockgröße bis 0,2 ab; „Körner im Takt“ nach Songsprung bis 0,005; eine sehr seltene Speicheranforderung im Audio-Thread aus dem MIDI-Puffer (vermutet `midi.swapWith`); Vorlage „Trommelraum“ lädt 49 ms auf dem Oberflächen-Thread; der Akkord von „Akkordhall“ mit „Halten“ überlebt ein `reset()` (nur gemessen im neuen Stand).
 - Schwerster Fall im Cloud-Container: alles Neue zusammen mit 16 Noten 36,3 % je Block, das teuerste Preset 26,3 %. Die Grenze von 35 % gilt für Presets auf der Windows-CI.
 - „Bass trocken“ der Verzerrung ohne Bandwahl dreht die Phase gegen den sauberen Sub, bis 7,6 dB bei A2. Das ist alter Klang und bleibt, damit alte Projekte gleich klingen. Mit Bandwahl tritt es nicht auf.
+
+## 50. Hybrid 4: Bewegung und Spiel (28.12.2026)
+
+Auftrag: `docs/Hybrid-Plan.md`, Abschnitt 7, dazu die zehn Ergänzungen vom 28.12. Stand Punkt für Punkt: `docs/Hybrid-Stand.md`. Messwerte: `docs/Messung-Hybrid-4.md`. Basis: `e1a34a9`, 319 Programme, 54 Vorlagen.
+Die Stufen 0 bis 5 stehen in einem gemeinsamen Commit, nicht wie verlangt in sechs: Sie teilen sich eine Parametertabelle und dieselben Stellen im Motor, einzeln wären sie nicht baubar gewesen.
+
+### Stufe 0: Reparaturen
+- **„Original mitgeben“** (`fx_thru0` bis `fx_thru9`): `thru` in `FxRouting`. Ein Modul aus `wetAlone` benutzt damit auf Weg A und B seinen eigenen Anteil. Der Schalter ist nur zu sehen, wo er etwas tut, und zieht beim Tauschen zweier Plätze mit. LED Geisterzug und die Vorlage „Geister-Weg“ stehen jetzt wie in der Hörprobe, der Weg weiter 5 dB unter dem Kern.
+- **Würfel** (`host_38_4`): Median der acht Töne gegen −7,2 dBFS (gemessen am Stand `3afafb6`: höchstens −7,23 aus 21 Würfen). Ein Wurf fiel durch (−3,21). Ursache: Die Sonde setzt die Zufallsfolge vor jedem Ton zurück und hörte immer denselben. Sie spielt jetzt nahe der Grenze bis zu fünf verschiedene Töne (`countNotesFrom`) und nimmt deren Median.
+
+### Stufe 1: Parameter, Verbindungen 17 bis 24, drei enge Stellen
+- Alle Parameter in einem Zug ganz am Ende: `Source/PlayParams.h` (`kPlParams`, Enum `PlP`). Neue Auswahllisten haben Reserve.
+- **32-Bit-Maske, Polarität ab Quelle 15, Platznummer beim Würfel:** behoben, je ein Test, der am alten Aufbau mit den neuen Quellen rot wäre (`play`, Teile 0 bis 2).
+- Nur die Verbindungen 17 bis 24 kennen die neuen Quellen und die Kennlinie. Die alten Listen sind nicht länger geworden.
+
+### Stufe 2: Chaos, LFO 4 bis 6, Weg, Makros
+- **Chaos:** RK4 mit höchstens 0,01 Zeiteinheiten. Das Tempo zählt Umläufe. Prüfsummen von Klängen mit Chaos nicht zwischen Windows und Linux vergleichen.
+- **Der Prototyp zählte anders** (0,75 statt 0,96 Zeiteinheiten je Umlauf) und nahm für „Y“ die dritte Größe. Deshalb steht PAD Wetterleuchten auf 0,703 und nicht auf 0,9.
+- **Gezeichneter Weg:** Die 48 Zahlen der Punkte sind Parameter ohne Automation, sie laufen mit Projekt, Preset und Rückgängig mit. Die Bogenlänge rechnet der Hintergrund.
+- **LFO-Form „Aus dem Preset“** (zusätzlich zu „Eigene 1 bis 4“): Ein Werk-Preset bringt seine Formel selbst mit und belegt keinen Platz von Louis.
+- **Makronamen** werden beim Presetwechsel geleert, „Rückgängig“ bringt sie wieder.
+
+### Stufe 3: Klangkarten, Hüllkurven, Kurvenpunkte, Kennlinien
+- `env_rate` und `env_tempo` gelten für alle vier Hüllkurven.
+- **Fehler, gefunden an ARP Akkordpresse:** Bei mehreren klingenden Stimmen blieben die vier Kurvenpunkt-Ziele in `accumulateGlobal` unbelegt. Ein neuer Ton begann mit zufälligem Speicherinhalt, je nach Blockgröße anders (bis 0,0003). Falle: Jedes Ziel ab 64 muss dort eingetragen sein, wenn es ohne Stimme gelesen wird.
+
+### Stufe 4: Arp-Muster
+- Mit Muster zählen Gate und Richtung des Arps nicht: Das Muster hat eigene Längen und nennt die Taste selbst. Akkordton 1 ist die tiefste Taste. Anschlag = Muster × Taste / 100.
+- Läuft der Song, kommt der Schritt aus der Liedposition. „Muster wartet“ zählt die ausgelassenen Schritte ab Liedanfang, sonst hinge das Ergebnis vom Startpunkt ab.
+- In ein Werkmuster zu zeichnen legt eine eigene Kopie an. Sind alle vier Plätze belegt, sagt das Fenster es und ändert nichts.
+- Der Würfel lässt die Arp-Muster stehen.
+
+### Stufe 5: Melodie-Plätze, Zonen, Stimmung, Tonleiter, Stimmenzahl
+- **Melodie-Platz** wechselt am Taktanfang. Ein leerer Platz spielt die Melodie der Regler. Der Würfel holt die Melodie zuerst in die Regler, der MIDI-Export nimmt den gewählten Platz.
+- **Zonen:** an den Tasten hart, am Anschlag über 8 Stufen mit gleicher Leistung.
+- **Stimmung:** Der Grundton behält seine Tonhöhe. Der Akkordhall bleibt gleichstufig. Eigene Skala (`.scl`): Grundton in der Oktave um C5 (FL-Zählung), `.kbm` wird nicht gelesen.
+- **`play_scale`** bleibt beim Presetwechsel stehen (gehört zum Song), `tuning` kommt mit dem Preset (gehört zum Klang).
+
+### Bedienung vereinfacht
+- Quellen und Listen heißen deutsch. Lange Listen öffnen ein Blatt zum Antippen statt sich durchzuklicken.
+- Der Arp-Reiter ist zugleich die Zeichenseite, die Spuren darunter wählt man mit Namen an.
+- Die Melodie-Plätze stehen auf der Melodie-Seite und nicht auf einer eigenen.
+- Die Zonenseite zählt die Tasten wie FL (C5 = 60).
+
+### Stufe 6: zwölf Presets „Welle 8“ (331 Programme)
+- `Tools/gen_presets.py`, Abschnitt „wave 8“, Referenz −22,5 LU. PAD Formelnebel hat den Formel-LFO, PAD Trampelpfad den gezeichneten Weg. Gehört sind nur zwei Bewegungen im Prototyp: das Chaos (PAD Wetterleuchten) und das Muster (ARP Vierzehnender).
+- **„Aktive Stimmen“ auf Lautstärke** in den Flächen: −0,45. Sieben Tasten sind damit höchstens 2 dB lauter als drei, ohne sie bis 4,4 dB.
+- **PAD Formelnebel** hatte zuerst eine zu dunkle Tabelle („Bowed String“): Weder die Formel noch das Mod-Rad änderten Hörbares. Gemessen über die Zeit schwanken die Teiltöne ab dem siebten jetzt um 3 bis 10 dB, ohne den LFO um 1 bis 2 dB.
+- **`Tools/calc_trims.py` verschob vier alte Presets,** obwohl nur neue genannt waren: Der Abzug `LESS` galt auch für sie und wäre bei jedem Lauf noch einmal abgegangen. Jetzt behält alles Ungenannte seinen Wert.

@@ -85,7 +85,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | 6.4 Anschlag auf Ecke und Abklingen | fertig (Hybrid 4, Stufe 3) | Abklingzeit als Ziel 85. Ungehört |
 | 6.4 Raum auf Bussen | fertig (0c4729a) | auf einem Weg ist nur der nasse Teil zu hören |
 | 6.5 Chaos, Klangkarten | fertig (Hybrid 4, Stufen 2 und 3) | Drift und „Lebendig“ bleiben daneben |
-| 7 Vier Rezepte | teils fertig (d220fc6) | Welle 5, 6 und 7 fertig, Welle 8 in Hybrid 4 |
+| 7 Vier Rezepte | fertig (Hybrid 4, Stufe 6) | Welle 5 bis 8 |
 | 8.1 Lastgleichung | vorhanden | Auftrag „Tempo“; Körner gedeckelt |
 | 8.2 Sechs Hebel | fertig (Hybrid 4, Stufe 5) | Einfrieren, Filter als Effekt, `poly_max` |
 
@@ -107,6 +107,7 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | WT Synth FX (Plan 6.3) | fertig (Stufe 7), ungehört, in FL ungeprüft |
 | Original mitgeben (`fx_thru0` bis `9`) | fertig (Hybrid 4, Stufe 0); LED Geisterzug und Vorlage „Geister-Weg“ jetzt in der Kette der Hörprobe. Neu eingestellt, ungehört |
 | Spielen in der Tonleiter, Beugen nach unten (Plan 7.6) | fertig (Hybrid 4, Stufe 5), ungehört |
+| Presets „Welle 8“ (Plan 7.5) | fertig (Hybrid 4, Stufe 6): vier Flächen mit Chaos, vier Arps, vier Schichtungen. Bewegung von „PAD Wetterleuchten“ und Muster von „ARP Vierzehnender“ als Prototyp gehört, sonst ungehört |
 
 ## Abweichungen in Hybrid 4
 | Punkt | Wie gebaut | Grund |

@@ -5,7 +5,7 @@ Presets list only parameters that differ from the parameter default (setCurrentP
 import sys, re, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6", "Welle 7"]
+CATS = ["Init", "808/Sub", "Saw/Dirty", "Reese", "Acid", "Echo/Dub", "Sequenced", "Pluck/Perc", "Showcase", "Lead", "Pad/Spacey", "Arp/Keys/FX", "Kern", "Archiv", "Werkklang", "Welle 3", "Welle 4", "Welle 5", "Welle 6", "Welle 7", "Welle 8"]
 presets = []   # (name, category index, dict)
 
 # parameter conventions: choice/bool values are indices; unison is the index (0 = 1 voice ... 6 = 7 voices); times in seconds
@@ -1078,6 +1078,65 @@ w7("ARP Regentanz", arp(2, 2, 0.85, 54, 2), ways(("grains", WA), ("trem", WA), (
    cutoff=1900, resonance=0.2, **env34(3, 0.001, 0.18, 0.05, 0.1), **env(0.002, 0.6, 0.45, 0.12), **steps("1/8", [0.0, 0.5, 0.2, 0.8, 0.35, 1.0, 0.1, 0.65], 0.2), **slots((E3, 7, 0.3), (ST, 7, 0.25), (VEL, 7, 0.2), WHEEL1, (WH, 8, 0.5), MOT(TWA, 0.35), MOT(GDENS, 0.35)))      # the rain keeps the beat beside a dry arpeggio
 _w7 = [p for p in presets if p[1] == W7]
 assert len(_w7) == 12 and all(any(k.startswith("fx_way") or k.startswith("fx_band") for k in p[2]) for p in _w7)
+
+# --------------------------------------------------------------------------------------- wave 8 (docs/Hybrid-Plan.md 7.5, 7.6): 4 arps with a pattern, 4 pads with chaos, 4 layered by key or stroke
+# Heard as prototypes: the movement of "PAD Wetterleuchten" and the pattern of "ARP Vierzehnender". Everything else is not heard by anybody yet.
+W8 = 20
+CH1X, CH1Y, CH2X, CH2Y, LF4, LF5, LF6, MAC3, MAC4 = range(18, 27); ALT, DICE, VOICE, ACTIVE, CARD, PX, PY = range(31, 38)      # sources
+PANO, AMP, DET, FDEC, RESO, OSC2L = 19, 18, 4, 85, 8, 22      # targets
+def more(*rows):
+    """connections 17 to 24: source, target, amount[, via[, bend[, map]]]"""
+    d = {}
+    for k, r in enumerate(rows, 17):
+        for f, v in zip(("src", "dst", "amt", "via", "crv", "map"), r):
+            if v or f in ("src", "dst", "amt"): d[f"m{k}_{f}"] = v
+    assert len(rows) <= 8
+    return d
+def zone(what, kl=0, kh=127, vl=0, vh=127): return {f"z_{what}_{a}": v for a, v, plain in (("kl", kl, 0), ("kh", kh, 127), ("vl", vl, 0), ("vh", vh, 127)) if v != plain}
+def chaos(k, kind, rate, each): return {f"cha{k}_type": kind, f"cha{k}_rate": rate, f"cha{k}_voice": each}
+def pattern(which, rate, swing=50, octs=1, prob=1.0): return dict(arp_on=1, arp_pat=which, arp_rate=rate, arp_swing=swing, arp_oct=octs, arp_prob=prob)
+def w8(name, *parts, **kw): mk(W8, name, CLEAN, **{**{k: v for m in parts for k, v in m.items()}, **kw})
+LORENZ, ROESSLER = 0, 1
+FULLER = (ACTIVE, AMP, -0.45)      # the more keys, the softer each: a dense chord does not get louder
+
+# ---- pads with chaos (C4)
+# prototype "chaos": Lorenz per note, 0.9 as the prototype counted = 0.703 turns a second. X moves the filter round 900 Hz by 1.5 octaves (prototype x/17, here x/19.5: 1.72/4), Y the place in the table and the tuning of the two saws against each other (as far as in the prototype, which took z for Y: Tools/hybrid_prototyp, measured in docs/Messung-Hybrid-4.md)
+w8("PAD Wetterleuchten", chaos(1, LORENZ, 0.703, 1), wt_pos=0.6, unison=1, detune=12, spread=0.566, uni_rand_phase=1, cutoff=900, resonance=0.55, timbre_drift=0.0, **env(0.45, 1.0, 1.0, 1.6), **slots((VEL, 7, 0.1), WHEEL1, MOT(8, 0.25), MOT(POS, 0.4)),
+   **more((CH1X, 7, 0.43), (CH1Y, POS, 0.27), (CH1Y, DET, 0.43), FULLER))      # never the same twice, and never at rest
+w8("PAD Quallenlicht", chain("space", "hall"), chor(1, 0.25, 0.25, 0.5), hall2(HALL, 0.24, 3.2, low=240), chaos(1, ROESSLER, 0.35, 1), chaos(2, LORENZ, 0.12, 0), wt_table=t1("Vocal A-E-I-O-U"), wt_pos=0.4, unison=2, detune=9, spread=0.6, uni_rand_phase=1, osc2_level=0.45, osc2_table=t2("Analog Warmth"), osc2_pos=0.4, osc2_semi=-12, osc2_fine=4,
+   cutoff=2400, resonance=0.1, timbre_drift=0.0, karten=0.6, **env(0.6, 1.5, 0.9, 1.9), **slots((VEL, 7, 0.15), WHEELD, MOT(POS2, 0.5), MOT(HTIME, 0.4)), **more((CH1X, POS, 0.55), (CH1Y, 7, 0.16), (CH2X, PANO, 0.25), (CH2Y, POS2, 0.3), FULLER))      # vowels that drift round each other, every key at its own pace
+# the LFO plays a formula: every turn another picture, after 64 turns from the beginning
+TABLES["PAD Formelnebel"] = "formel:sin(2*pi*w + 4*y*sin(2*pi*2*w)) * (1 - 0.5*y*sin(2*pi*5*w))"
+w8("PAD Formelnebel", chain("space", "hall"), chor(1, 0.25, 0.3, 0.5), hall2(HALL, 0.25, 3.4, low=240), chaos(1, LORENZ, 0.25, 1), wt_table=t1("Analog Warmth"), wt_pos=0.5, unison=2, detune=8, spread=0.6, uni_rand_phase=1, cutoff=1500, resonance=0.12, timbre_drift=0.0, lfo4_shape=11, lfo4_rate=0.22,
+   **env(0.5, 1.5, 0.9, 1.8), **slots((VEL, 7, 0.15), WHEELD, MOT(HTIME, 0.4), MOT(8, 0.3)), **more((LF4, 7, 0.22), (LF4, POS, 0.45), (CH1X, PANO, 0.2), (CH1Y, DET, 0.08), FULLER))
+# the drawn way: a slack loop, five points, one round in eleven seconds
+def way(points, rate, closed=1): return {**dict(path_form=6, path_n=len(points), path_closed=closed, path_rate=rate), **{f"path_{a}{i}": q[k] for i, q in enumerate(points, 1) for k, a in enumerate("xyb")}}
+w8("PAD Trampelpfad", chain("space", "hall"), chor(1, 0.22, 0.3, 0.5), hall2(CLOUD, 0.22, 3.2, low=260), way([(-0.8, -0.5, 0.4), (-0.3, 0.8, 0.3), (0.5, 0.35, -0.4), (0.9, -0.7, 0.5), (0.0, -0.2, -0.3)], 0.09), chaos(1, ROESSLER, 0.2, 1), wt_table=t1("Harmonic Stack"), wt_pos=0.45, unison=2, detune=8, spread=0.65, uni_rand_phase=1,
+   osc2_level=0.5, osc2_table=1, osc2_pos=0.667, osc2_semi=-12, osc2_fine=-4, osc2_unison=1, osc2_detune=9, osc2_spread=0.5, cutoff=1500, resonance=0.15, timbre_drift=0.0, **env(0.4, 1.5, 0.9, 1.7), **slots((VEL, 7, 0.15), WHEEL1, MOT(8, 0.3), MOT(HTIME, 0.4)), **more((PX, POS, 0.7), (PY, 7, 0.26), (PX, PANO, 0.2), (CH1X, POS2, 0.3), FULLER))
+
+# ---- arps with a pattern (C4): the filter and the level answer to the strokes of the pattern
+_zupf = dict(unison=1, detune=7, spread=0.45, phase_mode=2, vel_amp=0.7)
+w8("ARP Vierzehnender", _zupf, pattern(1, 2), ways(("echo", MAIN), ("hall", MAIN)), echo2(DIGITAL, 0.16, 3, 0.35, 6000, 320), hall2(PLATE, 0.13, 1.5, low=280), echo_mode=1, cutoff=900, resonance=0.18, **env34(3, 0.001, 0.22, 0.05, 0.12), **env(0.002, 0.45, 0.35, 0.12), **slots((E3, 7, 0.32), (E3, 7, 0.38, VEL), WHEEL1, MOT(8, 0.35), MOT(POS, -0.4)),
+   **more((ALT, PANO, 0.18), (DICE, 7, 0.06), (VEL, FDEC, 0.3)))      # pattern "Vierzehn": fourteen steps against the bar
+w8("ARP Zugvogel", _zupf, pattern(17, 1, octs=2), ways(("space", MAIN), ("echo", MAIN), ("hall", MAIN)), chor(1, 0.2, 0.4, 0.4), echo2(TAPE, 0.15, 4, 0.36, 5000, 320, 4), hall2(PLATE, 0.15, 1.8, low=280), wt_table=t1("Harmonic Stack"), wt_pos=0.3, osc2_level=0.35, osc2_table=1, osc2_pos=0.667, osc2_semi=12, osc2_fine=3, cutoff=1400, resonance=0.15,
+   **env34(3, 0.001, 0.3, 0.1, 0.15), **env(0.002, 0.5, 0.4, 0.15), **slots((E3, 7, 0.3), (E3, 7, 0.25, VEL), WHEEL1, (WH, POS, 0.4), MOT(POS2, -0.5), MOT(8, 0.3)), **more((ALT, PANO, -0.16), (CH1X, POS, 0.35), (DICE, POS, 0.1)), **chaos(1, LORENZ, 0.15, 0))      # triplets in two octaves, the timbre wanders over the bars
+w8("ARP Pfuetzenregen", _zupf, pattern(24, 2, prob=0.9), ways(("echo", WA), ("hall", WB)), echo2(DIGITAL, 0.5, 4, 0.42, 6500, 350, 2), hall2(PLATE, 0.5, 2.0, low=300), echo_mode=1, sa_sum=1, sb_sum=1, way_a=0.45, way_b=0.4, way_a_hp=250, way_b_hp=300, wt_table=t1("Tilt Open"), wt_pos=0.25, unison=0, phase_mode=1, cutoff=1600, resonance=0.35,
+   **env34(3, 0.001, 0.12, 0.0, 0.1), **env(0.001, 0.35, 0.05, 0.25), **slots((E3, 7, 0.35), (E3, 7, 0.3, VEL), WHEEL1, (WH, POS, 0.5), MOT(TWA, 0.35), MOT(8, 0.3)), **more((DICE, PANO, 0.35), (DICE, 7, 0.14), (DICE, POS, 0.3), (VEL, FDEC, 0.35)))      # drops: whether one falls hangs on the place in the song, the export sounds like the play
+w8("ARP Akkordpresse", _zupf, pattern(21, 2, swing=54), ways(("drive2", MAIN, HIGHS), ("space", MAIN, HIGHS), ("hall", MAIN)), zr2(VTAPE, 0.3, hp=200), chor(1, 0.25, 0.4, 0.5), hall2(ROOM, 0.14, 0.9, low=260), fx_split=300, osc2_level=0.6, osc2_table=1, osc2_pos=0.667, osc2_fine=-7, cutoff=700, resonance=0.2,
+   **env34(3, 0.001, 0.2, 0.0, 0.1), **env(0.002, 0.4, 0.5, 0.09), **curve(1, "2", 0, (0, -0.7, 0.3), (0.4, 0.5), (0.7, -0.1), (1, -0.7)), **slots((E3, 7, 0.4), (E3, 7, 0.3, VEL), (C1, 7, 0.14), WHEEL1, MOT(ZR2, 0.4), MOT(8, 0.3)), **more((CH1X, 89, 0.35), (ALT, PANO, 0.12)), **chaos(1, ROESSLER, 0.3, 0))      # whole chords in the pattern; chaos lifts the point of the curve that opens the filter
+
+# ---- layered by key or stroke (C4)
+w8("KEY Tag und Nacht", ways(("space", MAIN, HIGHS), ("hall", MAIN, HIGHS)), chor(1, 0.25, 0.35, 0.5), hall2(PLATE, 0.2, 1.8, low=280), dict(fx_split=350), zone("o1", kh=59), zone("sub", kh=59), zone("o2", kl=60), zone("o3", kl=60), wt_pos=0.667, unison=0, sub_level=0.45, sub_oct=1, osc2_level=0.7, osc2_table=t2("Analog Warmth"), osc2_pos=0.5, osc2_unison=2, osc2_detune=9, osc2_spread=0.6,
+   osc3_level=0.35, osc3_table=0, osc3_pos=0.5, osc3_semi=12, osc3_fine=4, cutoff=1100, resonance=0.12, vel_amp=0.5, karten=0.5, **env34(3, 0.002, 0.5, 0.25, 0.3), **env(0.003, 1.2, 0.6, 0.35), **slots((E3, 7, 0.25), (VEL, 7, 0.25), (KEY, 7, 0.2), WHEEL1, MOT(POS2, 0.5), MOT(8, 0.25)), **more((CH1X, POS2, 0.25), (VEL, FDEC, 0.25)), **chaos(1, LORENZ, 0.2, 1))      # a bass under middle C, a choir of strings from there on
+w8("KEY Samtpfote", ways(("space", MAIN), ("hall", MAIN)), chor(1, 0.2, 0.35, 0.45), hall2(ROOM, 0.18, 1.2, low=260), zone("o2", vl=60), zone("o3", vl=96), wt_pos=0.0, unison=0, phase_mode=1, osc1_level=0.8, osc2_level=0.55, osc2_table=1, osc2_pos=0.667, osc2_fine=4, osc2_unison=1, osc2_detune=8, osc2_spread=0.5, osc3_level=0.45, osc3_table=0, osc3_pos=0.7, osc3_semi=12,
+   cutoff=1300, resonance=0.15, vel_amp=0.55, karten=0.5, **env34(3, 0.001, 0.35, 0.08, 0.25), **env(0.002, 1.3, 0.35, 0.3), **slots((E3, 7, 0.3, VEL), (VEL, 7, 0.3), WHEEL1, MOT(POS2, -0.5), MOT(8, 0.3)), **more((VEL, FDEC, 0.5), (DICE, 7, 0.05)))      # stroked softly only the sine, from the middle on a saw, struck hard the claws
+SOUNDS["KEY Chor im Keller"] = ("chor-sopran-ee", None)
+w8("KEY Chor im Keller", ways(("hall", MAIN)), hall2(HALL, 0.2, 2.6, low=250), korn(180, 24, pos=0.4, scan=0.12, oct=0.1), zone("korn", kl=55), zone("o1", kh=66), zone("sub", kh=54), korn_ptch=0.0, osc1_level=0.55, wt_table=t1("Bowed String"), wt_pos=0.35, unison=2, detune=8, spread=0.55, uni_rand_phase=1, sub_level=0.4, sub_oct=1, cutoff=3200, resonance=0.08, timbre_drift=0.0, tuning=1,
+   **env(0.15, 1.2, 0.85, 0.9), **slots((RND, KPOS, 0.25), (VEL, 7, 0.2), WHEELD, MOT(KSPR, 0.5), MOT(POS, 0.4)), **more((CH1X, KPOS, 0.12), (CH1Y, POS, 0.3), FULLER), **chaos(1, ROESSLER, 0.25, 1))      # low strings below, sopranos above, a fifth of both in the middle; thirds and fifths pure over C
+w8("KEY Blechglocke", ways(("echo", WA), ("hall", WA)), echo2(TAPE, 0.4, 4, 0.35, 5000, 350, 4), hall2(PLATE, 0.4, 1.8, low=300), dict(fx_thru0=1, fx_thru1=1, sa_sum=1, way_a=0.35, way_a_hp=300), zone("o2", kl=48, vl=48), zone("o3", kl=60), wt_table=t1("Harmonic Stack"), wt_pos=0.3, unison=0, phase_mode=1, osc2_level=0.5, osc2_table=1, osc2_pos=0.0, osc2_semi=19, osc2_fine=2, osc3_level=0.3, osc3_table=0, osc3_pos=0.0, osc3_semi=24,
+   osc3_fine=-3, cutoff=2600, resonance=0.1, vel_amp=0.6, amp_rel_crv=0.4, karten=0.8, **env34(3, 0.001, 0.5, 0.0, 0.4), **env(0.001, 1.6, 0.0, 0.6), **slots((E3, 7, 0.25), (E3, OSC2L, 0.4, VEL), (WH, 7, -0.7), (WH, POS, 0.45), MOT(POS, 0.5), MOT(TWA, 0.35)), **more((VEL, FDEC, 0.4), (VOICE, PANO, 0.3), (DICE, 7, 0.06)))      # plain below, metal from the second octave on, a glass edge above middle C; every voice at its own place in the room
+_w8 = [p for p in presets if p[1] == W8]
+assert len(_w8) == 12 and [sum(p[0][:3] == k for p in _w8) for k in ("PAD", "ARP", "KEY")] == [4, 4, 4] and sum(any(k.startswith("cha") for k in p[2]) for p in _w8) >= 4
 
 # --------------------------------------------------------------------------------------- output
 masters = {}

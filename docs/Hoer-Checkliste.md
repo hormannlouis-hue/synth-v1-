@@ -1,13 +1,42 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 3“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 4“
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
 
-## Neu: Auftrag „Hybrid 3: Wege und Effekte“: fünf Handgriffe in FL, dann die 12 Presets
+## Neu: Auftrag „Hybrid 4: Bewegung und Spiel“: fünf Handgriffe in FL, dann die 12 Presets
+
+Gehört hast du davon die Chaos-Bewegung und das Muster mit 14 Schritten, beide im Prototyp. Alles andere ist ungehört und in FL ungeprüft.
+
+- [ ] **1. Geister-Weg noch einmal:** LED Geisterzug spielen. Das Ping-Pong ist jetzt direkt zu hören, der Hall liegt nur dazu, wie in der Hörprobe. Stimmt es? Der Schalter heißt „Original mitgeben“ (Details > Effekte, Effekt auf Weg A oder B antippen).
+- [ ] **2. Chaos:** PAD Wetterleuchten, einen Akkord 20 Sekunden halten. Bewegt es sich wie in der Hörprobe? Danach Details > „Chaos + LFO“, Tempo drehen, Lorenz gegen Rössler.
+- [ ] **3. Arp-Muster zeichnen:** ARP Vierzehnender im Song laufen lassen, Details > „Arp“, einen Ton anklicken und verschieben. Projekt speichern, FL neu starten: Ist dein Muster noch da? Dann Tempo automatisieren und einen Loop setzen: Bleibt es im Takt, hängt nichts?
+- [ ] **4. Linie zeichnen:** Details > „Weg“, einen Punkt ziehen, die Linie biegen, unten „Weg X“ auf einen Regler ziehen. Versteht man die Seite ohne Anleitung?
+- [ ] **5. In der Tonleiter spielen:** Details > „Stimmung“, einschalten, auf der Melodie-Seite Tonart und Skala wählen, auf weißen und schwarzen Tasten spielen. Dann eine Taste halten und die Skala wechseln: Hängt etwas?
+
+**Kurzurteil Welle 8** (behalten / ändern / weg):
+
+| Preset | Was es ist | Urteil |
+|---|---|---|
+| PAD Wetterleuchten | Chaos auf Filter, Tabelle und Stimmung, Bewegung aus der Hörprobe | |
+| PAD Quallenlicht | Vokale, die langsam umeinander treiben, ungehört | |
+| PAD Formelnebel | der LFO spielt eine Formel, jede Runde ein anderes Bild, ungehört | |
+| PAD Trampelpfad | eine gezeichnete Linie bewegt den Klang, ungehört | |
+| ARP Vierzehnender | 14 Schritte gegen den Takt, Muster aus der Hörprobe | |
+| ARP Zugvogel | Triolen über zwei Oktaven, ungehört | |
+| ARP Pfuetzenregen | einzelne Tropfen fallen aus, ungehört | |
+| ARP Akkordpresse | ganze Akkorde im Muster, ungehört | |
+| KEY Tag und Nacht | links dunkel, rechts hell, geteilt bei C5, ungehört | |
+| KEY Samtpfote | je fester der Anschlag, desto mehr Schichten, ungehört | |
+| KEY Chor im Keller | unten Streicher, oben Chor aus Körnern, rein gestimmt, ungehört | |
+| KEY Blechglocke | jede Stimme klingt etwas anders, Echo neben dem Klang, ungehört | |
+
+Achte bei den Flächen auf dichte Akkorde: Sieben Tasten sollen kaum lauter sein als drei („Aktive Stimmen“ senkt sie ab).
+
+## Auftrag „Hybrid 3: Wege und Effekte“: fünf Handgriffe in FL, dann die 12 Presets
 
 Gehört hast du nur den Geister-Weg im Prototyp. Alles andere ist ungehört und in FL ungeprüft.
 
 - [ ] **1. Beide Plugins in einem Projekt:** WT Synth in einen Kanal, WT Synth FX auf die Mixerspur dahinter, speichern, FL neu starten, Projekt öffnen. Sind beide da und klingen wie vorher?
-- [ ] **2. Geister-Weg:** LED Geisterzug gegen LED Nachtzug spielen. Klingt der Weg wie in der Hörprobe? Achte auf das Ping-Pong: Es ist nur durch den Hall hindurch zu hören. Dann im Synth Details > Effekte > „Wege“, Pegel von Weg A drehen.
+- [ ] **2. Geister-Weg:** LED Geisterzug gegen LED Nachtzug spielen. Klingt der Weg wie in der Hörprobe? (In Hybrid 4 geändert, siehe oben.) Dann im Synth Details > Effekte > „Wege“, Pegel von Weg A drehen.
 - [ ] **3. Kick mit Rumble:** BAS Kick Tunnelbau als Viertel bei deinem Tempo laufen lassen, einmal in Mono (Knopf oben). Steht der Kick frei, kommt der Rumble dazwischen hoch, matscht unten nichts?
 - [ ] **4. Filter schreit:** BAS Flusspferd, Mod-Rad langsam hoch. Danach in einem eigenen Klang Filter, Seite „Zerre + Wege“, „Filter-FM“ aufdrehen, Quelle und Verhältnis wechseln.
 - [ ] **5. WT Synth FX auf Vocals und einem Beat:** Vorlagen durchgehen, Akkordhall einmal mit der Tonart im Fenster und einmal mit MIDI-Noten aus einem Kanal. Kommen die Noten in FL an (Wrapper: MIDI-Eingang gleiche Portnummer)?
