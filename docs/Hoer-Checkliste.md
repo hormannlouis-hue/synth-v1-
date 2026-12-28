@@ -1,8 +1,29 @@
-# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 4“
+# Hör-Checkliste für FL Studio (WT Synth), Stand Auftrag „Hybrid 5a“
 
 Nichts davon ist gehört oder von Hand in FL ausprobiert, alles ist nur gemessen.
 
-## Neu: Auftrag „Hybrid 4: Bewegung und Spiel“: fünf Handgriffe in FL, dann die 12 Presets
+## Neu: Auftrag „Hybrid 5a: Klangkern 2“: fünf Handgriffe in FL, dann die 6 Presets
+
+Gehört hat davon noch niemand etwas, auch keinen Prototyp. In FL ist nichts ausprobiert.
+
+- [ ] **1. FM bleibt in der Stimmung:** BAS Eisenherz und LED Lichtbogen neben einem anderen Instrument spielen, Mod-Rad langsam hoch. Wird es schärfer, ohne dass die Tonhöhe wandert? Danach in einem eigenen Klang Details > „FM + Formen“, alle vier Arten bei halber Tiefe durchgehen, dann „Verhältnis“ auf 1,5: Das darf schräg klingen.
+- [ ] **2. Das Filter beißt zurück:** BAS Kettenbiss, Mod-Rad langsam hoch. Unten sauber, oben rau. Ab wo ist es zu viel? Regler: „Filter 1 → Oszillator 1“ auf derselben Seite, auch ins Negative drehen.
+- [ ] **3. Sechs neue Filterarten:** ein Preset mit Säge laden, Details > „Filterarten“ > „Filter 1: Art“ nacheinander auf „Leiter genau“, „Leiter sauber“, „Formwandler“, „Farbe“, „Inverter“ und „Doppelkamm“, jeweils Frequenz und Resonanz drehen. Welche behältst du, welche klingen überflüssig?
+- [ ] **4. Formwandler:** PAD Wandelgang, einen Akkord halten, „Filter 1: Y“ und den Regler der Filterart drehen, danach die acht Sätze durchgehen. Hört man Vokale?
+- [ ] **5. Altes Projekt:** ein Projekt mit Melodie-Echo öffnen, dazu die Vorlagen „Sequenzkanon“ und „Akkordfächer“ spielen. Beide klingen bei dichten Noten jetzt etwas anders (so bestellt). Alles andere muss klingen wie vorher.
+
+**Kurzurteil Welle 9** (behalten / ändern / weg):
+
+| Preset | Was es ist | Urteil |
+|---|---|---|
+| BAS Eisenherz | ein Sinus, der durch null moduliert wird, hart im Anschlag, ungehört | |
+| BAS Dampfhammer | Oszillator 2 drückt Oszillator 1, neue Leiter, Achtel, ungehört | |
+| BAS Kettenbiss | das Filter wirkt auf seinen Oszillator zurück, ungehört | |
+| LED Lichtbogen | exponentielle FM eine Oktave höher, bleibt gestimmt, ungehört | |
+| PAD Wandelgang | Chaos wandert zwischen vier Vokalen, ungehört | |
+| PLK Zwillingssaite | zwei Kämme im Abstand einer Quinte, ungehört | |
+
+## Auftrag „Hybrid 4: Bewegung und Spiel“: fünf Handgriffe in FL, dann die 12 Presets
 
 Gehört hast du davon die Chaos-Bewegung und das Muster mit 14 Schritten, beide im Prototyp. Alles andere ist ungehört und in FL ungeprüft.
 
