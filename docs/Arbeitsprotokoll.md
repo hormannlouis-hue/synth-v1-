@@ -711,6 +711,7 @@ Auftrag und Ergänzungen: `docs/Hybrid-Plan.md`, Abschnitt 6 (6.5 und 6.6 gelten
   - Reservenummer (`host_51`): Modul 25 ist jetzt EQ 2, der Test nimmt die nächste freie.
   - Jeder Effekt ist sofort zu hören (`host_55`): „Werkzeug“ macht breiter, das hört man nur an einem breiten Klang.
   - Würfel (`host_38_4`): Die Spitze eines Tons schwankt mit den Zufallsphasen, gemessen am Stand vor Hybrid 3 bis 9,3 dB über der Sonde. Für die Lautheit rechnete der Test schon acht Töne, für die Spitze jetzt auch: Der leiseste von acht muss unter −4,9 dBFS bleiben. Das ist weiter als vorher: Ein einzelner lauter Ton fällt nicht mehr auf. Klänge ohne Zufall behalten die alte Prüfung.
+- **Mono-Anzeige:** Weil sie jetzt je Block rechnet, ist ihr Wert bei verschiedenen Blockgrößen nicht mehr auf das Bit gleich. Der Test verlangt für sie 0,01 dB, für den Ton weiter Bitgleichheit.
 - **PAD Randlicht** hatte 0,55 Hallanteil, der Test (`host_30`) erlaubt 0,45. Hier wurde das Preset geändert, nicht der Test.
 - **Vorlage „Schattenchor“** lag 0,3 LU über der Grenze von 4 LU, Weg A steht jetzt auf 0,7.
 
