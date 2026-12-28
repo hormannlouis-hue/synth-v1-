@@ -1,0 +1,100 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3e13a23..ddc4658 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -202,7 +202,7 @@ if(WTSYNTH_BUILD_TESTS)
+         wtsynth_test(input_${part} 30 WTSynthFxTests ${part})
+     endforeach()
+ 
+-    set(WTSYNTH_HOST_BLOCKS 382)
++    set(WTSYNTH_HOST_BLOCKS 388)
+     math(EXPR last "${WTSYNTH_HOST_BLOCKS} - 1")
+     foreach(n RANGE ${last})
+         if(n EQUAL 38)      # all presets: by far the longest block, in five sections
+diff --git a/Tests/PlayTest.cpp b/Tests/PlayTest.cpp
+index 26e603b..f24ab7d 100644
+--- a/Tests/PlayTest.cpp
++++ b/Tests/PlayTest.cpp
+@@ -174,8 +174,8 @@ static const Settings kCalm = with (kSteady, { { "osc2_level", 0.4f }, { "osc2_t
+ static void clicksMoves()
+ {
+     const Settings on = with (kCalm, { WTS_CONNECT (17, srcMacro3, 7, 0.4f) }); torn ("macro 3 torn from 0 to 1", on, { { "macro3", 0 } }, { { "macro3", 1 } });
+-    for (int k : { (int) smSteps3, (int) smGate, (int) smReverse }) torn (("map \"" + std::string (pln::map[k]) + "\" on and off").c_str(), with (on, { { "macro3", 0.3f } }), { { "m17_map", 0 } }, { { "m17_map", (float) k } }); torn ("bend of a connection torn", with (on, { { "macro3", 0.5f } }), { { "m17_crv", -1 } }, { { "m17_crv", 1 } });
+-    torn ("source of a connection taken out", with (on, { { "macro3", 1 } }), { { "m17_src", srcMacro3 } }, { { "m17_src", 0 } }); torn ("macro torn under \"Schwelle\"", with (on, { { "m17_map", smGate } }), { { "macro3", 0 } }, { { "macro3", 1 } });
++    for (int k : { (int) smSteps3, (int) 6, (int) smReverse }) torn (("map \"" + std::string (pln::map[k]) + "\" on and off").c_str(), with (on, { { "macro3", 0.3f } }), { { "m17_map", 0 } }, { { "m17_map", (float) k } }); torn ("bend of a connection torn", with (on, { { "macro3", 0.5f } }), { { "m17_crv", -1 } }, { { "m17_crv", 1 } });
++    torn ("source of a connection taken out", with (on, { { "macro3", 1 } }), { { "m17_src", srcMacro3 } }, { { "m17_src", 0 } }); torn ("macro torn under \"Schwelle\"", with (on, { { "m17_map", 6 } }), { { "macro3", 0 } }, { { "macro3", 1 } });
+     const Settings chaos = with (kCalm, { { "cha1_rate", 0.5f }, WTS_CONNECT (17, srcChaos1X, 7, 0.4f) }); torn ("the other chaos", chaos, { { "cha1_type", 0 } }, { { "cha1_type", 1 } }, 4.5); torn ("chaos for all or per note", chaos, { { "cha1_voice", 0 } }, { { "cha1_voice", 1 } }, 4.5);
+     const Settings path = with (kCalm, { { "path_rate", 0.3f }, WTS_CONNECT (17, srcPathX, 7, 0.4f), WTS_CONNECT (18, srcPathY, 7, 0.3f) }); torn ("circle to star", path, { { "path_form", 0 } }, { { "path_form", 3 } }, 4.5); torn ("a point of the own line torn", with (path, { { "path_form", pfOwn } }), { { "path_x2", 1 } }, { { "path_x2", -1 } }, 4.5);
+     const Settings lfo = with (kCalm, { { "lfo4_rate", 0.3f }, { "lfo4_phase", 0.25f }, WTS_CONNECT (17, srcLfo4, 7, 0.4f) }); torn ("shape of LFO 4", lfo, { { "lfo4_shape", 0 } }, { { "lfo4_shape", 2 } }, 4.5); torn ("LFO 4 to an own table that is empty", lfo, { { "lfo4_shape", 1 } }, { { "lfo4_shape", nlOwn1 } }, 4.5);
+@@ -216,7 +216,7 @@ static void pointsAndMaps()
+     int wild = 0; std::mt19937 rng (3); std::uniform_real_distribution<float> any (-2, 2); for (int r = 0; r < 4000; ++r) { const auto m = moves::moved (c, 1 + r % 5, any (rng), any (rng)); for (int k = 1; k < 5; ++k) wild += m.x[k] < m.x[k - 1]; for (int k = 0; k <= 20; ++k) { const float y = m.at (0.05f * (float) k); wild += ! std::isfinite (y) || std::abs (y) > 1.0001f; } } report (wild == 0, "4000 chance moves far beyond the edges: always in order, always between -1 and 1 (%d wrong)", wild);
+     auto at = [] (float macro, int map, float crv = 0) { return values (with (kSteady, { { "macro3", macro }, { "m17_map", (float) map }, { "m17_crv", crv }, { "curve1_n", 2 }, WTS_CONNECT (17, srcMacro3, probeTarget(), 1) }), 48, 0.12, probeTarget()).back(); };
+     const float full = at (1, 0); std::set<int> three, eight; for (int k = 0; k <= 20; ++k) { three.insert ((int) std::lround (100 * at (0.05f * (float) k, smSteps3) / full)); eight.insert ((int) std::lround (100 * at (0.05f * (float) k, smSteps8) / full)); } report (three == std::set<int> { 0, 50, 100 } && eight.size() == 8, "a macro through \"Treppe 3\" knows 0, 50 and 100 percent, through \"Treppe 8\" %d places", (int) eight.size());
+-    report (at (0.49f, smGate) == 0 && std::abs (at (0.51f, smGate) - full) < 1e-4f && std::abs (at (0.2f, smReverse) - 0.8f * full) < 2e-3f && std::abs (at (0.7f, 20) - at (0.7f, 0)) < 1e-5f, "\"Schwelle\" opens at one half, \"Umgekehrt\" turns round, a spare entry does nothing"); const float half = at (0.5f, 0), up = at (0.5f, 0, 1), down = at (0.5f, 0, -1); report (std::abs (up - half) > 0.1f * full && (up - half) * (down - half) < 0 && std::abs (at (1, 0, 1) - full) < 1e-4f && std::abs (at (0, 0, 1)) < 1e-5f, "the bend moves the middle to both sides (%.2f, %.2f, %.2f) and leaves the ends", down / full, half / full, up / full);
++    report (at (0.49f, 6) == 0 && std::abs (at (0.51f, 6) - full) < 1e-4f && std::abs (at (0.2f, smReverse) - 0.8f * full) < 2e-3f && std::abs (at (0.7f, 20) - at (0.7f, 0)) < 1e-5f, "\"Schwelle\" opens at one half, \"Umgekehrt\" turns round, a spare entry does nothing"); const float half = at (0.5f, 0), up = at (0.5f, 0, 1), down = at (0.5f, 0, -1); report (std::abs (up - half) > 0.1f * full && (up - half) * (down - half) < 0 && std::abs (at (1, 0, 1) - full) < 1e-4f && std::abs (at (0, 0, 1)) < 1e-5f, "the bend moves the middle to both sides (%.2f, %.2f, %.2f) and leaves the ends", down / full, half / full, up / full);
+ }
+ 
+ // ------------------------------------------------ envelopes
+@@ -483,11 +483,61 @@ static void wiringKept()
+     report (same && e > 1.0, "connections moved some 100 times while three notes sound: an engine that remembers them equals one that does not (blocks of 512, 64, 17, 1 and mixed)");
+ }
+ 
++// ------------------------------------------------ found by the independent review of "Hybrid 4"
++static void resetForgetsKeys()
++{
++    auto p = make (with (kSteady, { { "play_scale", 1 }, { "gen_root", 1 }, { "gen_scale", 2 } })); juce::AudioBuffer<float> b (2, 512); float last = 0;
++    auto block = [&] (int status, int note) { juce::MidiBuffer m; if (status != 0) m.addEvent (status == 1 ? juce::MidiMessage::noteOn (1, note, (juce::uint8) 100) : juce::MidiMessage::noteOff (1, note), 0); b.clear(); p->processBlock (b, m); last = b.getMagnitude (0, 0, 512); };
++    block (1, 61); for (int k = 0; k < 20; ++k) block (0, 0); p->reset(); block (1, 60); for (int k = 0; k < 20; ++k) block (0, 0); block (2, 60); for (int k = 0; k < 500; ++k) block (0, 0);
++    report (last < 1.0e-5f, "playing in the scale, reset() with a key held: the next release ends its note (what is left %.4f)", last);
++}
++// Three settings together let two waiting notes start inside one stretch; which voice was older then hung on the block size, and with it the next theft.
++static void waitingNotesInOrder()
++{
++    struct Msg { int at; unsigned char d[3]; };
++    const std::vector<Msg> ev { { 842, { 0x90, 72, 88 } }, { 1731, { 0x80, 72, 0 } }, { 2265, { 0x90, 68, 113 } }, { 3903, { 0x80, 68, 0 } }, { 6647, { 0x90, 48, 37 } }, { 7420, { 0x90, 36, 122 } }, { 8026, { 0x90, 40, 62 } }, { 8640, { 0x90, 61, 42 } }, { 10553, { 0x80, 36, 0 } }, { 10588, { 0x80, 40, 0 } },
++                                { 11040, { 0x90, 83, 124 } }, { 11050, { 0x90, 65, 36 } }, { 13118, { 0xB0, 64, 127 } }, { 15116, { 0x90, 48, 91 } }, { 17141, { 0x90, 33, 34 } }, { 17193, { 0x90, 59, 58 } } };
++    auto run = [&] (int block)
++    {
++        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, block); p->prepareToPlay (48000.0, block); p->setCurrentProgram (87); putAll (*p, { { "karten", 0.720863f }, { "amp_rel_crv", -0.808531f }, { "poly_max", 4 } }); p->syncWavetable(); p->prepareToPlay (48000.0, block); settle (*p);
++        Vec out; juce::AudioBuffer<float> b (2, block); for (int done = 0; done < 24000; done += block) { juce::MidiBuffer m; for (const auto& e : ev) if (e.at >= done && e.at < done + block) m.addEvent (e.d, 3, e.at - done); b.clear(); p->processBlock (b, m); out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + block); }
++        out.resize (24000); return out;
++    };
++    const auto a = run (512); float most = 0; for (int block : { 1, 17, 64 }) { const auto o = run (block); for (size_t i = 0; i < a.size(); ++i) most = std::max (most, std::abs (o[i] - a[i])); }
++    report (most == 0.0f, "stolen voices with sound cards, a bent release and four voices: the same in all blocks (largest difference %.2g)", most);
++}
++static void duckOfStolenVoices()
++{
++    const float most = blockMatters (with (kSteady, { { "poly_max", 1 }, { "fx_slot0", fxEcho }, { "echo_mix", 0.4f }, { "amp_r", 4 }, { "echo_duck", 12 } }), kPlain, { { 0.0, 36, 100 }, { 0.1, 36, 0 }, { 0.6, 97, 100 }, { 0.75, 97, 0 } }, {}, 0.9);
++    report (most == 0.0f, "a stolen voice and the ducking of the echo: the same in all blocks (largest difference %.2g)", most);
++}
++static void zonesOfStolenVoices()
++{
++    auto p = make (with (kSteady, { { "z_o1_kh", 59 }, { "poly_max", 1 } })); const auto o = render (*p, { { 0.0, 48, 100 }, { 0.3, 72, 100 } }, 0.5, 512); float held = 0, after = 0;
++    for (size_t i = 4800; i < 14400; ++i) held = std::max (held, std::abs (o.l[i])); for (size_t i = (size_t) (0.306 * 48000); i < (size_t) (0.34 * 48000); ++i) after = std::max (after, std::abs (o.l[i]));
++    report (held > 0.01f && after < 0.02f * held, "a key outside a zone takes the only voice over: it is silent at once (%.4f, held key %.4f)", after, held);
++}
++static void sourceAndMapTogether()
++{
++    const Settings soft = with (kSteady, { { "wt_pos", 0 }, { "cutoff", 400 }, { "macro3", 0.8f }, { "macro4", 0.8f } });
++    const Settings from = with (soft, { WTS_CONNECT (17, srcMacro3, 18, -0.9f), { "m17_map", 7 } }), to = with (soft, { WTS_CONNECT (17, srcMacro3 + 1, 18, -0.9f), { "m17_map", 6 } });
++    const std::vector<Ev> ev { { 0, 45, 100 } }; float calm = 1.0e-4f, worst = 0;
++    for (const auto* s : { &from, &to }) { auto p = make (*s); calm = std::max (calm, bend (render (*p, ev, 0.8, 512).l, 9600, 38400)); }
++    for (int k = 0; k < 12; ++k) { auto p = make (from); worst = std::max (worst, bend (render (*p, ev, 0.8, 512, { { 0.3 + 0.013 * k, to } }).l, 9600, 38400)); }
++    report (db (worst / calm) < 3.0, "source and map of a connection change in the same moment: no click (%+.1f dB against the steady sound)", db (worst / calm));
++}
++static void autoScaleOfPlace()
++{
++    auto run = [] (const Settings& s, bool place) { auto p = make (with (kSteady, s)); if (place) p->changePlay ([] (WTSynthProcessor::Play& a) { GenSettings g; g.profile = 1; g.rs = 11; g.ts = 12; g.root = 0; g.scale = 0; a.melodies[0] = g; });
++        std::vector<Ev> ev; for (int k = 0; k < 7; ++k) { ev.push_back ({ 0.1 * k, 60 + k, 100 }); ev.push_back ({ 0.1 * k + 0.08, 60 + k, 0 }); } return render (*p, ev, 0.75, 512); };
++    const auto heard = run ({ { "play_scale", 1 }, { "gen_mem", 1 } }, true), meant = run ({ { "play_scale", 1 }, { "gen_root", 1 }, { "gen_scale", 1 } }, false);
++    report (heard == meant, "key and scale on Auto follow the chosen place for melodies, also while no melody runs");
++}
+ struct Part { void (*run)(); };
+ static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
+                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
+                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
+-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown } };
++                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { waitingNotesInOrder }, { duckOfStolenVoices }, { zonesOfStolenVoices }, { sourceAndMapTogether }, { autoScaleOfPlace } };
+ bool judgesTimes (int part) { return parts[part].run == quickPages; }
+ int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
+ void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

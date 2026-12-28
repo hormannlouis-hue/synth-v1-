@@ -809,3 +809,28 @@ Die Stufen 0 bis 5 stehen in einem gemeinsamen Commit, nicht wie verlangt in sec
 - **Vier Flächen und Tasten gegen alte Regeln:** PAD Wetterleuchten hatte keinen Hall und KEY Samtpfote zu wenig (`host_30`). PAD Wetterleuchten hat jetzt 12 % Hall, die gehörte Probe war trocken. PAD Formelnebel: siehe Stufe 6.
 - **Alte Tests angepasst, von Louis freigegeben:** `HostContractTest.cpp` (331 Programme, Kategorie „Welle 8“ mit 12 Presets, Block 20 und 38) und `UiRepaintTest.h` (der Klick-Test überspringt „Scala-Datei laden“ wie die anderen Laden-Knöpfe; ohne Bildschirm stürzte er am Dateidialog ab, `host_120`). Keine Messgrenze geändert.
 - **Falle:** Ein Testlauf, der abstürzt, steht in der ctest-Ausgabe als „Exception“ und nicht als „Failed“. Die Liste am Ende lesen, nicht nur nach „Failed“ suchen.
+
+### Stand am Ende von Hybrid 4 (28.12., Sitzung wegen des Nutzungslimits beendet)
+Stufen 0 bis 6 sind gebaut und gepusht. Von Stufe 7 ist der Prüfer gelaufen, **seine Funde sind nicht behoben**. Am Quelltext wurde nach dem Prüfer nichts geändert.
+
+**Offen, muss vor Hybrid 5 gelöst sein**
+
+Die sechs Tests liegen in `docs/Hybrid-4-offene-Tests.patch` (`git apply`, dann `WTSynthHostTests play 55` bis `60`). Auf diesem Stand sind 55, 56, 58, 59 und 60 rot.
+
+1. **Hängende Note nach `reset()` mit `play_scale`** (`play 55`, Rest 0,0417). Ursache: `WTSynthProcessor::reset()` ruft `playScale.reset()` nicht. Behebung: dort ergänzen.
+2. **Klang hängt von der Blockgröße ab** bei Klangkarten, gebogenem Ausklang und `poly_max` (`play 56`, 0,45; Programm 87). Ursache gefunden: `beginNote` in `beginPending` vergibt Alter, Zähler und Zufall in der Reihenfolge der Verarbeitung. Starten zwei wartende Noten im selben Abschnitt, gilt die Stimmennummer statt der Zeit, danach wird eine andere Stimme geklaut. Vorschlag: In `renderChunk` den Abschnitt am frühesten wartenden Start enden lassen (Hüllkurve kopieren, bis `< 1.0e-4f` rechnen, `m = i + 1`), auch für `echoVoices`. Vermutlich schon in der Basis angelegt.
+3. **Echo-Ducking bei geklauten Stimmen** hängt von der Blockgröße ab (alt, mit `poly_max` 1 leicht erreichbar). Ursache: `fillGate` gilt für das ganze Stück zwischen zwei MIDI-Ereignissen. Vorschlag: je Abschnitt in `renderChunk` füllen (nach Punkt 2). **`play 57` ist noch grün und zeigt den Fehler nicht**: Einstellungen aus der Sonde nachbauen (Echo, `echo_duck` 12, `amp_r` 4, 16 losgelassene Noten, dann die 17.).
+4. **Zonen lecken bei geklauter Stimme** (`play 58`, 0,030 statt 0). Behebung: in `beginPending` nach `beginNote` `stepZones (v, true)`.
+5. **Knackser, wenn Quelle und Kennlinie zugleich wechseln** (Verbindungen 17 bis 24, `play 59`, +25,9 dB). Ursache: Der ausblendende Weg in `slotSource` rechnet schon mit der neuen Kennlinie. Vorschlag: beim Umstecken `mapKind` und `mapW` je Platz für den alten Weg merken (`stepMaps` läuft erst danach).
+6. **„Auto“ bei Tonart und Skala übergeht den Melodie-Platz**, solange keine Melodie läuft (`play 60`). Vorschlag: in `Sequencer` eine Abfrage, die bei stehender Uhr `choose (wish)` ruft. Nicht in `playInScale` selbst `acquire()` rufen, das verbraucht `hasNew` für den Sequencer.
+
+Nach den Behebungen noch zu tun: Voller Testlauf, `WTSynthMeasure hash` und `fxhash` gegen die Basis, pluginval 10, CI, `docs/code.txt` neu, Hör-Checkliste ansehen.
+
+**Bekannt, hält nichts auf**
+- Ein Presetwechsel bei klingenden Noten ist nicht blockgleich (auch in der Basis).
+- „Zufall“ und „Würfel“ klingen beim zweiten Durchlauf ohne `reset()` anders (auch in der Basis bei „Zufall“).
+- Eigene Arp-Muster liegen im Projekt unter `Extra/Play/Arp`, der Plan nennt `Extra/Arp`.
+- Vom Prüfer nicht nachverfolgt: kleine Knicke bei `m18_dst`, `m21_amt`, `lfo4_fade`, `z_sub_kh`.
+- `docs/code.txt` ist noch der Stand vor Hybrid 4.
+
+**Messwerte zuletzt:** Windows-Zeitmessung (52277713817): Mittel +0,1 % gegen die Basis, Prüfsummen der Programme 0 bis 282 gleich, „Welle 8“ im schwersten Block höchstens 17,4 %. Der volle CI-Lauf auf `911fcd7` (52280280639) lief beim Beenden noch: zuerst dort nachsehen.
