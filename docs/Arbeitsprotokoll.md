@@ -800,3 +800,12 @@ Die Stufen 0 bis 5 stehen in einem gemeinsamen Commit, nicht wie verlangt in sec
 - **„Aktive Stimmen“ auf Lautstärke** in den Flächen: −0,45. Sieben Tasten sind damit höchstens 2 dB lauter als drei, ohne sie bis 4,4 dB.
 - **PAD Formelnebel** hatte zuerst eine zu dunkle Tabelle („Bowed String“): Weder die Formel noch das Mod-Rad änderten Hörbares. Gemessen über die Zeit schwanken die Teiltöne ab dem siebten jetzt um 3 bis 10 dB, ohne den LFO um 1 bis 2 dB.
 - **`Tools/calc_trims.py` verschob vier alte Presets,** obwohl nur neue genannt waren: Der Abzug `LESS` galt auch für sie und wäre bei jedem Lauf noch einmal abgegangen. Jetzt behält alles Ungenannte seinen Wert.
+
+### Rechenzeit alter Presets
+40 der 319 alten Programme mit `callgrind` gegen die Basis: im Mittel −0,1 %, höchstens +0,6 % (Programm 49). Vorher waren es +3,2 %. Gespart haben zwei Dinge: `accumulate` läuft nur noch über belegte Plätze (`liveSlots`, `fadeSlots`), und `followMaps` wird nur gerufen, wenn eine Kennlinie steckt.
+
+### Stufe 7: eigene Funde im vollen Testlauf
+- **Makronamen:** Das Eingabefeld wurde sichtbar, bevor es an seinem Platz war, und ließ ein altes Bild stehen (`host_118`, 6 von 215).
+- **Vier Flächen und Tasten gegen alte Regeln:** PAD Wetterleuchten hatte keinen Hall und KEY Samtpfote zu wenig (`host_30`). PAD Wetterleuchten hat jetzt 12 % Hall, die gehörte Probe war trocken. PAD Formelnebel: siehe Stufe 6.
+- **Alte Tests angepasst, von Louis freigegeben:** `HostContractTest.cpp` (331 Programme, Kategorie „Welle 8“ mit 12 Presets, Block 20 und 38) und `UiRepaintTest.h` (der Klick-Test überspringt „Scala-Datei laden“ wie die anderen Laden-Knöpfe; ohne Bildschirm stürzte er am Dateidialog ab, `host_120`). Keine Messgrenze geändert.
+- **Falle:** Ein Testlauf, der abstürzt, steht in der ctest-Ausgabe als „Exception“ und nicht als „Failed“. Die Liste am Ende lesen, nicht nur nach „Failed“ suchen.
