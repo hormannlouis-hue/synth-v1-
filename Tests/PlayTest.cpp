@@ -491,11 +491,19 @@ static void resetForgetsKeys()
     block (1, 61); for (int k = 0; k < 20; ++k) block (0, 0); p->reset(); block (1, 60); for (int k = 0; k < 20; ++k) block (0, 0); block (2, 60); for (int k = 0; k < 500; ++k) block (0, 0);
     report (last < 1.0e-5f, "playing in the scale, reset() with a key held: the next release ends its note (what is left %.4f)", last);
 }
+// How far a sound swings within 2 ms: the DC blocker lets the end of any note ring out as a smooth slope for some 30 ms, and that is no tone
+static float swing (const Vec& x, size_t from, size_t to) { float most = 0; for (size_t i = from; i + 96 <= to; i += 48) { const auto [lo, hi] = std::minmax_element (x.begin() + (long) i, x.begin() + (long) i + 96); most = std::max (most, *hi - *lo); } return most; }
+static void zonesOfStolenVoices()
+{
+    auto p = make (with (kSteady, { { "z_o1_kh", 59 }, { "poly_max", 1 } })); const auto o = render (*p, { { 0.0, 48, 100 }, { 0.3, 72, 100 } }, 0.5, 512); float held = 0;
+    for (size_t i = 4800; i < 14400; ++i) held = std::max (held, std::abs (o.l[i])); const float after = swing (o.l, (size_t) (0.306 * 48000), (size_t) (0.34 * 48000));
+    report (held > 0.01f && after < 0.02f * held, "a key outside a zone takes the only voice over: it is silent at once (%.4f, held key %.4f)", after, held);
+}
 struct Part { void (*run)(); };
 static const Part parts[] = { { table }, { carried }, { narrow }, { soundEverywhere<0> }, { soundEverywhere<1> }, { soundEverywhere<2> }, { soundEverywhere<3> }, { soundEverywhere<4> }, { soundEverywhere<5> },
                               { eachBlocks<0> }, { eachBlocks<1> }, { eachBlocks<2> }, { eachBlocks<3> }, { eachBlocks<4> }, { eachBlocks<5> }, { eachBlocks<6> }, { eachBlocks<7> }, { mixedBlocks<0> }, { mixedBlocks<1> }, { mixedBlocks<2> }, { mixedBlocks<3> },
                               { heldKeys }, { heldPattern }, { clicksMoves }, { clicksPlaying }, { chaosTurns }, { pathEven }, { pointsAndMaps }, { envelopes }, { arpHeard }, { arpSong }, { arpDrawn }, { melodies }, { zones }, { tunings }, { inScale }, { voicesAndBend }, { ownMix }, { exportedTwice }, { pagesComplete }, { drawingPath }, { drawingArp }, { drawingRest }, { quickPages },
-                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys } };
+                              { wave8Count }, { wave8Rules<0> }, { wave8Rules<1> }, { wave8Rules<2> }, { wave8Rules<3> }, { wave8Play<0> }, { wave8Play<1> }, { wave8Play<2> }, { wave8Play<3> }, { wiringKept }, { ownMixShown }, { resetForgetsKeys }, { zonesOfStolenVoices } };
 bool judgesTimes (int part) { return parts[part].run == quickPages; }
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }

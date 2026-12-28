@@ -1082,7 +1082,7 @@ private:
         const EchoSeeds own (*this, isEcho (v)); if (isEcho (v)) echoSlot[indexOf (v) - kNumVoices].swap = true;
         resetOscExtras (v); v.phase = startPhase (v, 0); startOsc2 (v); v.subPhase = (double) target.subPhase; for (int u = 0; u < kMaxUnison - 1; ++u) v.uphase[u] = startPhase (v, u + 1);
         v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); fmVoices[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
-        beginNote (v, v.pendingNote, v.pendingVel, false);
+        beginNote (v, v.pendingNote, v.pendingVel, false); stepZones (v, true);      // silent here: the zones of the new key count at once
         if (v.pendingFrom >= 0) { glideFrom (v, pitchOf (v.pendingFrom)); v.pendingFrom = -1; }
         startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed || mapsOn != 0 || moreUsed != 0) { if (mapsOn != 0) followMaps (&v, true); evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
         v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
