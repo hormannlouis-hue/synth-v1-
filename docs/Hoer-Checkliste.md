@@ -10,7 +10,7 @@ Gehört hast du davon die Chaos-Bewegung und das Muster mit 14 Schritten, beide 
 - [ ] **2. Chaos:** PAD Wetterleuchten, einen Akkord 20 Sekunden halten. Bewegt es sich wie in der Hörprobe? (Neu ist nur ein Hauch Hall, 12 %, die Probe war trocken.) Danach Details > „Chaos + LFO“, Tempo drehen, Lorenz gegen Rössler.
 - [ ] **3. Arp-Muster zeichnen:** ARP Vierzehnender im Song laufen lassen, Details > „Arp“, einen Ton anklicken und verschieben. Projekt speichern, FL neu starten: Ist dein Muster noch da? Dann Tempo automatisieren und einen Loop setzen: Bleibt es im Takt, hängt nichts?
 - [ ] **4. Linie zeichnen:** Details > „Weg“, einen Punkt ziehen, die Linie biegen, unten „Weg X“ auf einen Regler ziehen. Versteht man die Seite ohne Anleitung?
-- [ ] **5. In der Tonleiter spielen:** Details > „Stimmung“, einschalten, auf der Melodie-Seite Tonart und Skala wählen, auf weißen und schwarzen Tasten spielen. Dann eine Taste halten und die Skala wechseln: Hängt etwas?
+- [ ] **5. In der Tonleiter spielen:** Details > „Stimmung“, einschalten, auf der Melodie-Seite Tonart und Skala wählen, auf weißen und schwarzen Tasten spielen. Dann eine Taste halten und die Skala wechseln: Hängt etwas? Steht Tonart oder Skala auf „Auto“, gilt der gewählte Melodie-Platz, auch bei stehendem Song.
 
 **Kurzurteil Welle 8** (behalten / ändern / weg):
 

@@ -118,3 +118,4 @@ Jede Zeile aus `docs/Hybrid-Plan.md`, Abschnitt 9, in derselben Reihenfolge. Nac
 | Tonleiter | bleibt beim Presetwechsel stehen, die Stimmung wechselt mit | Tonart und Skala gehören zum Song, die Stimmung zum Klang |
 | Eigene Stimmung | der Grundton liegt in der Oktave um C5 (FL-Zählung), `.kbm` wird nicht gelesen | eine Datei genügt; Zuordnungen lädt sonst niemand |
 | Aktive Stimmen | zählt die Hüllkurven, eine Taste = 0, acht = 1 | so bleibt ein Einzelton unverändert, und das Ausklingen springt nicht |
+| Melodie-Echo, geklaute Stimmen | hängen weiter von der Blockgröße ab, wartet auf Louis | Die Behebung änderte die Vorlagen „Sequenzkanon“ und „Akkordfächer“ (Protokoll 51) |

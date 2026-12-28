@@ -811,26 +811,35 @@ Die Stufen 0 bis 5 stehen in einem gemeinsamen Commit, nicht wie verlangt in sec
 - **Falle:** Ein Testlauf, der abstürzt, steht in der ctest-Ausgabe als „Exception“ und nicht als „Failed“. Die Liste am Ende lesen, nicht nur nach „Failed“ suchen.
 
 ### Stand am Ende von Hybrid 4 (28.12., Sitzung wegen des Nutzungslimits beendet)
-Stufen 0 bis 6 sind gebaut und gepusht. Von Stufe 7 ist der Prüfer gelaufen, **seine Funde sind nicht behoben**. Am Quelltext wurde nach dem Prüfer nichts geändert.
+Stufen 0 bis 6 sind gebaut und gepusht. Von Stufe 7 war der Prüfer gelaufen, seine Funde sind in Abschnitt 51 behoben.
 
-**Offen, muss vor Hybrid 5 gelöst sein**
-
-Die sechs Tests liegen in `docs/Hybrid-4-offene-Tests.patch` (`git apply`, dann `WTSynthHostTests play 55` bis `60`). Auf diesem Stand sind 55, 56, 58, 59 und 60 rot.
-
-1. **Hängende Note nach `reset()` mit `play_scale`** (`play 55`, Rest 0,0417). Ursache: `WTSynthProcessor::reset()` ruft `playScale.reset()` nicht. Behebung: dort ergänzen.
-2. **Klang hängt von der Blockgröße ab** bei Klangkarten, gebogenem Ausklang und `poly_max` (`play 56`, 0,45; Programm 87). Ursache gefunden: `beginNote` in `beginPending` vergibt Alter, Zähler und Zufall in der Reihenfolge der Verarbeitung. Starten zwei wartende Noten im selben Abschnitt, gilt die Stimmennummer statt der Zeit, danach wird eine andere Stimme geklaut. Vorschlag: In `renderChunk` den Abschnitt am frühesten wartenden Start enden lassen (Hüllkurve kopieren, bis `< 1.0e-4f` rechnen, `m = i + 1`), auch für `echoVoices`. Vermutlich schon in der Basis angelegt.
-3. **Echo-Ducking bei geklauten Stimmen** hängt von der Blockgröße ab (alt, mit `poly_max` 1 leicht erreichbar). Ursache: `fillGate` gilt für das ganze Stück zwischen zwei MIDI-Ereignissen. Vorschlag: je Abschnitt in `renderChunk` füllen (nach Punkt 2). **`play 57` ist noch grün und zeigt den Fehler nicht**: Einstellungen aus der Sonde nachbauen (Echo, `echo_duck` 12, `amp_r` 4, 16 losgelassene Noten, dann die 17.).
-4. **Zonen lecken bei geklauter Stimme** (`play 58`, 0,030 statt 0). Behebung: in `beginPending` nach `beginNote` `stepZones (v, true)`.
-5. **Knackser, wenn Quelle und Kennlinie zugleich wechseln** (Verbindungen 17 bis 24, `play 59`, +25,9 dB). Ursache: Der ausblendende Weg in `slotSource` rechnet schon mit der neuen Kennlinie. Vorschlag: beim Umstecken `mapKind` und `mapW` je Platz für den alten Weg merken (`stepMaps` läuft erst danach).
-6. **„Auto“ bei Tonart und Skala übergeht den Melodie-Platz**, solange keine Melodie läuft (`play 60`). Vorschlag: in `Sequencer` eine Abfrage, die bei stehender Uhr `choose (wish)` ruft. Nicht in `playInScale` selbst `acquire()` rufen, das verbraucht `hasNew` für den Sequencer.
-
-Nach den Behebungen noch zu tun: Voller Testlauf, `WTSynthMeasure hash` und `fxhash` gegen die Basis, pluginval 10, CI, `docs/code.txt` neu, Hör-Checkliste ansehen.
+**Offen, muss vor Hybrid 5 gelöst sein:** nichts. Die sechs Funde des Prüfers sind behoben, siehe Abschnitt 51.
 
 **Bekannt, hält nichts auf**
 - Ein Presetwechsel bei klingenden Noten ist nicht blockgleich (auch in der Basis).
 - „Zufall“ und „Würfel“ klingen beim zweiten Durchlauf ohne `reset()` anders (auch in der Basis bei „Zufall“).
 - Eigene Arp-Muster liegen im Projekt unter `Extra/Play/Arp`, der Plan nennt `Extra/Arp`.
 - Vom Prüfer nicht nachverfolgt: kleine Knicke bei `m18_dst`, `m21_amt`, `lfo4_fade`, `z_sub_kh`.
-- `docs/code.txt` ist noch der Stand vor Hybrid 4.
 
 **Messwerte zuletzt:** Windows-Zeitmessung (52277713817): Mittel +0,1 % gegen die Basis, Prüfsummen der Programme 0 bis 282 gleich, „Welle 8“ im schwersten Block höchstens 17,4 %. Der volle CI-Lauf auf `911fcd7` (52280280639) lief beim Beenden noch: zuerst dort nachsehen.
+
+## 51. Hybrid 4 abgeschlossen: die sechs Funde der Prüfung (28.12.2026)
+
+Auftrag: die Funde aus Abschnitt 50 beheben, je Fund ein Commit, keine neuen Funktionen. Jeder Test war auf `834b97d` rot (`play 55` bis `60`) und ist jetzt grün.
+
+| Fund | Behebung | Commit |
+|---|---|---|
+| 1. Hängende Note nach `reset()` mit `play_scale` | `WTSynthProcessor::reset()` ruft `playScale.reset()` | 16d7f91 |
+| 2. Zonen lecken bei geklauter Stimme | `stepZones (v, true)` in `beginPending` | 76c9122 |
+| 3. Knackser, wenn Quelle und Kennlinie zugleich wechseln | der ausblendende Weg merkt sich Kennlinie und Anteil (`fadeMap`, `fadeMapW`) | 8bd1718 |
+| 4. „Auto“ übergeht den Melodie-Platz | `Sequencer::pattern` bekommt den Wunsch und wählt bei stehender Uhr sofort. Gilt auch für das Melodie-Echo, es fragt dieselbe Stelle | 356477c |
+| 5. Blockgröße bei Klangkarten, Ausklang und `poly_max` | `untilStart`: Ein Abschnitt endet, wo die erste wartende Note beginnt | 2fbd6a2 |
+| 6. Echo-Ducking bei geklauten Stimmen | `fillGate` je Abschnitt in `renderChunk` | 4a1af68 |
+
+- **Wartet auf Louis: dieselbe Ursache wie Fund 5 im Melodie-Echo.** Auch die Echo-Stimmen werden geklaut, und welche zuerst beginnt, hängt von der Blockgröße ab (alt, schon in `e1a34a9`). Gemessen an den Vorlagen „Sequenzkanon“ und „Akkordfächer“ auf Programm 40: Block 1 gegen 512 weicht ab 1,58 s um −19 und −22 dB gegen den Klang ab, der Pegel je 100 ms um höchstens 2,4 und 1,1 dB. Auf den Programmen 91 und 180 ist nichts anders. Mit der Behebung klingen beide bei jeder Blockgröße wie bisher bei Block 1, bei 512 also anders als bisher. Deshalb nicht eingebaut. Einbau: `untilStart` auch über `echoVoices` laufen lassen, wenn `melodyL` gesetzt ist.
+- **Falle Prüfsumme:** Die Klangprobe von `hash` hat höchstens 9 Noten und klaut nie eine Stimme. Für Änderungen am Klauen zusätzlich mit mehr als 16 gehaltenen Noten vergleichen. Hier einmal mit 24 Noten getan: alles gleich bis auf die zwei Ausnahmen aus Stufe 0. Die Prüfsumme mischt außerdem die Kanäle blockweise, verschiedene Blockgrößen lassen sich damit nicht vergleichen.
+- **Falle beim Messen von „stumm“:** Der Gleichspannungsfilter lässt das Ende jeder Note rund 30 ms glatt auslaufen. `play 58` maß das zuerst mit (0,0012 bei Grenze 0,0009). Er misst jetzt das Schwingen je 2 ms (0,0002), die Grenze von 2 % ist geblieben.
+- **Patch-Datei:** Sie ersetzte in drei Prüfungen `smGate` durch 6. Es gibt keinen Grund dafür (Wert 6, kein Namenskonflikt, `834b97d` baut mit dem Namen auf beiden Systemen), der Name ist geblieben.
+- **Nach demselben Muster gesucht:** `play 61` (40 gewürfelte Einstellungen, eine Stimme, davor zwei verschiedene Noten) und `play 62` (24 Würfe mit Arp, Mustern, Melodie-Plätzen, `reset()` mitten im Spiel gegen eine frische Instanz). Kein weiterer Fund. Ohne die Behebungen 1 und 2 werden beide rot.
+
+**Messwerte:** Prüfsummen aller 319 Programme und 54 Vorlagen gegen `e1a34a9`: gleich bis auf LED Geisterzug und Vorlage „Geister-Weg“ (Stufe 0). Voller Testlauf, Befehlszählung, pluginval und CI zu `52c6d67` (Lauf 52302809202) laufen noch, Ergebnis folgt hier.
