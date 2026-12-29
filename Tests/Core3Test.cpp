@@ -469,11 +469,109 @@ static void roomLeaves()      // 5: closing the plug-in does not wait until a ro
     report (left < 0.3 * whole, "a room of %.2f s of work, left at 40 %%: closing takes %.2f s", whole, left);
 }
 
+// ------------------------------------------------ critical review findings (parts 62-67)
+static void inverterAt441()      // fkInverter must not invert resting integrator state z[0] on sample 0 at 44.1 kHz under strong drive
+{
+    ext::Coefs c; ext::make (c, fkInverter, std::log2 (4000.0), 0.0, 1.0, 60, 44100.0);
+    int flips = 0; double worstPeak = 0.0; bool finite = true;
+    for (float amp : { 4.0f, 12.0f, 30.0f, 100.0f })
+    {
+        ext::State s; s.reset (1); float sample = amp;
+        ext::Runner::run (fkInverter, s, c, c, nullptr, 0, 44100.0, &sample, &sample, 0, 1);
+        if (! (s.z[0] > 0.0)) ++flips;      // positive impulse into resting 2nd-order LP must keep z[0] > 0 on sample 0
+        for (int i = 1; i < 64; ++i)
+        {
+            sample = amp; ext::Runner::run (fkInverter, s, c, c, nullptr, 0, 44100.0, &sample, &sample, i & 15, 1);
+            finite = finite && std::isfinite (sample); worstPeak = std::max (worstPeak, std::abs ((double) sample));
+        }
+    }
+    report (flips == 0 && finite && worstPeak < 500.0, "Inverter at 44.1 kHz, strong drive: %d sample-0 sign flips, peak %.1f (finite %d)", flips, worstPeak, finite ? 1 : 0);
+}
+static void subFmBlockExact()      // FM with Sub as source must be bit-identical across block sizes 1, 17, 64, 512
+{
+    float worst = 0.0f;
+    for (float subLvl : { 0.0f, 0.5f }) for (float subWave : { 0.0f, 1.0f }) for (float subOct : { 0.0f, 1.0f, 2.0f }) for (int kind : { (int) okThrough, (int) okExp, (int) okClamped })
+    {
+        const Settings s = with (kSteady, { { "o1_fm_kind", (float) kind }, { "o1_fm", 0.9f }, { "o1_fm_src", (float) osSub }, { "sub_level", subLvl }, { "sub_wave", subWave }, { "sub_oct", subOct }, { "voice_mode", 2 }, { "glide", 0.04f } });
+        const float d = blockMatters (s, kPlain, { { 0.0, 84, 110 }, { 0.05, 96, 110 }, { 0.15, 73, 110 }, { 0.25, 91, 110 } }, {}, 0.4);
+        worst = std::max (worst, d);
+    }
+    report (worst == 0.0f, "FM with Sub source across blocks 1, 17, 64, 512: max diff %.9g (must be 0)", (double) worst);
+}
+static void loopFollowsWays()      // filter-1 feedback loop must respect way_o2 / way_o3 (sources that bypass filter 1 do not enter its loop)
+{
+    const Settings base = with (kSteady, { { "o1_fb", 0.45f }, { "osc1_level", 0.8f }, { "osc2_table", 1 }, { "osc2_pos", 0.667f }, { "osc2_semi", 7 }, { "way_o1", (float) wyFilter1 }, { "way_o2", (float) wyModOnly }, { "cutoff", 2200 }, { "resonance", 0.35f } });
+    auto p0 = make (with (base, { { "osc2_level", 0.0f } })), p1 = make (with (base, { { "osc2_level", 0.9f } }));
+    const auto a = render (*p0, kSong, 0.4, 512), b = render (*p1, kSong, 0.4, 512);
+    float diff = 0.0f; for (size_t i = 0; i < a.l.size(); ++i) diff = std::max (diff, std::abs (a.l[i] - b.l[i]));
+    report (diff == 0.0f, "Filter-1 feedback ignores Osc 2 when way_o2 = ModOnly: max diff %.6f (must be 0)", (double) diff);
+}
+static void drawnCurvePointMod()      // oscillator shaper wkCurve1 follows matrix-modulated curve point (ptCurve1X) and stays block-size invariant
+{
+    // Moving point 2 horizontally turns the symmetric triangle into an asymmetric waveshaper (not cancelled by DC/RMS normalisation)
+    const Settings base = with (kSteady, { { "o1_w1", (float) wkCurve1 }, { "o1_w1a", 0.9f }, { "curve1_pt", 2 }, { "macro_grit", 1.0f }, { "m17_src", 9 }, { "m17_dst", (float) ptCurve1X } });
+    auto p0 = make (with (base, { { "m17_amt", 0.0f } })), p1 = make (with (base, { { "m17_amt", 0.8f } }));
+    const auto a = render (*p0, kSong, 0.35, 512), b = render (*p1, kSong, 0.35, 512);
+    double e = 0.0; for (size_t i = 0; i < a.l.size(); ++i) { const double d = (double) a.l[i] - (double) b.l[i]; e += d * d; }
+    const double rmsDiff = std::sqrt (e / (double) a.l.size());
+    const float blkDiff = blockMatters (with (base, { { "m17_amt", 0.8f } }), kPlain, kSong, {}, 0.35);
+    report (rmsDiff > 0.02 && blkDiff == 0.0f, "wkCurve1 with modulated ptCurve1X: rms diff %.4f (> 0.02), block diff %.6f", rmsDiff, (double) blkDiff);
+}
+static void wavStereoReadsBoth()      // stereo WAV wavetables must downmix both channels instead of silently dropping channel R
+{
+    constexpr int frames = 2, frameLen = 2048, totalSamples = frames * frameLen, channels = 2;
+    const uint32_t dataBytes = (uint32_t) (totalSamples * channels * 4);
+    std::vector<uint8_t> wav; wav.reserve (dataBytes + 64);
+    auto putId = [&] (const char* s) { wav.insert (wav.end(), s, s + 4); };
+    auto putU = [&] (uint32_t v, int nBytes) { for (int k = 0; k < nBytes; ++k) wav.push_back ((uint8_t) (v >> (8 * k))); };
+    putId ("RIFF"); putU (4 + 8 + 18 + 8 + dataBytes, 4); putId ("WAVE");
+    putId ("fmt "); putU (18, 4); putU (3, 2); putU (channels, 2); putU (44100, 4); putU (44100 * channels * 4, 4); putU (channels * 4, 2); putU (32, 2); putU (0, 2);
+    putId ("data"); putU (dataBytes, 4);
+    for (int f = 0; f < frames; ++f) for (int i = 0; i < frameLen; ++i)
+    {
+        const float chL = 0.0f, chR = (float) std::sin (6.283185307179586 * (double) i / (double) frameLen);
+        uint32_t uL = 0, uR = 0; std::memcpy (&uL, &chL, 4); std::memcpy (&uR, &chR, 4); putU (uL, 4); putU (uR, 4);
+    }
+    std::string err; auto t = own::fromFile (wav.data(), wav.size(), err);
+    report (t != nullptr, "stereo WAV with silence on L and sine on R loads cleanly (%s)", t != nullptr ? "ok" : err.c_str());
+}
+static void combBudgetAndFormCache()      // fkCombDouble moving-tick call budget & fkForm cache exactness / invalidation
+{
+    using Clock = std::chrono::steady_clock;
+    std::mt19937 rng (42); std::uniform_real_distribution<double> u01 (0.0, 1.0);
+    double worstMoveUs = 0.0, worstDeepUs = 0.0;
+    for (int k = 0; k < 400; ++k)
+    {
+        const double oct = 7.0 + 7.0 * u01 (rng), res = 0.75 + 0.25 * u01 (rng), var = 0.15 + 0.7 * u01 (rng), y = 0.05 + 0.95 * u01 (rng), key = 36.0 + 48.0 * u01 (rng);
+        double bestMove = 1.0e9, bestDeep = 1.0e9;
+        for (int rep = 0; rep < 5; ++rep)
+        {
+            ext::Coefs c; c.made = fkCombDouble; c.rate = 48000.0;      // moving-knob tick (deep == false)
+            const auto t0 = Clock::now();
+            ext::make (c, fkCombDouble, oct, res, var, key, 48000.0, y, nullptr);
+            bestMove = std::min (bestMove, std::chrono::duration<double, std::micro> (Clock::now() - t0).count());
+            ext::Coefs d;
+            const auto t1 = Clock::now();
+            ext::make (d, fkCombDouble, oct, res, var, key, 48000.0, y, nullptr);
+            bestDeep = std::min (bestDeep, std::chrono::duration<double, std::micro> (Clock::now() - t1).count());
+        }
+        worstMoveUs = std::max (worstMoveUs, bestMove); worstDeepUs = std::max (worstDeepUs, bestDeep);
+    }
+    ext::FormSet set = ext::formSet (3); ext::Coefs f1, f2, f3;
+    ext::make (f1, fkForm, 10.2, 0.6, 0.4, 60.0, 48000.0, 0.7, &set);
+    f2 = f1; ext::make (f2, fkForm, 10.2, 0.6, 0.4, 60.0, 48000.0, 0.7, &set);
+    bool formSame = true; for (int i = 0; i < ext::kCoefs; ++i) formSame = formSame && f1.c[i] == f2.c[i];
+    set.v[0][0][0] += 0.5; ++set.ver; f3 = f2; ext::make (f3, fkForm, 10.2, 0.6, 0.4, 60.0, 48000.0, 0.7, &set);
+    bool formUpdated = f3.c[0] != f2.c[0];
+    report (worstMoveUs < 35.0 && worstDeepUs < 75.0 && formSame && formUpdated, "Doppelkamm worst-case make(): move %.1f us (<35), deep %.1f us (<75); Formwandler cache exact (%d) & invalidates (%d)", worstMoveUs, worstDeepUs, formSame ? 1 : 0, formUpdated ? 1 : 0);
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
+    { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
-bool judgesTimes (int part) { return parts[part].run == roomLeaves; }
+bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

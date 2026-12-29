@@ -2222,7 +2222,7 @@ private:
             const float y = target.c5[(size_t) (c5F1Y + f)]; const int set = target.c5.pick (c5F1Set + f, kNumFormSets); if (! now && formRests[f] && set == formAt[f] && y == formY[f]) continue;
             const ext::FormSet& to = ext::formSet (set); formY[f] = now ? y : formY[f] + (y - formY[f]) * smoothCoef; if (std::abs (y - formY[f]) < 1.0e-5f) formY[f] = y;
             double most = 0.0; for (int c = 0; c < 4; ++c) for (int b = 0; b < 3; ++b) for (int q = 0; q < 4; ++q) { double& x = forms[f].v[c][b][q]; x += (to.v[c][b][q] - x) * (now ? 1.0 : (double) smoothCoef); most = std::max (most, std::abs (to.v[c][b][q] - x)); }
-            if (now || most < 1.0e-5) forms[f] = to; formAt[f] = set; formRests[f] = now || most < 1.0e-5;
+            const uint32_t nextVer = forms[f].ver + 1u; if (now || most < 1.0e-5) forms[f] = to; forms[f].ver = nextVer; formAt[f] = set; formRests[f] = now || most < 1.0e-5;
         }
     }
     float* combOf (int voice, int slot) noexcept { return combMem.data() + (size_t) (2 * voice + slot) * 2 * (size_t) (combMask + 1); }
@@ -2242,7 +2242,14 @@ private:
             const int want = target.hy.pick (kWarpSlot[k], kNumWarpKinds); if (warpGate[k] <= 0.0f && warpGatePrev[k] <= 0.0f) warpKind[k] = want;      // one tick at rest first: the doubled rate runs 7 samples late
             warpGatePrev[k] = warpGate[k]; warpGate[k] = want == warpKind[k] && want != 0 ? std::min (1.0f, warpGate[k] + gateStep) : std::max (0.0f, warpGate[k] - gateStep);
         }
-        for (int c = 0; c < 2; ++c) { bool used = false; for (int k = 0; k < 4; ++k) used = used || warpKind[k] == wkCurve1 + c; if (used) drawnCur[c].step (target.curve[c], (double) smoothCoef); else drawnCur[c].forget(); }
+        for (int c = 0; c < 2; ++c)
+        {
+            bool used = false; for (int k = 0; k < 4; ++k) used = used || warpKind[k] == wkCurve1 + c;
+            if (! used) { drawnCur[c].forget(); continue; }
+            const float dx = pointsRouted ? pointShared[2 * c] : 0.0f, dy = pointsRouted ? pointShared[2 * c + 1] : 0.0f;
+            if (dx != 0.0f || dy != 0.0f) drawnCur[c].step (moves::moved (target.curve[c], target.pl.pick (c == 0 ? plPoint1 : plPoint2, kCurvePoints + 1), moves::kPointX * dx, moves::kPointY * dy), (double) smoothCoef);
+            else drawnCur[c].step (target.curve[c], (double) smoothCoef);
+        }
         for (int o = 0; o < 2; ++o)      // the fundamental goes and comes the same way
         {
             const bool want = (target.hy.pick (hOFund, kNumFundOff) & (1 << o)) != 0; if (fundGate[o] <= 0.0f && fundGatePrev[o] <= 0.0f) fundOn[o] = want;
@@ -2510,7 +2517,18 @@ private:
         }
         if (f.source == osSub)
         {
-            const double r = 0.5 * subRatioNow(); double p = ofmSub; for (int j = 0; j < m; ++j) { const double h = std::min (0.225, inc[a + j / 2] * r); run.x[j] = (1.0 - f.sub) * ofm::sineOf (p); if (f.sub > 0.0) { const double wide = std::min (0.24, 3.0 * h); ofmSquare[j] = (double) ((p < 0.5 ? 1.0f : -1.0f) + polyBlep (p, wide) - polyBlep (WavetableSet::wrapUp (p + 0.5), wide)); } p = WavetableSet::wrapUp (p + h); }
+            const double r = subRatioNow(); double p = ofmSub;
+            for (int i = 0; i < n; ++i)
+            {
+                const double fullStep = tick.subOn ? inc[a + i] * r : std::min (0.45, inc[a + i] * r), h = std::min (0.225, 0.5 * fullStep);
+                for (int half = 0; half < 2; ++half)
+                {
+                    const int j = 2 * i + half; const double ph = half == 0 ? p : WavetableSet::wrapUp (p + h);
+                    run.x[j] = (1.0 - f.sub) * ofm::sineOf (ph);
+                    if (f.sub > 0.0) { const double wide = std::min (0.24, 3.0 * h); ofmSquare[j] = (double) ((ph < 0.5 ? 1.0f : -1.0f) + polyBlep (ph, wide) - polyBlep (WavetableSet::wrapUp (ph + 0.5), wide)); }
+                }
+                if (tick.subOn) { p += fullStep; p -= std::floor (p); } else p = WavetableSet::wrapUp (p + fullStep);
+            }
             if (f.sub > 0.0) { run.square = ofmSquare; run.high = ofm::kSquare * f.sub; } return;
         }
         const bool osc3 = f.source == osOsc3, pulse = ! osc3 && target.osc2Pulse; const WavetableSet& t = osc3 ? *pinned3 : *pinned2; const double* q = ofmPhase[osc3 ? 1 : 0]; float pos[ofm::kHalf] {}, x[ofm::kHalf + 4], y[ofm::kHalf + 4]; double z[ofm::kHalf];
@@ -2974,11 +2992,14 @@ private:
                 {
                     ofm::Loop& loop = ofmVoices[(size_t) indexOf (v)].loop; if (loop.fresh) { loop.reset(); loop.fresh = false; loop.state.reset (v.seed); loopCorner (v, loop.now); loop.was = loop.now; }
                     const float k = (float) (tickPos + i), level = tick.o1Scaled ? tick.o1L + tick.o1LS * k : 1.0f; const bool with2 = tick.o2On && ! tick.o2Pm && ! tick.o2Ring, with3 = tick.o3On && target.osc3Route == 0; float x[kMaxUnison][2];
+                    auto bus1 = [&] (int src) noexcept { const float a0 = busPrev.g[src][btFirst], b0 = busNow.g[src][btFirst]; return a0 + (b0 - a0) * (k * (1.0f / (float) kControlPeriod)); };
+                    const float w1 = busOn ? bus1 (bsO1) : 1.0f, w2 = busOn ? bus1 (bsO2) : 1.0f, w3 = busOn ? bus1 (bsO3) : 1.0f;
                     for (int half = 0; half < 2; ++half)
                     {
                         back = 0.5 * (double) (tick.loopA + tick.loopS * k) * loop.back ((double) k + 0.5 * half); float sum = 0.0f;
                         for (int u = 0; u < U; ++u) { double& ph = u == 0 ? v.phase : v.uphase[u - 1]; const double h = 0.5 * inc[i] * tick.uRat[u] * tick.driftMul[u]; x[u][half] = tick.mute[u] ? 0.0f : readExtras (u, ph, h, half); advance (u, ph, h, half); sum += x[u][half] * tick.w1.at (u, tickPos + i); }
-                        loop.hear (loopKind, loopMode, loopComb (indexOf (v)), loopMask, 2.0 * sr, (double) (sum * uniGain * level + (with2 ? o2s[i][half] * o2Lv[i] : 0.0f) + (with3 ? o3s[i][half] * o3Lv[i] : 0.0f)), (double) k + 0.5 * half);
+                        const float in1 = sum * uniGain * level, in2 = with2 ? o2s[i][half] * o2Lv[i] : 0.0f, in3 = with3 ? o3s[i][half] * o3Lv[i] : 0.0f;
+                        loop.hear (loopKind, loopMode, loopComb (indexOf (v)), loopMask, 2.0 * sr, (double) (busOn ? w1 * in1 + w2 * in2 + w3 * in3 : in1 + in2 + in3), (double) k + 0.5 * half);
                     }
                     for (int u = 0; u < U; ++u) { if (tick.mute[u]) continue; const float o = decimate (v.osH[u], osW0 + 2u * (unsigned) (i - a), x[u][0], x[u][1]) * tick.w1.at (u, tickPos + i); if (stereo) { sumL += o * leftOf (u, tickPos + i); sumR += o * rightOf (u, tickPos + i); } else sumL += o; }
                 }

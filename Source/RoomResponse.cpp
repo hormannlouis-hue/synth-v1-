@@ -10,13 +10,18 @@ constexpr double kPi = 3.141592653589793;
 struct Spectrum                                                            // plain transform of a power-of-two length, not normalised
 {
     int n = 1; std::vector<double> re, im, c, s; const std::atomic<bool>* stop = nullptr;      // stop: true = the result is not wanted any more, the rest is left undone
-    explicit Spectrum (int atLeast) { while (n < atLeast) n <<= 1; re.assign ((size_t) n, 0.0); im = re; c.resize ((size_t) (n / 2) + 1); s = c; for (int k = 0; k <= n / 2; ++k) { c[(size_t) k] = std::cos (2.0 * kPi * k / n); s[(size_t) k] = std::sin (2.0 * kPi * k / n); } }
+    bool stopped() const noexcept { return stop != nullptr && stop->load (std::memory_order_relaxed); }
+    explicit Spectrum (int atLeast, const std::atomic<bool>* stopIn = nullptr) : stop (stopIn)
+    {
+        while (n < atLeast) n <<= 1; re.assign ((size_t) n, 0.0); im = re; c.resize ((size_t) (n / 2) + 1); s = c;
+        for (int k = 0; k <= n / 2; ++k) { if ((k & 4095) == 0 && stopped()) return; c[(size_t) k] = std::cos (2.0 * kPi * k / n); s[(size_t) k] = std::sin (2.0 * kPi * k / n); }
+    }
     void run (bool back)
     {
-        for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { std::swap (re[(size_t) i], re[(size_t) j]); std::swap (im[(size_t) i], im[(size_t) j]); } }
+        for (int i = 1, j = 0; i < n; ++i) { if ((i & 4095) == 0 && stopped()) return; int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { std::swap (re[(size_t) i], re[(size_t) j]); std::swap (im[(size_t) i], im[(size_t) j]); } }
         const double sign = back ? 1.0 : -1.0;
         part (0, n, sign);
-        if (back) { const double q = 1.0 / n; for (int i = 0; i < n; ++i) { re[(size_t) i] *= q; im[(size_t) i] *= q; } }
+        if (back && ! stopped()) { const double q = 1.0 / n; for (int i = 0; i < n; ++i) { re[(size_t) i] *= q; im[(size_t) i] *= q; } }
     }
     // the steps of one piece, small pieces first: the same sums as stage by stage over everything, but a long transform stays in the cache
     void part (int from, int len, double sign)
@@ -87,16 +92,29 @@ RoomDecay decayOf (const double* y, int n, double rate)
     best.usable = (int) (rate * best.seconds / 6.0 * std::max (0.5, std::log10 (best.power / best.noise) - 0.8)); return best;
 }
 
-// One side of a recorded room: per octave the recording as far as it is good, then noise with the same decay. longer: 1 = as recorded, 2 = every octave rings twice as long
-std::vector<double> roomSide (const std::vector<float>& x, const RoomDecay (&d)[kRoomBands], double rate, int n, double longer, uint32_t seed)
+void roomDecaysStop (const std::vector<float>& x, double rate, RoomDecay (&out)[kRoomBands], const std::atomic<bool>* stop)
 {
-    const int len = std::min ((int) x.size(), n); Spectrum f (std::max (n, len) + 16384); Dice dice (seed); std::vector<double> out ((size_t) n, 0.0);
+    // The fit of decayOf expects some noise. Digital silence behind the room (a noise gate, a cut response file) made it find 18 % too much, so a noise 74 dB below
+    // the loudest sample is mixed in here, for the estimate only; what is played does not hold it
+    const int n = (int) x.size(); Spectrum f (n + 16384, stop); if (f.stopped()) return;
+    double pk = 0; for (float v : x) pk = std::max (pk, std::abs ((double) v)); Dice dice (12); for (int i = 0; i < n; ++i) f.re[(size_t) i] = x[(size_t) i] + 2.0e-4 * pk * dice.next(); f.run (false); if (f.stopped()) return;
+    const auto keepRe = f.re, keepIm = f.im;
+    for (int b = 0; b < kRoomBands; ++b) { if (f.stopped()) return; if (b > 0) { f.re = keepRe; f.im = keepIm; } f.gains (rate, [b] (double hz) { return bandGain (b, hz); }); f.run (true); if (f.stopped()) return; out[b] = decayOf (f.re.data(), n, rate); }
+}
+
+// One side of a recorded room: per octave the recording as far as it is good, then noise with the same decay. longer: 1 = as recorded, 2 = every octave rings twice as long
+std::vector<double> roomSide (const std::vector<float>& x, const RoomDecay (&d)[kRoomBands], double rate, int n, double longer, uint32_t seed, const std::atomic<bool>* stop)
+{
+    const int len = std::min ((int) x.size(), n); Spectrum f (std::max (n, len) + 16384, stop); if (f.stopped()) return {};
+    Dice dice (seed); std::vector<double> out ((size_t) n, 0.0);
     for (int i = 0; i < len; ++i) f.re[(size_t) i] = x[(size_t) i];
     for (int i = 0; i < n; ++i) f.im[(size_t) i] = dice.next();
-    f.run (false); const auto keepRe = f.re, keepIm = f.im; const int join = (int) (0.010 * rate);
+    f.run (false); if (f.stopped()) return {};
+    const auto keepRe = f.re, keepIm = f.im; const int join = (int) (0.010 * rate);
     for (int b = 0; b < kRoomBands; ++b)
     {
-        if (b > 0) { f.re = keepRe; f.im = keepIm; } f.gains (rate, [b] (double hz) { return bandGain (b, hz); }); f.run (true);
+        if (f.stopped()) return {};
+        if (b > 0) { f.re = keepRe; f.im = keepIm; } f.gains (rate, [b] (double hz) { return bandGain (b, hz); }); f.run (true); if (f.stopped()) return {};
         double p = 0; for (int i = 0; i < n; ++i) p += f.im[(size_t) i] * f.im[(size_t) i]; const double w = std::sqrt (d[b].power * n / std::max (1.0e-30, p)), T = d[b].seconds;
         const int s = std::max (std::min (join + 10, n), std::min (d[b].usable, std::max (1, len - 1))); double fall = 1.0, grow = 1.0; const double q = std::pow (10.0, -3.0 / (T * rate)), up = std::pow (10.0, 3.0 / (T * rate) - 3.0 / (T * longer * rate));
         for (int i = 0; i < n; ++i)
@@ -109,9 +127,10 @@ std::vector<double> roomSide (const std::vector<float>& x, const RoomDecay (&d)[
 }
 
 // Half of the colour goes, so that the room sounds like a room and not like the clap or the choir; the tone knob leans it to one side; nothing below 180 Hz
-void colour (std::vector<double>& l, std::vector<double>& r, double rate, float tone, bool turnRight)
+void colour (std::vector<double>& l, std::vector<double>& r, double rate, float tone, bool turnRight, const std::atomic<bool>* stop)
 {
-    const int n = (int) l.size(); Spectrum f (n + 8192); for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
+    const int n = (int) l.size(); Spectrum f (n + 8192, stop); if (f.stopped()) return;
+    for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false); if (f.stopped()) return;
     const int half = f.n / 2; std::vector<double> sum ((size_t) half + 2, 0.0); for (int k = 0; k <= half; ++k) { const size_t a = (size_t) k, b = (size_t) ((f.n - k) & (f.n - 1)); sum[(size_t) k + 1] = sum[(size_t) k] + 0.5 * (f.re[a] * f.re[a] + f.im[a] * f.im[a] + f.re[b] * f.re[b] + f.im[b] * f.im[b]); }
     const int points = 124; const double low = std::log2 (20.0); std::vector<double> sm ((size_t) points); double mid = 0; int mids = 0;       // third-octave averages, twelve per octave
     auto at = [&] (double o) { const double hz = std::exp2 (low + o), a = hz * std::exp2 (-1.0 / 6.0), b = hz * std::exp2 (1.0 / 6.0); const int i = std::min (half, std::max (0, (int) std::ceil (a * f.n / rate))), j = std::min (half + 1, std::max (i + 1, (int) std::ceil (b * f.n / rate))); return std::sqrt ((sum[(size_t) j] - sum[(size_t) i]) / (j - i)); };
@@ -132,7 +151,8 @@ void colour (std::vector<double>& l, std::vector<double>& r, double rate, float 
             f.re[a] = lr - ti; f.im[a] = li + tr; f.re[b] = lr + ti; f.im[b] = tr - li;
         }
     }
-    f.run (true); for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
+    f.run (true); if (f.stopped()) return;
+    for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
     const double k = std::tan (kPi * 180.0 / rate), a0 = 1.0 / (1.0 + k * std::sqrt (2.0) + k * k), b1 = 2.0 * (k * k - 1.0) * a0, b2 = (1.0 - k * std::sqrt (2.0) + k * k) * a0;
     for (auto* x : { &l, &r }) { double z1 = 0, z2 = 0; for (auto& v : *x) { const double y = a0 * v + z1; z1 = -2.0 * a0 * v - b1 * y + z2; z2 = a0 * v - b2 * y; v = y; } }
 }
@@ -145,13 +165,7 @@ int onset (const std::vector<float>& a, const std::vector<float>& b, double shar
 }
 }
 
-void roomDecays (const std::vector<float>& x, double rate, RoomDecay (&out)[kRoomBands])
-{
-    // The fit of decayOf expects some noise. Digital silence behind the room (a noise gate, a cut response file) made it find 18 % too much, so a noise 74 dB below
-    // the loudest sample is mixed in here, for the estimate only; what is played does not hold it
-    const int n = (int) x.size(); Spectrum f (n + 16384); double pk = 0; for (float v : x) pk = std::max (pk, std::abs ((double) v)); Dice dice (12); for (int i = 0; i < n; ++i) f.re[(size_t) i] = x[(size_t) i] + 2.0e-4 * pk * dice.next(); f.run (false); const auto keep = f;
-    for (int b = 0; b < kRoomBands; ++b) { if (b > 0) { f.re = keep.re; f.im = keep.im; } f.gains (rate, [b] (double hz) { return bandGain (b, hz); }); f.run (true); out[b] = decayOf (f.re.data(), n, rate); }
-}
+void roomDecays (const std::vector<float>& x, double rate, RoomDecay (&out)[kRoomBands]) { roomDecaysStop (x, rate, out, nullptr); }
 double roomSeconds (const RoomDecay (&d)[kRoomBands]) { return std::pow (d[2].seconds * d[3].seconds, 0.5); }      // 500 Hz to 2 kHz, as rooms are usually described
 
 RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<float>& right, double rate, std::string& error)
@@ -185,22 +199,29 @@ RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<floa
 // Over the logarithm of the levels: its transform folded to one side belongs to the response with the least delay. Two real sides go through every transform as one complex one.
 void toFront (std::vector<double>& l, std::vector<double>& r, const std::atomic<bool>* stop)
 {
-    const int n = (int) l.size(); Spectrum f (8 * n); f.stop = stop; for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
+    const int n = (int) l.size(), pad = n <= 65536 ? 8 : (n <= 262144 ? 4 : 2); Spectrum f (pad * n, stop); if (f.stopped()) return;
+    for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
+    if (f.stopped()) return;
     const int N = f.n, half = N / 2; double top[2] { 1.0e-300, 1.0e-300 }; auto split = [&] (int k, double (&p)[2]) { const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); const double lr = 0.5 * (f.re[a] + f.re[b]), li = 0.5 * (f.im[a] - f.im[b]), rr = 0.5 * (f.im[a] + f.im[b]), ri = 0.5 * (f.re[b] - f.re[a]); p[0] = lr * lr + li * li; p[1] = rr * rr + ri * ri; };
     for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); for (int c = 0; c < 2; ++c) top[c] = std::max (top[c], p[c]); }
-    for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); f.re[a] = f.re[b] = 0.5 * std::log (std::max (p[0], 1.0e-14 * top[0])); f.im[a] = f.im[b] = 0.5 * std::log (std::max (p[1], 1.0e-14 * top[1])); }      // 140 dB below the loudest place is nothing
-    f.run (true); for (int i = 1; i < half; ++i) { f.re[(size_t) i] *= 2.0; f.im[(size_t) i] *= 2.0; f.re[(size_t) (N - i)] = f.im[(size_t) (N - i)] = 0.0; } f.run (false);
+    for (int k = 0; k <= half; ++k) { if ((k & 4095) == 0 && f.stopped()) return; double p[2]; split (k, p); const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); f.re[a] = f.re[b] = 0.5 * std::log (std::max (p[0], 1.0e-14 * top[0])); f.im[a] = f.im[b] = 0.5 * std::log (std::max (p[1], 1.0e-14 * top[1])); }      // 140 dB below the loudest place is nothing
+    f.run (true); if (f.stopped()) return;
+    for (int i = 1; i < half; ++i) { f.re[(size_t) i] *= 2.0; f.im[(size_t) i] *= 2.0; f.re[(size_t) (N - i)] = f.im[(size_t) (N - i)] = 0.0; } f.run (false);
+    if (f.stopped()) return;
     for (int k = 0; k <= half; ++k)
     {
+        if ((k & 4095) == 0 && f.stopped()) return;
         const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); const double lr = 0.5 * (f.re[a] + f.re[b]), li = 0.5 * (f.im[a] - f.im[b]), rr = 0.5 * (f.im[a] + f.im[b]), ri = 0.5 * (f.re[b] - f.re[a]);
         const double gl = std::exp (lr), gr = std::exp (rr), a1 = gl * std::cos (li), b1 = gl * std::sin (li), a2 = gr * std::cos (ri), b2 = gr * std::sin (ri); f.re[a] = a1 - b2; f.im[a] = b1 + a2; f.re[b] = a1 + b2; f.im[b] = a2 - b1;
     }
-    f.run (true); for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
+    f.run (true); if (f.stopped()) return;
+    for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
 }
 
 RoomImpulse makeRoomImpulse (const RoomRequest& q, const std::atomic<bool>* stop)
 {
-    RoomImpulse out; if (! q.any()) return out; const double sr = q.rate, tune = std::exp2 ((double) q.tune / 12.0); std::vector<double> l, r; bool turn = false; int n;
+    auto stopped = [stop] { return stop != nullptr && stop->load (std::memory_order_relaxed); };
+    RoomImpulse out; if (! q.any() || stopped()) return out; const double sr = q.rate, tune = std::exp2 ((double) q.tune / 12.0); std::vector<double> l, r; bool turn = false; int n;
     if (q.sound != nullptr)
     {
         n = q.samples > 0 ? q.samples : (int) (q.seconds * sr); n = std::max (n, 512); const int more = (int) (0.25 * sr), all = (n + more + 63) & ~63;
@@ -208,6 +229,7 @@ RoomImpulse makeRoomImpulse (const RoomRequest& q, const std::atomic<bool>* stop
         // the sound once, both sides, never a loop; where it is too short it walks more slowly instead of standing still at its end
         spec::Settings s; s.hz = q.hz * (float) tune; s.width = 1.0f; s.tempo = (float) std::min (1.0, natural / std::max (0.01, all / sr)); spec::Sound once = *q.sound; for (auto& z : once.zones) z.loopA = z.loopB = 0;
         spec::NoiseBank bank; bank.prepare (sr); auto voice = std::make_unique<spec::Voice>(); voice->start (5); std::vector<float> a ((size_t) all), b ((size_t) all); voice->process (&once, nullptr, s, bank, sr, a.data(), b.data(), all);
+        if (stopped()) return {};
         double pk = 0; for (int i = 0; i < all; ++i) pk = std::max ({ pk, std::abs ((double) a[(size_t) i]), std::abs ((double) b[(size_t) i]) }); int from = 0; while (from < more && std::max (std::abs ((double) a[(size_t) from]), std::abs ((double) b[(size_t) from])) <= 0.05 * pk) ++from; from = std::max (0, from - 20);
         l.resize ((size_t) n); r = l; double g = 1.0; const double fall = std::exp (-6.21 / n); for (int i = 0; i < n; ++i) { l[(size_t) i] = a[(size_t) (from + i)] * g; r[(size_t) i] = b[(size_t) (from + i)] * g; g *= fall; } out.seconds = 1.1 * n / sr;
     }
@@ -215,13 +237,13 @@ RoomImpulse makeRoomImpulse (const RoomRequest& q, const std::atomic<bool>* stop
     {
         const bool both = q.take[0] != nullptr && q.take[1] != nullptr; const RoomTake& first = q.take[0] != nullptr ? *q.take[0] : *q.take[1]; auto middle = [] (const RoomTake& t) { auto x = floats (t.l); for (size_t i = 0; i < t.r.size(); ++i) x[i] = 0.5f * (x[i] + (float) t.r[i] / 32768.0f); return x; };
         std::vector<float> x[2]; x[0] = both ? middle (first) : floats (first.l); if (both) x[1] = middle (*q.take[1]); else if (! first.r.empty()) x[1] = floats (first.r);
-        turn = x[1].empty(); RoomDecay d[2][kRoomBands]; for (int c = 0; c < (turn ? 1 : 2); ++c) { x[c] = resampled (x[c], spec::kRate * tune, sr); roomDecays (x[c], sr, d[c]); } if (turn) { x[1] = x[0]; std::copy (std::begin (d[0]), std::end (d[0]), std::begin (d[1])); }
+        turn = x[1].empty(); RoomDecay d[2][kRoomBands]; for (int c = 0; c < (turn ? 1 : 2); ++c) { x[c] = resampled (x[c], spec::kRate * tune, sr); roomDecaysStop (x[c], sr, d[c], stop); if (stopped()) return {}; } if (turn) { x[1] = x[0]; std::copy (std::begin (d[0]), std::end (d[0]), std::begin (d[1])); }
         const double found = std::sqrt (roomSeconds (d[0]) * roomSeconds (d[1])), want = q.samples > 0 ? q.samples / sr / 1.05 : q.seconds, longer = want / found; double last = 0; for (auto& c : d) for (auto& b : c) last = std::max (last, b.seconds * longer);
         n = q.samples > 0 ? q.samples : (int) (std::min (RoomTake::kMostSeconds, 1.05 * last) * sr); n = std::max (n, 512);
-        l = roomSide (x[0], d[0], sr, n, longer, 3); r = roomSide (x[1], d[1], sr, n, longer, 11); out.seconds = want;
+        l = roomSide (x[0], d[0], sr, n, longer, 3, stop); if (stopped()) return {}; r = roomSide (x[1], d[1], sr, n, longer, 11, stop); if (stopped()) return {}; out.seconds = want;
         const int still = (int) (0.0025 * sr), soft = still; for (int i = 0; i < std::min (n, still + soft); ++i) { const double u = i < still ? 0.0 : (double) (i - still) / soft, g = 0.2 + 0.8 * (0.5 - 0.5 * std::cos (kPi * u)); l[(size_t) i] *= g; r[(size_t) i] *= g; }      // the clap itself
     }
-    colour (l, r, sr, q.tone, turn); if (q.front) toFront (l, r, stop); if (stop != nullptr && stop->load()) return {};
+    colour (l, r, sr, q.tone, turn, stop); if (stopped()) return {}; if (q.front) toFront (l, r, stop); if (stopped()) return {};
     const int a = std::min (n / 4, (int) (0.03 * sr)); for (int i = 0; i < a; ++i) { const double g = (double) i / a; l[(size_t) (n - 1 - i)] *= g; r[(size_t) (n - 1 - i)] *= g; }
     if (q.reverse) { std::reverse (l.begin(), l.end()); std::reverse (r.begin(), r.end()); }
     // each side to the energy 1 (at 48 kHz): white noise comes back as loud as it went in, and the room does not lean to one side

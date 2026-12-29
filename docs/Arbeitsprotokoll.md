@@ -971,3 +971,25 @@ Auftrag und Bauweise: Hybrid-Plan, Abschnitt 14. Stand je Stufe und Schlussbilan
 - Windows (52423196129): im Mittel +1,4 % Zeit gegen `27f42e6`, bei Blockgröße 1 +5,5 %. Schwerster Block „Welle 9“ 23,8 % (PAD Wandelgang), Grenze 35 %.
 - CI (52423201678, `df59a3e`): Linux und Windows grün.
 - **Wartet auf Louis:** Hören, Punkte in `docs/Hoer-Checkliste.md`. Bis dahin keine neuen Funktionen.
+
+## 54. Hybrid 5b: Funde der zweiten Prüfung behoben (29.12.2026)
+
+Sechs Fehler und zwei Zeitprobleme aus der Prüfung von `53666ba..f924399`. Die Tests `core3` 62 bis 67 sind neu; 63 bis 67 waren auf `f924399` rot, 62 prüft Probe 0 mit ruhendem Zustand.
+
+| Fund | Behebung |
+|---|---|
+| 1. Umkehrer bei 44,1 kHz: erste Probe falsch (`z[0]` −0,23), weil die Koeffizienten auf 48 kHz gerechnet waren | `c[3] = 48000 / sr`, `z[0] / (1 + q[3]·heat)`, Test 62 |
+| 2. FM mit Sub als Quelle: Phase des Subs war nicht blockgenau | Phase pro Block exakt, Test 63 (größte Abweichung 0) |
+| 3. Schleife im Filter 1 ignorierte die Weg-Pegel (`way_o2` …) | Eingangsmischung folgt den Pegeln, Test 64 (Abweichung 0) |
+| 4. Punkt-Modulation der Matrix wirkte nicht auf gezeichnete Kurven | `moves::moved` fließt in `drawnCur` ein, Test 65 (rms 0,0489 statt 0) |
+| 5. Stereo-WAV: nur der linke Kanal gelesen | alle Kanäle gemittelt, Test 66 |
+| 6. Doppelkamm: Suche je Block zu teuer; `fkForm` rechnete die Formen jeden Block neu | Suchbudget (Regler bewegt 27, tief 10000 Schritte), träge Nachbarsuche, Zwischenspeicher mit `ver`, Test 67: bewegt 20,2 µs, tief 51,6 µs |
+| 7. Raum „Vorn“: Schließen wartete 0,68 s | `stop` bis in `Spectrum`, `roomSide`, `colour`, `toFront`, Test 61 jetzt 0,00 s |
+| 8. Raum „Vorn“ beim Öffnen 5,7 s | Auffüllung je nach Länge 8×/4×/2×, jetzt rund 1,9 s |
+
+**Widerlegt:** „Kamm zu Kamm überblendet falsch“ — `kExtThru` fängt das schon ab, kein Test, keine Änderung.
+
+**Messwerte**
+- Alle 343 Preset-Prüfsummen bitgleich zur Basis `f924399`, einmal mit und einmal ohne `WT-Synth-Klaenge.wtlib` verglichen (ohne Bibliothek weichen 57 „Original“-Presets von denen mit ab, das liegt an der Bibliothek, nicht am Code).
+- `core2` 40: 0 von 5789 Tönen verfehlen 2 Cent.
+- Voller Testlauf 552 von 552. pluginval 10 für beide Plugins einzeln.

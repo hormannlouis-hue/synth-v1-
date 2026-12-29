@@ -51,7 +51,11 @@ bool readWaveFile (const uint8_t* d, size_t n, WaveFile& w, std::string& error)
     const size_t values = length / (size_t) block; const int size = named > 0 ? named : 2048;
     if (values < (size_t) size) return no (named > 0 ? "Die WAV-Datei ist k\xc3\xbcrzer als ein Bild." : "Keine Wavetable: weniger als 2048 Werte.");
     if (named == 0 && values % 2048 != 0) return no ("Keine Wavetable: Die L\xc3\xa4nge ist kein ganzes Vielfaches von 2048. Eine Aufnahme geh\xc3\xb6rt auf die Seite Aufnahme.");
-    w.size = size; w.count = (int) (values / (size_t) size); const size_t all = (size_t) w.count * (size_t) size; w.x.resize (all); for (size_t i = 0; i < all; ++i) w.x[i] = valueAt (d + data + i * (size_t) block, tag, bytes);
+    w.size = size; w.count = (int) (values / (size_t) size); const size_t all = (size_t) w.count * (size_t) size; w.x.resize (all);
+    if (channels == 1)
+        for (size_t i = 0; i < all; ++i) w.x[i] = valueAt (d + data + i * (size_t) block, tag, bytes);
+    else
+        for (size_t i = 0; i < all; ++i) { double sum = 0.0; const uint8_t* frame = d + data + i * (size_t) block; for (int ch = 0; ch < channels; ++ch) sum += (double) valueAt (frame + (size_t) (ch * bytes), tag, bytes); w.x[i] = (float) (sum / (double) channels); }
     return true;
 }
 
