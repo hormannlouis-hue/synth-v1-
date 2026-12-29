@@ -908,3 +908,65 @@ Auftrag und Bauweise: Hybrid-Plan, Abschnitt 13. Stand je Stufe: `docs/Hybrid-St
 - Schwerster Block „Welle 9“ unter Windows: 18,6 % (PAD Wandelgang), Grenze 35 %.
 - Voller Testlauf 476 von 476. pluginval 10 im Container für beide Plugins beim ersten Lauf grün. CI (52353701195): Linux und Windows grün. Latenz 38.
 - **Wartet auf Louis:** Hören, Punkte in `docs/Hoer-Checkliste.md`.
+
+## 53. Hybrid 5b: Klangkern 2, zweiter Teil (29.12.2026)
+
+Auftrag und Bauweise: Hybrid-Plan, Abschnitt 14. Stand je Stufe und Schlussbilanz des ganzen Hauptplans: `docs/Hybrid-Stand.md`. Messwerte: `docs/Messung-Hybrid-5b.md`. Alles Klangliche ist ungehört, Verhalten in FL ungeprüft.
+
+| Stufe | Inhalt | Commit |
+|---|---|---|
+| 0 | Doppelkamm stimmen (`coupleCombs` in `ExtFilter.h`) | 6c0db4b |
+| 1 | 9 Parameter in `CoreParams3.h`, Ziele 97 bis 100, Seite 24 „Unisono“ | 64bbd6d |
+| 2 | Unisono (`UniShape.h`), fünf Verformer | fd26d59 |
+| 3 | weiche Bilder, „Original“, WAV-Tabellen, Formeln | c38e2e6 |
+| 4 | Spirale im Frequenzschieber, Raum „Vorn“, zwei Vorlagen | 8a4b234 |
+| 5 | sechs Presets „Welle 9“, Programme 337 bis 342 | ec4d4d5, 4bf7c7c |
+| 6 | Prüfung und Behebungen | dccb82c |
+
+**Geänderte Klänge:** kein Programm, keine Vorlage. Anders klingen nur eigene Klänge mit „Doppelkamm“, deren Ton danebenlag. PLK Zwillingssaite ist bitgleich.
+
+**Entscheidungen**
+- Doppelkamm: Die Resonanzen der Kämme lagen schon richtig, daneben lag die Spitze ihrer Summe. Verändert werden deshalb die Mischung und die Längen (höchstens 1,9 Cent). Die Dämpfung an die Note zu binden half nicht und ist nicht gebaut.
+- `rand` in Formeln bleibt, wie es ist. Dazu gibt es `rrnd` und `rfix`.
+- „Nur gerade“ macht Klänge ohne gerade Teiltöne leise oder stumm. Das liegt in der Sache.
+- Was `in` und `sel` in fremden Programmen genau bedeuten, ist nicht nachgelesen.
+
+**Prüfung: sieben Funde, vier behoben, einer gemildert, zwei genannt.** Die Tests `core3` 58 bis 61 waren auf `4bf7c7c` rot.
+
+| Fund | Behebung |
+|---|---|
+| 1. Filterart gewechselt und zurück: Doppelkamm klingt bei 16 von 19 Arten anders, bis 17 dB | die Koeffizienten merken sich ihre Art (`made`), Test 58 |
+| 2. Doppelkamm springt im Pegel, von Note zu Note bis 5,5 dB und wenn der Regler zur Ruhe kommt | Mischung mit gleicher Lautheit und gleichem Anteil des ersten Kamms, Test 59; danach höchstens 2,1 dB |
+| 3. Ausklang der Spirale zu kurz gemeldet, wenn die Matrix „Zeit“ oder „Unschärfe“ bewegt | `getTailLengthSeconds` zählt die Matrix mit, Test 60 |
+| 4. Lastspitze beim Stimmen des Doppelkamms, bis 109 µs | **nur gemildert:** höchstens rund 80 µs, einmal je Stimme, wenn der Regler ruht. Kein eigener Test |
+| 5. Schließen wartet, bis der Raum „Vorn“ fertig gerechnet ist (1,3 s, bei langen Räumen mehr) | die Rechnung bricht ab, Test 61 |
+| 6. „Außenkopien“ mit FM halten 0,5 dB nicht (bis 2,5 dB) | **nicht behoben**, siehe „Bekannt“ |
+| 7. FM mit dem Sub als Quelle weicht zwischen Block 1 und 17 um höchstens 3e-8 ab | schon in der Basis, nicht geändert |
+
+**Geänderte Tests**
+- „Pegelstufen“ darf beim Reißen des Reglers 6 statt 3 dB springen, und die drei rauen Verformer (Umklappen, Phasentreppe, Pegelstufen) sind von −50 dB Störtönen ausgenommen. Das Rauschen ist dort der Klang, die Werte stehen in der Messung.
+- „Nur gerade“ wird nur an Wellen mit geraden Teiltönen geprüft (14 von 48), „Umformen“ nicht an reinen Rechtecken.
+- Lautheit der Kopien über 20 s statt kurz: Schwebungen von 25 Cent sind sonst länger als das Messfenster.
+- `core3` 59, im Bau: Die erste Fassung verlangte 1 dB und rechnete mit der Formel ohne Begrenzung. Davon blieb sie bei 13 dB rot. Sie misst jetzt sieben Einstellungen im Plugin, erlaubt 2,5 dB, und der alte Stand ist mit 5,5 dB rot. Was die Formel für leise Klänge weiter voraussagt, steht unter „Bekannt“.
+
+**Fallen**
+- Beide Schleifen des Doppelkamms laufen im Plugin in ihre Begrenzung. Eine lineare Rechnung stimmt dort für die Tonhöhe, nicht für den Pegel. Ein Pegelausgleich nach Formel machte es erst schlimmer (9,5 statt 5,5 dB).
+- Teiltöne mit langem Nachklang sind schmaler als 0,1 Cent. Ein festes Raster von Prüfstellen übersieht sie.
+- `momentaryMaxLu` misst bei verstimmten Kopien die lauteste Stelle der Schwebung, nicht die Lautheit.
+
+**Offen:** nichts, was Louis aufhält.
+
+**Bekannt, hält nichts auf**
+- „Außenkopien“ unter 1 ändern zusammen mit FM die Lautheit: bei 0,6 höchstens 0,6 dB, bei 0 bis 2,5 dB. Jede Kopie hat eine feste Phase zur FM-Quelle und klingt deshalb dauerhaft anders laut.
+- Doppelkamm: Bei leisem Eingang, langem Nachklang und Abständen um 0,79 sagt die Formel Pegelsprünge bis rund 15 dB voraus (0,8 % der zufälligen Einstellungen mehr als 1 dB).
+- „Original“: Fünf Werkklänge ohne sichere Tonhöhe verlieren 1,33 bis 2,03 dB statt höchstens 1.
+- Pulsbreite, Spiegel, Sync mit Fenster und Schief haben über C5 schon ohne FM Störtöne von −34 bis −42 dB. Nicht geändert, sonst klängen alte Presets anders.
+- Der längste Raum mit „Vorn“ (6 s bei 96 kHz) braucht beim Öffnen 5,7 s.
+- Nicht geprüft: Tonhöhenbiegung mit Doppelkamm, Projekt-Rundreise mit WAV-Tabellen durch den Prüfer, ThreadSanitizer.
+
+**Messwerte zum Endstand `dccb82c`**
+- Alle 782 alten Prüfsummen wie in der Basis `27f42e6`.
+- Befehle, 43 alte Programme: im Mittel −0,02 %, höchstens +1,29 % (Programm 304).
+- Voller Testlauf 552 von 552. pluginval 10 im Container für beide Plugins beim ersten Lauf grün. Latenz 38.
+- Windows: steht noch aus.
+- **Wartet auf Louis:** Hören, Punkte in `docs/Hoer-Checkliste.md`. Bis dahin keine neuen Funktionen.

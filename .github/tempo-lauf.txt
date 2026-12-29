@@ -8,3 +8,4 @@
 28.12.: Hybrid 4 gegen seine Basis e1a34a9, dazu die 12 Presets „Welle 8“
 28.12.: Hybrid 5a gegen seine Basis 53666ba, dazu die 6 Presets „Welle 9“
 Hybrid 5a nach der Prüfung
+29.12.: Hybrid 5b gegen seine Basis 27f42e6, dazu die 12 Presets „Welle 9“

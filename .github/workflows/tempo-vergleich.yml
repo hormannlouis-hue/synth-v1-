@@ -10,7 +10,7 @@ on:
     inputs:
       basis:
         description: Commit, gegen den verglichen wird (ganze Kennung)
-        default: 53666ba276c2fd39065b84253aadd873fc48063b
+        default: 27f42e6405652c5bb27af144f67ec8782a868495
   push:
     branches: [claude/wt-synth-mvp-1765790000]
     paths: [.github/tempo-lauf.txt]
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 150
     env:
       # Beide Stände mit denselben Schaltern, ohne Zwischenspeicher.
-      BASIS: ${{ inputs.basis || '53666ba276c2fd39065b84253aadd873fc48063b' }}
+      BASIS: ${{ inputs.basis || '27f42e6405652c5bb27af144f67ec8782a868495' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,13 +54,13 @@ jobs:
         run: foreach ($s in "basis", "neu") { Copy-Item "$s/Klaenge/WT-Synth-Klaenge.wtlib" "$s/build/Release/" -ErrorAction Stop }
       - name: Messen und Prüfsummen vergleichen
         run: python -I neu/Tools/tempo_vergleich.py basis/build/Release/WTSynthMeasure.exe neu/build/Release/WTSynthMeasure.exe ergebnis
-      # Programme 331 bis 336 gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
+      # Programme 331 bis 342, die sechs neuen gibt es in der Basis nicht, deshalb allein: 16 Tasten, 64 Samples. Ziel laut docs/Hybrid-Plan.md: schwerster Block höchstens 35 %.
       - name: Schwerster Block der Presets „Welle 9“
         if: always() && hashFiles('neu/build/Release/WTSynthMeasure.exe') != ''
         shell: pwsh
         run: |
           New-Item ergebnis -ItemType Directory -Force | Out-Null
-          neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p331-336 | Tee-Object ergebnis/welle9.txt
+          neu/build/Release/WTSynthMeasure.exe ergebnis tempo 15 p331-342 | Tee-Object ergebnis/welle9.txt
       # build.yml baut das Plugin mit Ninja, hier baut der Visual-Studio-Generator. Beide müssen denselben Ton rechnen; ein Unterschied steht als Warnung im Bericht.
       - name: Neuen Stand mit Ninja bauen
         id: ninja
