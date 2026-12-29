@@ -1253,6 +1253,10 @@ double WTSynthProcessor::getTailLengthSeconds() const
     // the room: RT60 counts down to -60 dB only, a hall above 7 s is heard for longer than 1.2 x RT60 (measured: 13.3 s at 10 s, 15.9 s at 12 s)
     const double rt = pRevTime->load(); double room = pRevMix->load() > 0.0f ? (rt > 7.0 ? 8.4 + 1.5 * (rt - 7.0) : rt * 1.2) : 0.0;
     float v[wts::kNumFxValues]; fetch (pFx, v, wts::kNumFxValues);
+    // the matrix can make a round of the spiral longer than its knobs say: as far as it could reach
+    float reach[2] {}; for (auto& sl : pSlot) for (int k = 0; k < 2; ++k) if ((int) sl[1]->load() == (k == 0 ? (int) wts::ctShTime : (int) wts::ctShBlur) && sl[0]->load() > 0.5f) reach[k] += std::abs (sl[2]->load());
+    if (reach[0] > 0.0f) v[wts::xShTime] = wts::ShiftLoop::together (v[wts::xShTime], reach[0]);
+    v[wts::xShBlur] = std::min (1.0f, v[wts::xShBlur] + reach[1]);
     room = std::max (room, (double) wts::FxChain::tailSeconds (v, pRevMix->load(), pRevTime->load(), (double) echoTimeSeconds(), fb));
     // Release, echo and reverb overlap, they do not simply add up. A long echo alone can outlast that sum (12 s is not enough then).
     const double alone = mix > 0.001f ? 0.5 + wts::FxChain::echoRing ((double) echoTimeSeconds(), fb, pEchoHp->load()) : 0.0;

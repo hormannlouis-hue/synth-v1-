@@ -11,6 +11,8 @@
 #include "Fft.h"
 #include "FxChain.h"
 #include "RoomResponse.h"
+#include "RoomBuilder.h"
+#include "ExtFilter.h"
 #include <chrono>
 #include <cstring>
 #include <complex>
@@ -415,10 +417,63 @@ static void frontInPlugin()
     const std::vector<Ev> on { { 0.0, 45, 100 } }, none; float calm = 1.0e-4f; for (float k : { 0.0f, 1.0f }) { auto p = ready (k, 512); calm = std::max (calm, bend (render (*p, on, 1.0, 512).l, 4800, 48000)); } auto p = ready (0, 512); render (*p, on, 0.4, 512); float most = 0; for (int k = 0; k < 6; ++k) { set (*p, "conv_front", (float) (1 - k % 2)); p->waitForRoom(); most = std::max (most, bend (render (*p, none, 0.12, 512).l, 2, 5760)); } report (db (most / calm) <= 3.0, "switched six times under a held note: largest bend %.4f, in the steady sounds %.4f", most, calm);
 }
 
+// ------------------------------------------------ findings of the check (docs/Arbeitsprotokoll.md 53)
+static const Settings kTwin { { "f1_ext", (float) fkCombDouble }, { "wt_table", 0 }, { "wt_pos", 0.667f }, { "drift_cents", 0 }, { "timbre_drift", 0 }, { "voice_var", 0 }, { "out_trim", -12 } };
+static double levelIn (const std::vector<float>& x, double from, double to) { double e = 0; const size_t a = (size_t) (from * 48000), b = (size_t) (to * 48000); for (size_t i = a; i < b; ++i) e += (double) x[i] * x[i]; return 10 * std::log10 (e / (double) (b - a) + 1.0e-20); }
+static void combComesBack()      // 1: through the list of filters and back again
+{
+    int wrong = 0; for (int kind = 1; kind < kNumFilterKinds; ++kind) if (kind != fkCombDouble)
+    {
+        ext::Coefs fresh, c; auto set1 = [] (ext::Coefs& o, int k) { ext::make (o, k, 11.0, 0.5, 0.5, 57.0, 48000.0, 0.29, &ext::formSet (0)); }; set1 (fresh, fkCombDouble); set1 (c, fkCombDouble); set1 (c, kind); set1 (c, fkCombDouble);
+        for (int k = 0; k < 8; ++k) if (std::abs (c.c[k] - fresh.c[k]) > 1.0e-12) { ++wrong; break; }
+    }
+    report (wrong == 0, "Doppelkamm, another kind, Doppelkamm: after %d of %d kinds it is not the filter it was", wrong, kNumFilterKinds - 2);
+    std::vector<Ev> ev; for (int i = 0; i < 8; ++i) { ev.push_back ({ 0.4 * i, 45, 100 }); ev.push_back ({ 0.4 * i + 0.35, 45, 0 }); }
+    double worst = 0; for (int where : { 0, 1 }) for (int kind : { (int) fkLow24, (int) fkVowel, (int) fkLadder })
+    {
+        const char* id = where == 0 ? "f1_ext" : "ffx_kind"; const Settings s = where == 0 ? with (kTwin, { { "cutoff", 2000 }, { "resonance", 0.2f }, { "f1_y", 0.29f } }) : with (kSteady, { { "fx_slot0", (float) fxFilter }, { "ffx_mix", 1 }, { "ffx_kind", (float) fkCombDouble }, { "ffx_hz", 2000 }, { "ffx_res", 0.2f } });
+        auto p = make (s); const auto o = render (*p, ev, 3.2, 512, { { 0.75, { { id, (float) fkPhaser } } }, { 1.15, { { id, (float) kind } } }, { 1.55, { { id, (float) fkPhaser } } }, { 1.95, { { id, (float) fkCombDouble } } } });
+        worst = std::max (worst, std::abs (levelIn (o.l, 0.45, 0.7) - levelIn (o.l, 2.45, 2.7)));
+    }
+    report (worst < 0.5, "the same in filter 1 and in the effect module, turned through the list under a melody: level off by at most %.1f dB", worst);
+}
+static void combEven()      // 2: the tuning may change the mix of the two combs, but not the loudness. Through the plug-in: there both loops run into their limit, and the level is not the one a formula without it gives
+{
+    double step = 0; juce::String all; for (auto [y, res, hz] : { std::tuple { 0.5f, 0.8f, 1000.0f }, { 0.5f, 0.8f, 3000.0f }, { 0.5f, 1.0f, 3000.0f }, { 1.0f, 1.0f, 1000.0f }, { 1.0f, 0.9f, 3000.0f }, { 0.29f, 0.8f, 1000.0f }, { 0.79f, 0.8f, 1000.0f } })
+    {
+        double last = 0, most = 0; for (int note = 33; note <= 72; ++note) { auto p = make (with (kTwin, { { "f1_y", y }, { "resonance", res }, { "cutoff", hz } })); const auto o = render (*p, { { 0, note, 100 } }, 0.9, 512); const double v = levelIn (o.l, 0.6, 0.9); if (note > 33) most = std::max (most, std::abs (v - last)); last = v; }
+        step = std::max (step, most); all << juce::String (most, 1) << " ";
+    }
+    report (step < 2.5, "Doppelkamm, seven settings, A1 to C5: level steps from semitone to semitone %sdB (allowed 2.5)", all.toRawUTF8());
+    double drop = 0; for (auto [note, y, res] : { std::tuple { 42, 1.0f, 1.0f }, { 48, 0.5f, 0.8f }, { 45, 1.0f, 0.8f } })
+    {
+        Turns t; for (int k = 0; k < 160; ++k) t.push_back ({ 0.1 + k * 0.003, { { "cutoff", 1000 * (1 + 0.004f * std::sin (0.35f * (float) k)) } } }); t.push_back ({ 0.585, { { "cutoff", 1000 } } });
+        auto p = make (with (kTwin, { { "f1_y", y }, { "resonance", res }, { "cutoff", 1000 } })); const auto o = render (*p, { { 0, note, 100 } }, 1.3, 512, t); drop = std::max (drop, std::abs (levelIn (o.l, 0.3, 0.55) - levelIn (o.l, 0.9, 1.25)));
+    }
+    report (drop < 2.0, "in the plug-in, a held note whose corner comes to rest: level changes by at most %.1f dB (from semitone to semitone the plain mix makes 1.5)", drop);
+}
+static void spiralTold()      // 3: the matrix can make the time of the spiral longer than its knob says
+{
+    double worst = -200, told = 0; for (const char* slot : { "m1", "m17" }) for (int target : { (int) ctShTime, (int) ctShBlur })
+    {
+        const juce::String a (slot); const juce::String src = a + "_src", dst = a + "_dst", amt = a + "_amt"; auto p = make (with (kSteady, { { "fx_slot0", (float) fxShifter }, { "fshift_mix", 1 }, { "fshift_hz", 1 }, { "fshift_fb", 0.85f }, { "fshift_stereo", 0 }, { "out_trim", -9 }, { "amp_r", 0.02f }, { "fshift_time", target == ctShTime ? 0.0f : 100.0f }, { "macro_grit", 1 }, { src.toRawUTF8(), 9 }, { dst.toRawUTF8(), (float) target }, { amt.toRawUTF8(), 1 } }));
+        const double tail = p->getTailLengthSeconds(); const auto o = render (*p, { { 0, 57, 100 }, { 1.0, 57, 0 } }, 1.0 + tail + 0.3, 512); float loud = 0, after = 0; for (size_t i = 0; i < o.l.size(); ++i) { loud = std::max (loud, std::abs (o.l[i])); if (i >= (size_t) ((1.0 + tail) * 48000)) after = std::max (after, std::abs (o.l[i])); } if (const double left = db (after / loud); left > worst) { worst = left; told = tail; }
+    }
+    report (worst < -60, "spiral with the matrix on its time and blur: after the time told to the host (%.1f s) %.1f dB are left", told, worst);
+}
+static void roomLeaves()      // 5: closing the plug-in does not wait until a room is worked out. Both times are of the same work on the same machine
+{
+    Vec clap (96000); { std::mt19937 rnd (4); std::normal_distribution<float> n; for (size_t i = 0; i < clap.size(); ++i) clap[i] = 0.25f * n (rnd) * (float) std::pow (10.0, -3.0 * (double) i / (48000 * 1.2)); } std::string err; const auto take = makeRoomTake (clap, {}, 48000.0, err); if (take == nullptr) { report (false, "no room: %s", err.c_str()); return; }
+    using Clock = std::chrono::steady_clock; auto since = [] (Clock::time_point a) { return std::chrono::duration<double> (Clock::now() - a).count(); }; RoomRequest q; q.take[0] = take; q.rate = 96000; q.seconds = 4; q.front = true; RoomExchange box; double whole, left;
+    { RoomBuilder b (box); const auto t = Clock::now(); b.ask (q, RoomBuilder::When::now); whole = since (t); } { auto b = std::make_unique<RoomBuilder> (box); b->ask (q, RoomBuilder::When::later); juce::Thread::sleep ((int) (400 * whole)); const auto t = Clock::now(); b.reset(); left = since (t); }
+    report (left < 0.3 * whole, "a room of %.2f s of work, left at 40 %%: closing takes %.2f s", whole, left);
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
-    { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin },
+    { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
+bool judgesTimes (int part) { return parts[part].run == roomLeaves; }
 void run (int part, fxtest::Check c) { fxtest::check2 = c; parts[part].run(); }
 }

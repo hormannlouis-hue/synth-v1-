@@ -19,7 +19,7 @@ inline double fastTanh (double x) noexcept { x = x < -3.0 ? -3.0 : (x > 3.0 ? 3.
 inline D2 fastTanh (D2 x) noexcept { x = D2::clamp (x, -3.0, 3.0); const D2 q = x * x; return x * (D2::all (27.0) + q) / (D2::all (27.0) + D2::all (9.0) * q); }
 
 // What a kind makes of cutoff (as log2 of Hz), resonance and Var (both 0..1); key: the note with bend and glide
-struct Coefs { double c[kCoefs] {}; int stages = 0; };
+struct Coefs { double c[kCoefs] {}; int stages = 0, made = 0; double rate = 0.0; };      // made, rate: the kind and the sample rate these were made for last
 
 struct VowelData { static constexpr double F[5][3] { { 730, 1090, 2440 }, { 530, 1840, 2480 }, { 270, 2290, 3010 }, { 570, 840, 2410 }, { 300, 870, 2240 } },      // a e i o u
                                            G[5][3] { { 1, .5, .25 }, { 1, .45, .3 }, { 1, .25, .2 }, { 1, .55, .1 }, { 1, .3, .08 } }; };
@@ -73,20 +73,20 @@ inline double combDelay (double f, double c, double dcC, double feedback, double
 }
 
 // "Doppelkamm": both combs ring where they should, but what is heard is their sum, and there the partials of the first comb pull the second tone aside (a third partial 6 cents above it: 5 to 20 cents).
-// How much of the first comb the second one hears (c[7]) and how much of it goes straight out (c[13]) move no resonance, but they move the peaks of the sum 2 + d F + R + k F (1 + R). So they are solved
+// How much of the first comb the second one hears (k, c[7]) and how much of it goes straight out (d, c[13]) move no resonance, but they move the peaks of the sum 2 + d F + R + k F (1 + R). So they are solved
 // for: the sum has to rise 1.9 cents below each tone and to fall 1.9 cents above it, and a partial of the first comb within 40 cents of the second tone must not be louder than that tone. Each of these is a
 // parabola in k; of all k that will do, the one next to kCoupled. The combs themselves give way by at most 1.9 cents. A tone that is gone after less than 0.1 s has no say, and where two tones melt into one
-// (closer than an eighth of their width) nothing helps: they stay as they are. `deep`: also with less of the first comb straight out; only while nothing moves, it takes several times as long.
-inline constexpr double kCoupled = 0.35, kGive = 1.9;
+// (closer than an eighth of their width) nothing helps: they stay as they are. `deep`: also with more or less of the first comb straight out; only while nothing moves, it takes several times as long.
+inline constexpr double kCoupled = 0.35, kGive = 1.9, kMostGain = 6.0;
 inline void coupleCombs (double* c, double low, double high, double sr, bool deep) noexcept
 {
     using C = std::complex<double>; static constexpr int kEdges = 4, kLook = 6, kPlaces = kEdges + 1 + kLook;      // the edges of both tones, the second tone itself, places around the partial
-    struct Place { double om; C g, by; }; Place at[kPlaces]; bool asked[2], beside = false; const double f[2] { low, high }, len[2] { c[0], c[5] }, back[2] { c[2], c[6] }, step = std::exp2 (kGive / 1200.0), give[3] { 1.0, 1.0 / step, step }; double rings[2];
+    struct Place { double om; C g, by; }; Place at[kPlaces]; bool asked[2], beside = false; double partial = 100.0; const double f[2] { low, high }, len[2] { c[0], c[5] }, back[2] { c[2], c[6] }, step = std::exp2 (kGive / 1200.0), give[3] { 1.0, 1.0 / step, step }; double rings[2];
     auto place = [&] (double om)      // low-pass and offset filter of a loop, and how their logarithm goes with the frequency
     {
         const double p = 1.0 - c[1], q = 1.0 - c[3]; const C z = std::polar (1.0, -om), j (0.0, 1.0), a = 1.0 - p * z, b = 1.0 - q * z, d = 1.0 - z; return Place { om, c[1] * q * d / (a * b), j * z * (1.0 / d - p / a - q / b) };
     };
-    c[7] = kCoupled; c[13] = 1.0;
+    c[7] = kCoupled; c[13] = c[12] = 1.0;
     for (int k = 0; k < 2; ++k)
     {
         for (int e = 0; e < 2; ++e) at[2 * k + e] = place (2.0 * kPi * f[k] * (e == 0 ? 1.0 / step : step) / sr);
@@ -97,6 +97,7 @@ inline void coupleCombs (double* c, double low, double high, double sr, bool dee
     if (asked[1])
     {
         const Place& tone = at[kEdges] = place (2.0 * kPi * high / sr); const double away = std::arg (std::polar (1.0, -tone.om * len[0]) * tone.g) / (len[0] - tone.by.imag()), cents = 1200.0 / std::log (2.0) * std::abs (away) / tone.om;
+        partial = away < 0.0 ? -cents : cents;
         if ((beside = cents > 1.0 && cents < 40.0 && high > 1.2 * low))      // from the edge of what is allowed to the partial and a little beyond: the two push each other apart
             for (int e = 0; e < kLook; ++e) at[kEdges + 1 + e] = place (tone.om + away * std::max (2.2, e < 2 ? 2.2 + 0.5 * e * (cents - 2.2) : cents + 1.5 * (e - 2)) / cents);
     }
@@ -111,34 +112,85 @@ inline void coupleCombs (double* c, double low, double high, double sr, bool dee
         if ((q == 0) == (m == 1) && w != 2) continue;
         const Place& a = at[kEdges + q]; const C loop = back[m] * std::polar (1.0, -a.om * len[m] * (1.0 + (w - 2) * (step - 1.0))) * a.g; around[q][m][w] = loop / (1.0 - loop);
     }
-    double best = 1.0e9; static constexpr int order[9][2] { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 1, 0 }, { 2, 0 }, { 1, 1 }, { 2, 2 }, { 1, 2 }, { 2, 1 } };
-    enum Who { kAndPartial, kBoth, kFirst, kSecond };
-    static constexpr int kMixes = 25, kTries = 3 * kMixes + 2;      // d from 1 down to -0.2: with the partial clearly lower, with the partial just lower (a tone that rings for 0.1 s is a flat hill), without a look at the partial
-    for (int go = 0; go < kTries; ++go)
+    // Another mix is another loudness, and the sound would jump from note to note and whenever a knob comes to rest. For a quiet sound the two tones together stay as strong as in the usual mix (`even`): what comes from
+    // the combs is made louder, never what goes past them, the second one at its input (c[12]). A loud sound drives both loops into their limit, and there only the share of the first comb in the sum counts: the closer it is
+    // to the usual one (kNear), the better, before all else
+    C on[2][2][3]; double loud = 0.0; const double weight[2] { 1.0, low * low / (high * high) };
+    for (int k = 0; k < 2; ++k)
     {
-        const struct { Who who; double direct; } t { go < 2 * kMixes ? kAndPartial : go < 3 * kMixes ? kBoth : go == 3 * kMixes ? kFirst : kSecond, go < 3 * kMixes ? 1.0 - 0.05 * (go % kMixes) : 1.0 };
-        if (best < 1.0e8) break;
-        if ((t.who == kAndPartial && ! beside) || (t.who >= kFirst && ! (asked[0] && asked[1])) || (! deep && t.direct < 1.0)) continue;
-        for (const auto& way : order)
+        const Place a = place (2.0 * kPi * f[k] / sr); for (int m = 0; m < 2; ++m) for (int w = 0; w < 3; ++w) { const C loop = back[m] * std::polar (1.0, -a.om * len[m] * give[w]) * a.g; on[k][m][w] = loop / (1.0 - loop); }
+        if (asked[k]) loud += weight[k] * std::norm (2.0 + on[k][0][0] + on[k][1][0] + kCoupled * on[k][0][0] * (1.0 + on[k][1][0]));
+    }
+    double best = 1.0e9; static constexpr double kStep = 10.0; static constexpr int order[9][2] { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 1, 0 }, { 2, 0 }, { 1, 1 }, { 2, 2 }, { 1, 2 }, { 2, 1 } };
+    enum Who { kAndPartial, kBoth, kFirst, kSecond };
+    static constexpr int kMixes = 9, kPasses = 7; static constexpr double kNear[] { 1.2, 1.45, 2.0 };      // passes: with the partial clearly lower, just lower (a tone that rings for 0.1 s is a flat hill), without a look at it; a pass ends when a mix is as near as it gets, the next one begins only when there is none
+    static constexpr struct { Who who; double under; bool even; } pass[kPasses] { { kAndPartial, 1.02, true }, { kAndPartial, 1.0001, true }, { kAndPartial, 1.0001, false }, { kBoth, 0.0, true }, { kBoth, 0.0, false }, { kFirst, 0.0, true }, { kSecond, 0.0, true } };
+    // Places near each tone: what is allowed, some beyond, and closely around the partial, whose hill can be narrower than a tenth of a cent (it moves with the three lengths of the first comb)
+    static constexpr double about[] { 0.0, -kGive, kGive, -2.8, 2.8, -4.4, 4.4, -7.5, 7.5, -15.0, 15.0 }, close[] { -4.0, -2.8, -2.3, -kGive, -1.5, -1.0, -0.5, -0.2, 0.0, 0.2, 0.5, 1.0, 1.5, kGive, 2.3, 2.8, 4.0 }; static constexpr int kAbout = 11, kAside = kAbout + 17;
+    C aside[2][kAside][2][3]; bool known = false; const int places[2] { kAbout, std::abs (partial) < 40.0 ? kAside : kAbout }; auto centsAt = [&] (int n) { return n < kAbout ? about[n] : partial + close[n - kAbout]; };
+    auto lookAside = [&]
+    {
+        if (known) return; known = true; for (int m = 0; m < 2; ++m) if (asked[m]) for (int n = 0; n < places[m]; ++n)
+        {
+            const Place p = place (2.0 * kPi * f[m] * std::exp2 (centsAt (n) / 1200.0) / sr); for (int q = 0; q < 2; ++q) for (int w = 0; w < 3; ++w) { const C loop = back[q] * std::polar (1.0, -p.om * len[q] * give[w]) * p.g; aside[m][n][q][w] = loop / (1.0 - loop); }
+        }
+    };
+    auto stays = [&] (double k, double mix, double past, const int* way, Who who, double under)
+    {
+        for (int q = 0; q < kEdges; ++q)
+        {
+            const int m = q / 2; if (! asked[m] || (who == kFirst && m == 1) || (who == kSecond && m == 0)) continue;
+            const C& a = r[q][0][way[0]]; const C& b = r[q][1][way[1]]; const C& da = by[q][0][way[0]]; const C& db = by[q][1][way[1]]; const C x = past + mix * a + b + k * a * (1.0 + b), dx = mix * da + db + k * (da * (1.0 + b) + a * db);
+            if ((q % 2 == 0 ? 1.0 : -1.0) * (x.real() * dx.real() + x.imag() * dx.imag()) < -1.0e-9 * std::abs (x) * std::abs (dx)) return false;
+        }
+        double tone = 0.0; if (who == kAndPartial) for (int e = 0; e <= kLook; ++e)
+        {
+            static constexpr int steps[3] { 0, -1, 1 }; const int apart = steps[way[0]] - steps[way[1]]; const C& a = around[e][0][e == 0 ? 2 + apart : 2]; const C& b = around[e][1][e == 0 ? 2 : 2 - apart];
+            const double size = std::norm (past + mix * a + b + k * a * (1.0 + b)); if (e == 0) tone = size; else if (tone < under * size) return false;
+        }
+        lookAside();      // two humps close together, or a flat one with a ripple, pass at the edges: nothing a little further off may be louder than the tone
+        for (int m = 0; m < 2; ++m)
+        {
+            if (! asked[m] || (who == kFirst && m == 1) || (who == kSecond && m == 0)) continue;
+            double top = 0.0, beyond = 0.0; for (int n = 0; n < places[m]; ++n) { const C& a = aside[m][n][0][way[0]]; const C& b = aside[m][n][1][way[1]]; const double size = std::norm (past + mix * a + b + k * a * (1.0 + b)); if (std::abs (centsAt (n)) <= kGive + 0.01) top = std::max (top, size); else beyond = std::max (beyond, size * (n < kAbout ? 1.0 : std::max (1.0, under))); }
+            if (beyond > top) return false;
+        }
+        return true;
+    };
+    for (int go = 0; go < kPasses * kMixes; ++go)
+    {
+        const int nth = go % kMixes; const struct { Who who; double direct, under; bool even; } t { pass[go / kMixes].who, 1.0 + 0.2 * ((nth + 1) / 2) * (nth % 2 != 0 ? -1.0 : 1.0), pass[go / kMixes].under, pass[go / kMixes].even };
+        if (best < kStep || (best < 1.0e8 && nth == 0 && go >= kMixes)) break;
+        if ((t.who == kAndPartial && ! beside) || (t.who >= kFirst && ! (asked[0] && asked[1])) || ((! deep || t.who >= kFirst) && nth > 0)) continue;
+        for (const auto& way : order) for (double past = 2.0, met = 0.0; past > 0.0; past = met > 0.0 && past == 2.0 ? 2.0 / met : 0.0)
         {
             double par[kEdges + kLook][3]; int count = 0; auto part = [] (const C& x, const C& y) { return x.real() * y.real() + x.imag() * y.imag(); };
             for (int q = 0; q < kEdges; ++q)
             {
                 const int k = q / 2; if (! asked[k] || (t.who == kFirst && k == 1) || (t.who == kSecond && k == 0)) continue;
-                const C& a = r[q][0][way[0]]; const C& b = r[q][1][way[1]]; const C& da = by[q][0][way[0]]; const C& db = by[q][1][way[1]]; const C u = 2.0 + t.direct * a + b, du = t.direct * da + db, v = a * (1.0 + b), dv = da * (1.0 + b) + a * db;
+                const C& a = r[q][0][way[0]]; const C& b = r[q][1][way[1]]; const C& da = by[q][0][way[0]]; const C& db = by[q][1][way[1]]; const C u = past + t.direct * a + b, du = t.direct * da + db, v = a * (1.0 + b), dv = da * (1.0 + b) + a * db;
                 const double sign = q % 2 == 0 ? 1.0 : -1.0; par[count][0] = sign * part (v, dv); par[count][1] = sign * (part (u, dv) + part (v, du)); par[count][2] = sign * part (u, du); ++count;
             }
             if (t.who == kAndPartial)
             {
-                double size[1 + kLook][3]; for (int e = 0; e <= kLook; ++e) { static constexpr int steps[3] { 0, -1, 1 }; const int apart = steps[way[0]] - steps[way[1]]; const C& a = around[e][0][e == 0 ? 2 + apart : 2]; const C& b = around[e][1][e == 0 ? 2 : 2 - apart]; const C u = 2.0 + t.direct * a + b, v = a * (1.0 + b); size[e][0] = std::norm (v); size[e][1] = 2.0 * part (u, v); size[e][2] = std::norm (u); }
-                for (int e = 1; e <= kLook; ++e, ++count) for (int q = 0; q < 3; ++q) par[count][q] = size[0][q] - (go < kMixes ? 1.1 : 1.0001) * size[e][q];
+                double size[1 + kLook][3]; for (int e = 0; e <= kLook; ++e) { static constexpr int steps[3] { 0, -1, 1 }; const int apart = steps[way[0]] - steps[way[1]]; const C& a = around[e][0][e == 0 ? 2 + apart : 2]; const C& b = around[e][1][e == 0 ? 2 : 2 - apart]; const C u = past + t.direct * a + b, v = a * (1.0 + b); size[e][0] = std::norm (v); size[e][1] = 2.0 * part (u, v); size[e][2] = std::norm (u); }
+                for (int e = 1; e <= kLook; ++e, ++count) for (int q = 0; q < 3; ++q) par[count][q] = size[0][q] - t.under * size[e][q];
             }
             const double cost = 0.05 * ((way[0] != 0 ? 1.0 : 0.0) + (way[1] != 0 ? 1.0 : 0.0));
             auto attempt = [&, mix = t.direct] (double k)
             {
-                const double price = cost + std::abs (k - kCoupled); if (! (price < best) || k < kCoupled - 1.0 || k > kCoupled + 1.0) return;
+                double price = cost + std::abs (k - kCoupled); if (! (price < best) || k < kCoupled - 1.0 || k > kCoupled + 1.0) return;
                 for (int n = 0; n < count; ++n) if (par[n][0] * k * k + par[n][1] * k + par[n][2] < -1.0e-9 * (std::abs (par[n][0] * k * k) + std::abs (par[n][1] * k) + std::abs (par[n][2]))) return;
-                best = price; c[7] = k; c[13] = mix; c[0] = len[0] * give[way[0]]; c[5] = len[1] * give[way[1]];
+                double gain = 1.0;
+                if (t.even && ! (k == kCoupled && mix == 1.0 && way[0] == 0 && way[1] == 0))
+                {
+                    double a = 0.0, b = 0.0, e = -loud; for (int n = 0; n < 2; ++n) if (asked[n]) { const C& f1 = on[n][0][way[0]]; const C& f2 = on[n][1][way[1]]; const C w = (mix + k) * f1 + f2 * (1.0 + k * f1); a += weight[n] * std::norm (w); b += 2.0 * weight[n] * w.real(); e += 4.0 * weight[n]; }
+                    const double under = b * b - a * e; if (under < 0.0 || a <= 0.0) return; gain = (std::sqrt (under) - b) / a; if (! (gain > 0.0 && gain <= kMostGain)) return; met = gain;
+                    const double part = gain * std::abs (mix + k) / (1.0 + kCoupled); for (const double w : kNear) if (part > w || part * w < 1.0) price += kStep;
+                    if (! (price < best)) return;
+                    if (! stays (k, mix, 2.0 / gain, way, t.who, t.under > 1.01 ? 1.01 : 1.0)) return;      // the way past the combs is weaker now against them, so look once more
+                }
+                best = price; c[7] = k; c[13] = gain * (mix + k) - k; c[12] = gain; c[0] = len[0] * give[way[0]]; c[5] = len[1] * give[way[1]];
             };
             attempt (kCoupled);
             for (int n = 0; n < count; ++n)
@@ -153,7 +205,7 @@ inline void coupleCombs (double* c, double low, double high, double sr, bool dee
 
 inline void make (Coefs& o, int kind, double oct, double res, double var, double key, double sr, double y = 0.5, const FormSet* form = nullptr) noexcept      // y and form: only "Formwandler" and "Doppelkamm"
 {
-    res = std::min (1.0, std::max (0.0, res)); var = std::min (1.0, std::max (0.0, var)); double* c = o.c;
+    res = std::min (1.0, std::max (0.0, res)); var = std::min (1.0, std::max (0.0, var)); double* c = o.c; const bool mine = o.made == kind; o.made = kind;
     auto limited = [sr] (double f) { return std::min (0.45 * sr, std::max (16.0, f)); }; auto tanOf = [&] (double f) { return std::tan (kPi * limited (f) / sr); };
     const double f = kind == fkCombBright || kind == fkCombHollow || kind == fkCombDouble || kind == fkSampler || kind == fkRing ? 0.0 : std::exp2 (oct);
     switch (kind)
@@ -212,8 +264,8 @@ inline void make (Coefs& o, int kind, double oct, double res, double var, double
             const double low = std::min (0.3 * sr, std::max (24.0, 440.0 * std::exp2 ((key + 48.0 * (var - 0.5) - 69.0) / 12.0))), high = std::min (0.3 * sr, low * std::exp2 (2.0 * std::min (1.0, std::max (0.0, y)))), time = 0.02 * std::pow (1000.0, res);
             c[1] = oct >= 14.25 ? 1.0 : std::max (0.02, 1.0 - std::exp (-2.0 * kPi * std::exp2 (oct) / sr)); c[3] = 1.0 - std::exp (-2.0 * kPi * 0.008 * low / sr);      // follows the note: a fixed one would pull the partials of low combs apart
             auto back = [time] (double hz) { return std::min (0.9996, std::pow (10.0, -3.0 / (hz * time))); };
-            const double asked[5] { low, high, c[1], res, sr }; const bool same = std::equal (asked, asked + 5, c + 8), deep = same || o.stages == 0; if (same && o.stages == 2) break;      // stages: 0 never made, 1 made while something moved, 2 solved for good
-            std::copy (asked, asked + 5, c + 8); o.stages = deep ? 2 : 1; c[2] = back (low); c[6] = back (high); c[0] = combDelay (low, c[1], c[3], c[2], sr, false); c[5] = combDelay (high, c[1], c[3], c[6], sr, false); c[4] = 0.70710678 * std::pow (1.0 - c[2] * c[2], 0.143); coupleCombs (c, low, high, sr, deep); break;
+            const double asked[4] { low, high, c[1], res }; const bool same = mine && o.rate == sr && std::equal (asked, asked + 4, c + 8), deep = same || ! mine; if (same && o.stages == 2) break;      // stages: 0 never made, 1 made while something moved, 2 solved for good
+            std::copy (asked, asked + 4, c + 8); o.rate = sr; o.stages = deep ? 2 : 1; c[2] = back (low); c[6] = back (high); c[0] = combDelay (low, c[1], c[3], c[2], sr, false); c[5] = combDelay (high, c[1], c[3], c[6], sr, false); c[4] = 0.70710678 * std::pow (1.0 - c[2] * c[2], 0.143); coupleCombs (c, low, high, sr, deep); break;
         }
         default: break;
     }
@@ -320,7 +372,7 @@ private:
                 const D2 y = y1 + D2::all (0.5) * q * (y2 - y0 + q * (two * y0 - D2::all (5.0) * y1 + D2::all (4.0) * y2 - y3 + q * (three * (y1 - y2) + y3 - y0)));
                 lp[j2] = lp[j2] + D2::all (c[1]) * (y - lp[j2]); dc[j2] = dc[j2] + D2::all (c[3]) * (lp[j2] - dc[j2]); const D2 ring = fastTanh (D2::all (back) * (lp[j2] - dc[j2])); (in + ring).toFloats (mem + 2 * w); return ring;
             };
-            const D2 first = line (0, c[0], c[2], x[i]), in = x[i] + D2::all (c[7]) * first, second = line (1, c[5], c[6], in); w = (w + 1) & m; filled = std::min (filled + 1, m); x[i] = D2::all (c[4]) * (x[i] + D2::all (c[13]) * first + in + second); c.next();
+            const D2 first = line (0, c[0], c[2], x[i]), in = x[i] + D2::all (c[7]) * first, second = line (1, c[5], c[6], D2::all (c[12]) * in); w = (w + 1) & m; filled = std::min (filled + 1, m); x[i] = D2::all (c[4]) * (x[i] + D2::all (c[13]) * first + in + second); c.next();
         }
         for (int k = 0; k < 2; ++k) { lp[k].store (s.z + 4 * k); dc[k].store (s.z + 4 * k + 2); } s.combAt = w; s.combFilled = filled;
     }
@@ -457,7 +509,7 @@ inline std::complex<double> answer (int kind, const Coefs& o, double hz, double 
         case fkCombDouble:
         {
             const C lp = c[1] / (one - (1.0 - c[1]) * zi), hp = (1.0 - c[3]) * (one - zi) / (one - (1.0 - c[3]) * zi); auto ring = [&] (double length, double back) { const C l = back * std::polar (1.0, -om * length) * lp * hp; return l / (one - l); };
-            const C first = ring (c[0], c[2]), in = one + c[7] * first; return c[4] * (one + c[13] * first + in * (one + ring (c[5], c[6])));
+            const C first = ring (c[0], c[2]), in = one + c[7] * first; return c[4] * (one + c[13] * first + in * (one + c[12] * ring (c[5], c[6])));
         }
         default: return one;
     }

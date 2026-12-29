@@ -9,7 +9,7 @@ namespace
 constexpr double kPi = 3.141592653589793;
 struct Spectrum                                                            // plain transform of a power-of-two length, not normalised
 {
-    int n = 1; std::vector<double> re, im, c, s;
+    int n = 1; std::vector<double> re, im, c, s; const std::atomic<bool>* stop = nullptr;      // stop: true = the result is not wanted any more, the rest is left undone
     explicit Spectrum (int atLeast) { while (n < atLeast) n <<= 1; re.assign ((size_t) n, 0.0); im = re; c.resize ((size_t) (n / 2) + 1); s = c; for (int k = 0; k <= n / 2; ++k) { c[(size_t) k] = std::cos (2.0 * kPi * k / n); s[(size_t) k] = std::sin (2.0 * kPi * k / n); } }
     void run (bool back)
     {
@@ -21,7 +21,7 @@ struct Spectrum                                                            // pl
     // the steps of one piece, small pieces first: the same sums as stage by stage over everything, but a long transform stays in the cache
     void part (int from, int len, double sign)
     {
-        int half = 1; if (len > 8192) { part (from, len / 2, sign); part (from + len / 2, len / 2, sign); half = len / 2; }
+        int half = 1; if (stop != nullptr && len >= 8192 && stop->load (std::memory_order_relaxed)) return; if (len > 8192) { part (from, len / 2, sign); part (from + len / 2, len / 2, sign); half = len / 2; }
         for (; half < len; half <<= 1)
         {
             const int hop = n / (2 * half);
@@ -183,9 +183,9 @@ RoomTakePtr makeRoomTake (const std::vector<float>& left, const std::vector<floa
 }
 
 // Over the logarithm of the levels: its transform folded to one side belongs to the response with the least delay. Two real sides go through every transform as one complex one.
-void toFront (std::vector<double>& l, std::vector<double>& r)
+void toFront (std::vector<double>& l, std::vector<double>& r, const std::atomic<bool>* stop)
 {
-    const int n = (int) l.size(); Spectrum f (8 * n); for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
+    const int n = (int) l.size(); Spectrum f (8 * n); f.stop = stop; for (int i = 0; i < n; ++i) { f.re[(size_t) i] = l[(size_t) i]; f.im[(size_t) i] = r[(size_t) i]; } f.run (false);
     const int N = f.n, half = N / 2; double top[2] { 1.0e-300, 1.0e-300 }; auto split = [&] (int k, double (&p)[2]) { const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); const double lr = 0.5 * (f.re[a] + f.re[b]), li = 0.5 * (f.im[a] - f.im[b]), rr = 0.5 * (f.im[a] + f.im[b]), ri = 0.5 * (f.re[b] - f.re[a]); p[0] = lr * lr + li * li; p[1] = rr * rr + ri * ri; };
     for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); for (int c = 0; c < 2; ++c) top[c] = std::max (top[c], p[c]); }
     for (int k = 0; k <= half; ++k) { double p[2]; split (k, p); const size_t a = (size_t) k, b = (size_t) ((N - k) & (N - 1)); f.re[a] = f.re[b] = 0.5 * std::log (std::max (p[0], 1.0e-14 * top[0])); f.im[a] = f.im[b] = 0.5 * std::log (std::max (p[1], 1.0e-14 * top[1])); }      // 140 dB below the loudest place is nothing
@@ -198,7 +198,7 @@ void toFront (std::vector<double>& l, std::vector<double>& r)
     f.run (true); for (int i = 0; i < n; ++i) { l[(size_t) i] = f.re[(size_t) i]; r[(size_t) i] = f.im[(size_t) i]; }
 }
 
-RoomImpulse makeRoomImpulse (const RoomRequest& q)
+RoomImpulse makeRoomImpulse (const RoomRequest& q, const std::atomic<bool>* stop)
 {
     RoomImpulse out; if (! q.any()) return out; const double sr = q.rate, tune = std::exp2 ((double) q.tune / 12.0); std::vector<double> l, r; bool turn = false; int n;
     if (q.sound != nullptr)
@@ -221,7 +221,7 @@ RoomImpulse makeRoomImpulse (const RoomRequest& q)
         l = roomSide (x[0], d[0], sr, n, longer, 3); r = roomSide (x[1], d[1], sr, n, longer, 11); out.seconds = want;
         const int still = (int) (0.0025 * sr), soft = still; for (int i = 0; i < std::min (n, still + soft); ++i) { const double u = i < still ? 0.0 : (double) (i - still) / soft, g = 0.2 + 0.8 * (0.5 - 0.5 * std::cos (kPi * u)); l[(size_t) i] *= g; r[(size_t) i] *= g; }      // the clap itself
     }
-    colour (l, r, sr, q.tone, turn); if (q.front) toFront (l, r);
+    colour (l, r, sr, q.tone, turn); if (q.front) toFront (l, r, stop); if (stop != nullptr && stop->load()) return {};
     const int a = std::min (n / 4, (int) (0.03 * sr)); for (int i = 0; i < a; ++i) { const double g = (double) i / a; l[(size_t) (n - 1 - i)] *= g; r[(size_t) (n - 1 - i)] *= g; }
     if (q.reverse) { std::reverse (l.begin(), l.end()); std::reverse (r.begin(), r.end()); }
     // each side to the energy 1 (at 48 kHz): white noise comes back as loud as it went in, and the room does not lean to one side

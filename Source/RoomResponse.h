@@ -33,13 +33,13 @@ struct RoomRequest
     }
 };
 struct RoomImpulse { std::vector<float> l, r; double seconds = 1; };       // seconds: the time in which it really dies away
-RoomImpulse makeRoomImpulse (const RoomRequest&);
+RoomImpulse makeRoomImpulse (const RoomRequest&, const std::atomic<bool>* stop = nullptr);      // stop: whoever asked is about to leave; what comes back then is empty
 
 // Pieces the tests look at
 struct RoomDecay { double seconds = 0, power = 0, noise = 0; int usable = 0; };      // of one octave band: reverberation time, power at the beginning, power of the noise, samples until the noise takes over
 inline constexpr int kRoomBands = 7;
 void roomDecays (const std::vector<float>& x, double rate, RoomDecay (&out)[kRoomBands]);
 // Both sides with the levels they have at every frequency and the least delay: as much of the energy at the beginning as there can be. At least eight times as long a transform as the response
-void toFront (std::vector<double>& l, std::vector<double>& r);
+void toFront (std::vector<double>& l, std::vector<double>& r, const std::atomic<bool>* stop = nullptr);
 double roomSeconds (const RoomDecay (&d)[kRoomBands]);
 }

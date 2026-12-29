@@ -2416,7 +2416,7 @@ int main (int argc, char** argv)
     for (int k = 0; k < waytest::count(); ++k) if (block()) waytest::run (k, check);
     for (int k = 0; k < playtest::count(); ++k) if (block (playtest::judgesTimes (k))) playtest::run (k, check);
     for (int k = 0; k < core2test::count(); ++k) if (block()) core2test::run (k, check);
-    for (int k = 0; k < core3test::count(); ++k) if (block()) core3test::run (k, check);
+    for (int k = 0; k < core3test::count(); ++k) if (block (core3test::judgesTimes (k))) core3test::run (k, check);
 
     if (argc > 1 && std::string (argv[1]) == "blocks") { std::printf ("blocks %d\n", blocks); return 0; }
     if (argc > 1 && mode != "clock" && (only < 0 || (only >= blocks && ! onward) || partNo < 0 || partNo >= partCount)) { std::printf ("FAILED: \"%s %s\" names no block (there are %d)\n", argv[1], which.c_str(), blocks); return 1; }

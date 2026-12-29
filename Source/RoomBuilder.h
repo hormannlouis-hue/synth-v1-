@@ -39,7 +39,7 @@ private:
         try
         {
             std::shared_ptr<const RoomImpulse> x; { const std::lock_guard<std::mutex> l (lock); x = find (q); }
-            if (x == nullptr) { x = std::make_shared<const RoomImpulse> (makeRoomImpulse (q)); if ((q.sound == nullptr || q.front) && q.any()) { const std::lock_guard<std::mutex> l (lock); if (kept.size() >= 4) kept.erase (kept.begin()); kept.emplace_back (q, x); } }
+            if (x == nullptr) { x = std::make_shared<const RoomImpulse> (makeRoomImpulse (q, &quit)); if (quit) return; if ((q.sound == nullptr || q.front) && q.any()) { const std::lock_guard<std::mutex> l (lock); if (kept.size() >= 4) kept.erase (kept.begin()); kept.emplace_back (q, x); } }
             s = x->l.empty() ? 0.0 : x->seconds; plan = RoomPlan::make (*x, q.rate, q.reverse);
         }
         catch (const std::bad_alloc&) {}
@@ -56,7 +56,7 @@ private:
             pending = false; const auto q = last; const uint64_t mine = number; l.unlock(); build (q, mine); l.lock();
         }
     }
-    RoomExchange& box; mutable std::mutex lock; std::condition_variable wake; std::thread worker; RoomRequest last; uint64_t number = 0, done = 0; bool known = false, pending = false, quit = false; double real = 0;
+    RoomExchange& box; mutable std::mutex lock; std::condition_variable wake; std::thread worker; RoomRequest last; uint64_t number = 0, done = 0; bool known = false, pending = false; std::atomic<bool> quit { false }; double real = 0;
     std::vector<std::pair<RoomRequest, std::shared_ptr<const RoomImpulse>>> kept;
 };
 }

@@ -3,6 +3,6 @@
 #include "FxTest.h"
 namespace core3test
 {
-int count();
+int count(); bool judgesTimes (int part);
 void run (int part, fxtest::Check check);
 }
