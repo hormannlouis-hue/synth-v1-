@@ -23,6 +23,6 @@ private:
     struct Content;
     std::unique_ptr<Content> content;
     juce::ComponentBoundsConstrainer constrainer;
-    juce::Image grainTile;
+    juce::Image grainTile, bgCache;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthEditor)
 };

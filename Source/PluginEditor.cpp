@@ -118,10 +118,10 @@ struct Written
 struct Pen
 {
     Graphics* g; const Assets& a; std::vector<Written> list;
-    void text (const String& t, Rectangle<int> r, float h, Colour c, Justification j, bool dots) { list.push_back ({ t, r, h, c, j.getFlags(), 0 }); if (g != nullptr) pageText (*g, a, t, r, h, c, j, dots); }
-    void note (const String& t, Rectangle<int> r, float h, int lines) { list.push_back ({ t, r, h, {}, 0, lines }); if (g != nullptr) pageNote (*g, a, t, r, h, lines); }
-    void plain (const String& t, Rectangle<int> r, float h, Colour c, Justification j) { list.push_back ({ t, r, h, c, j.getFlags(), -1 }); if (g != nullptr) { g->setColour (c); g->setFont (handFont (a, h)); g->drawText (t, r, j); } }
-    void box (Rectangle<int> r, Colour c, float round) { list.push_back ({ {}, r, round, c, 0, -2 }); if (g != nullptr) { g->setColour (c); g->fillRoundedRectangle (r.toFloat(), round); } }
+    void text (const String& t, Rectangle<int> r, float h, Colour c, Justification j, bool dots) { list.push_back ({ t, r, h, c, j.getFlags(), 0 }); if (g != nullptr && g->clipRegionIntersects (r.expanded (8))) pageText (*g, a, t, r, h, c, j, dots); }
+    void note (const String& t, Rectangle<int> r, float h, int lines) { list.push_back ({ t, r, h, {}, 0, lines }); if (g != nullptr && g->clipRegionIntersects (r.expanded (8))) pageNote (*g, a, t, r, h, lines); }
+    void plain (const String& t, Rectangle<int> r, float h, Colour c, Justification j) { list.push_back ({ t, r, h, c, j.getFlags(), -1 }); if (g != nullptr && g->clipRegionIntersects (r.expanded (8))) { g->setColour (c); g->setFont (handFont (a, h)); g->drawText (t, r, j); } }
+    void box (Rectangle<int> r, Colour c, float round) { list.push_back ({ {}, r, round, c, 0, -2 }); if (g != nullptr && g->clipRegionIntersects (r.expanded (2))) { g->setColour (c); g->fillRoundedRectangle (r.toFloat(), round); } }
 };
 struct PageList                                                             // what a page has written, and the repaint of the places that changed
 {
@@ -183,7 +183,8 @@ const MoveTarget kMoveTargets[] = {
     { "korn_level", 73, 0, "K\xc3\xb6rner: Pegel" }, { "korn_semi", 74, 0, "K\xc3\xb6rner: Tonh\xc3\xb6he" }, { "korn_pos", 75, 0, "K\xc3\xb6rner: Position" }, { "korn_size", 76, 0, "K\xc3\xb6rner: Gr\xc3\xb6\xc3\x9f" "e" }, { "korn_dens", 77, 0, "K\xc3\xb6rner: Dichte" }, { "korn_spray", 78, 0, "K\xc3\xb6rner: Streuung" },
     { "flt_d", wts::ptFltDecay, 0, "Filter: Abklingzeit" },
     { "o1_fm", wts::ctO1Fm, 0, "Osz 1 FM" }, { "o2_fm", wts::ctO2Fm, 0, "Osz 2 FM" }, { "o1_fb", wts::ctO1Fb, 0, "Osz 1 R\xc3\xbc" "ckkopplung" }, { "f1_y", wts::ctF1Y, 0, "Filter 1 Y" }, { "f2_y", wts::ctF2Y, 0, "Filter 2 Y" },
-    { "o1_uni_blend", wts::ctO1Blend, 0, "Osz 1 Au\xc3\x9f" "enkopien" }, { "o2_uni_blend", wts::ctO2Blend, 0, "Osz 2 Au\xc3\x9f" "enkopien" }, { "fshift_time", wts::ctShTime, 0, "Shift Zeit" }, { "fshift_blur", wts::ctShBlur, 0, "Shift Unsch\xc3\xa4rfe" } };
+    { "o1_uni_blend", wts::ctO1Blend, 0, "Osz 1 Au\xc3\x9f" "enkopien" }, { "o2_uni_blend", wts::ctO2Blend, 0, "Osz 2 Au\xc3\x9f" "enkopien" }, { "fshift_time", wts::ctShTime, 0, "Shift Zeit" }, { "fshift_blur", wts::ctShBlur, 0, "Shift Unsch\xc3\xa4rfe" },
+    { "ffx_hz", 79, 0, "Filter-FX Ecke" }, { "ffx_var", 80, 0, "Filter-FX Var" }, { "way_a", 81, 0, "Weg A Pegel" }, { "way_b", 82, 0, "Weg B Pegel" }, { "zr2_amt", 83, 0, "Zerre 2" }, { "fx_split", 84, 0, "Trennung" } };
 
 // The matrix as the controls see it: the way each target can move, where it is now, and the source that is being dragged
 struct MoveView
@@ -245,6 +246,9 @@ struct MoveView
             case 51: return plain * std::exp2 (5.0f * x);
             case 52: case 53: return plain * std::exp2 (3.0f * x);
             case 56: { const float k = jlimit (-1.0f, 1.0f, std::cbrt (plain / 500.0f) + x); return 500.0f * k * k * k; }       // on the scale of the knob
+            case 74: return plain + 12.0f * x;
+            case 76: case 77: return plain * std::exp2 (3.0f * x);
+            case wts::ctShTime: return wts::ShiftLoop::together (plain, x);
             default: return plain + x;
         }
     }
@@ -1291,6 +1295,7 @@ struct SoundPage final : Component, Live
         favourites = wts::finder::Favourites::read();
         setInterceptsMouseClicks (true, true);
     }
+    ~SoundPage() override { removeMouseListener (&clickAway); }
     void leaveSearch() { search.leave(); }
     struct ClickAway final : MouseListener
     {
@@ -1886,7 +1891,8 @@ struct SoundBrowser final : Component, Live
     {
         addAndMakeVisible (search); search.setBounds (690, 2, 198, 30); search.setFont (handFont (a, 19.0f)); search.setTextToShowWhenEmpty ("Suchen", kPaper.withAlpha (0.6f)); search.setSelectAllWhenFocused (true);
         search.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); search.setColour (TextEditor::textColourId, kPaper); search.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); search.setColour (TextEditor::focusedOutlineColourId, kAmber); search.setColour (CaretComponent::caretColourId, kAmber);
-        search.onTextChange = [this] { page = 0; repaint(); }; search.onReturnKey = search.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
+        search.onTextChange = [this] { page = 0; repaint(); };
+        search.onReturnKey = search.onEscapeKey = search.onFocusLost = [this] { search.leave(); };
     }
     void refresh()
     {
@@ -1956,7 +1962,13 @@ struct SoundBrowser final : Component, Live
         if (all.empty()) { proc.library().rescan(); refresh(); }
     }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { const int p = jlimit (0, pages() - 1, page + (w.deltaY < 0 ? 1 : -1)); if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); } }
-    WTSynthProcessor& proc; const Assets& assets; TextEditor search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
+    struct HostField final : TextEditor
+    {
+        void mouseDown (const MouseEvent& m) override { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); TextEditor::mouseDown (m); }
+        void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }
+        void* before = nullptr;
+    };
+    WTSynthProcessor& proc; const Assets& assets; HostField search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
     Drawn<StringArray> seen; bool withOwn = true; std::function<String()> chosenKey;      // "Eigener Raum" shows the library only and marks its own choice
 };
 
@@ -2434,7 +2446,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         addDisp (new WaveDisplay (p, assets), 40);
         addDisp (new FilterDisplay (p, assets), 340);
         addDisp (new EnvDisplay (s, assets), 640);
-        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430); about->setComponentID ("about");
+        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 456); about->setComponentID ("about");
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); });
         addAndMakeVisible (*info); info->setBounds (300, 34, 50, 22);
         melody = std::make_unique<MelodyPage> (p, assets, [this] { setPage (0); });
@@ -2496,6 +2508,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
             if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != history.get() && c != mono.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
+        proc.uiWantsRaw.store (pg >= 3 && detail->tab == DetailPage::kKornTab, std::memory_order_relaxed);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
         if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); toRecording->setVisible (false); accentSlider->setVisible (false); }
         toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 580, 552, open ? 124 : 128, 40);
@@ -2586,7 +2599,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
 
     struct Label { String id, text; Rectangle<int> bounds; };
     WTSynthProcessor& proc; MoveView moves; std::vector<ParamWidget*> places; std::vector<std::pair<Component*, Live*>> lives; PebbleSlider* accentSlider = nullptr; bool stripOpen = false;
-    Assets assets;
+    SharedResourcePointer<Assets> sharedAssets; const Assets& assets { *sharedAssets };
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
@@ -2606,6 +2619,7 @@ WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
     setConstrainer (&constrainer);
     setResizable (true, true);
     setSize (kLogicalW, kLogicalH);
+    setOpaque (true);
     setWantsKeyboardFocus (false);
     addMouseListener (this, true);
     startTimerHz (30);
@@ -2642,10 +2656,23 @@ void WTSynthEditor::resized()
     content->setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) kLogicalW));
     const int tile = juce::jmax (64, juce::roundToInt (256.0f * (float) getWidth() / (float) kLogicalW));
     grainTile = content->assets.grain.rescaled (tile, tile, juce::Graphics::highResamplingQuality);
+    if (getWidth() > 0 && getHeight() > 0)
+    {
+        bgCache = juce::Image (juce::Image::RGB, getWidth(), getHeight(), false);
+        juce::Graphics bg (bgCache);
+        bg.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        bg.drawImage (content->assets.bg, bgCache.getBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+        if (grainTile.isValid())
+        {
+            bg.setTiledImageFill (grainTile, 0, 0, 0.16f);
+            bg.fillRect (bgCache.getBounds());
+        }
+    }
 }
 
 void WTSynthEditor::paint (juce::Graphics& g)
 {
+    if (bgCache.isValid()) { g.drawImageAt (bgCache, 0, 0); return; }
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     g.drawImage (content->assets.bg, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
     if (grainTile.isValid())

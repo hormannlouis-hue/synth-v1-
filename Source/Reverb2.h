@@ -68,7 +68,7 @@ public:
         for (int p = 0; p < 8; ++p) { ph1[p] = 0.137 * p; ph2[p] = 0.211 * p + 0.05; }
         for (auto* g : { &gTime, &gLo, &gHi, &gHz, &gEr, &gMod, &gAp, &gLow, &gShim, &gStage, &gSpring, &gLevel }) g->reset();
         w = pw = sw = saw = 0; count = 0; fadeAt = -1; fresh = true; mixCur = -1.0f; springShare = 0.0f; frozen = 0.0f; energy = 0.0; reference = 0.0; guard = 1.0f; filling = 0; calm = 0; coefKey[0] = -1.0f; inEnv = 0.0f;
-        turning = gainSet = shimOn = springRuns = false; for (auto* q : { &rEr, &rAp, &rHp, &rStage, &rGate, &rShim, &rSpring, &rOut, &rFeed }) *q = {}; shimRun = 0; shimFade = 0.0f; gliding = settle = 0; blend = blendStep = 0.0f; netRuns = true;
+        turning = gainSet = shimOn = springRuns = false; shimSet = 0.0; for (auto* q : { &rEr, &rAp, &rHp, &rStage, &rGate, &rShim, &rSpring, &rOut, &rFeed }) *q = {}; shimRun = 0; shimFade = 0.0f; gliding = settle = 0; blend = blendStep = 0.0f; netRuns = true;
     }
 
     // l / r in place: dry + wet, or the wet signal alone in the send way

@@ -119,7 +119,7 @@ struct FxTemplateMenu final : Component
         addAndMakeVisible (name); name.setBounds (376, 244, 200, 30); name.setFont (handFont (a, 19.0f)); name.setInputRestrictions (40); name.setSelectAllWhenFocused (true); name.setComponentID ("fxName");
         name.setTextToShowWhenEmpty (u8 ("Name f\xc3\xbcr eigene Vorlage"), kPaper.withAlpha (0.6f)); name.setColour (TextEditor::backgroundColourId, kInk.withAlpha (0.5f)); name.setColour (TextEditor::textColourId, kPaper);
         name.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); name.setColour (TextEditor::focusedOutlineColourId, kAmber); name.setColour (CaretComponent::caretColourId, kAmber);
-        name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { giveAwayKeyboardFocus(); };
+        name.onReturnKey = [this] { store(); name.leave(); }; name.onEscapeKey = name.onFocusLost = [this] { name.leave(); };
         save = std::make_unique<PencilButton> (a, [] { return String ("Speichern"); }, [this] { store(); }); save->row = true; addAndMakeVisible (*save); save->setBounds (582, 242, 110, 34); save->setComponentID ("fxSave");
         undo = std::make_unique<PencilButton> (a, [] { return u8 ("Zur\xc3\xbc" "ck"); }, [this] { if (proc.diceUndo()) { said = u8 ("Der letzte Schritt ist zur\xc3\xbc" "ckgenommen."); last = {}; } onLoad(); repaint(); }); undo->row = true; addAndMakeVisible (*undo); undo->setBounds (6, 242, 110, 34); undo->setComponentID ("fxUndo");
         sheet = std::make_unique<PencilButton> (a, [this] { return ways ? u8 ("Eine Kette") : String ("Mit Wegen"); }, [this] { ways = ! ways; repaint(); }); sheet->row = true; addAndMakeVisible (*sheet); sheet->setBounds (756, 242, 128, 34); sheet->setComponentID ("fxSheet");
@@ -156,7 +156,7 @@ struct FxTemplateMenu final : Component
     }
     void mouseDown (const MouseEvent& e) override
     {
-        const int asked = ask; ask = -1; repaint(); if (name.hasKeyboardFocus (true)) giveAwayKeyboardFocus();
+        const int asked = ask; ask = -1; repaint(); if (name.hasKeyboardFocus (true)) name.leave();
         for (int c = 0; c < wts::kNumFxGroups; ++c) for (int r = 0; r < kRows; ++r) if (const int k = templateAt (c, r); k >= 0 && cell (c, r).contains (e.getPosition()) && ! e.mods.isRightButtonDown()) { load (wts::fxSetOf (wts::kFxTemplates[k]), u8 (wts::kFxTemplates[k].name)); return; }
         for (int r = 0; r < ownRows(); ++r)
         {
@@ -167,7 +167,13 @@ struct FxTemplateMenu final : Component
         }
         if (pages() > 1 && cell (5, kRows - 1).contains (e.getPosition())) page = (page + 1) % pages();
     }
-    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; TextEditor name; std::unique_ptr<PencilButton> save, undo, sheet; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1; bool ways = false;
+    struct HostField final : TextEditor
+    {
+        void mouseDown (const MouseEvent& m) override { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); TextEditor::mouseDown (m); }
+        void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }
+        void* before = nullptr;
+    };
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> onLoad; HostField name; std::unique_ptr<PencilButton> save, undo, sheet; std::vector<wts::FxStore::Entry> own; String said, last; int page = 0, ask = -1; bool ways = false;
 };
 
 struct FxTab final : Component, Live
@@ -318,6 +324,9 @@ struct FxTab final : Component, Live
     void paint (Graphics& g) override
     {
         Pen pen { &g, assets, {} }; write (pen); written.painted (pen.list);
+    }
+    void paintOverChildren (Graphics& g) override
+    {
         if (flying >= 0) { const auto r = Rectangle<int> (87, 64).withCentre (flyAt).toFloat(); g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (r, 9.0f); }
     }
     void write (Pen& pen) const

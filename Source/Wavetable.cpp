@@ -126,6 +126,8 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
             const int H = std::min (maxHarmonics[(size_t) l], kFrameSize / 2 - 1);        // Nyquist bin never used
             for (int nf = 0; nf < 2; ++nf)
             {
+                float* t = (nf ? dataNF.data() : data.data()) + (size_t) ((f * kNumLevels + l) * kStride + kEdge);
+                if (nf != 0 && H < 2) { std::fill_n (t, kFrameSize, 0.0f); continue; }
                 std::fill (tmp.begin(), tmp.end(), std::complex<double> (0.0, 0.0));      // DC and Nyquist bins stay zero
                 for (int h = (nf ? 2 : 1); h <= H; ++h)
                 {
@@ -135,7 +137,6 @@ void WavetableSet::buildFromFrames (const float* frames, int nFrames, bool keepL
                     tmp[(size_t) (kFrameSize - h)] = std::conj (tmp[(size_t) h]);
                 }
                 fft (tmp, true);
-                float* t = (nf ? dataNF.data() : data.data()) + (size_t) ((f * kNumLevels + l) * kStride + kEdge);
                 for (int n = 0; n < kFrameSize; ++n) t[n] = (float) (tmp[(size_t) n].real() / (double) kFrameSize);
             }
         }

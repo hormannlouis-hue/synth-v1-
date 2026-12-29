@@ -516,8 +516,13 @@ bool WTSynthProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 static void fetch (std::atomic<float>* const* from, float* to, int count) noexcept
 {
     int k = 0;
-    for (; k + 4 <= count; k += 4) { const float a = from[k]->load(), b = from[k + 1]->load(), c = from[k + 2]->load(), d = from[k + 3]->load(); to[k] = a; to[k + 1] = b; to[k + 2] = c; to[k + 3] = d; }
-    for (; k < count; ++k) to[k] = from[k]->load();
+    for (; k + 4 <= count; k += 4)
+    {
+        const float a = from[k]->load (std::memory_order_relaxed), b = from[k + 1]->load (std::memory_order_relaxed);
+        const float c = from[k + 2]->load (std::memory_order_relaxed), d = from[k + 3]->load (std::memory_order_relaxed);
+        to[k] = a; to[k + 1] = b; to[k + 2] = c; to[k + 3] = d;
+    }
+    for (; k < count; ++k) to[k] = from[k]->load (std::memory_order_relaxed);
 }
 wts::Params WTSynthProcessor::readParams() const noexcept
 {
@@ -999,24 +1004,26 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (auto t = pos->getTimeSignature()) if (t->numerator > 0 && t->denominator > 0) barLen = 4.0 * t->numerator / t->denominator;
             if (auto q = pos->getPpqPositionOfLastBarStart()) barStart = *q;
         }
-    hostBpm = bpm > 1.0 ? bpm : 120.0; hostBar.store (barLen, std::memory_order_relaxed);
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    bpm = bpm > 1.0 ? bpm : 120.0;
+    hostBpm = bpm; hostBar.store (barLen, std::memory_order_relaxed);
     engine.setParams (readParams());
     if (playing && ! wasPlaying) engine.lfoRestart();            // LFO starts its cycle with the transport
     const bool jump = playing && havePpq && jumped (ppq, bpm, n), cut = (wasPlaying && ! playing) || (wasPlaying && jump) || cutKept;
     if (playing != wasPlaying || jump) engine.clearEchoes (false);      // stop or jump: answers of the melody echo that are still to come would be out of place
-    nextPpq = havePpq && playing ? ppq + (double) n * bpm / (60.0 * getSampleRate()) : -1.0e9;
+    nextPpq = havePpq && playing ? ppq + (double) n * bpm / (60.0 * sr) : -1.0e9;
     wasPlaying = playing;
     const bool genOn = pGenOn->load() > 0.5f;
     bool seqPlaying = playing && havePpq; double seqPpq = ppq;
-    const double dPpq = (double) n * bpm / (60.0 * getSampleRate());
+    const double dPpq = (double) n * bpm / (60.0 * sr);
     if (seqPlaying) ownPpq = ppq + dPpq;                                  // the own clock follows the host while it plays ...
     else if (genOn) { seqPlaying = true; seqPpq = ownPpq; ownPpq += dPpq; }   // ... and keeps running at the host tempo when it stops
     else ownPpq = 0.0;
-    engine.setTransport (seqPlaying, seqPpq, bpm > 1.0 ? bpm : 120.0);
+    engine.setTransport (seqPlaying, seqPpq, bpm);
     uiRunning.store (genOn && seqPlaying); uiPpq.store (seqPpq + dPpq);
     const bool autoB = pGenAuto->load() > 0.5f;
     uiBuild.store (autoB ? wts::Sequencer::autoBuildAt (seqPpq + dPpq, sequencer.currentLen()) : pGenBuild->load());
-    playInScale (midi);
+    const juce::MidiBuffer* liveMidi = playInScale (midi);
     if (pArpOn->load() > 0.5f || arp.isOn())      // arpeggiator: turns the incoming notes into arp notes (before the melody sequencer adds its own events; arp off = untouched)
     {
         wts::ArpParams ap; ap.on = pArpOn->load() > 0.5f; ap.latch = pArpLatch->load() > 0.5f; ap.mode = (int) pArpMode->load(); ap.rate = (int) pArpRate->load();
@@ -1025,30 +1032,30 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         ap.length = (int) pPlay[wts::plArpLen]->load(); ap.shift = (int) pPlay[wts::plArpShift]->load(); ap.chance = pPlay[wts::plArpProb]->load(); ap.waits = pPlay[wts::plArpPmode]->load() > 0.5f;
         wts::ArpEvent ain[128], aout[2048]; int nin = 0;
         arpMidi.clear();
-        for (const auto meta : midi)
+        for (const auto meta : *liveMidi)
         {
             const auto* d = meta.data; const int st = meta.numBytes > 0 ? (d[0] & 0xF0) : 0;
             const bool note = (st == 0x90 || st == 0x80) && meta.numBytes >= 3, cc = st == 0xB0 && meta.numBytes >= 3 && (d[1] == 120 || d[1] == 123);
             if ((note || cc) && nin < 128) ain[nin++] = { meta.samplePosition, { d[0], d[1], d[2] } };
             if (! (note && ap.on)) arpMidi.addEvent (d, meta.numBytes, meta.samplePosition);
         }
-        const int na = arp.process (ap, playing && havePpq, ppq, bpm, getSampleRate(), n, ain, nin, aout, (int) std::size (aout)); uiArpStep.store (ap.on ? arp.step() : -1, std::memory_order_relaxed);
+        const int na = arp.process (ap, playing && havePpq, ppq, bpm, sr, n, ain, nin, aout, (int) std::size (aout)); uiArpStep.store (ap.on ? arp.step() : -1, std::memory_order_relaxed);
         for (int i = 0; i < na; ++i) arpMidi.addEvent (aout[i].d, 3, aout[i].sample);
-        midi.swapWith (arpMidi);
+        liveMidi = &arpMidi;
     }
     if (genOn || sequencerActive)
     {
         // host transport -> sequencer events -> merged into the MIDI stream (scratch buffer, preallocated)
         wts::SeqEvent ev[128];
-        const int ne = sequencer.process (patternExchange, genOn, seqPlaying, true, seqPpq, bpm, getSampleRate(), n,
+        const int ne = sequencer.process (patternExchange, genOn, seqPlaying, true, seqPpq, bpm, sr, n,
                                           pGenBuild->load(), ev, 128, autoB, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load(), playing && havePpq ? barStart : 0.0, barLen }); uiMelodyPlace.store (sequencer.playingPlace(), std::memory_order_relaxed);
         sequencerActive = genOn || ne > 0;
         if (ne > 0)
         {
-            seqMidi.clear(); seqMidi.addEvents (midi, 0, -1, 0);
+            seqMidi.clear(); seqMidi.addEvents (*liveMidi, 0, -1, 0);
             for (int i = 0; i < ne; ++i)
                 seqMidi.addEvent (juce::MidiMessage (ev[i].data[0], ev[i].data[1], ev[i].data[2]), ev[i].sample);
-            midi.swapWith (seqMidi);
+            liveMidi = &seqMidi;
         }
     }
     setMelodyEcho();
@@ -1056,13 +1063,20 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     float* fxMod[wts::kNumFxMod]; for (int t = 0; t < wts::kNumFxMod; ++t) fxMod[t] = fxModBuf[t].data();
     wts::SynthEngine::WayOut wayOut; for (int w = 0; w < 2; ++w) { wayOut.l[w] = wayBuf[w][0].data(); wayOut.r[w] = wayBuf[w][1].data(); }
     wts::SynthEngine::FxModOut fxm { modDriveBuf.data(), modMixBuf.data(), modFbBuf.data(), false, modTimeBuf.data(), modSpaceBuf.data(), modRevBuf.data(), fxMod, melodyL.data(), melodyR.data(), chordEvents, (int) std::size (chordEvents), 0, noteStarts, (int) std::size (noteStarts), 0, noteOffs, (int) std::size (noteOffs), 0 }; fxm.ways = &wayOut;
-    engine.render (buffer, midi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
+    engine.render (buffer, *liveMidi, 0, n, haveSub ? subBuf.data() : nullptr, haveSub ? gateBuf.data() : nullptr, haveSub ? &fxm : nullptr);   // also consumes MIDI of 0-sample blocks
     if (n <= 0) { cutKept = cut || fxm.offEvents > 0; return; }              // a block without samples: the effects hear of the stop with the next one
     cutKept = false;
     { float sums[wts::kAllModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kAllModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     { float more[wts::SynthEngine::kNumMore]; engine.readMore (more); for (size_t i = 0; i < uiMore.size(); ++i) uiMore[i].store (more[i], std::memory_order_relaxed); }
     uiSounding.store (engine.activeVoices() > 0, std::memory_order_relaxed);
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
+    if (uiWantsRaw.load (std::memory_order_relaxed))
+        for (int slot = 0; slot < 2; ++slot)
+        {
+            float kp[24], kl[24]; const int kn = engine.kornPlaces (slot, kp, kl, 24);
+            for (int i = 0; i < kn; ++i) { kornSnap.pos[slot][i].store (kp[i], std::memory_order_relaxed); kornSnap.lvl[slot][i].store (kl[i], std::memory_order_relaxed); }
+            kornSnap.count[slot].store (kn, std::memory_order_release);
+        }
     {   // effect chain (Source/FxChain.h), then the result goes to the other channels. No soft clip in front of the master gain (roadmap 1e): one safety limiter behind it.
         const int loads = fxLoads.load();
         float v[wts::kNumFxValues]; for (int k = 0; k < wts::kNumFxValues; ++k) v[k] = pFx[k]->load (std::memory_order_relaxed);
@@ -1111,7 +1125,8 @@ juce::AudioProcessorEditor* WTSynthProcessor::createEditor()
 bool WTSynthProcessor::jumped (double ppq, double bpm, int n) const noexcept
 {
     if (nextPpq < -1.0e8) return false;
-    const double tol = std::max (0.02, 1.5 * (double) n * bpm / (60.0 * getSampleRate())), d = ppq - nextPpq;
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const double tol = std::max (0.02, 1.5 * (double) n * bpm / (60.0 * sr)), d = ppq - nextPpq;
     if (std::abs (d) < 0.02) return false;
     if (d > 0.0) return true;
     // hosts tell the loop only sometimes. A loop goes back by whole bars, from the end of a bar to the beginning of one (bar: four beats, or three)
@@ -1119,9 +1134,9 @@ bool WTSynthProcessor::jumped (double ppq, double bpm, int n) const noexcept
     return true;
 }
 // Notes, scale and time of the melody echo for this block (the notes themselves: MelodyEcho.h, their sound: the engine)
-void WTSynthProcessor::playInScale (juce::MidiBuffer& midi) noexcept      // "In der Tonleiter spielen": in front of the arpeggiator. It follows the keys always, so that switching it with keys held leaves nothing behind
+const juce::MidiBuffer* WTSynthProcessor::playInScale (const juce::MidiBuffer& midi) noexcept      // "In der Tonleiter spielen": in front of the arpeggiator. It follows the keys always, so that switching it with keys held leaves nothing behind
 {
-    const bool on = pPlay[wts::plPlayScale]->load() > 0.5f, change = on || playScale.busy(); if (midi.isEmpty()) return; int root = 0; unsigned scale = 0;
+    const bool on = pPlay[wts::plPlayScale]->load() > 0.5f, change = on || playScale.busy(); if (midi.isEmpty()) return &midi; int root = 0; unsigned scale = 0;
     if (on)      // the key and scale of the melody page; where they stand on "Auto", those of the melody
     {
         root = (int) pGenRoot->load() - 1; int which = (int) pGenScale->load() - 1; if (const auto* g = root < 0 || which < 0 ? sequencer.pattern (patternExchange, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load() }) : nullptr; g != nullptr && g->valid) { if (root < 0) root = g->root % 12; if (which < 0) which = g->scaleIdx; }
@@ -1134,7 +1149,7 @@ void WTSynthProcessor::playInScale (juce::MidiBuffer& midi) noexcept      // "In
         unsigned char d[3] { meta.data[0], meta.data[1], meta.data[2] }; if (change && (d[0] & 0xF0) == 0x90 && d[2] > 0) if (const int old = playScale.leaves (d[1], on, root, scale); old >= 0) { const unsigned char off[3] { (unsigned char) (0x80 | (d[0] & 15)), (unsigned char) old, 0 }; scaleMidi.addEvent (off, 3, meta.samplePosition); }
         const bool passes = playScale.take (d, on, root, scale); if (change && passes) { if (meta.numBytes == 3) scaleMidi.addEvent (d, 3, meta.samplePosition); else scaleMidi.addEvent (meta.data, meta.numBytes, meta.samplePosition); }
     }
-    if (change) midi.swapWith (scaleMidi);
+    return change ? &scaleMidi : &midi;
 }
 void WTSynthProcessor::setMelodyEcho() noexcept
 {
@@ -1144,7 +1159,8 @@ void WTSynthProcessor::setMelodyEcho() noexcept
     {
         p.mode = (int) val (wts::pMeMode); p.oct = (int) val (wts::pMeOct); p.fb = val (wts::pMeFb); p.spread = val (wts::pMeSpread); p.bassHz = val (wts::pBassHz); p.voices = pCore[cSpcSaving]->load() > 0.5f ? 4 : 8;
         const int sync = (int) val (wts::pMeSync); const double beats = sync > 0 && sync < wts::kNumEchoSyncs ? (double) wts::kEchoBeats[sync] : 0.0;
-        p.step = getSampleRate() * (beats > 0.0 ? beats * 60.0 / hostBpm : (double) pEchoTime->load() * 0.001);
+        const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+        p.step = sr * (beats > 0.0 ? beats * 60.0 / hostBpm : (double) pEchoTime->load() * 0.001);
         if (const auto* g = sequencer.pattern (patternExchange, { melodyPlaces.get(), (int) pPlay[wts::plGenMem]->load() }); g != nullptr && g->valid)
         {
             p.root = g->root % 12; if (g->scaleIdx >= 0 && g->scaleIdx < wts::numScales()) p.scale = wts::scaleMask (g->scaleIdx);
@@ -1427,7 +1443,9 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
     auto wanted = [&tree] (juce::RangedAudioParameter& q)
     {
         const auto c = tree.getChildWithProperty ("id", q.paramID);
-        return c.isValid() ? q.convertTo0to1 ((float) (double) c.getProperty ("value", (double) q.convertFrom0to1 (q.getDefaultValue()))) : q.getDefaultValue();
+        if (! c.isValid()) return q.getDefaultValue();
+        const float v = (float) (double) c.getProperty ("value", (double) q.convertFrom0to1 (q.getDefaultValue()));
+        return std::isfinite (v) ? q.convertTo0to1 (v) : q.getDefaultValue();
     };
     bool newer = false; for (int k = 0; k < wts::kNumFxValues; ++k) if (auto* q = ! wts::fxOfChain (k) ? nullptr : apvts.getParameter (wts::fxDef (k).id)) newer = newer || std::abs (q->getValue() - wanted (*q)) > 1.0e-6f;
     const FxLoad whole (*this, newer);                                 // a state that is loaded while music plays
@@ -1528,7 +1546,7 @@ void WTSynthProcessor::plugEffect (int place, int module)
 void WTSynthProcessor::pickEffect (int place, int module)
 {
     const Edit step (*this); markReplaced(); const FxLoad whole (*this, true); bool there = false; for (int k = 0; k < wts::kFxSlots; ++k) there |= (int) pFx[wts::slotAt (k)]->load() == module; plugEffect (place, module); if (there) return;
-    auto v = [&] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [&] (const char* id) { auto* prm = apvts.getRawParameterValue (id); return prm != nullptr ? prm->load() : 0.0f; };
     auto start = [&] (const char* id, float x) { if (std::abs (v (id)) < 1.0e-4f) setPlain (id, x); };
     switch (module)
     {
@@ -1584,7 +1602,8 @@ void WTSynthProcessor::swapEffects (int a, int b)
 }
 void WTSynthProcessor::setPlain (const char* id, float plain)
 {
-    auto* q = apvts.getParameter (id); const float n = q->convertTo0to1 (plain); if (std::abs (q->getValue() - n) < 1.0e-7f) return;
+    auto* q = apvts.getParameter (id); if (q == nullptr) return;
+    const float n = q->convertTo0to1 (plain); if (std::abs (q->getValue() - n) < 1.0e-7f) return;
     q->beginChangeGesture(); q->setValueNotifyingHost (n); q->endChangeGesture();
 }
 
@@ -1686,6 +1705,7 @@ void WTSynthProcessor::diceSmart()
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0)
         for (int j = 0; j < wts::kNumFxValues; ++j)
             if (const auto& d = wts::fxDef (j); wts::fxOfChain (j) && ! staysOnPresetChange (d.id)) { float v = d.def; for (int k = 0; k < fp.count; ++k) if (std::strcmp (fp.params[k].id, d.id) == 0) v = fp.params[k].v; newer = newer || std::abs (pFx[j]->load() - v) > 1.0e-4f * (1.0f + std::abs (v)); }
+    {
     const FxLoad whole (*this, newer);
     if ((effectiveDiceLocks() & wts::dice::kLockFx) == 0 && fp.room != nullptr) setRoom (roomFor (fp.room));      // the room belongs to the effects of the archetype
     writeDiceValues (out, nullptr);
@@ -1767,6 +1787,7 @@ void WTSynthProcessor::diceSmart()
         const bool on = k <= nr; const float* r = routes[used[(size_t) std::min (k - 1, nused - 1)]];
         put (("m" + n + "_src").toRawUTF8(), on ? r[0] : 0.0f); put (("m" + n + "_dst").toRawUTF8(), on ? (r[1] == 7.0f && filter2 ? 14.0f : r[1]) : 0.0f);
         put (("m" + n + "_amt").toRawUTF8(), on ? r[2] : 0.0f); put (("m" + n + "_via").toRawUTF8(), on ? r[3] : 0.0f);
+    }
     }
     if (diceLevel) diceRelevel (cat, cls);
 }

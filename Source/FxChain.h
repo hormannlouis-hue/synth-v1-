@@ -109,7 +109,12 @@ public:
         {
             // a piece ends where a crossfade or a cleaning ends, so nothing depends on the block size
             int m = std::min ({ b.n - at, (int) kSegment, onLen, warmLen }); const float* g = nullptr;
-            for (auto& s : state) { if (s.pos > 0 && s.pos < onLen) m = std::min ({ m, s.pos, onLen - s.pos }); if (s.dry > 0 && s.dry < onLen) m = std::min ({ m, s.dry, onLen - s.dry }); if (s.warm > 0) m = std::min (m, s.warm); }
+            for (auto& s : state)
+            {
+                if (s.pos > 0 && s.pos < onLen) m = std::min (m, s.dir > 0 ? onLen - s.pos : s.dir < 0 ? s.pos : std::min (s.pos, onLen - s.pos));
+                if (s.dry > 0 && s.dry < onLen) m = std::min (m, s.dryDir > 0 ? onLen - s.dry : s.dryDir < 0 ? s.dry : std::min (s.dry, onLen - s.dry));
+                if (s.warm > 0) m = std::min (m, s.warm);
+            }
             for (int u = 1; u < kNumUnits; ++u) if (wait[u] > 0) m = std::min (m, wait[u]);
             if (phase != Phase::idle)
             {
@@ -172,7 +177,7 @@ public:
 
 private:
     enum class Phase { idle, down, drain, still, up };                  // drain: silent already, but the last of the fade is still in the 38 samples and has to reach the modules before anything moves
-    struct State { int pos = -1, unit = 0, warm = 0, dry = -1; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard; dry: on a way, how far a module that gives its wet signal alone lets the untouched one pass (up while it is switched off), -1 = not started yet
+    struct State { int pos = -1, unit = 0, warm = 0, dry = -1; int8_t dir = 0, dryDir = 0; };                  // pos: position in the on/off crossfade, -1 = not started yet; warm: samples it still runs unheard; dry: on a way, how far a module that gives its wet signal alone lets the untouched one pass (up while it is switched off), -1 = not started yet
     static constexpr int kCleanRate = 256;                                // floats per sample
     static void times (float* x, const float* g, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] *= g[i]; }
     static void add (float* x, const float* y, int n) noexcept { if (x != nullptr) for (int i = 0; i < n; ++i) x[i] += y[i]; }
@@ -328,17 +333,19 @@ private:
         {
             const int done = warmLen - s.warm;
             for (int i = 0; i < n; ++i) { const float g = done + i >= fadeLen ? 1.0f : fxSmoothstep ((float) (done + i) / (float) fadeLen); l[i] *= g; if (r != nullptr) r[i] *= g; share[(size_t) i] = 0.0f; }
-            if ((s.warm -= n) <= 0) { s.warm = 0; s.pos = 1; }
+            if ((s.warm -= n) <= 0) { s.warm = 0; s.pos = 1; s.dir = 1; }
             w = share.data(); return s.unit;
         }
         if (s.pos == 0)
         {
-            s.warm = 0; if (running[s.unit]) retire (s.unit);
+            s.warm = 0; s.dir = 0; if (running[s.unit]) retire (s.unit);
             if (! on || dirty[unit]) return 0;                           // off, or its lines are still being cleared
             s.unit = unit; restart (unit); fullMix (unit); running[unit] = true; s.warm = warmLen; return advance (m, on, unit, b, c, l, r, w);
         }
-        if (up && s.pos >= onLen) return s.unit;
+        if (up && s.pos >= onLen) { s.dir = 0; return s.unit; }
+        s.dir = up ? 1 : -1;
         for (int i = 0; i < n; ++i) { if (up) { if (s.pos < onLen) ++s.pos; } else if (s.pos > 0) --s.pos; share[(size_t) i] = s.pos >= onLen ? 1.0f : fxSmoothstep ((float) s.pos / (float) onLen); }
+        if (s.pos == 0 || s.pos >= onLen) s.dir = 0;
         w = share.data(); return s.unit;
     }
 
@@ -353,12 +360,14 @@ private:
         if (b.wetOnly)                                                    // its wet signal alone: what goes round it is heard only while the place is switched off, and not while its lines are still being cleared
         {
             if (s.dry < 0) s.dry = on ? 0 : onLen;
+            s.dryDir = on ? -1 : 1;
             for (int i = 0; i < n; ++i)
             {
                 if (on) { if (s.dry > 0) --s.dry; } else if (s.dry < onLen) ++s.dry;
                 const float d = s.dry <= 0 ? 0.0f : s.dry >= onLen ? 1.0f : fxSmoothstep ((float) s.dry / (float) onLen), x = u == 0 ? 0.0f : w != nullptr ? w[i] : 1.0f;
                 pass[(size_t) i] = d; b.l[i] = d * keepL[(size_t) i] + x * b.l[i]; if (b.r != nullptr) b.r[i] = d * keepR[(size_t) i] + x * b.r[i];
             }
+            if (s.dry == 0 || s.dry >= onLen) s.dryDir = 0;
             return;
         }
         if (u == 0) { if (id == fxDrive) { std::copy_n (keepL.begin(), n, b.l); if (b.r != nullptr) std::copy_n (keepR.begin(), n, b.r); } }

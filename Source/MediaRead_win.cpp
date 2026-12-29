@@ -43,19 +43,39 @@ bool wts::readWithMediaFoundation (const juce::File& f, AudioClip& clip, double 
     reader->SetStreamSelection (all, FALSE); if (FAILED (reader->SetStreamSelection (audio, TRUE))) return false;
     Ref<IMFMediaType> want; if (FAILED (newType (&want)) || ! want) return false;
     want->SetGUID (kMajor, kAudio); want->SetGUID (kSubtype, kFloat); if (FAILED (reader->SetCurrentMediaType (audio, nullptr, want.p))) return false;
-    Ref<IMFMediaType> got; if (FAILED (reader->GetCurrentMediaType (audio, &got)) || ! got) return false;
-    UINT32 chans = 0, rate = 0; got->GetUINT32 (kChans, &chans); got->GetUINT32 (kRateId, &rate); if (chans < 1 || chans > 64 || rate < 8000 || rate > 384000) return false;
-    clip.rate = (double) rate; clip.mono.clear(); clip.left.clear(); clip.right.clear(); const size_t most = (size_t) (maxSeconds * rate);
+    auto readType = [&] (UINT32& chansOut, UINT32& rateOut) -> bool
+    {
+        Ref<IMFMediaType> got; if (FAILED (reader->GetCurrentMediaType (audio, &got)) || ! got) return false;
+        GUID sub {}; if (FAILED (got->GetGUID (kSubtype, &sub)) || sub != kFloat) return false;
+        UINT32 ch = 0, rt = 0; got->GetUINT32 (kChans, &ch); got->GetUINT32 (kRateId, &rt);
+        if (ch < 1 || ch > 64 || rt < 8000 || rt > 384000) return false;
+        chansOut = ch; rateOut = rt; return true;
+    };
+    UINT32 chans = 0, rate = 0; if (! readType (chans, rate)) return false;
+    clip.rate = (double) rate; clip.mono.clear(); clip.left.clear(); clip.right.clear();
+    size_t most = (size_t) (maxSeconds * rate);
+    const size_t hint = std::min (most, (size_t) rate * 10u);
+    clip.mono.reserve (hint); clip.left.reserve (hint); if (chans >= 2) clip.right.reserve (hint);
     while (clip.mono.size() < most)
     {
         DWORD flags = 0; Ref<IMFSample> sample; if (FAILED (reader->ReadSample (audio, 0, nullptr, &flags, nullptr, &sample))) return false;
-        if ((flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)) != 0) break;
+        if ((flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) != 0) break;
+        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0)
+        {
+            if (! clip.mono.empty() || ! readType (chans, rate)) break;
+            clip.rate = (double) rate; most = (size_t) (maxSeconds * rate); continue;
+        }
         if (! sample) continue;
         Ref<IMFMediaBuffer> buf; if (FAILED (sample->ConvertToContiguousBuffer (&buf)) || ! buf) return false;
         BYTE* data = nullptr; DWORD len = 0; if (FAILED (buf->Lock (&data, nullptr, &len))) return false;
+        struct Unlock { IMFMediaBuffer* b; ~Unlock() { b->Unlock(); } } unlockAtEnd { buf.p };
         const auto* x = reinterpret_cast<const float*> (data); const size_t n = len / (sizeof (float) * chans);
-        for (size_t i = 0; i < n && clip.mono.size() < most; ++i) { for (UINT32 c = 0; c < chans && c < 2; ++c) (c == 0 ? clip.left : clip.right).push_back (std::isfinite (x[i * chans + c]) ? x[i * chans + c] : 0.0f); float s = 0.0f; for (UINT32 c = 0; c < chans; ++c) s += x[i * chans + c]; clip.mono.push_back (std::isfinite (s) ? s / (float) chans : 0.0f); }
-        buf->Unlock();
+        for (size_t i = 0; i < n && clip.mono.size() < most; ++i)
+        {
+            for (UINT32 c = 0; c < chans && c < 2; ++c) (c == 0 ? clip.left : clip.right).push_back (std::isfinite (x[i * chans + c]) ? x[i * chans + c] : 0.0f);
+            float s = 0.0f; for (UINT32 c = 0; c < chans; ++c) s += x[i * chans + c];
+            clip.mono.push_back (std::isfinite (s) ? s / (float) chans : 0.0f);
+        }
     }
     return ! clip.mono.empty();
 }

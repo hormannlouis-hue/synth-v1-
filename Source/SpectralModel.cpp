@@ -165,7 +165,7 @@ int windowFor (double hz) { int m = 2048; while (m < 6.0 * kRate / hz && m < 163
 void findLoop (const std::vector<float>& x, Model& m)
 {
     m.loopA = m.loopB = 0; const int n = (int) x.size(), w = (int) (0.05 * kRate), k = n / w; if (k < 8) return;
-    std::vector<double> e ((size_t) k); double top = 0.0; for (int i = 0; i < k; ++i) { e[(size_t) i] = 20 * std::log10 (rms (x.data() + i * w, w) + 1e-9); top = std::max (top, i == 0 ? -200.0 : e[(size_t) i]); }
+    std::vector<double> e ((size_t) k); double top = -200.0; for (int i = 0; i < k; ++i) { e[(size_t) i] = 20 * std::log10 (rms (x.data() + i * w, w) + 1e-9); top = std::max (top, e[(size_t) i]); }
     for (double v : e) top = std::max (top, v);
     auto level = [&] (double from, double to) { std::vector<double> v; for (int i = (int) (from * k); i < std::min (k, (int) (to * k) + 1); ++i) v.push_back (e[(size_t) i]); return median (v); };
     const double mid = level (0.35, 0.5), late = level (0.65, 0.8); if (mid < top - 14.0 || late < mid - 7.0) return;          // decays
@@ -208,7 +208,7 @@ void trimSilence (std::vector<float>& x, double& cutFront, double& cutBack)
 
 void trackPitch (const std::vector<float>& x, std::vector<double>& f0, std::vector<double>& conf, double lo, double hi)
 {
-    constexpr int W = 4096, n = W / 2; const int count = (int) x.size() / kHop + 1; Fft fft (2 * W); std::vector<Cx> F ((size_t) (2 * W)); std::vector<double> f ((size_t) W), e ((size_t) W + 1), d ((size_t) n), cm ((size_t) n);
+    constexpr int W = 4096, n = W / 2; const int count = (int) x.size() / kHop + 1; Fft fft (2 * W); std::vector<Cx> F ((size_t) (2 * W)), G ((size_t) (2 * W)); std::vector<double> f ((size_t) W), e ((size_t) W + 1), d ((size_t) n), cm ((size_t) n);
     f0.assign ((size_t) count, 0.0); conf.assign ((size_t) count, 0.0);
     const int a = std::max (2, (int) (kRate / hi)), b = std::min (n - 2, (int) (kRate / lo));
     for (int m = 0; m < count; ++m)
@@ -217,14 +217,16 @@ void trackPitch (const std::vector<float>& x, std::vector<double>& f0, std::vect
         for (int i = 0; i < W; ++i) f[(size_t) i] = c + i < (int) x.size() ? (double) x[(size_t) (c + i)] : 0.0;
         // two real transforms in one: the whole window (real part) and its first half (imaginary part)
         for (int i = 0; i < 2 * W; ++i) F[(size_t) i] = i < W ? Cx (f[(size_t) i], i < n ? f[(size_t) i] : 0.0) : Cx (0.0);
-        fft.run (F.data()); std::vector<Cx> G ((size_t) (2 * W)); for (int i = 0; i < 2 * W; ++i) { const Cx p = F[(size_t) i], q = std::conj (F[(size_t) ((2 * W - i) % (2 * W))]); const Cx A = 0.5 * (p + q), B = Cx (0.0, -0.5) * (p - q); G[(size_t) i] = A * std::conj (B); }
+        fft.run (F.data()); for (int i = 0; i < 2 * W; ++i) { const Cx p = F[(size_t) i], q = std::conj (F[(size_t) ((2 * W - i) % (2 * W))]); const Cx A = 0.5 * (p + q), B = Cx (0.0, -0.5) * (p - q); G[(size_t) i] = A * std::conj (B); }
         fft.inverse (G.data());
         e[0] = 0.0; for (int i = 0; i < W; ++i) e[(size_t) i + 1] = e[(size_t) i] + f[(size_t) i] * f[(size_t) i];
         for (int t = 0; t < n; ++t) d[(size_t) t] = e[(size_t) n] + e[(size_t) (t + n)] - e[(size_t) t] - 2.0 * G[(size_t) t].real();
         cm[0] = 1.0; double s = 0.0; for (int t = 1; t < n; ++t) { s += d[(size_t) t]; cm[(size_t) t] = d[(size_t) t] * t / (s + 1e-12); }
         int t = -1; for (int i = a; i < b && t < 0; ++i) if (cm[(size_t) i] < 0.15 && cm[(size_t) i] <= cm[(size_t) i + 1]) t = i;
         if (t < 0) { t = a; for (int i = a; i < b; ++i) if (cm[(size_t) i] < cm[(size_t) t]) t = i; }
-        const double y0 = cm[(size_t) t - 1], y1 = cm[(size_t) t], y2 = cm[(size_t) t + 1], q = y0 - 2 * y1 + y2; f0[(size_t) m] = kRate / (t + (std::abs (q) > 1e-9 ? 0.5 * (y0 - y2) / q : 0.0)); conf[(size_t) m] = e[(size_t) W] > 1e-7 ? 1.0 - y1 : 0.0;
+        const double y0 = cm[(size_t) t - 1], y1 = cm[(size_t) t], y2 = cm[(size_t) t + 1], q = y0 - 2 * y1 + y2;
+        const double off = q > 1e-9 ? std::max (-0.5, std::min (0.5, 0.5 * (y0 - y2) / q)) : 0.0;
+        f0[(size_t) m] = kRate / (t + off); conf[(size_t) m] = e[(size_t) W] > 1e-7 ? 1.0 - y1 : 0.0;
     }
     const auto raw = f0; for (int i = 0; i < count; ++i) { std::vector<double> v; for (int k = std::max (0, i - 2); k <= std::min (count - 1, i + 2); ++k) v.push_back (raw[(size_t) k]); f0[(size_t) i] = median (v); }
 }
@@ -283,7 +285,7 @@ bool analyse (const float* mono, int n, double sr, Model& out, AnalysisInfo& inf
     auto x = resampleTo48k (clean.data(), n, sr); if (stop (prog, 0.05f)) return cancelled();
     { double mean = 0; for (float v : x) mean += v; mean /= (double) x.size(); for (float& v : x) v -= (float) mean; }
     if (opt.trim) trimSilence (x, info.cutFront, info.cutBack);
-    if (x.size() > (size_t) (opt.maxSeconds * kRate)) { x.resize ((size_t) (opt.maxSeconds * kRate)); for (int i = 0; i < 2400; ++i) x[x.size() - 1 - (size_t) i] *= (float) i / 2400.0f; }
+    if (x.size() > (size_t) (opt.maxSeconds * kRate)) { x.resize ((size_t) (opt.maxSeconds * kRate)); const int fade = std::min ((int) x.size(), 2400); for (int i = 0; i < fade; ++i) x[x.size() - 1 - (size_t) i] *= (float) i / 2400.0f; }
     float pk = 0.0f; for (float v : x) pk = std::max (pk, std::abs (v)); if (pk < 0.002f) return fail ("Die Aufnahme ist stumm oder viel zu leise."); if (x.size() < 2400) return fail ("Die Aufnahme ist zu kurz (unter 0,05 Sekunden).");
     for (float& v : x) v *= 0.7f / pk;
     info.seconds = (double) x.size() / kRate;

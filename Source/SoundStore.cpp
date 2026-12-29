@@ -119,7 +119,7 @@ Original makeOriginal (const AudioClip& c, const spec::AnalysisInfo& info)
     const size_t from = std::min (x[0].size(), (size_t) std::llround (info.cutFront * spec::kRate)), n = std::min (x[0].size() - from, (size_t) std::llround (info.seconds * spec::kRate)); const bool faded = from + n + (size_t) std::llround (info.cutBack * spec::kRate) + 8 < x[0].size(); float sum = 0.0f, most = 1.0e-9f;
     for (auto& s : x) if (! s.empty()) { double mean = 0; for (float v : s) mean += v; mean /= (double) s.size(); s.erase (s.begin(), s.begin() + (long) from); s.resize (n); for (float& v : s) v -= (float) mean; if (faded && n > 2400) for (size_t i = 0; i < 2400; ++i) s[n - 1 - i] *= (float) i / 2400.0f; }
     for (size_t i = 0; i < n; ++i) { sum = std::max (sum, std::abs (two ? 0.5f * (x[0][i] + x[1][i]) : x[0][i])); for (auto& s : x) if (! s.empty()) most = std::max (most, std::abs (s[i])); }
-    o.scale = most * 0.7f / std::max (1.0e-6f, sum); for (int k = 0; k < (two ? 2 : 1); ++k) { auto& to = k == 0 ? o.l : o.r; to.resize (n); for (size_t i = 0; i < n; ++i) to[i] = (int16_t) std::lround (32767.0f * x[k][i] / most); }
+    o.scale = std::min (99.0f, most * 0.7f / std::max (1.0e-6f, sum)); for (int k = 0; k < (two ? 2 : 1); ++k) { auto& to = k == 0 ? o.l : o.r; to.resize (n); for (size_t i = 0; i < n; ++i) to[i] = (int16_t) std::lround (32767.0f * x[k][i] / most); }
     return o;
 }
 int noteInName (const String& fileName)
@@ -265,7 +265,7 @@ void SoundLibrary::openLocked()
         {
             LibraryEntry e; e.id = v["id"].toString(); e.name = v["name"].toString(); e.category = v["category"].toString(); e.note = v["note"].toString(); e.zones = (int) v["zones"];
             e.at = (int64) v["at"]; e.size = (int64) v["size"];
-            if (e.id.isNotEmpty() && e.at >= 0 && e.size > 0 && e.size <= (16 << 20) && e.at + e.size <= room) list.push_back (e);
+            if (e.id.isNotEmpty() && e.at >= 0 && e.size > 0 && e.size <= (16 << 20) && e.size <= room && e.at <= room - e.size) list.push_back (e);
         }
         at = f; dataStart = start; return;
     }

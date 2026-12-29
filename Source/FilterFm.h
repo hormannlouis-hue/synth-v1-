@@ -12,6 +12,8 @@ inline constexpr int kRun = drive::kRun, kTaps = drive::kTaps, kPast = 2 * kTaps
 // 2^x and tan x, close enough (1e-7 and 1e-3 of the value over the range used) and the same on every machine
 inline double exp2Of (double x) noexcept
 {
+    if (! std::isfinite (x)) return 0.0;
+    x = std::min (1000.0, std::max (-1000.0, x));
     const double f = std::floor (x), t = (x - f) * 0.6931471805599453; const double y = 1.0 + t * (1.0 + t * (1.0 / 2 + t * (1.0 / 6 + t * (1.0 / 24 + t * (1.0 / 120 + t * (1.0 / 720 + t * (1.0 / 5040 + t / 40320)))))));
     const uint64_t bits = (uint64_t) (1023 + (int64_t) f) << 52; double p; std::memcpy (&p, &bits, sizeof p); return y * p;
 }
@@ -52,7 +54,7 @@ struct Voice
             const double v3 = (double) m[j] - round[1], v1 = roundA * (round[0] + roundG * v3), v2 = round[1] + roundG * v1; round[0] = 2.0 * v1 - round[0]; round[1] = 2.0 * v2 - round[1];
             const double d = depth + depthS * ((double) first + 0.5 * (double) j), w = std::max (low, exp2Of (base + kOctaves * d * v2)); g[j] = tanOf (w * top / std::sqrt (top * top + w * w));
         }
-        if (first + n == kRun) for (double& v : round) if (std::abs (v) < 1.0e-15) v = 0.0;
+        if (first + n == kRun) for (double& v : round) if (! std::isfinite (v) || std::abs (v) > 1.0e6 || std::abs (v) < 1.0e-15) v = 0.0;
     }
 };
 }

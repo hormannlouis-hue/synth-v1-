@@ -86,7 +86,7 @@ RoomDecay decayOf (const double* y, int n, double rate)
         if (like < bestQ) { bestQ = like; best.seconds = T; best.power = A; best.noise = p; }
     };
     const int coarse = 34; const double lo = 0.06, hi = 8.0, step = std::pow (hi / lo, 1.0 / (coarse - 1));
-    auto search = [&] { bestQ = 1.0e300; best = {}; for (int i = 0; i < coarse; ++i) fit (lo * std::pow (step, i)); if (best.seconds > 0) for (double w = std::sqrt (step); w > 1.004; w = std::sqrt (w)) { const double c = best.seconds; fit (c * w); fit (c / w); } };
+    auto search = [&] { bestQ = 1.0e300; best = {}; for (int i = 0; i < coarse; ++i) fit (lo * std::pow (step, i)); if (best.seconds > 0) for (double w = std::sqrt (step); w > 1.004; w = std::sqrt (w)) { const double c = best.seconds; fit (std::min (hi, c * w)); fit (std::max (lo, c / w)); } };
     search(); if (best.seconds > 0 && best.power * std::pow (10.0, -6.0 * (0.67 * n / rate) / best.seconds) > 0.03 * tail) { loose = true; search(); }
     if (best.seconds <= 0) { best.seconds = 0.1; best.power = 1.0e-12; best.noise = tail; }
     best.usable = (int) (rate * best.seconds / 6.0 * std::max (0.5, std::log10 (best.power / best.noise) - 0.8)); return best;
@@ -116,11 +116,20 @@ std::vector<double> roomSide (const std::vector<float>& x, const RoomDecay (&d)[
         if (f.stopped()) return {};
         if (b > 0) { f.re = keepRe; f.im = keepIm; } f.gains (rate, [b] (double hz) { return bandGain (b, hz); }); f.run (true); if (f.stopped()) return {};
         double p = 0; for (int i = 0; i < n; ++i) p += f.im[(size_t) i] * f.im[(size_t) i]; const double w = std::sqrt (d[b].power * n / std::max (1.0e-30, p)), T = d[b].seconds;
-        const int s = std::max (std::min (join + 10, n), std::min (d[b].usable, std::max (1, len - 1))); double fall = 1.0, grow = 1.0; const double q = std::pow (10.0, -3.0 / (T * rate)), up = std::pow (10.0, 3.0 / (T * rate) - 3.0 / (T * longer * rate));
+        const int s = std::max (std::min (join + 10, n), std::min (d[b].usable, std::max (1, len - 1))); const int jn = std::min (join, s);
+        double fall = 1.0, grow = 1.0, tail = 1.0;
+        const double q = std::pow (10.0, -3.0 / (T * rate)), qTail = std::pow (10.0, -3.0 / (T * longer * rate)), up = std::pow (10.0, 3.0 / (T * rate) - 3.0 / (T * longer * rate));
         for (int i = 0; i < n; ++i)
         {
-            const double noise = f.im[(size_t) i] * w * fall; double v = i >= s ? noise : f.re[(size_t) i]; if (i < s && i >= s - join) { const double u = (double) (i - s + join) / join; v = v * std::sqrt (1.0 - u) + noise * std::sqrt (u); }
-            out[(size_t) i] += v * grow; fall *= q; grow *= up;
+            const bool direct = i >= s && (grow > 1.0e100 || fall < 1.0e-100 || ! std::isfinite (grow));
+            if (direct) out[(size_t) i] += f.im[(size_t) i] * w * tail;
+            else
+            {
+                const double noise = f.im[(size_t) i] * w * fall; double v = i >= s ? noise : f.re[(size_t) i];
+                if (i < s && jn > 0 && i >= s - jn) { const double u = (double) (i - s + jn) / jn; v = v * std::sqrt (1.0 - u) + noise * std::sqrt (u); }
+                out[(size_t) i] += v * grow;
+            }
+            fall *= q; grow *= up; tail *= qTail;
         }
     }
     return out;

@@ -25,7 +25,7 @@ struct Tpt2
 struct Lr4
 {
     double a1 = 1.0, a2 = 0.0, a3 = 0.0;
-    Tpt2 s[4];                                   // [0],[1]: low-pass cascade; [2],[3]: high-pass cascade
+    Tpt2 s[3];                                   // [0]: shared first stage; [1]: low-pass second stage; [2]: high-pass second stage
     void setFreq (double hz, double sr) noexcept
     {
         const double g = std::tan (3.14159265358979 * std::min (std::max (hz, 5.0), 0.45 * sr) / sr);
@@ -35,8 +35,9 @@ struct Lr4
     inline void process (float x, float& lo, float& hi) noexcept
     {
         double l1, h1, l2, h2, dump;
-        s[0].process ((double) x, a1, a2, a3, l1, dump);  s[1].process (l1, a1, a2, a3, l2, dump);
-        s[2].process ((double) x, a1, a2, a3, dump, h1);  s[3].process (h1, a1, a2, a3, dump, h2);
+        s[0].process ((double) x, a1, a2, a3, l1, h1);
+        s[1].process (l1, a1, a2, a3, l2, dump);
+        s[2].process (h1, a1, a2, a3, dump, h2);
         lo = (float) l2; hi = (float) h2;
     }
 };

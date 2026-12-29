@@ -54,7 +54,7 @@ public:
     const RoomPlan* take() noexcept { return box.load (std::memory_order_relaxed) == nullptr ? nullptr : box.exchange (nullptr); }      // audio thread
     bool giveBack (const RoomPlan* p) noexcept { for (auto& g : gone) { const RoomPlan* none = nullptr; if (g.compare_exchange_strong (none, p)) return true; } return p == nullptr; }      // audio thread; false: no room at the moment
 private:
-    std::atomic<const RoomPlan*> box { nullptr }, gone[4] { nullptr, nullptr, nullptr, nullptr };
+    std::atomic<const RoomPlan*> box { nullptr }, gone[8] { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 };
 
 // Convolution with pieces of one size, for up to two responses at a time ("voices") over the same past of the input
@@ -161,7 +161,7 @@ private:
 class RoomCore
 {
 public:
-    ~RoomCore() { delete plan[0]; delete plan[1]; delete keep; }
+    ~RoomCore() { delete plan[0]; delete plan[1]; delete keep[0]; delete keep[1]; }
     void prepare (double sampleRate)
     {
         sr = sampleRate; const int k = roomScale (sr); large = kRoomLarge * k; fadeLen = std::min (large - 16, (int) (0.050 * sr)); for (int j = 0; j < 2; ++j) stage[j].prepare (j, (j == 0 ? kRoomSmall : kRoomLarge) * k, RoomPlan::mostParts (j, sr));
@@ -182,8 +182,18 @@ public:
     bool turned() const noexcept { return pos == 1; }
 
 private:
-    void drop (int v) noexcept { if (plan[v] != nullptr && ! exchange.giveBack (plan[v])) keep = plan[v]; plan[v] = nullptr; }      // keep: no room to give it back, the next response waits until there is
-    const RoomPlan* fetch() noexcept { if (keep != nullptr) { if (! exchange.giveBack (keep)) return nullptr; keep = nullptr; } const auto* p = exchange.take(); if (p != nullptr && p->rate != sr) { if (! exchange.giveBack (p)) keep = p; p = nullptr; } return p; }
+    bool drainKeep() noexcept
+    {
+        for (auto*& k : keep) if (k != nullptr) { if (! exchange.giveBack (k)) return false; k = nullptr; }
+        return true;
+    }
+    void park (const RoomPlan* p) noexcept
+    {
+        if (p == nullptr || exchange.giveBack (p)) return;
+        for (auto*& k : keep) if (k == nullptr) { k = p; return; }
+    }
+    void drop (int v) noexcept { park (plan[v]); plan[v] = nullptr; }      // keep: no room to give it back, the next response waits until there is
+    const RoomPlan* fetch() noexcept { if (! drainKeep()) return nullptr; const auto* p = exchange.take(); if (p != nullptr && p->rate != sr) { park (p); p = nullptr; } return p; }
     void wire() noexcept { for (int v = 0; v < 2; ++v) { for (auto& s : stage) s.use (v, plan[v]); stage[0].work (v, v == cur || phase != 0); stage[1].work (v, phase == 2 ? v != cur : v == cur || phase == 1); } }
     void turn() noexcept                                                  // where a large piece begins
     {
@@ -193,7 +203,7 @@ private:
         if (const auto* p = fetch(); p != nullptr) { if (fresh) { drop (cur); plan[cur] = p; } else { plan[cur ^ 1] = p; phase = 1; waited = 0; } }
         fresh = false; wire();
     }
-    double sr = 48000; RoomStage stage[2]; std::vector<float> near0, far0; std::atomic<float*> memory { nullptr }; RoomExchange exchange; const RoomPlan *plan[2] {}, *keep = nullptr;
+    double sr = 48000; RoomStage stage[2]; std::vector<float> near0, far0; std::atomic<float*> memory { nullptr }; RoomExchange exchange; const RoomPlan *plan[2] {}, *keep[2] {};
     float* past = nullptr; int large = kRoomLarge, pos = 0, waited = 0, cur = 0, phase = 0, fadeLen = 2400; bool fresh = true;
 };
 

@@ -110,7 +110,7 @@ std::vector<int> chordPool (const Profile& P, const std::string& scaleName, Rng&
         if (e.sc.empty()) pool.push_back (&e.c);
         else if (std::find (e.sc.begin(), e.sc.end(), scaleName) != e.sc.end()) pool.push_back (&e.c);
     }
-    static std::vector<int> zeros; zeros.assign ((size_t) P.loop, 0);
+    const std::vector<int> zeros ((size_t) P.loop, 0);
     if (pool.empty()) pool.push_back (&zeros);
     return *pool[(size_t) pickIdx (rn, pool.size())];
 }

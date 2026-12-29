@@ -16,7 +16,41 @@ static String goesTo (const WTSynthProcessor& proc, std::initializer_list<int> s
 // Tiles, headings and a note: what all these pages are made of
 struct TilePage : Component, Live
 {
-    TilePage (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), choices (as) { setInterceptsMouseClicks (false, true); addChildComponent (choices); choices.setBounds (24, 58, 912, 484); }
+    struct SlotRef { std::atomic<float> *src = nullptr, *via = nullptr, *dst = nullptr, *amt = nullptr; AudioParameterChoice* dstChoice = nullptr; };
+    TilePage (WTSynthProcessor& p, const Assets& as) : proc (p), assets (as), choices (as)
+    {
+        setInterceptsMouseClicks (false, true); addChildComponent (choices); choices.setBounds (24, 58, 912, 484);
+        for (int m = 0; m < wts::kNumModSlots; ++m)
+        {
+            const String n ("m" + String (m + 1));
+            slotRefs[(size_t) m] = { proc.apvts.getRawParameterValue (n + "_src"), proc.apvts.getRawParameterValue (n + "_via"),
+                                     proc.apvts.getRawParameterValue (n + "_dst"), proc.apvts.getRawParameterValue (n + "_amt"),
+                                     dynamic_cast<AudioParameterChoice*> (proc.apvts.getParameter (n + "_dst")) };
+        }
+    }
+    bool sourceUsed (std::initializer_list<int> sources) const
+    {
+        for (const auto& r : slotRefs)
+        {
+            if (r.amt == nullptr || std::abs (r.amt->load (std::memory_order_relaxed)) < 1.0e-4f) continue;
+            if (r.dst == nullptr || roundToInt (r.dst->load (std::memory_order_relaxed)) <= 0) continue;
+            const int s = roundToInt (r.src->load (std::memory_order_relaxed)), v = roundToInt (r.via->load (std::memory_order_relaxed));
+            for (int k : sources) if (k == s || k == v) return true;
+        }
+        return false;
+    }
+    String goesToCached (std::initializer_list<int> sources) const
+    {
+        StringArray names;
+        for (const auto& r : slotRefs)
+        {
+            if (r.amt == nullptr || std::abs (r.amt->load (std::memory_order_relaxed)) < 1.0e-4f) continue;
+            if (r.dst == nullptr || roundToInt (r.dst->load (std::memory_order_relaxed)) <= 0) continue;
+            const int s = roundToInt (r.src->load (std::memory_order_relaxed)), v = roundToInt (r.via->load (std::memory_order_relaxed));
+            for (int k : sources) if ((k == s || k == v) && r.dstChoice != nullptr) { names.addIfNotAlreadyThere (r.dstChoice->getCurrentChoiceName()); break; }
+        }
+        return names.isEmpty() ? u8 ("noch mit nichts verbunden") : u8 ("\xe2\x86\x92 ") + names.joinIntoString (", ");
+    }
     struct Item { String label; int kind; Rectangle<int> r; ParamWidget* w; std::function<bool()> idle; };
     // kind as in DetailTile; 3: a list that opens as a sheet
     ParamWidget& tile (const char* id, const char* label, int kind, int x, int y, int width, std::function<bool()> idle = {})
@@ -45,7 +79,7 @@ struct TilePage : Component, Live
     virtual void more (Pen&) const = 0;
     void heading (Pen& pen, const String& t, int x, int y, int w) const { pen.text (t, { x, y, w, 24 }, 19.0f, inkAt (y), Justification::centredLeft, true); }
     void note (Pen& pen, const char* t) const { pen.note (u8 (t), { 36, 492, 880, 48 }, 17.0f, 2); }
-    WTSynthProcessor& proc; const Assets& assets; std::vector<Item> items; OwnedArray<Component> owned; ChoiceSheet choices; PageList list;
+    WTSynthProcessor& proc; const Assets& assets; std::array<SlotRef, wts::kNumModSlots> slotRefs {}; std::vector<Item> items; OwnedArray<Component> owned; ChoiceSheet choices; PageList list;
 };
 
 // ---------------------------------------------------------------- chaos and LFO 4 to 6
@@ -72,7 +106,7 @@ struct ChaosTab final : TilePage
     {
         for (int k = 0; k < 2; ++k)
         {
-            static const char* const ids[2][3] { { "cha1_type", "cha1_rate", "cha1_voice" }, { "cha2_type", "cha2_rate", "cha2_voice" } }; const int x = 36 + k * 454; auto off = [this, k] { return targetsOf (proc, { wts::srcChaos1X + 2 * k, wts::srcChaos1Y + 2 * k }).isEmpty(); };
+            static const char* const ids[2][3] { { "cha1_type", "cha1_rate", "cha1_voice" }, { "cha2_type", "cha2_rate", "cha2_voice" } }; const int x = 36 + k * 454; auto off = [this, k] { return ! sourceUsed ({ wts::srcChaos1X + 2 * k, wts::srcChaos1Y + 2 * k }); };
             orbits[k] = std::make_unique<OrbitView> (p, as, k); addAndMakeVisible (*orbits[k]); orbits[k]->setBounds (x, 86, 130, 98); orbits[k]->setComponentID ("orbit" + String (k + 1));
             tile (ids[k][0], "Art", 1, x + 142, 82, 140, off); tile (ids[k][2], "L\xc3\xa4uft", 1, x + 290, 82, 140, off); tile (ids[k][1], "Uml\xc3\xa4ufe je Sekunde", 0, x + 142, 134, 200, off);
         }
@@ -80,14 +114,14 @@ struct ChaosTab final : TilePage
         static const char* const names[6] { "Form", "Takt", "Tempo frei (Hz)", "Ablauf", "Startphase", "Einblenden (ms)" }; static constexpr int kinds[6] { 3, 1, 0, 1, 0, 0 };
         for (int k = 0; k < 3; ++k) for (int i = 0; i < 6; ++i)
         {
-            auto off = [this, k] { return targetsOf (proc, { wts::srcLfo4 + k }).isEmpty(); }; const char* const sync = ids[k][1];
+            auto off = [this, k] { return ! sourceUsed ({ wts::srcLfo4 + k }); }; const char* const sync = ids[k][1];
             tile (ids[k][i], names[i], kinds[i], 36 + i * 148, 224 + k * 88, 144, i == 2 ? std::function<bool()> ([off, sync, this] { return off() || raw (sync) > 0.5f; }) : std::function<bool()> (off));
         }
     }
     void more (Pen& pen) const override
     {
-        heading (pen, "Chaos 1  " + goesTo (proc, { wts::srcChaos1X, wts::srcChaos1Y }), 36, 60, 430); heading (pen, "Chaos 2  " + goesTo (proc, { wts::srcChaos2X, wts::srcChaos2Y }), 490, 60, 430);
-        for (int k = 0; k < 3; ++k) heading (pen, "LFO " + String (k + 4) + "  " + goesTo (proc, { wts::srcLfo4 + k }), 36, 200 + k * 88, 880);
+        heading (pen, "Chaos 1  " + goesToCached ({ wts::srcChaos1X, wts::srcChaos1Y }), 36, 60, 430); heading (pen, "Chaos 2  " + goesToCached ({ wts::srcChaos2X, wts::srcChaos2Y }), 490, 60, 430);
+        for (int k = 0; k < 3; ++k) heading (pen, "LFO " + String (k + 4) + "  " + goesToCached ({ wts::srcLfo4 + k }), 36, 200 + k * 88, 880);
         note (pen, "Chaos kreist, ohne sich zu wiederholen. Zum H\xc3\xb6ren unten eine Quelle auf einen Regler ziehen. Form \"Eigene 1-4\": Der LFO spielt die Tabelle aus dem Reiter Tabelle, je Umlauf ein Bild.");
     }
     std::unique_ptr<OrbitView> orbits[2];
@@ -150,13 +184,13 @@ struct PathTab final : TilePage
 {
     PathTab (WTSynthProcessor& p, const Assets& as) : TilePage (p, as), pad (p, as)
     {
-        addAndMakeVisible (pad); pad.setBounds (36, 88, 392, 392); pad.setComponentID ("pathPad"); auto off = [this] { return targetsOf (proc, { wts::srcPathX, wts::srcPathY }).isEmpty(); }; auto notOwn = [this] { return raw ("path_form") != (float) wts::pfOwn; };
+        addAndMakeVisible (pad); pad.setBounds (36, 88, 392, 392); pad.setComponentID ("pathPad"); auto off = [this] { return ! sourceUsed ({ wts::srcPathX, wts::srcPathY }); }; auto notOwn = [this] { return raw ("path_form") != (float) wts::pfOwn; };
         tile ("path_form", "Form", 1, 456, 98, 210); tile ("path_mode", "Ablauf", 1, 690, 98, 210, off); tile ("path_sync", "Takt (eine Runde)", 1, 456, 158, 210, off); tile ("path_rate", "Tempo frei (Hz)", 0, 690, 158, 210, [this, off] { return off() || raw ("path_sync") > 0.5f; });
         tile ("path_n", "Punkte der eigenen Linie", 0, 456, 218, 210, notOwn); tile ("path_closed", "Eigene Linie geschlossen", 2, 690, 218, 210, notOwn);
     }
     void more (Pen& pen) const override
     {
-        heading (pen, u8 ("Ein Punkt f\xc3\xa4hrt die Linie gleichm\xc3\xa4\xc3\x9fig ab"), 36, 60, 420); auto way = [&] (int s) { return goesTo (proc, { s }); };
+        heading (pen, u8 ("Ein Punkt f\xc3\xa4hrt die Linie gleichm\xc3\xa4\xc3\x9fig ab"), 36, 60, 420); auto way = [this] (int s) { return goesToCached ({ s }); };
         pen.text ("Weg X (links, rechts)  " + way (wts::srcPathX), { 456, 290, 470, 24 }, 17.0f, kInk, Justification::centredLeft, true); pen.text ("Weg Y (unten, oben)  " + way (wts::srcPathY), { 456, 316, 470, 24 }, 17.0f, kInk, Justification::centredLeft, true);
         pen.note (u8 ("Zeichnen: Punkt ziehen. An der Linie ziehen = biegen. Doppelklick = Punkt setzen oder entfernen. In einer Werkform gezeichnet wird daraus deine eigene Linie. Eine offene Linie l\xc3\xa4uft hin und zur\xc3\xbc" "ck."), { 456, 352, 464, 96 }, 17.0f, 4);
         note (pen, "Zum H\xc3\xb6ren unten \"Weg X\" oder \"Weg Y\" auf einen Regler ziehen, zum Beispiel X auf die Position der Welle und Y auf den Cutoff.");
@@ -168,6 +202,7 @@ struct PathTab final : TilePage
 struct NameLabel final : Component, Live      // the name of a macro: a click opens it for typing
 {
     NameLabel (WTSynthProcessor& p, const Assets& as, int which) : proc (p), assets (as), k (which) {}
+    ~NameLabel() override { if (box != nullptr) { box->onReturnKey = box->onFocusLost = box->onEscapeKey = nullptr; } }
     String name() const { const auto& n = proc.playState().macroNames[(size_t) k]; return n.isNotEmpty() ? n : "Makro " + String (k + 3); }
     void look() override { if (seen.due (name())) repaint(); }
     void paint (Graphics& g) override { const auto t = name(); seen.painted (t); pageText (g, assets, t, getLocalBounds(), 19.0f, TilePage::inkAt (getY()), Justification::centredLeft, true); }
@@ -192,7 +227,7 @@ struct MacroTab final : TilePage
     void more (Pen& pen) const override
     {
         heading (pen, "Acht Makros: ein Regler bewegt viele", 36, 60, 600);
-        for (int k = 0; k < 8; ++k) { const auto r = at (k); pen.text (goesTo (proc, { k < 2 ? 9 + k : wts::srcMacro3 + k - 2 }), { r.getX(), r.getY() + 46, 212, 20 }, 15.0f, inkAt (r.getY() + 46), Justification::centredLeft, true); }
+        for (int k = 0; k < 8; ++k) { const auto r = at (k); pen.text (goesToCached ({ k < 2 ? 9 + k : wts::srcMacro3 + k - 2 }), { r.getX(), r.getY() + 46, 212, 20 }, 15.0f, inkAt (r.getY() + 46), Justification::centredLeft, true); }
         heading (pen, u8 ("H\xc3\xbcllkurven und kleine Unterschiede je Stimme"), 36, 306, 600);
         note (pen, "Auf den Namen klicken = umbenennen. Zum Verbinden unten ein Makro auf einen Regler ziehen. Klangkarten geben jeder Stimme eine feste kleine Abweichung in Stimmung, Klang und Abklingen, wie bei alten Synthesizern.");
     }

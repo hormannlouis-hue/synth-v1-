@@ -47,9 +47,9 @@ inline bool parse (const juce::String& typed, const juce::RangedAudioParameter& 
     if (unit.isEmpty())
     {
         unit = before.toLowerCase().replace ("okt.", "okt");
-        if (unit == "khz" && std::abs (v) >= 20.0) unit = "hz";       // "800" while the control shows kHz
+        if (unit == "khz" && std::abs (v) > 20.0) unit = "hz";       // "800" while the control shows kHz
     }
-    if (unit == "%") { if (range.start < -1.0f || range.end > 1.0f) return false; v /= 100.0; }
+    if (unit == "%") { if (native != "%") { if (range.start < -1.0f || range.end > 1.0f) return false; v /= 100.0; } }
     else if (unit == "khz" || unit == "k") { if (native != "hz") return false; v *= 1000.0; }
     else if (unit == "ms") { if (native == "s") v /= 1000.0; else if (native != "ms") return false; }
     else if (unit == "s") { if (native == "ms") v *= 1000.0; else if (native != "s") return false; }

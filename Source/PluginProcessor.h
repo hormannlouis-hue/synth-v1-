@@ -32,7 +32,7 @@ public:
     void selectWavetable3 (int index, bool inUse, bool now = true);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
     void syncWavetable (bool wait = true, bool setsNow = false);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
     WTSynthProcessor();
-    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); finishSaving(); }
+    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); finishSaving(); for (auto* p : getParameters()) p->removeListener (&gestures); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -120,7 +120,13 @@ public:
     std::shared_ptr<const wts::korn::RawSound> rawSound (int slot) const;                // message thread: what the engine plays now, nullptr = none or not ready yet
     std::vector<float> sliceCuts (int slot) const;                                       // the beginnings that count now (by hand or found)
     void setSliceCuts (int slot, std::vector<float>);                                    // sorted, between 0 and 1, at most korn::kMaxStrikes; empty = found ones. One step of undo
-    int kornPlaces (int slot, float* at, float* loud, int most) const noexcept { return engine.kornPlaces (slot, at, loud, most); }      // for the picture only
+    int kornPlaces (int slot, float* at, float* loud, int most) const noexcept
+    {
+        if (slot < 0 || slot >= 2 || most <= 0) return 0;
+        const int n = std::min (most, kornSnap.count[slot].load (std::memory_order_acquire));
+        for (int i = 0; i < n; ++i) { at[i] = kornSnap.pos[slot][i].load (std::memory_order_relaxed); loud[i] = kornSnap.lvl[slot][i].load (std::memory_order_relaxed); }
+        return n;
+    }      // for the picture only
     int activeGrains() const noexcept { return engine.activeGrains(); }                  // for tests, between two blocks
     // Own wavetables (Hybrid 2, Source/ProcessorTables.cpp). Places 0 to 3 belong to the user, the last one to the preset. Worked out in the background: until then the place keeps what it had.
     static constexpr int kOwnPlaces = wts::kNumOwnTables, kPresetPlace = kOwnPlaces - 1;
@@ -265,7 +271,22 @@ private:
 
     wts::SynthEngine engine;
     std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written
-    struct FxLoad { WTSynthProcessor& p; bool on; FxLoad (WTSynthProcessor& a, bool b) : p (a), on (b) { if (on) p.fxLoads.fetch_add (1); } ~FxLoad() { p.serveEffects (p.isNonRealtime() ? wts::RoomBuilder::When::now : wts::RoomBuilder::When::quick); if (on) p.fxLoads.fetch_add (1); } JUCE_DECLARE_NON_COPYABLE (FxLoad) };
+    std::mutex fxLoadMutex; int fxLoadDepth = 0;
+    struct KornSnap { std::atomic<int> count[2] {}; std::atomic<float> pos[2][24] {}, lvl[2][24] {}; } kornSnap;
+    struct FxLoad
+    {
+        WTSynthProcessor& p; bool on;
+        FxLoad (WTSynthProcessor& a, bool b) : p (a), on (b)
+        {
+            if (on) { const std::lock_guard<std::mutex> l (p.fxLoadMutex); if (p.fxLoadDepth++ == 0) p.fxLoads.fetch_add (1, std::memory_order_acq_rel); }
+        }
+        ~FxLoad()
+        {
+            p.serveEffects (p.isNonRealtime() ? wts::RoomBuilder::When::now : wts::RoomBuilder::When::quick);
+            if (on) { const std::lock_guard<std::mutex> l (p.fxLoadMutex); if (--p.fxLoadDepth == 0) p.fxLoads.fetch_add (1, std::memory_order_acq_rel); }
+        }
+        JUCE_DECLARE_NON_COPYABLE (FxLoad)
+    };
     wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
     std::atomic<float>* pFx[wts::kNumFxValues] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
     static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets" || id == "play_scale"; }     // not part of a sound: presets, dice and undo leave it alone
@@ -298,7 +319,7 @@ private:
     wts::PatternExchange patternExchange; std::unique_ptr<wts::PlaceExchange> melodyPlaces = std::make_unique<wts::PlaceExchange>(); bool melodiesGiven = false;
     Play play; std::array<wts::SharedArpPattern, wts::kNumArpOwn> arpOwn; void setPlay (const Play&); void writePlay (juce::ValueTree& extra) const; void readPlay (const juce::ValueTree& extra);
     wts::Sequencer sequencer;
-    juce::MidiBuffer seqMidi, arpMidi, scaleMidi; wts::Arpeggiator arp; wts::PlayScale playScale; void playInScale (juce::MidiBuffer&) noexcept;
+    juce::MidiBuffer seqMidi, arpMidi, scaleMidi; wts::Arpeggiator arp; wts::PlayScale playScale; const juce::MidiBuffer* playInScale (const juce::MidiBuffer&) noexcept;
     std::atomic<float> *pArpOn = nullptr, *pArpMode = nullptr, *pArpRate = nullptr, *pArpGate = nullptr, *pArpSwing = nullptr, *pArpOct = nullptr, *pArpLatch = nullptr;
     bool sequencerActive = false;
     std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;

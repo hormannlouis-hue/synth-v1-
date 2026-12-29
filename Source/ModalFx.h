@@ -142,18 +142,26 @@ class BodyReverb
 {
 public:
     static constexpr float kFull = 1.0f;                                  // mix 1: as loud as the dry sound
-    void prepare (double sampleRate) { sr = sampleRate; split.prepare (sr); level.prepare (sr); room.prepare (sr); wood = woodenBody(); mixCo = fxCoef (0.01, sr); have.a = have.b = wood; restart(); }
+    void prepare (double sampleRate)
+    {
+        sr = sampleRate; split.prepare (sr); level.prepare (sr); room.prepare (sr); wood = woodenBody();
+        mixCo = fxCoef (0.01, sr); envUp = fxCoef (0.005, sr); peakRel = (float) std::exp (-1.0 / (6.0 * sr));
+        for (int k = 0; k < kBodyModes; ++k) { const float ph = 6.2831853f * (float) k / (float) kBodyModes; phC[k] = std::cos (ph); phS[k] = std::sin (ph); }
+        have.a = have.b = wood; restart();
+    }
     template <typename F> void eachLine (F&& f) { room.eachLine (f); }
     void put (const BodyTables& t) noexcept { box.put (t); }              // message thread
     void restart() noexcept
     {
         for (auto* p : { yr, yi }) std::fill_n (p, kBodyModes, 0.0f);
-        split.reset(); level.reset(); room.restart(); env = 0; peak = 1.0e-4f; count = 0; for (auto* g : { &mix, &decay, &morph, &tune, &diff }) g->reset(); wDiff.on = wMode.on = false; fresh = true;
+        split.reset(); level.reset(); room.restart(); env = 0; peak = 1.0e-4f; count = 0;
+        for (auto* g : { &mix, &decay, &morph, &tune, &diff }) g->reset();
+        wDiff.on = wMode.on = false; fresh = true; setT = -1.0f; modeCacheOn = false;
     }
     void process (float* l, float* r, int n, const BodyParams& p) noexcept
     {
         using spec::F4;
-        if (const auto* t = box.take()) { have = *t; if (have.a.n == 0) have.a = wood; if (have.b.n == 0) have.b = have.a; }
+        if (const auto* t = box.take()) { have = *t; if (have.a.n == 0) have.a = wood; if (have.b.n == 0) have.b = have.a; modeCacheOn = false; }
         for (int i = 0; i < n; ++i)
         {
             if (count == 0) tick (p, i);
@@ -181,15 +189,21 @@ private:
         mixTo = p.mix; if (fresh) mixV = mixTo;
         const float T = std::exp2 (decay.step (std::log2 (p.decay), c)), tu = tune.step (p.tune, fxCoef (0.05, sr, 16)), mo = morph.step (p.morph, c) + (p.morphMod != nullptr ? p.morphMod[i] : 0.0f), di = diff.step (p.diffuse, c);
         wDiff.to (std::sin (1.5707963f * di * 0.5f) * 1.3f); wMode.to (std::cos (1.5707963f * di * 0.5f));                   // at most half and half: the pitch of the body stays
-        if (T != setT) { setT = T; level.decay (T, sr); envDown = fxCoef (0.5 * T, sr); } room.tick (T); envUp = fxCoef (0.005, sr); peakRel = (float) std::exp (-1.0 / (6.0 * sr));
-        const float mu = std::min (1.0f, std::max (0.0f, mo + p.drift * (1.0f - std::min (1.0f, 2.2f * env / peak))));
+        if (T != setT) { setT = T; level.decay (T, sr); envDown = fxCoef (0.5 * T, sr); } room.tick (T);
+        const float mu = std::min (1.0f, std::max (0.0f, mo + p.drift * (1.0f - std::min (1.0f, 2.2f * env / std::max (peak, 1.0e-6f)))));
+        if (! fresh && modeCacheOn && T == cachedT && tu == cachedTu && mu == cachedMu && split.set == cachedSplit) { return; }
         // where a table is shorter than the other one, the missing partial is a silent one on the pitch of its partner
-        const int N = std::max (have.a.n, have.b.n); float sum = 0;
+        const int N = std::max (have.a.n, have.b.n); float sum = 0; bool settled = ! fresh;
         for (int k = 0; k < kBodyModes; ++k)
         {
             const bool inA = k < have.a.n, inB = k < have.b.n; const float hA = inA ? have.a.hz[k] : inB ? have.b.hz[k] : 440.0f, hB = inB ? have.b.hz[k] : hA, qA = inA && k < N ? have.a.amp[k] : 0.0f, qB = inB && k < N ? have.b.amp[k] : 0.0f;
             const float lA = std::log2 (hA), lB = std::log2 (hB);
-            if (fresh) { a0[k] = qA; b0[k] = qB; fa[k] = lA; fb[k] = lB; } else { a0[k] += (qA - a0[k]) * c; b0[k] += (qB - b0[k]) * c; fa[k] += (lA - fa[k]) * c; fb[k] += (lB - fb[k]) * c; }
+            if (fresh) { a0[k] = qA; b0[k] = qB; fa[k] = lA; fb[k] = lB; }
+            else
+            {
+                a0[k] += (qA - a0[k]) * c; b0[k] += (qB - b0[k]) * c; fa[k] += (lA - fa[k]) * c; fb[k] += (lB - fb[k]) * c;
+                if (std::abs (qA - a0[k]) > 1.0e-6f || std::abs (qB - b0[k]) > 1.0e-6f || std::abs (lA - fa[k]) > 1.0e-6f || std::abs (lB - fb[k]) > 1.0e-6f) settled = false;
+            }
             amp[k] = (1.0f - mu) * a0[k] + mu * b0[k]; sum += amp[k] * amp[k]; oct[k] = (1.0f - mu) * fa[k] + mu * fb[k] + tu / 12.0f;
             // nothing below the bass limit and nothing near the end of the range: a partial that is tuned out of it fades
             const float f = std::exp2 (oct[k]), low = std::max (150.0f, split.set), top = std::min (16000.0f, 0.42f * (float) sr);
@@ -199,14 +213,17 @@ private:
         for (int k = 0; k < kBodyModes; ++k)
         {
             const float tk = T * std::pow (300.0f / hz[k], 0.35f), r = (float) std::exp (-6.9077553 / ((double) tk * sr)), loss = 1.0f - r, w = 6.2831853f * hz[k] / (float) sr;
-            const float e = std::sqrt (loss * (1.0f + r)), s = 2.0f * loss, g = amp[k] * norm * std::sqrt (e * s), ph = 6.2831853f * (float) k / (float) kBodyModes;      // norm 0.5: half way between "same energy" and "same peak"
-            pr[k] = r * std::cos (w); pi[k] = r * std::sin (w); power += g * g / (e * e); gr[k] = g * std::cos (ph); gi[k] = g * std::sin (ph);
+            const float e = std::sqrt (loss * (1.0f + r)), s = 2.0f * loss, g = amp[k] * norm * std::sqrt (e * s);      // norm 0.5: half way between "same energy" and "same peak"
+            pr[k] = r * std::cos (w); pi[k] = r * std::sin (w); power += g * g / (e * e); gr[k] = g * phC[k]; gi[k] = g * phS[k];
         }
         level.noise (power); fresh = false;
+        modeCacheOn = settled; cachedT = T; cachedTu = tu; cachedMu = mu; cachedSplit = split.set;
     }
     double sr = 48000.0; FxSplit split; ModeLevel level; SmallRoom room; ModalTable wood; BodyTables have; BodyExchange box;
-    float yr[kBodyModes] {}, yi[kBodyModes] {}, pr[kBodyModes] {}, pi[kBodyModes] {}, gr[kBodyModes] {}, gi[kBodyModes] {}, a0[kBodyModes] {}, b0[kBodyModes] {}, fa[kBodyModes] {}, fb[kBodyModes] {}, amp[kBodyModes] {}, oct[kBodyModes] {}, hz[kBodyModes] {};
-    float env = 0, peak = 1.0e-4f, peakRel = 1, envUp = 0.1f, envDown = 0.1f, mixV = 0, mixTo = 0, mixCo = 0.01f, setT = -1; int count = 0; bool fresh = true; FxGlide mix, decay, morph, tune, diff; FxRamp wDiff, wMode;
+    float yr[kBodyModes] {}, yi[kBodyModes] {}, pr[kBodyModes] {}, pi[kBodyModes] {}, gr[kBodyModes] {}, gi[kBodyModes] {}, phC[kBodyModes] {}, phS[kBodyModes] {}, a0[kBodyModes] {}, b0[kBodyModes] {}, fa[kBodyModes] {}, fb[kBodyModes] {}, amp[kBodyModes] {}, oct[kBodyModes] {}, hz[kBodyModes] {};
+    float env = 0, peak = 1.0e-4f, peakRel = 1, envUp = 0.1f, envDown = 0.1f, mixV = 0, mixTo = 0, mixCo = 0.01f, setT = -1;
+    float cachedT = -1, cachedTu = 0, cachedMu = -1, cachedSplit = -1; bool modeCacheOn = false;
+    int count = 0; bool fresh = true; FxGlide mix, decay, morph, tune, diff; FxRamp wDiff, wMode;
 };
 
 // ---------------------------------------------------------------- chord reverb
@@ -219,7 +236,7 @@ public:
     static constexpr float kFull = 0.92f; static constexpr int kGroups = 20, kFree = 6;                         // 6 notes held, up to 8 ringing on, 6 always free for the next chord
     void prepare (double sampleRate) { sr = sampleRate; split.prepare (sr); level.prepare (sr); room.prepare (sr); turn.prepare (sr); mixCo = fxCoef (0.01, sr); restart(); }
     template <typename F> void eachLine (F&& f) { room.eachLine (f); }
-    void restart() noexcept { for (auto& g : group) g = {}; split.reset(); level.reset(); room.restart(); count = 0; fresh = true; turn.reset(); for (auto* g : { &decay, &stiff, &str }) g->reset(); wRoom.on = wStr.on = false; nLive = 0; applied = -1; }
+    void restart() noexcept { for (auto& g : group) g = {}; split.reset(); level.reset(); room.restart(); count = 0; fresh = true; turn.reset(); for (auto* g : { &decay, &stiff, &str }) g->reset(); wRoom.on = wStr.on = false; nLive = 0; applied = -1; decayV = -1.0f; }
     // keys down right now (called at the sample of the change, also while the effect does not run)
     void keys (const ChordEvent& e) noexcept
     {

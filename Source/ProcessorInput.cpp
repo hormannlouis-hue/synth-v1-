@@ -68,8 +68,9 @@ void WTSynthProcessor::runInput (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         for (; next != last; ++next)
         {
             const auto e = *next; const int place = juce::jlimit (0, all - 1, e.samplePosition); if (place >= at + n) break;
-            if (message (e.data, e.numBytes) && offs < (int) std::size (noteOffs)) noteOffs[offs++] = place - at;
-            const auto after = std::next (next); if (after == last || (*after).samplePosition != e.samplePosition) chord (place - at);      // the notes of one moment are one chord
+            const int off = std::max (0, place - at);
+            if (message (e.data, e.numBytes) && offs < (int) std::size (noteOffs)) noteOffs[offs++] = off;
+            const auto after = std::next (next); if (after == last || (*after).samplePosition != e.samplePosition) chord (off);      // the notes of one moment are one chord
         }
         for (int i = 0; i < n; ++i) { if (onsets.step (l[i], r[i]) && starts < (int) std::size (noteStarts)) noteStarts[starts++] = i; gateBuf[(size_t) i] = onsets.sounding() ? 1.0f : 0.0f; }
 
@@ -89,6 +90,6 @@ void WTSynthProcessor::runInput (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         at += n;
     }
     for (int ch = 2; ch < channels; ++ch) buffer.clear (ch, 0, all);
-    if (channels > 1) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), all, isNonRealtime());
+    if (channels > 1 && ! bypassed) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), all, isNonRealtime());
 }
 #endif

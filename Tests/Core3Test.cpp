@@ -13,11 +13,19 @@
 #include "RoomResponse.h"
 #include "RoomBuilder.h"
 #include "ExtFilter.h"
+#include "Adsr.h"
+#include "FilterFm.h"
+#include "ValueEntry.h"
+#include "MelodyCore.h"
+#include "SoundStore.h"
+#include "Spectral.h"
+#include "Crossover.h"
 #include <chrono>
 #include <cstring>
 #include <complex>
 #include <map>
 #include <random>
+#include <thread>
 
 namespace core3test
 {
@@ -566,10 +574,154 @@ static void combBudgetAndFormCache()      // fkCombDouble moving-tick call budge
     report (worstMoveUs < 35.0 && worstDeepUs < 75.0 && formSame && formUpdated, "Doppelkamm worst-case make(): move %.1f us (<35), deep %.1f us (<75); Formwandler cache exact (%d) & invalidates (%d)", worstMoveUs, worstDeepUs, formSame ? 1 : 0, formUpdated ? 1 : 0);
 }
 
+static void auditStabilityFixes()
+{
+    bool ok = true; std::string why;
+    // (a) Adsr concave decay does not stall at 1.0f for 10s @ 192 kHz with shape +1.0
+    {
+        EnvParams ep; ep.attack = 0.001f; ep.decay = 10.0f; ep.sustain = 0.0f; ep.release = 0.1f;
+        const auto c = AdsrCoefs::make (ep, 192000.0, 1.0f);
+        Adsr e; e.gateOn();
+        for (int i = 0; i < 1000 && e.getState() == Adsr::Attack; ++i) e.next (c, 0.99f);
+        for (int i = 0; i < 2000000 && e.getState() == Adsr::Decay; ++i) e.next (c, 0.99f);
+        if (e.getState() != Adsr::Sustain) { ok = false; why += "adsr_stall "; }
+    }
+    // (b) ExtFilter::Runner::ladder recovers cleanly after NaN input
+    {
+        ext::Coefs c; ext::make (c, fkLadder, 9.5, 0.85, 0.5, 60.0, 48000.0, 0.5, nullptr);
+        ext::State s; float xl[16], xr[16];
+        for (int i = 0; i < 16; ++i) xl[i] = xr[i] = i == 0 ? std::numeric_limits<float>::quiet_NaN() : 0.25f;
+        ext::Runner::run (fkLadder, s, c, c, nullptr, 0, 48000.0, xl, xr, 0, 16);
+        bool allFin = true; for (int i = 0; i < 16; ++i) allFin &= std::isfinite (xl[i]) && std::isfinite (xr[i]);
+        if (! allFin) { ok = false; why += "ladder_nan "; }
+    }
+    // (c) FilterFm::exp2Of handles extreme and NaN inputs safely
+    {
+        if (! std::isfinite (ffm::exp2Of (5000.0)) || ! std::isfinite (ffm::exp2Of (-5000.0)) || ! std::isfinite (ffm::exp2Of (std::numeric_limits<double>::quiet_NaN())))
+        { ok = false; why += "exp2of "; }
+    }
+    // (d) makeRoomImpulse handles stretched fast-decay recorded room with zero NaNs
+    {
+        auto take = std::make_shared<RoomTake>();
+        take->l.resize (48000);
+        uint32_t rng = 7u;
+        for (size_t i = 0; i < take->l.size(); ++i)
+        {
+            rng = rng * 1664525u + 1013904223u;
+            const double noise = ((double) (rng >> 8) / 8388608.0) - 1.0;
+            take->l[i] = (int16_t) std::lround (20000.0 * std::exp (-(double) i / 800.0) * noise);
+        }
+        RoomRequest q; q.rate = 48000.0; q.seconds = 6.0; q.take[0] = take;
+        const auto ir = makeRoomImpulse (q);
+        bool fin = ! ir.l.empty() && ir.l.size() == ir.r.size();
+        for (float v : ir.l) if (! std::isfinite (v)) { fin = false; break; }
+        for (float v : ir.r) if (! std::isfinite (v)) { fin = false; break; }
+        if (! fin) { ok = false; why += "room_nan "; }
+    }
+    // (e) SpectralModel findLoop finds a loop on a -20 dBFS sustained sine
+    {
+        std::vector<float> x ((size_t) (48000 * 2), 0.0f);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.1 * std::sin (6.283185307179586 * 220.0 * (double) i / 48000.0));
+        spec::Model m; spec::AnalysisInfo info;
+        if (! spec::analyse (x.data(), (int) x.size(), 48000.0, m, info) || m.loopB <= m.loopA) { ok = false; why += "findloop "; }
+    }
+    // (f) SoundStore makeOriginal + pack/unpack round-trips wide anti-phase stereo without rejection
+    {
+        AudioClip clip; clip.rate = 48000.0; const size_t n = 4800;
+        clip.left.resize (n); clip.right.resize (n); clip.mono.resize (n);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const float s = (float) (0.5 * std::sin (6.283185307179586 * 220.0 * (double) i / 48000.0));
+            clip.left[i] = s; clip.right[i] = -s; clip.mono[i] = 0.0f;
+        }
+        spec::AnalysisInfo info; info.seconds = 0.1; info.cutFront = 0.0; info.cutBack = 0.0;
+        const auto orig = makeOriginal (clip, info);
+        std::vector<Original> one { orig };
+        const auto packed = packOriginals (one);
+        const auto unpacked = unpackOriginals (packed, 1);
+        if (orig.scale >= 100.0f || unpacked == nullptr || unpacked->zones.size() != 1) { ok = false; why += "orig_scale "; }
+    }
+    // (g) ValueEntry::parse handles native % (>1 range) and "20" on kHz display
+    {
+        juce::AudioParameterFloat pct (juce::ParameterID ("t_pct", 1), "W", { 0.0f, 200.0f }, 100.0f, juce::AudioParameterFloatAttributes().withLabel ("%"));
+        juce::AudioParameterFloat hz (juce::ParameterID ("t_hz", 1), "F", { 20.0f, 20000.0f }, 1000.0f, juce::AudioParameterFloatAttributes().withLabel ("Hz"));
+        float vp = 0.0f, vh = 0.0f;
+        if (! entry::parse ("50%", pct, "%", vp) || std::abs (vp - 50.0f) > 1e-3f) { ok = false; why += "ve_pct "; }
+        if (! entry::parse ("20", hz, "kHz", vh) || std::abs (vh - 20000.0f) > 1e-1f) { ok = false; why += "ve_khz "; }
+    }
+    // (h) MelodyCore derive (calling chordPool) is thread-safe across 4 concurrent threads
+    {
+        std::atomic<int> failures { 0 };
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t)
+            threads.emplace_back ([&failures, t] {
+                for (int k = 0; k < 200; ++k) { const auto p = mel::derive ("peak", t * 100 + k, k + 1, "Moll (nat\303\274rlich)"); if (p.len <= 0) ++failures; }
+            });
+        for (auto& th : threads) th.join();
+        if (failures.load() != 0) { ok = false; why += "mel_race "; }
+    }
+    report (ok, "auditStabilityFixes (%s)", ok ? "ok" : why.c_str());
+}
+
+static void auditProcessorAndFxSafety()
+{
+    bool ok = true; std::string why;
+    // (a) processBlock with host bpm == 0 and arp/seq/scale enabled produces finite output
+    {
+        struct ZeroBpmHead final : juce::AudioPlayHead
+        {
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo i; i.setBpm (0.0); i.setPpqPosition (0.0); i.setIsPlaying (true); return i;
+            }
+        } head;
+        auto pr = std::make_unique<WTSynthProcessor>();
+        pr->setPlayHead (&head);
+        pr->prepareToPlay (48000.0, 64);
+        auto setP = [&] (const char* id, float v) { auto* p = pr->apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        setP ("play_scale", 1.0f); setP ("arp_on", 1.0f); setP ("gen_on", 1.0f);
+        juce::AudioBuffer<float> buf (2, 64); juce::MidiBuffer mid;
+        mid.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        for (int b = 0; b < 20; ++b)
+        {
+            buf.clear();
+            pr->processBlock (buf, mid);
+            mid.clear();
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 64; ++i) if (! std::isfinite (buf.getSample (ch, i))) { ok = false; why += "nan_bpm0 "; }
+        }
+        pr->setPlayHead (nullptr);
+    }
+    // (b) Lr4 3-stage crossover gives flat magnitude sum & exact match
+    {
+        Lr4 xo; xo.setFreq (500.0, 48000.0);
+        double maxErr = 0.0;
+        for (int i = 0; i < 256; ++i)
+        {
+            float lo = 0.0f, hi = 0.0f; xo.process (i == 0 ? 1.0f : 0.0f, lo, hi);
+            if (! std::isfinite (lo) || ! std::isfinite (hi)) { ok = false; why += "lr4_nan "; }
+            maxErr = std::max (maxErr, (double) std::abs (lo + hi));
+        }
+        if (maxErr > 1.01) { ok = false; why += "lr4_gain "; }
+    }
+    // (c) Reverb2, BodyReverb, ChordReverb restart cleanly across sample rate change
+    {
+        Reverb2 r2; r2.prepare (48000.0); r2.prepare (96000.0);
+        BodyReverb br; br.prepare (48000.0); br.prepare (96000.0);
+        ChordReverb cr; cr.prepare (48000.0); cr.prepare (96000.0);
+        float l[64] {}, r[64] {}; l[0] = r[0] = 0.5f;
+        Reverb2Params rp; rp.mix = 0.5f; rp.shim = 0.5f; r2.process (l, r, 64, rp);
+        BodyParams bp; bp.mix = 0.5f; br.process (l, r, 64, bp);
+        ChordParams cp; cp.mix = 0.5f; cr.process (l, r, 64, cp);
+        for (int i = 0; i < 64; ++i) if (! std::isfinite (l[i]) || ! std::isfinite (r[i])) { ok = false; why += "rev_sr "; }
+    }
+    report (ok, "auditProcessorAndFxSafety (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

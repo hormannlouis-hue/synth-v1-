@@ -993,3 +993,21 @@ Sechs Fehler und zwei Zeitprobleme aus der Prüfung von `53666ba..f924399`. Die 
 - Alle 343 Preset-Prüfsummen bitgleich zur Basis `f924399`, einmal mit und einmal ohne `WT-Synth-Klaenge.wtlib` verglichen (ohne Bibliothek weichen 57 „Original“-Presets von denen mit ab, das liegt an der Bibliothek, nicht am Code).
 - `core2` 40: 0 von 5789 Tönen verfehlen 2 Cent.
 - Voller Testlauf 552 von 552. pluginval 10 für beide Plugins einzeln.
+
+## 55. Vollständige Code-Prüfung: Sicherheit, Stabilität und bitgleiche Optimierungen (29.12.2026)
+
+Vorlauf: CI-Lauf `52528853419` (Commit `aa265fa`) ist auf **Linux und Windows grün**.
+
+Anschließend wurden die kritischen, hash-neutralen Funde aus der Gesamtprüfung von `Source/` behoben und mit den neuen Regressionstests `core3` 68 (`auditStabilityFixes`) und 69 (`auditProcessorAndFxSafety`) abgesichert.
+
+| Bereich | Änderungen |
+|---|---|
+| Echtzeit- & Thread-Sicherheit | `MelodyCore.cpp`: lokales `zeros` in `chordPool` (Ziehung im Zufallsstrom bleibt gleich). `TableMaker.h`: FIFO-Begrenzung (200), `gen`-Zähler gegen ABA, Bereichsprüfung, `notify_all()`. `RoomBuilder.h`: pro Auftrag ein `cancel`-Zeiger. `RoomReverb.h`: `gone` auf 8, `keep[2]` gegen Lecks. `ProcessorInput.cpp`: `off >= 0`, `mono` nur bei Stereo ohne Bypass. `PluginProcessor.{h,cpp}`: Listener `&gestures` im Destruktor entfernen, `FxLoad` per `fxLoadMutex`+`fxLoadDepth` serialisiert, atomarer `kornSnap`-Schnappschuss, `fetch()` relaxed, kein `MidiBuffer::swapWith` auf dem Audio-Thread (`liveMidi`), `sr`/`bpm`-Grenzen, NaN-Filter in `setStateInformation`, Null-Prüfungen in `pickEffect`/`setPlain`, `FxLoad`-Bereich in `diceSmart()`. |
+| DSP-Stabilität & Windows-Import | `Adsr.h`: `double`-Pfad (`shapeAD`/`shapeRD`/`relAD`/`relRD`) **nur** bei konkaven Kurven (`shapeR < 0` / `relR < 0`), Voice-Variance-Überschreibung über `shapeRF` respektiert — kein Festkleben mehr bei 1,0 und bitgleich für alle konvexen/linearen Presets. `ExtFilter.h`: NaN-Abfang in `ladder`, Quantisierungs-Grenzen in `sampler`. `FilterFm.h`: Schutz in `exp2Of` und `round[0..1]`. `RoomResponse.cpp`: Klammerung in `decayOf`/`join` und direkter `qTail`-Pfad gegen `0 * inf`. `Spectral.h`: `hold >= 0.01f`, `tilt` geklammert, Überlappungsschutz in `SpectralEcho::piece`. `SpectralModel.cpp`: `top = -200`, `G` vor die Schleife gezogen, Parabel-Klammerung, Fade-Grenze. `SoundStore.cpp`: `scale <= 99`, überlaufsichere Längenprüfung. `Reverb2.h`: `shimSet = 0` in `restart()`. `MediaRead_win.cpp`: `readType` prüft `kFloat`, Typabfrage nach `CURRENTMEDIATYPECHANGED`, RAII-`Unlock`, `reserve()`. |
+| Bitgleiche Optimierungen & UI | `Crossover.h`: `Lr4` auf 3 Stufen verkürzt (`s[0]`-HP wiederverwendet). `Wavetable.cpp`: leere 2048-Punkt-IFFT übersprungen. `ModalFx.h`: `BodyReverb`-Konstanten vorberechnet, `modeCacheOn` für ruhende Moden, `setT`/`decayV`-Reset in `restart()`. `FxChain.h`: `dir`/`dryDir` verhindert 1-Sample-Zeno-Teilung. `ValueEntry.h`: `> 20.0` für kHz→Hz, `%` ohne `/100` bei nativem `%`. `PluginEditor*.{h,cpp}`: opaker Editor mit `bgCache`, `SharedResourcePointer<Assets>`, `clipRegionIntersects` in `Pen`, Ziele 79–84 und Skalierungsfälle in `MoveView`, Aufräumen in `~SoundPage`/`~NameLabel`, `HostField` für Fokus-Rückgabe, `AboutPanel` 456 px, `uiWantsRaw`-Sync in `setPage`, `TilePage::slotRefs`-Cache, Drag-Vorschau in `paintOverChildren`. |
+
+**Messwerte**
+- Alle **343/343** Preset-Prüfsummen bitgleich zur Basis `aa265fa` (`DIFF_LINES:0`, mit `WT-Synth-Klaenge.wtlib`).
+- `core3` 68 und 69 grün (`core3 parts 70, failures 0`).
+- Voller `ctest`-Lauf: **552/552** bestanden (0 Fehler, 2198,82 s).
+- `pluginval` Strictness 10 (einzeln): `WT Synth.vst3` und `WT Synth FX.vst3` beide `RC:0`, `Fuzz parameters` abgeschlossen, `SUCCESS`.

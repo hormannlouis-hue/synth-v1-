@@ -74,7 +74,7 @@ public:
     // ---- inside the transform
     void begin() noexcept
     {
-        const float step = (float) (S->step() / sr), up = 1.0f - std::exp (-step / 0.12f), down = std::exp (-6.9077553f * step / hold); grab = -1;
+        const float step = (float) (S->step() / sr), up = 1.0f - std::exp (-step / 0.12f), down = std::exp (-6.9077553f * step / std::max (0.01f, hold)); grab = -1;
         if (wait == 0)
         {
             const bool sound = heard > 1.0e-6f; if (sound || lastWhen != 0) { wait = wait2; wait2 = -1; bar = false; }      // by hand: it waits for a sound. Otherwise the old picture stays
@@ -123,14 +123,15 @@ public:
     void prepare (Stft& stft, double sampleRate) { S = &stft; sr = sampleRate; bins = stft.bins(); pad = (bins + 7) & ~3; amp.assign ((size_t) (2 * (pad + 2 * kEdge)), 0.0f); mem.assign ((size_t) (2 * 6 * pad), 0.0f); }
     void restart() noexcept { std::fill (amp.begin(), amp.end(), 0.0f); std::fill (mem.begin(), mem.end(), 0.0f); }
     void set (const SpectralFxParams& p) noexcept { life = p.life; hold = p.time; tilt = p.tilt; }
-    void begin() noexcept { fall = std::exp (-6.9077553f * (float) (S->step() / sr) / hold); swayLife = F4::all (life * 0.22f * 0.15915494f); }
+    void begin() noexcept { fall = std::exp (-6.9077553f * (float) (S->step() / sr) / std::max (0.01f, hold)); swayLife = F4::all (life * 0.22f * 0.15915494f); }
     int passes() const noexcept { return 2; }
     int length (int) const noexcept { return 2 * (pad / 4); }
     int cost (int pass) const noexcept { return pass == 0 ? 8 : 67; }
     int total() const noexcept { return 75 * length (0); }
     void run (int pass, int from, int n, StftBins& b) noexcept
     {
-        const int per = pad / 4; const F4 zero = F4::zero(), one = F4::all (1.0f), tiny = F4::all (1.0e-9f), noisy = F4::all (std::min (0.0f, tilt)), tonal = F4::all (std::max (0.0f, tilt)), rel = F4::all (fall), up = F4::all (0.35f);
+        const int per = pad / 4; const float ct = std::max (-1.0f, std::min (1.0f, tilt));
+        const F4 zero = F4::zero(), one = F4::all (1.0f), tiny = F4::all (1.0e-9f), noisy = F4::all (std::min (0.0f, ct)), tonal = F4::all (std::max (0.0f, ct)), rel = F4::all (fall), up = F4::all (0.35f);
         for (int q = from; q < from + n; ++q)
         {
             const int c = q >= per ? 1 : 0, k = 4 * (q - c * per); float *re = b.re[c] + k, *im = b.im[c] + k, *a = amp.data() + c * (pad + 2 * kEdge) + kEdge + k; const F4 x = F4::load (re), y = F4::load (im);
@@ -238,8 +239,9 @@ private:
         for (; k + 4 <= m; k += 4) four (re + k, im + k, to + k, to + pad + k, back != nullptr ? back + k : nullptr, back != nullptr ? back + pad + k : nullptr, out != nullptr ? out + k : nullptr, out != nullptr ? out + pad + k : nullptr);
         if (k < m)
         {
-            float t[8][4] {}; const int left = m - k; for (int j = 0; j < left; ++j) { t[0][j] = re[k + j]; t[1][j] = im[k + j]; if (back != nullptr) { t[4][j] = back[k + j]; t[5][j] = back[pad + k + j]; } if (out != nullptr) { t[6][j] = out[k + j]; t[7][j] = out[pad + k + j]; } }
-            four (t[0], t[1], t[2], t[3], back != nullptr ? t[4] : nullptr, back != nullptr ? t[5] : nullptr, out != nullptr ? t[6] : nullptr, out != nullptr ? t[7] : nullptr);
+            float t[8][4] {}; const int left = m - k; const bool same = out == to;
+            for (int j = 0; j < left; ++j) { t[0][j] = re[k + j]; t[1][j] = im[k + j]; if (back != nullptr) { t[4][j] = back[k + j]; t[5][j] = back[pad + k + j]; } if (out != nullptr && ! same) { t[6][j] = out[k + j]; t[7][j] = out[pad + k + j]; } }
+            four (t[0], t[1], t[2], t[3], back != nullptr ? t[4] : nullptr, back != nullptr ? t[5] : nullptr, out == nullptr ? nullptr : (same ? t[2] : t[6]), out == nullptr ? nullptr : (same ? t[3] : t[7]));
             for (int j = 0; j < left; ++j) { re[k + j] = t[0][j]; im[k + j] = t[1][j]; to[k + j] = t[2][j]; to[pad + k + j] = t[3][j]; }
         }
         power += pw.sum();

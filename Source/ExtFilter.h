@@ -442,12 +442,24 @@ private:
                 {
                     const D2 under = one / (one + g * sl[j]), miss = z[j] + g * (before - t[j]) - y[j]; b = (miss + b) * under; a = a * under; step[j] = b; lean[j] = a; before = t[j]; b = b * g * sl[j]; a = a * g * sl[j];
                 }
-                const D2 last = step[3] / (one - lean[3]); double most = 0.0; for (int j = 0; j < 4; ++j) { step[j] = step[j] + lean[j] * last; const D2 d = step[j].abs(); most = std::max (most, std::max (d.low(), d.high())); }
+                const D2 last = step[3] / (one - lean[3]); double most = 0.0; bool bad = false;
+                for (int j = 0; j < 4; ++j)
+                {
+                    step[j] = step[j] + lean[j] * last; const D2 d = step[j].abs();
+                    if (! std::isfinite (d.low()) || ! std::isfinite (d.high())) { bad = true; break; }
+                    most = std::max (most, std::max (d.low(), d.high()));
+                }
+                if (bad) { done = false; break; }
                 if (most > 0.5) for (int j = 0; j < 4; ++j) y[j] = notAcross (y[j], step[j]); else for (int j = 0; j < 4; ++j) y[j] = y[j] + step[j];
                 if (! (most > kEnough)) { done = true; break; }
             }
             if (! done) ladderAlone (z, y, in, c[0], c[1]);
-            for (int j = 0; j < 4; ++j) z[j] = y[j] + y[j] - z[j]; x[i] = D2::all (c[3]) * y[3]; c.next();
+            for (int j = 0; j < 4; ++j)
+            {
+                if (! std::isfinite (y[j].low()) || ! std::isfinite (y[j].high()) || ! std::isfinite (z[j].low()) || ! std::isfinite (z[j].high())) { y[j] = D2::all (0.0); z[j] = D2::all (0.0); }
+                else z[j] = y[j] + y[j] - z[j];
+            }
+            x[i] = D2::all (c[3]) * y[3]; c.next();
         }
         for (int k = 0; k < 4; ++k) { z[k].store (s.z + 2 * k); y[k].store (s.z + 8 + 2 * k); }
     }
@@ -500,7 +512,10 @@ private:
                 s.phase = std::min (s.phase - 1.0, 0.999999); const D2 t = D2::all (std::min (1.0, s.phase / c[0])); hold = x[i] + t * (last - x[i]);      // the value where the clock ticks, between two samples
                 if (c[2] > 0.0) { s.rng ^= s.rng << 13; s.rng ^= s.rng >> 17; s.rng ^= s.rng << 5; s.phase -= c[2] * (double) (s.rng >> 8) / 16777216.0; }
             }
-            last = x[i]; x[i] = c[1] > 0.0 ? ((hold / D2::all (c[1])).abs() + D2::all (0.5)).whole().withSignOf (hold) * D2::all (c[1]) : hold; c.next();
+            last = x[i];
+            if (c[1] > 1.0e-6) { const D2 q = ((hold / D2::all (c[1])).abs() + D2::all (0.5)).atMost (D2::all (1.0e9)); x[i] = q.whole().withSignOf (hold) * D2::all (c[1]); }
+            else x[i] = hold;
+            c.next();
         }
         last.store (s.last); hold.store (s.hold);
     }

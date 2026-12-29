@@ -8,7 +8,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         history = std::make_unique<HistoryButtons> (p, assets); addAndMakeVisible (*history); history->setBounds (36, 550, HistoryButtons::kW, HistoryButtons::kH);
         mono = std::make_unique<MonoButton> (p.mono, assets); addAndMakeVisible (*mono); mono->setBounds (806, 14, 2 * MonoButton::kW + 6, MonoButton::kH / 2);
         info = std::make_unique<InfoButton> (assets, [this] { about->setVisible (true); about->toFront (false); }); addAndMakeVisible (*info); info->setBounds (874, 562, 50, 22);
-        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 430); about->setComponentID ("about");
+        about = std::make_unique<AboutPanel> (assets); addChildComponent (*about); about->setBounds (60, 60, 840, 456); about->setComponentID ("about");
         entry = std::make_unique<ValueEntry> (assets); addChildComponent (*entry); entry->setComponentID ("valueEntry");
         std::function<void (Component&)> gather = [&] (Component& c)
         {
@@ -34,6 +34,6 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         pageText (g, assets, "WT Synth FX", { 36, 4, 300, 46 }, 40.0f, kPaper, Justification::centredLeft, false);
         pageText (g, assets, u8 ("Effekte f\xc3\xbcr diese Spur"), { 262, 14, 400, 30 }, 18.0f, kPaper, Justification::centredLeft, false);
     }
-    WTSynthProcessor& proc; Assets assets; std::vector<std::pair<Component*, Live*>> lives;
+    WTSynthProcessor& proc; SharedResourcePointer<Assets> sharedAssets; const Assets& assets { *sharedAssets }; std::vector<std::pair<Component*, Live*>> lives;
     std::unique_ptr<FxTab> fx; std::unique_ptr<HistoryButtons> history; std::unique_ptr<MonoButton> mono; std::unique_ptr<InfoButton> info; std::unique_ptr<AboutPanel> about; std::unique_ptr<ValueEntry> entry;
 };
