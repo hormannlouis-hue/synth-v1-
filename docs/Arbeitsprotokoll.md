@@ -1046,3 +1046,21 @@ Vorlauf: CI-Lauf `52599601229` (Commit `6381ee5`) ist auf **Linux (53m41s) und W
 - `core3 71` grün (`core3 parts 72, failures 0`), `fix` **15/15** grün, `input_*` (FX-Edition inkl. `input_window`) **10/10** grün, `host_0/1/2/rest` **4/4** grün.
 - Alle **25/25** `UiRepaintTest`-Seiten (Seiten 0–24, `host_98..122`) grün; Seite 0 mit `0,0 %` Ruhelast und `stale: 0` (`218` Änderungen).
 - `pluginval` Strictness 10 (einzeln): `WT Synth FX.vst3` (`RC:0`, `Fuzz parameters`, `SUCCESS`) und `WT Synth.vst3` (`--validate-in-process`, `RC:0`, `Fuzz parameters`, `SUCCESS`).
+
+## 58. UI/UX Stufe 2: Modularisierung und Oszillator-Hub (29.12.2026)
+
+Basis `9355aed`.
+
+### 2A-1: `UiTheme.h` und `UiControls.h` ausgelagert (reines Verschieben)
+- `Source/UiTheme.h`: Assets samt Luminanzkarte, Farben, Schreiben auf der Landschaft, Dirty-Tracking, Bleistiftlinie.
+- `Source/UiControls.h`: alle Basis-Controls, `StatusBar`, `ValueEntry`, `ParamMenu`, `ChoiceSheet`.
+- `kMoveTargets` und `MoveView` stehen noch in `PluginEditor.cpp` vor der Einbindung: `ParamWidget` braucht beide.
+  Für 2A-2 heißt das: `UiModStrip.h` kann `MoveView` nicht mitnehmen, solange es hinter den Controls eingebunden wird.
+- `UiControls.h` wird außerhalb des Namespace eingebunden und öffnet ihn selbst: `PencilButton`, `MonoButton`,
+  `HistoryButtons`, `OutputMeter`, `PlayButton`, `SeedBox` behalten so ihre externe Linkage.
+- Falle: In einem Header warnt GCC dann mit `-Wsubobject-linkage`, in der `.cpp` nicht. Für diesen Block abgeschaltet.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. UiRepaintTest 25/25 Seiten mit `stale: 0`, Seite 0 in Ruhe 0,0 %.
+247 von 249 Bildern byte-gleich zu `9355aed`; die zwei Melodie-Bilder weichen auch zwischen zwei Läufen desselben Stands ab
+(laufende Animation). Compiler-Warnungen der Editor-Quellen nach Art und Anzahl unverändert. pluginval nicht gelaufen (nur
+Editor-Code verschoben), Windows-Build ungeprüft bis zur CI.
