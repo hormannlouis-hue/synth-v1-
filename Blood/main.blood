@@ -1,0 +1,51 @@
+namespace wtsdsp
+
+// Experiment: parts of Source/DcBlock.h and Source/SvfFilter.h, exported for C++. The plugin does not use this.
+
+@repr(C) @derive(Copy)
+pub struct DcBlocker { r: f64, x1: f64, y1: f64 }
+
+@repr(C) @derive(Copy)
+pub struct Svf { ic1: f64, ic2: f64, a1: f64, a2: f64, a3: f64, kk: f64 }
+
+fn state_sat(x: f64) -> f64 {
+    let a = if x < 0.0 { -x } else { x }
+    if a <= 1.5 { return x }
+    let y = 1.5 + 1.5 * std.f64.tanh((a - 1.5) / 1.5)
+    if x < 0.0 { -y } else { y }
+}
+
+@export("wts_dc_block")
+pub fn dc_block(mut s: DcBlocker, mut buf: [f64]) {
+    for x in mut buf {
+        let y = x - s.x1 + s.r * s.y1
+        s.x1 = x
+        s.y1 = y
+        x = y
+    }
+}
+
+@export("wts_svf_coeffs")
+pub fn svf_coeffs(mut s: Svf, cutoff: f64, k: f64, rate: f64) {
+    let fc = std.f64.min(std.f64.max(cutoff, 10.0), 0.49 * rate)
+    s.kk = std.f64.max(k, 0.03)
+    let g = std.f64.tan(3.14159265358979323846 * fc / rate)
+    s.a1 = 1.0 / (1.0 + g * (g + s.kk))
+    s.a2 = g * s.a1
+    s.a3 = g * s.a2
+}
+
+@export("wts_svf_lowpass")
+pub fn svf_lowpass(mut s: Svf, mut buf: [f32]) {
+    for sample in mut buf {
+        let v3 = sample.to_f64() - s.ic2
+        let v1 = s.a1 * s.ic1 + s.a2 * v3
+        let v2 = s.ic2 + s.a2 * s.ic1 + s.a3 * v3
+        s.ic1 = 2.0 * v1 - s.ic1
+        s.ic2 = 2.0 * v2 - s.ic2
+        s.ic1 = state_sat(s.kk * s.ic1) / s.kk
+        sample = v2.to_f32()
+    }
+}
+
+pub fn main() {}

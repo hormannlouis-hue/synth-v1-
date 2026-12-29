@@ -1,0 +1,65 @@
+name: blood
+# Experiment: baut die Blood-Bausteine (Ordner Blood/) und vergleicht sie mit den C++-Originalen.
+on:
+  pull_request:
+    paths: ['Blood/**', 'Source/DcBlock.h', 'Source/SvfFilter.h', '.github/workflows/blood.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: '0.0.26'
+  BLOOD_SOURCE: https://raw.githubusercontent.com/anomalyco/blood/5e39bf1df33b6f948a10ad29dc8060682bf0233d/tools/install
+  BLOOD_RELEASE: https://github.com/anomalyco/blood/releases/download/v0.0.26
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $zip = "blood-$env:BLOOD_VERSION-windows-x86_64.zip"
+          Invoke-WebRequest "$env:BLOOD_RELEASE/$zip" -OutFile "$env:RUNNER_TEMP/$zip"
+          Invoke-WebRequest "$env:BLOOD_RELEASE/SHA256SUMS.txt" -OutFile "$env:RUNNER_TEMP/SHA256SUMS.txt"
+          Invoke-WebRequest "$env:BLOOD_SOURCE/install.ps1" -OutFile "$env:RUNNER_TEMP/install.ps1"
+          if ((Get-FileHash "$env:RUNNER_TEMP/$zip").Hash -ne '99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb') { throw 'checksum mismatch' }
+          & "$env:RUNNER_TEMP/install.ps1" -ArchivePath "$env:RUNNER_TEMP/$zip" -ChecksumsPath "$env:RUNNER_TEMP/SHA256SUMS.txt" -InstallRoot "$env:RUNNER_TEMP/blood" -NoPathUpdate
+          "$env:RUNNER_TEMP/blood/bin" >> $env:GITHUB_PATH
+      - name: Build the Blood DLL
+        shell: pwsh
+        working-directory: Blood
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          blood build wtsdsp.main --emit cdylib --emit-header build/wtsdsp.h -o build/wtsdsp.dll
+          Get-ChildItem build
+      - name: Compare with the C++ originals (MSVC)
+        shell: pwsh
+        working-directory: Blood
+        run: |
+          cmake -S . -B build/cmake -A x64
+          cmake --build build/cmake --config Release
+          Copy-Item build/wtsdsp.dll build/cmake/Release/
+          build/cmake/Release/compare.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSL "$BLOOD_SOURCE/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION" --root "$RUNNER_TEMP/blood"
+          test "$(cat "$RUNNER_TEMP/blood/toolchains/v$BLOOD_VERSION/.archive-sha256")" = '48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6'
+          echo "$RUNNER_TEMP/blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_HOME=$RUNNER_TEMP/blood" >> "$GITHUB_ENV"
+      - name: Build and compare
+        working-directory: Blood
+        run: |
+          mkdir -p build
+          blood build wtsdsp.main --emit cdylib --emit-header build/wtsdsp.h -o build/libwtsdsp.so
+          cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cmake
+          build/cmake/compare
