@@ -968,5 +968,6 @@ Auftrag und Bauweise: Hybrid-Plan, Abschnitt 14. Stand je Stufe und Schlussbilan
 - Alle 782 alten Prüfsummen wie in der Basis `27f42e6`.
 - Befehle, 43 alte Programme: im Mittel −0,02 %, höchstens +1,29 % (Programm 304).
 - Voller Testlauf 552 von 552. pluginval 10 im Container für beide Plugins beim ersten Lauf grün. Latenz 38.
-- Windows: steht noch aus.
+- Windows (52423196129): im Mittel +1,4 % Zeit gegen `27f42e6`, bei Blockgröße 1 +5,5 %. Schwerster Block „Welle 9“ 23,8 % (PAD Wandelgang), Grenze 35 %.
+- CI (52423201678, `df59a3e`): Linux und Windows grün.
 - **Wartet auf Louis:** Hören, Punkte in `docs/Hoer-Checkliste.md`. Bis dahin keine neuen Funktionen.

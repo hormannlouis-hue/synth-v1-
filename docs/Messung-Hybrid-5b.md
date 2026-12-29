@@ -76,4 +76,21 @@ Der längste Raum (6 s bei 96 kHz) braucht 5,7 s. Wird das Plugin währenddessen
 - **Prüfsummen** (337 alte Programme, 54 Vorlagen, dazu mit 24 gehaltenen Noten, zusammen 782 mit allen Durchläufen): alle gleich. Auch die sechs neuen Presets klingen nach den Behebungen bitgleich wie nach Stufe 5.
 - **Befehle** (`callgrind`, 43 alte Programme gegen `27f42e6`): im Mittel −0,02 %, ohne PLK Zwillingssaite +0,17 %, höchstens +1,29 % (Programm 304). Grenze 2 % im Mittel. Nach den Behebungen an acht Programmen nachgezählt: sieben gleich, PLK Zwillingssaite +0,8 %.
 - **Tests:** 552 von 552. pluginval 10 im Container für beide Plugins beim ersten Lauf grün. Latenz 38.
-- **Windows-Zeitmessung:** steht noch aus.
+- **Windows-Zeitmessung** (Lauf 52423196129, Stand `df59a3e` gegen `27f42e6`): im Mittel über 13 Fälle +1,4 %. Ausreißer ist Blockgröße 1 mit +5,5 %, bei den übrigen Fällen +0,4 bis +1,8 %. Verglichene Prüfsummen (Programme 0 bis 282) alle gleich.
+
+Schwerster Block „Welle 9“, 16 Tasten, 64 Samples, Grenze 35 %:
+
+| Preset | schwerster Block, Windows-CI |
+|---|---|
+| BAS Eisenherz | 4,9 % |
+| BAS Dampfhammer | 6,9 % |
+| BAS Kettenbiss | 4,2 % |
+| LED Lichtbogen | 5,6 % |
+| PAD Wandelgang | 23,8 % |
+| PLK Zwillingssaite | 19,0 % |
+| LED Weitwinkel | 5,3 % |
+| BAS Hohlkehle | 5,8 % |
+| LED Zinkruf | 4,4 % |
+| PAD Stopfhorn | 18,6 % |
+| PAD Weichzeichner | 22,1 % |
+| PAD Schneckenhaus | 19,0 % |
