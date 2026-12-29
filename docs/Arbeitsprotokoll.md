@@ -1029,3 +1029,13 @@ Vorlauf: CI-Lauf `52557069153` (Commit `509aad8`) ist auf **Linux (33m29s) und W
 - `core3 70` grün (`core3 parts 71, failures 0`).
 - Voller `ctest`-Lauf: **552/552** bestanden (0 Fehler, `2038,97 s`; `host_100` in `17,84 s` statt `23,47 s`).
 - `pluginval` Strictness 10: `WT Synth FX.vst3` (`RC:0`, `Fuzz parameters`, `SUCCESS`) und `WT Synth.vst3` (`--validate-in-process` mehrfach `RC:0`, `Fuzz parameters`, `SUCCESS`; vereinzelte Container-SIGSEGVs bei `Open plugin (cold)` treffen die bekannte `pluginval 1.0.4`-Linux-Stelle `juce::RunLoop::Impl::registerEventHandler` ohne eigenen Code im Stack, s. Abschnitt 51).
+
+## 57. Experiment: Klangbausteine in Blood (29.12.2026)
+
+Auf Louis' Wunsch, Zweig `claude/blood-experiment` (PR #16). Das Plugin verwendet nichts davon.
+
+- `Blood/`: DC-Blocker (`DcBlock.h`) und SVF-Tiefpass (`SvfFilter.h`) in Blood 0.0.26 (pre-alpha), als Bibliothek gebaut und von C++ aus
+  aufgerufen. Workflow `.github/workflows/blood.yml` baut und vergleicht auf Windows (DLL, MSVC 19.52) und Linux, CI-Lauf `52611636470` grün.
+- Gemessen: DC-Blocker bitgleich, SVF-Tiefpass 0 von 3.932.160 Samples abweichend, auf beiden Systemen. Rechenzeit SVF, je ein Lauf in der CI:
+  Windows C++ 46,0 ms / Blood 55,9 ms, Linux 37,9 ms / 40,5 ms.
+- Ungeprüft: Aufruf aus dem Plugin und aus einem Audio-Thread, Verhalten in FL, Speicheranforderungen in Blood zur Laufzeit.
