@@ -1008,6 +1008,9 @@ void WTSynthProcessor::regenerateIfNeeded (bool) {}
 
 void WTSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+    uiPeakL.store (0.0f, std::memory_order_relaxed);
+    uiPeakR.store (0.0f, std::memory_order_relaxed);
+    uiLimiterGr.store (0.0f, std::memory_order_relaxed);
 #if WTSYNTH_FX
     juce::ignoreUnused (samplesPerBlock);
     { const std::lock_guard<std::mutex> lock (fxMemory); fx.prepare (sr, pXoverHz->load()); fxReady = true; } mono.prepare (sr); roomBuilder.forget(); serveEffects (wts::RoomBuilder::When::now);
@@ -1152,11 +1155,23 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     masterGain.setTargetValue (juce::Decibels::decibelsToGain (pMaster->load(), -48.0f));
     masterGain.applyGain (buffer, n);
     trimGain.setTargetValue (juce::Decibels::decibelsToGain (pOutTrim->load())); trimGain.applyGain (buffer, n);   // fixed preset level trim, behind the master
+    float maxGrRatio = 1.0f;
     if (pLimiter->load() > 0.5f)       // safety ceiling -0.3 dB (sample peak; the bench reports the true peak): linear below 0.8 * ceiling, smooth knee above
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
             float* d = buffer.getWritePointer (ch);
-            for (int i = 0; i < n; ++i) d[i] = kLimiterCeil * wts::SynthEngine::softClip (d[i] * (1.0f / kLimiterCeil));
+            for (int i = 0; i < n; ++i)
+            {
+                const float in = d[i];
+                const float out = kLimiterCeil * wts::SynthEngine::softClip (in * (1.0f / kLimiterCeil));
+                d[i] = out;
+                const float ai = std::abs (in), ao = std::abs (out);
+                if (ai > 0.8f * kLimiterCeil && ao > 1.0e-6f && ai > ao)
+                {
+                    const float r = ai / ao;
+                    if (r > maxGrRatio) maxGrRatio = r;
+                }
+            }
         }
     else    // limiter off: no shaping, only a guard so that NaN/inf never reach the host
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -1165,6 +1180,22 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             for (int i = 0; i < n; ++i) if (! std::isfinite (d[i])) d[i] = 0.0f;
         }
     if (buffer.getNumChannels() > 1) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, isNonRealtime());
+    float pkL = 0.0f, pkR = 0.0f;
+    if (buffer.getNumChannels() > 0 && n > 0)
+    {
+        const float* l = buffer.getReadPointer (0);
+        for (int i = 0; i < n; ++i) { const float a = std::abs (l[i]); if (a > pkL) pkL = a; }
+        if (buffer.getNumChannels() > 1)
+        {
+            const float* r = buffer.getReadPointer (1);
+            for (int i = 0; i < n; ++i) { const float a = std::abs (r[i]); if (a > pkR) pkR = a; }
+        }
+        else pkR = pkL;
+    }
+    const float grDb = maxGrRatio > 1.001f ? 20.0f * std::log10 (maxGrRatio) : 0.0f;
+    pushAtomicMax (uiPeakL, pkL);
+    pushAtomicMax (uiPeakR, pkR);
+    pushAtomicMax (uiLimiterGr, grDb);
 }
 #endif
 
@@ -1424,6 +1455,9 @@ void WTSynthProcessor::setCurrentProgram (int i)
 
 void WTSynthProcessor::reset()
 {
+    uiPeakL.store (0.0f, std::memory_order_relaxed);
+    uiPeakR.store (0.0f, std::memory_order_relaxed);
+    uiLimiterGr.store (0.0f, std::memory_order_relaxed);
 #if WTSYNTH_FX
     resetInput();
 #else

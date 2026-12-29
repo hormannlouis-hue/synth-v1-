@@ -79,6 +79,11 @@ public:
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kAllModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
     std::atomic<bool> uiSounding { false };                    // a voice is playing: only then the pictures follow the movement
+    std::atomic<float> uiPeakL { 0.0f }, uiPeakR { 0.0f }, uiLimiterGr { 0.0f }; // post-limiter peak L/R and max gain reduction in dB (>= 0), audio -> UI (relaxed)
+    static void pushAtomicMax (std::atomic<float>& dst, float v) noexcept
+    {
+        if (v > dst.load (std::memory_order_relaxed)) dst.store (v, std::memory_order_relaxed);
+    }
     // The wave of oscillator 1 for the window: a copy of its own, so that the window never reads a table that is being rebuilt.
     static constexpr int kDisplayPoints = 161;
     wts::CurveShape drawnCurve (int c) const noexcept { wts::CurveShape s; readCurve (c, s); return s; }      // curve 1 or 2 of the page "Bewegung"

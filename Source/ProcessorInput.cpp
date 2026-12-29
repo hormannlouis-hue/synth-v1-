@@ -91,5 +91,19 @@ void WTSynthProcessor::runInput (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     for (int ch = 2; ch < channels; ++ch) buffer.clear (ch, 0, all);
     if (channels > 1 && ! bypassed) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), all, isNonRealtime());
+    float pkL = 0.0f, pkR = 0.0f;
+    if (channels > 0 && all > 0)
+    {
+        const float* l = buffer.getReadPointer (0);
+        for (int i = 0; i < all; ++i) { const float a = std::abs (l[i]); if (a > pkL) pkL = a; }
+        if (channels > 1)
+        {
+            const float* r = buffer.getReadPointer (1);
+            for (int i = 0; i < all; ++i) { const float a = std::abs (r[i]); if (a > pkR) pkR = a; }
+        }
+        else pkR = pkL;
+    }
+    pushAtomicMax (uiPeakL, pkL);
+    pushAtomicMax (uiPeakR, pkR);
 }
 #endif

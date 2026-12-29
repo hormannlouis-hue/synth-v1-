@@ -8,6 +8,7 @@ class WTSynthEditor final : public juce::AudioProcessorEditor, private juce::Tim
 public:
     explicit WTSynthEditor (WTSynthProcessor&);
     ~WTSynthEditor() override;
+    void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
     void paint (juce::Graphics&) override;
@@ -19,10 +20,13 @@ public:
 
 private:
     void timerCallback() override;
+    float displayScale() const noexcept;
+    void rebuildBgCache();
 
     struct Content;
     std::unique_ptr<Content> content;
     juce::ComponentBoundsConstrainer constrainer;
     juce::Image grainTile, bgCache;
+    float bgScale = 0.0f;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WTSynthEditor)
 };

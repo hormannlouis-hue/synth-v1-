@@ -20,6 +20,7 @@
 #include "SoundStore.h"
 #include "Spectral.h"
 #include "Crossover.h"
+#include "HostFocus.h"
 #include <chrono>
 #include <cstring>
 #include <complex>
@@ -780,11 +781,119 @@ static void auditRound2Checks()
     report (ok, "auditRound2Checks (%s)", ok ? "ok" : why.c_str());
 }
 
+static void auditStage1UiChecks()
+{
+    bool ok = true; std::string why;
+    auto findId = [] (juce::Component& root, const juce::String& id) -> juce::Component*
+    {
+        std::function<juce::Component* (juce::Component&)> walk = [&] (juce::Component& c) -> juce::Component*
+        {
+            if (c.getComponentID() == id) return &c;
+            for (auto* k : c.getChildren()) if (auto* f = walk (*k)) return f;
+            return nullptr;
+        };
+        return walk (root);
+    };
+    auto mkMouse = [] (juce::Component& c, juce::Point<float> at, juce::Point<float> down, bool right = false, bool left = false)
+    {
+        const auto t = juce::Time::getCurrentTime();
+        const int mods = right ? juce::ModifierKeys::rightButtonModifier : (left ? juce::ModifierKeys::leftButtonModifier : 0);
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (mods), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, t, down, t, 1, at != down);
+    };
+    // (1A) HostFocus safe call & HiDPI resize/repaint
+    {
+        (void) wts::keyboardFocusNow();
+        wts::giveKeyboardFocusBack (nullptr);
+    }
+    // (1B) Post-limiter peak & limiter GR atomics
+    auto pr = std::make_unique<WTSynthProcessor>();
+    pr->setPlayConfigDetails (0, 2, 48000.0, 256);
+    pr->prepareToPlay (48000.0, 256);
+    if (auto* lim = pr->apvts.getParameter ("limiter")) lim->setValueNotifyingHost (1.0f);
+    if (auto* mst = pr->apvts.getParameter ("master")) mst->setValueNotifyingHost (mst->convertTo0to1 (6.0f));
+    if (auto* drv = pr->apvts.getParameter ("drive")) drv->setValueNotifyingHost (drv->convertTo0to1 (0.8f));
+    if (auto* cut = pr->apvts.getParameter ("cutoff")) cut->setValueNotifyingHost (cut->convertTo0to1 (18000.0f));
+    juce::AudioBuffer<float> buf (2, 256);
+    juce::MidiBuffer mid;
+    for (int n : { 48, 52, 55, 60, 64, 67 }) mid.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 127), 0);
+    for (int b = 0; b < 8; ++b) { pr->processBlock (buf, mid); mid.clear(); }
+    const float pkL = pr->uiPeakL.load (std::memory_order_relaxed);
+    const float pkR = pr->uiPeakR.load (std::memory_order_relaxed);
+    const float gr = pr->uiLimiterGr.load (std::memory_order_relaxed);
+    if (! (pkL > 0.1f && pkR > 0.1f && gr > 0.0f)) { ok = false; why += "meter(L=" + std::to_string (pkL) + ",R=" + std::to_string (pkR) + ",gr=" + std::to_string (gr) + ") "; }
+
+    // Create editor & verify 1A resize, 1B OutputMeter + QualityBadge, 1C StatusBar + ParamMenu + right-drag + matrix full
+    pr->uiPage.store (0);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (pr->createEditor());
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    ed->setSize (960, 600); ed->setVisible (true);
+    ed->setSize (1280, 800);
+    { juce::Image img (juce::Image::ARGB, 1280, 800, true); juce::Graphics g (img); ed->paintEntireComponent (g, false); }
+    ed->setSize (960, 600);
+    if (we != nullptr) we->updateNow();
+
+    auto* meter = findId (*ed, "outputMeter");
+    auto* badge = findId (*ed, "qualityBadge");
+    auto* status = findId (*ed, "statusBar");
+    auto* menu = findId (*ed, "paramMenu");
+    auto* cutoff = findId (*ed, "cutoff");
+    if (! meter || ! badge || ! status || ! menu || ! cutoff) { ok = false; why += "missing_widgets "; }
+    if (badge)
+    {
+        auto* osPrm = pr->apvts.getRawParameterValue ("osc_os");
+        const float b0 = osPrm->load();
+        badge->mouseDown (mkMouse (*badge, { 10, 10 }, { 10, 10 }, false, true));
+        const float b1 = osPrm->load();
+        badge->mouseDown (mkMouse (*badge, { 10, 10 }, { 10, 10 }, false, true));
+        const float b2 = osPrm->load();
+        if (! (b0 != b1 && b2 == b0)) { ok = false; why += "badge_toggle "; }
+    }
+    if (cutoff && menu)
+    {
+        // Hover status bar update
+        cutoff->mouseEnter (mkMouse (*cutoff, { 40, 40 }, { 40, 40 }));
+        if (we != nullptr) we->updateNow();
+        cutoff->mouseExit (mkMouse (*cutoff, { 40, 40 }, { 40, 40 }));
+        if (we != nullptr) we->updateNow();
+        // Short right-click opens ParamMenu without changing cutoff
+        const float c0 = pr->apvts.getRawParameterValue ("cutoff")->load();
+        cutoff->mouseDown (mkMouse (*cutoff, { 50, 50 }, { 50, 50 }, true, false));
+        cutoff->mouseUp (mkMouse (*cutoff, { 50, 50 }, { 50, 50 }, true, false));
+        const float c1 = pr->apvts.getRawParameterValue ("cutoff")->load();
+        if (! menu->isVisible() || c0 != c1) { ok = false; why += "short_rc_menu "; }
+        // Click outside dismisses menu
+        ed->mouseDown (mkMouse (*ed, { 10, 10 }, { 10, 10 }, false, true));
+        if (menu->isVisible()) { ok = false; why += "menu_dismiss "; }
+        // Right-click drag (> 4 px) adjusts mod depth and does NOT open ParamMenu
+        auto put = [&] (const char* id, float v) { if (auto* p = pr->apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+        put ("m1_src", 3.0f); put ("m1_dst", 7.0f); put ("m1_amt", 0.2f);
+        if (we != nullptr) we->updateNow();
+        cutoff->mouseDown (mkMouse (*cutoff, { 50, 50 }, { 50, 50 }, true, false));
+        cutoff->mouseDrag (mkMouse (*cutoff, { 50, 20 }, { 50, 50 }, true, false));
+        cutoff->mouseUp (mkMouse (*cutoff, { 50, 20 }, { 50, 50 }, true, false));
+        const float a1 = pr->apvts.getRawParameterValue ("m1_amt")->load();
+        if (menu->isVisible() || std::abs (a1 - 0.2f) < 0.05f) { ok = false; why += "rc_drag_depth "; }
+        // Fill extended slots 17..24 and open kModTab to verify capacity badge renders cleanly
+        for (int k = 17; k <= 24; ++k)
+        {
+            put (("m" + std::to_string (k) + "_src").c_str(), 3.0f);
+            put (("m" + std::to_string (k) + "_dst").c_str(), 7.0f);
+            put (("m" + std::to_string (k) + "_amt").c_str(), 0.25f);
+        }
+        pr->uiPage.store (5);
+        ed.reset (pr->createEditor());
+        ed->setSize (960, 600); ed->setVisible (true);
+        { juce::Image img (juce::Image::ARGB, 960, 600, true); juce::Graphics g (img); ed->paintEntireComponent (g, false); }
+    }
+    ed.reset();
+    report (ok, "auditStage1UiChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

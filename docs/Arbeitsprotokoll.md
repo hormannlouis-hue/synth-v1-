@@ -1029,3 +1029,20 @@ Vorlauf: CI-Lauf `52557069153` (Commit `509aad8`) ist auf **Linux (33m29s) und W
 - `core3 70` grün (`core3 parts 71, failures 0`).
 - Voller `ctest`-Lauf: **552/552** bestanden (0 Fehler, `2038,97 s`; `host_100` in `17,84 s` statt `23,47 s`).
 - `pluginval` Strictness 10: `WT Synth FX.vst3` (`RC:0`, `Fuzz parameters`, `SUCCESS`) und `WT Synth.vst3` (`--validate-in-process` mehrfach `RC:0`, `Fuzz parameters`, `SUCCESS`; vereinzelte Container-SIGSEGVs bei `Open plugin (cold)` treffen die bekannte `pluginval 1.0.4`-Linux-Stelle `juce::RunLoop::Impl::registerEventHandler` ohne eigenen Code im Stack, s. Abschnitt 51).
+
+## 57. UI/UX Stufe 1: HiDPI-bgCache, HostFocus, OutputMeter, StatusBar, Rechtsklick-Menü und Matrix-Feedback (29.12.2026)
+
+Vorlauf: CI-Lauf `52599601229` (Commit `6381ee5`) ist auf **Linux (53m41s) und Windows (1h0m45s) grün**.
+
+| Bereich | Änderungen |
+|---|---|
+| 1A – HiDPI & Plattform-Fokus | `Source/PluginEditor.{h,cpp}` (`bgCache` in physischer Display-Auflösung mit `displayScale()`-Clamp `[1, 3]`, 1:1-`drawImageAt`-Schnellpfad bei 1×, Monitor-/DPI-Wechsel-Erkennung in `timerCallback()`); `Source/HostFocus.cpp` (Fokus-Rückgabe für macOS/Cocoa mit Fenster-Validierung und Linux/X11 via `dlopen("libX11.so.6", RTLD_NOLOAD)` + temporärem Error-Handler, Win32 unverändert). |
+| 1B – Header-Metering & Qualitäts-Badge | `Source/PluginProcessor.{h,cpp}`, `Source/ProcessorInput.cpp` (lock-freie `std::atomic<float>` `uiPeakL`/`uiPeakR`/`uiLimiterGr` mit `memory_order_relaxed` und bitidentischem Limiter-Pfad, Reset in `prepareToPlay()`/`reset()`); `Source/PluginEditor.cpp`, `Source/PluginEditorInput.h` (`OutputMeter` neben `MonoButton` auf allen Seiten inkl. FX-Edition, `QualityBadge` `2x`/`1x` gebunden an bestehendes `osc_os` ohne Parameter-Änderung). |
+| 1C – Statuszeile, Rechtsklick-Menü & Matrix-Feedback | `Source/PluginEditor.cpp`, `Source/PluginEditorInput.h` (18-px-`StatusBar` am unteren Rand mit Hover-Wert/Gesten-Hinweis, Seitenname und Korallrot-Warnung ohne Überdeckung von `SourceStrip`; kurzes Rechtsklick-Popover `ParamMenu` bei `<= 4 px` Bewegung mit „Wert eingeben…“, „Auf Standard setzen“ und „×“-Entfernen aktiver Modulationen, Rechtsklick-Ziehen `> 4 px` weiterhin für Mod-Tiefe, Schließen bei Klick außerhalb via `WTSynthEditor::mouseDown`; Kapazitätsanzeige `Standard: X/16 · Erweitert: Y/8` in `kModTab` sowie 3-s-Statusmeldung und korallrotes Aufblitzen in `MoveOverlay` bei vollen Plätzen 17–24). |
+| Regressionstest | `Tests/Core3Test.cpp` um Teil 71 (`auditStage1UiChecks`, `core3 parts 72`) erweitert: `HostFocus`-Aufrufe, HiDPI-Resize, Post-Limiter-Metering, `QualityBadge`-Umschalten, `StatusBar`-Hover, kurzes Rechtsklick-Menü vs. Rechtsklick-Ziehen sowie Kapazitätsanzeige bei belegten Plätzen 17–24. |
+
+**Messwerte**
+- Alle **343/343** Preset-Prüfsummen bitgleich zur Basis `6381ee5` (`DIFF_LINES:0`, mit `WT-Synth-Klaenge.wtlib`).
+- `core3 71` grün (`core3 parts 72, failures 0`), `fix` **15/15** grün, `input_*` (FX-Edition inkl. `input_window`) **10/10** grün, `host_0/1/2/rest` **4/4** grün.
+- Alle **25/25** `UiRepaintTest`-Seiten (Seiten 0–24, `host_98..122`) grün; Seite 0 mit `0,0 %` Ruhelast und `stale: 0` (`218` Änderungen).
+- `pluginval` Strictness 10 (einzeln): `WT Synth FX.vst3` (`RC:0`, `Fuzz parameters`, `SUCCESS`) und `WT Synth.vst3` (`--validate-in-process`, `RC:0`, `Fuzz parameters`, `SUCCESS`).
