@@ -32,7 +32,14 @@ public:
     void selectWavetable3 (int index, bool inUse, bool now = true);   // oscillator 3; index as in osc3_table (0 noise, 1 classic, 2.. tables)
     void syncWavetable (bool wait = true, bool setsNow = false);       // tables and sounds; message thread: allocates, hands the pattern over lock-free. wait: until everything lies ready that is worked out in the background (the timer does not, an export does)
     WTSynthProcessor();
-    ~WTSynthProcessor() override { stopTimer(); stopLevelThread(); finishSaving(); for (auto* p : getParameters()) p->removeListener (&gestures); }
+    ~WTSynthProcessor() override
+    {
+        stopTimer();
+#if ! WTSYNTH_FX
+        stopLevelThread(); finishSaving();
+#endif
+        for (auto* p : getParameters()) p->removeListener (&gestures);
+    }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -82,8 +89,20 @@ public:
     wts::GenSettings currentGenSettings() const;   // from the parameters
     // Writes the melody that is playing now as a .mid file (same notes as the sequencer: swing, slides, accents, bass, chords; current build-up, or the whole automatic ramp) and returns it. Message thread only.
     juce::File writeMidiExport() const;
-    const wts::GenPattern& displayPatternRef() const noexcept { return displayPattern; }   // message thread only
-    wts::GenSettings displaySettings() const noexcept { return genSettings; }
+    const wts::GenPattern& displayPatternRef() const noexcept {
+#if WTSYNTH_FX
+        static const wts::GenPattern empty; return empty;
+#else
+        return displayPattern;
+#endif
+    }   // message thread only
+    wts::GenSettings displaySettings() const noexcept {
+#if WTSYNTH_FX
+        return {};
+#else
+        return genSettings;
+#endif
+    }
     // Section "Spiel": what belongs to it and is no parameter (Source/ProcessorPlay.cpp). Message thread
     struct Play
     {
@@ -106,28 +125,57 @@ public:
     static constexpr int kAnalysisVersion = 2;                                          // saved with every recording; 2 = attack residual without seams
     static constexpr int kMaxRecordings = 4, kMaxPacked = 12 << 20;                    // as many recordings as a project keeps; the oldest one that no slot uses makes room
     SoundSlot soundSlot (int s) const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return slots[(size_t) s]; }
-    std::vector<Recording> recordings() const { const std::lock_guard<std::recursive_mutex> only (buildMutex); return own; }
+    std::vector<Recording> recordings() const {
+#if WTSYNTH_FX
+        return {};
+#else
+        const std::lock_guard<std::recursive_mutex> only (buildMutex); return own;
+#endif
+    }
     void chooseSound (int slot, const juce::String& key);                               // key of a library sound or a recording, empty = none
     void pickSound (int slot, const juce::String& key);                                 // the same as one step of undo, and makes sure that something of it is heard
     void rollPair();                                                                    // two sounds of the library, half way between them
     void addRecording (int slot, const juce::String& name, wts::SoundPtr, wts::OriginalsPtr = {});
     // Source "Körner" (Hybrid 2): the sounds themselves, worked out in the background. Own recordings keep their original (16 bit, kMaxPacked for all of them together); without one the model is read.
     // cuts of a slot: beginnings of its slices as parts of the length, moved by hand; empty = where the sound strikes.
-    bool keepsOriginals() const noexcept { return keepOriginals.load(); } void setKeepOriginals (bool);      // off: recordings that are loaded from now on, and the project, go without
+    bool keepsOriginals() const noexcept {
+#if WTSYNTH_FX
+        return false;
+#else
+        return keepOriginals.load();
+#endif
+    }
+    void setKeepOriginals (bool);      // off: recordings that are loaded from now on, and the project, go without
     juce::File writeSliceExport() const;                                                 // the slices in their order as a MIDI file, message thread
     std::atomic<bool> uiWantsRaw { false };                                              // the page "Körner" is open: its picture needs the sounds even at level zero
-    bool rawBusy() const { return rawMaker.busy(); }
+    bool rawBusy() const {
+#if WTSYNTH_FX
+        return false;
+#else
+        return rawMaker.busy();
+#endif
+    }
     std::shared_ptr<const wts::korn::RawSound> rawSound (int slot) const;                // message thread: what the engine plays now, nullptr = none or not ready yet
     std::vector<float> sliceCuts (int slot) const;                                       // the beginnings that count now (by hand or found)
     void setSliceCuts (int slot, std::vector<float>);                                    // sorted, between 0 and 1, at most korn::kMaxStrikes; empty = found ones. One step of undo
     int kornPlaces (int slot, float* at, float* loud, int most) const noexcept
     {
+#if WTSYNTH_FX
+        juce::ignoreUnused (slot, at, loud, most); return 0;
+#else
         if (slot < 0 || slot >= 2 || most <= 0) return 0;
         const int n = std::min (most, kornSnap.count[slot].load (std::memory_order_acquire));
         for (int i = 0; i < n; ++i) { at[i] = kornSnap.pos[slot][i].load (std::memory_order_relaxed); loud[i] = kornSnap.lvl[slot][i].load (std::memory_order_relaxed); }
         return n;
+#endif
     }      // for the picture only
-    int activeGrains() const noexcept { return engine.activeGrains(); }                  // for tests, between two blocks
+    int activeGrains() const noexcept {
+#if WTSYNTH_FX
+        return 0;
+#else
+        return engine.activeGrains();
+#endif
+    }                  // for tests, between two blocks
     // Own wavetables (Hybrid 2, Source/ProcessorTables.cpp). Places 0 to 3 belong to the user, the last one to the preset. Worked out in the background: until then the place keeps what it had.
     static constexpr int kOwnPlaces = wts::kNumOwnTables, kPresetPlace = kOwnPlaces - 1;
     struct OwnPlace { wts::own::OwnTablePtr table; juce::String source, next; wts::own::TableWork work; };      // next: what it waits for, empty = nothing
@@ -135,9 +183,25 @@ public:
     bool ownTableFromSound (int place, int slot, bool original = false); bool ownTableFromFormula (int place, const juce::String& text, juce::String& error, int& at, int chosen = 0); void ownTableFromFile (int place, const juce::File&); bool saveOwnTable (int place, const juce::File&); void freezeSound (int place); void clearOwnTable (int place);      // each one step of undo
     void ownTableFromBars (int place, std::vector<wts::own::Bars> keys, const juce::String& name = {}); std::vector<wts::own::Bars> barsOfOscillator (int osc, int keys) const;
     void loadRecording (const juce::Array<juce::File>&, int slot);                      // analysis in the background; the result arrives through soundPoll()
-    void cancelLoading() { loader.cancel(); }
-    bool loadingSound() const noexcept { return loader.busy(); }
-    float loadingProgress() const noexcept { return loader.progress(); }
+    void cancelLoading() {
+#if ! WTSYNTH_FX
+        loader.cancel();
+#endif
+    }
+    bool loadingSound() const noexcept {
+#if WTSYNTH_FX
+        return false;
+#else
+        return loader.busy();
+#endif
+    }
+    float loadingProgress() const noexcept {
+#if WTSYNTH_FX
+        return 0.0f;
+#else
+        return loader.progress();
+#endif
+    }
     void soundPoll();                                                                   // message thread (timer): takes a finished analysis
     juce::String soundMessage; bool soundTrouble = false;                               // message thread: what the last load or choice has to tell
     wts::SoundLibrary& library() { return *lib; }
@@ -169,7 +233,13 @@ public:
     static juce::String moveDataId (int k);
     int stepsLength() const noexcept { const int f = followN.load(); return f > 0 ? f : (int) pCore[cStepN]->load(); }        // what the step modulator plays now (editor)
     float stepsValue (int i) const noexcept { return followN.load() > 0 ? followV[i].load() : pMove[2 * kCurveData + i]->load(); }
-    int followMelodyLength() const noexcept { return followN.load() > 0 ? followPattern.len : 0; }                              // message thread; 0 = own steps
+    int followMelodyLength() const noexcept {
+#if WTSYNTH_FX
+        return 0;
+#else
+        return followN.load() > 0 ? followPattern.len : 0;
+#endif
+    }                              // message thread; 0 = own steps
     static constexpr int kLegacyPrograms = 3, kUndoDepth = 100;
     int programCategory (int program) const;                 // index into wts::kPresetCategories, -1 = none
     void diceMutate();                                       // small random steps (docs/Sound-Plan.md: weight 0.10 .. 0.25 of each range)
@@ -196,7 +266,13 @@ public:
     // a worker thread measures, and the message thread applies `out_trim` later (timer). A result is dropped when the sound was replaced meanwhile
     // (new roll, undo, program change, state load) or when something else moved `out_trim`.
     bool diceLevelInBackground = false;
-    bool diceLevelPending() const noexcept { return levelJob && levelGeneration.load() == levelJobGeneration; }
+    bool diceLevelPending() const noexcept {
+#if WTSYNTH_FX
+        return false;
+#else
+        return levelJob && levelGeneration.load() == levelJobGeneration;
+#endif
+    }
     void diceLevelPoll();                                    // message thread: applies a finished background result (the processor's timer calls it)
     struct DiceLevelInfo { bool ran = false, peakCapped = false, clamped = false, silent = false; double lu0 = -200, peak0 = -200, chordPeak0 = -200, trim = 0, ms = 0, createMs = 0; int note = 0; bool chord = false; };
     DiceLevelInfo diceLevelInfo;                             // result of the last re-level (diagnostics, measurement)
@@ -206,17 +282,26 @@ private:
     void serveKorn (bool now); bool kornWanted() const noexcept;      // under buildMutex. now: the sounds lie ready when this returns
     void setSlots (const std::array<SoundSlot, 2>&); void syncSounds (bool wait);     // syncSounds: hands changed sounds to the engine, under buildMutex
     SoundSlot slotFor (const juce::String& key, const juce::String& name = {});
-    juce::SharedResourcePointer<wts::SoundLibrary> lib; wts::SoundLoader loader;
-    std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt; std::vector<Recording> own;
+    juce::SharedResourcePointer<wts::SoundLibrary> lib;
+    std::array<SoundSlot, 2> slots; std::array<wts::SoundPtr, 2> slotsBuilt;
+#if ! WTSYNTH_FX
+    wts::SoundLoader loader;
+    std::vector<Recording> own;
     std::array<OwnPlace, kOwnPlaces> places; juce::SharedResourcePointer<wts::own::TableStore> tableStore; wts::own::TableMaker tableMaker; wts::own::Maker<const std::string> tableSaver; std::string savingTable; wts::own::SetMaker setMaker; std::array<bool, 3> setAwaited {}; juce::String tableProblem;      // under buildMutex
+    wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
+#endif
     void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void finishSaving(); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
     void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
-    wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
     void applyFactory (int index);
     void diceRelevel (int category, int cls);
     DiceLevelInfo measureLevel (bool high, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
     void applyLevel (const DiceLevelInfo&);                                  // message thread
-    void invalidateRelevel() noexcept { ++levelGeneration; levelCancel.store (true); }     // any thread
+    void invalidateRelevel() noexcept {
+#if ! WTSYNTH_FX
+        ++levelGeneration; levelCancel.store (true);
+#endif
+    }     // any thread
+#if ! WTSYNTH_FX
     void stopLevelThread() { levelCancel.store (true); if (levelThread.joinable()) levelThread.join(); levelJob = false; }   // message thread
     std::unique_ptr<WTSynthProcessor> levelProbe;            // created on first use (message thread); rendered by one thread at a time
     std::thread levelThread;
@@ -227,9 +312,14 @@ private:
     bool levelJob = false;                                   // a background job was started and not yet collected
     int levelJobCategory = -1, levelJobClass = -1;
     DiceLevelInfo levelResult;                               // written by the worker before levelDone
+#endif
     struct UndoLevel { bool pending = false; int category = -1, cls = -1; };      // a roll taken back or brought again while its level was still being measured is measured again
     struct Change { int index; float before, after, plainBefore, plainAfter; };      // a parameter: normalised, and what a float parameter holds itself
-    struct Side { std::array<SoundSlot, 2> slots; std::array<OwnPlace, kOwnPlaces> places; Play play; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
+    struct Side { std::array<SoundSlot, 2> slots;
+#if ! WTSYNTH_FX
+        std::array<OwnPlace, kOwnPlaces> places;
+#endif
+        Play play; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
     struct Step { std::vector<Change> changes; Side before, after; bool replaced = false, dragged = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
     struct Gestures final : juce::AudioProcessorParameter::Listener
     {
@@ -269,10 +359,12 @@ public:
 private:
 #endif
 
+#if ! WTSYNTH_FX
     wts::SynthEngine engine;
+    struct KornSnap { std::atomic<int> count[2] {}; std::atomic<float> pos[2][24] {}, lvl[2][24] {}; } kornSnap;
+#endif
     std::atomic<int> fxLoads { 0 };              // see FxChain::process: odd while a whole set of effects is being written
     std::mutex fxLoadMutex; int fxLoadDepth = 0;
-    struct KornSnap { std::atomic<int> count[2] {}; std::atomic<float> pos[2][24] {}, lvl[2][24] {}; } kornSnap;
     struct FxLoad
     {
         WTSynthProcessor& p; bool on;
@@ -288,16 +380,20 @@ private:
         JUCE_DECLARE_NON_COPYABLE (FxLoad)
     };
     wts::FxChain fx;                            // distortion, echo, space, hall and the newer effects, in any order
-    std::atomic<float>* pFx[wts::kNumFxValues] {}; std::vector<float> fxModBuf[wts::kNumFxMod];
-    static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets" || id == "play_scale"; }     // not part of a sound: presets, dice and undo leave it alone
+    std::atomic<float>* pFx[wts::kNumFxValues] {};
+#if ! WTSYNTH_FX
+    std::vector<float> fxModBuf[wts::kNumFxMod];
     std::vector<float> subBuf;                  // sized in prepareToPlay
+    std::vector<float> melodyL, melodyR;
+#endif
+    static bool staysOnPresetChange (const juce::String& id) { return id.startsWith ("gen_") || id == "fx_hall2_presets" || id == "play_scale"; }     // not part of a sound: presets, dice and undo leave it alone
     bool wasPlaying = false, cutKept = false;
     std::mutex fxMemory; bool fxReady = false; void serveEffects (wts::RoomBuilder::When);                  // memory that only some effects need, and the response of the room; message thread
     Room roomFor (const juce::String& key) const; void setRoom (const Room&); wts::RoomRequest roomRequest (const float* v); float roomHz (bool noise);
     Room rm; mutable std::mutex roomLock; wts::RoomLoader roomLoader; wts::RoomBuilder roomBuilder { fx.roomBox() };      // roomBuilder behind fx: it hands over to it
     std::atomic<double> hostBar { 4.0 }; int roomBeatSamples = 0; wts::GenSettings roomRootFor; int roomRoot = -1;
     double nextPpq = -1.0e9; bool jumped (double ppq, double bpm, int n) const noexcept; void setMelodyEcho() noexcept;
-    std::vector<float> melodyL, melodyR; wts::ChordEvent chordEvents[64]; int noteStarts[128], noteOffs[32]; wts::BodyTables bodyTables;
+    wts::ChordEvent chordEvents[64]; int noteStarts[128], noteOffs[32]; wts::BodyTables bodyTables;
     std::atomic<float>* pSpread = nullptr; std::atomic<float>* pPitchAmt = nullptr; std::atomic<float>* pPitchMs = nullptr; std::atomic<float>* pTone = nullptr;
     std::atomic<float>* pAccent = nullptr; std::atomic<float>* pSubLevel = nullptr; std::atomic<float>* pSubWave = nullptr; std::atomic<float>* pSubOct = nullptr; std::atomic<float>* pSubBypass = nullptr;
     std::atomic<float>* pLfoDest = nullptr; std::atomic<float>* pLfoShape = nullptr; std::atomic<float>* pLfoRate = nullptr; std::atomic<float>* pLfoSync = nullptr; std::atomic<float>* pLfoDepth = nullptr;
@@ -316,17 +412,20 @@ private:
     std::atomic<float>* pVoiceMode = nullptr; std::atomic<float>* pGlide = nullptr; std::atomic<float>* pUnison = nullptr; std::atomic<float>* pDetune = nullptr;
     int currentProgram = 0;
     // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
+    Play play; void setPlay (const Play&); void writePlay (juce::ValueTree& extra) const; void readPlay (const juce::ValueTree& extra);
+#if ! WTSYNTH_FX
     wts::PatternExchange patternExchange; std::unique_ptr<wts::PlaceExchange> melodyPlaces = std::make_unique<wts::PlaceExchange>(); bool melodiesGiven = false;
-    Play play; std::array<wts::SharedArpPattern, wts::kNumArpOwn> arpOwn; void setPlay (const Play&); void writePlay (juce::ValueTree& extra) const; void readPlay (const juce::ValueTree& extra);
+    std::array<wts::SharedArpPattern, wts::kNumArpOwn> arpOwn;
     wts::Sequencer sequencer;
     juce::MidiBuffer seqMidi, arpMidi, scaleMidi; wts::Arpeggiator arp; wts::PlayScale playScale; const juce::MidiBuffer* playInScale (const juce::MidiBuffer&) noexcept;
-    std::atomic<float> *pArpOn = nullptr, *pArpMode = nullptr, *pArpRate = nullptr, *pArpGate = nullptr, *pArpSwing = nullptr, *pArpOct = nullptr, *pArpLatch = nullptr;
     bool sequencerActive = false;
-    std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
-    std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
     wts::GenSettings genSettings, knobSettings; bool genValid = false;   // message thread only: what the published pattern was made from
     wts::GenPattern displayPattern;                        // message thread only: copy for the editor
     double ownPpq = 0.0;                                   // own clock (audio thread), quarter notes
+#endif
+    std::atomic<float> *pArpOn = nullptr, *pArpMode = nullptr, *pArpRate = nullptr, *pArpGate = nullptr, *pArpSwing = nullptr, *pArpOct = nullptr, *pArpLatch = nullptr;
+    std::atomic<float>* pGenOn = nullptr; std::atomic<float>* pGenProf = nullptr; std::atomic<float>* pGenBuild = nullptr;
+    std::atomic<float>* pGenRs = nullptr; std::atomic<float>* pGenTs = nullptr;
     std::atomic<float>* pGenRoot = nullptr; std::atomic<float>* pGenScale = nullptr; std::atomic<float>* pGenLen = nullptr; std::atomic<float>* pGenSource = nullptr;
     std::atomic<float>* pGenReading = nullptr; std::atomic<float>* pGenOffset = nullptr; std::atomic<float>* pGenAuto = nullptr;
     std::atomic<float>* pXoverHz = nullptr; std::atomic<float>* pXoverDry = nullptr; std::atomic<float>* pSubPhase = nullptr; std::atomic<float>* pFundRem = nullptr;
@@ -357,22 +456,31 @@ private:
     std::atomic<float>* pCore2[wts::kNumC5Params] {}; std::atomic<float>* pCore3[wts::kNumC6Params] {};
     std::atomic<float>* pMove[kNumMoveData] {};                // drawn curves and steps
     void readMovement (wts::Params&) const noexcept; void readCurve (int, wts::CurveShape&) const noexcept; float envTimes (double bpm) const noexcept;
-    void syncMoves(); wts::moves::Drawing lineBuilt; wts::tuning::Scale scaleBuilt; int scaleRoot = 0; wts::own::OwnTablePtr lfoBuilt[wts::kNumLfoTables];      // under buildMutex: what the engine has of the own line and the own LFO shapes
+    void syncMoves();
     void updateFollow();                                       // under buildMutex, never the audio thread
     std::atomic<float> followV[wts::kMaxSteps] {}; std::atomic<int> followN { 0 };
+#if ! WTSYNTH_FX
+    wts::moves::Drawing lineBuilt; wts::tuning::Scale scaleBuilt; int scaleRoot = 0; wts::own::OwnTablePtr lfoBuilt[wts::kNumLfoTables];      // under buildMutex: what the engine has of the own line and the own LFO shapes
     wts::GenSettings followSettings; wts::GenPattern followPattern; bool followValid = false;
+#endif
     std::atomic<float>* pDriftMode = nullptr; std::atomic<float>* pVoiceVar = nullptr;
     std::atomic<float>* pLadderComp = nullptr; std::atomic<float>* pPreSat = nullptr;
     std::atomic<float> *pWarp = nullptr, *pPmDepth = nullptr, *pPmRatio = nullptr, *pSync = nullptr, *pRing = nullptr, *pRingRatio = nullptr, *pClick = nullptr, *pClickMs = nullptr, *pClickCol = nullptr, *pUniShape = nullptr, *pUniRand = nullptr, *pUniWt = nullptr, *pDrift = nullptr, *pVar = nullptr, *pF2Type = nullptr, *pF2Hz = nullptr, *pF2Res = nullptr, *pF2Drive = nullptr, *pF2Env = nullptr, *pF2Key = nullptr, *pF2Acc = nullptr, *pChorusMode = nullptr, *pChorusMix = nullptr, *pDisp = nullptr;
     struct Built { int index = 0; wts::own::OwnTablePtr own; bool operator== (const Built&) const = default; };      // what lies in the engine: a table of the list, or an own one
-    Built wanted (int osc, int listIndex) const { auto t = ownTableOf (osc); return t != nullptr ? Built { -1, std::move (t) } : Built { listIndex, nullptr }; } static void buildInto (const Built&, wts::WavetableSet&); bool setReady (int osc, const Built&, bool now, std::shared_ptr<wts::WavetableSet>&); std::atomic<int> ownMask { 0 };      // bit per oscillator: an own table lies there
+    std::atomic<int> ownMask { 0 };      // bit per oscillator: an own table lies there
+#if ! WTSYNTH_FX
+    Built wanted (int osc, int listIndex) const { auto t = ownTableOf (osc); return t != nullptr ? Built { -1, std::move (t) } : Built { listIndex, nullptr }; } static void buildInto (const Built&, wts::WavetableSet&); bool setReady (int osc, const Built&, bool now, std::shared_ptr<wts::WavetableSet>&);
     Built pairBuiltA; int pairBuiltB = 0; void selectTablePair (int b);      // oscillator 1 between two tables
     Built wt2Built, wt3Built; // the same for oscillators 2 and 3
+    Built wtBuilt;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
+#endif
     mutable std::recursive_mutex buildMutex;   // wavetables and generator pattern are built by one thread at a time (never locked on the audio thread)
     std::atomic<std::uint32_t> uiTableVersion { 1 };
-    Built wtBuilt;                // wavetable index currently published to the engine (0 = classic); guarded by buildMutex
     static constexpr float kLimiterCeil = 0.96605f;            // -0.3 dBFS
-    std::vector<float> gateBuf, modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf, wayBuf[2][2];
+    std::vector<float> gateBuf, wayBuf[2][2];
+#if ! WTSYNTH_FX
+    std::vector<float> modDriveBuf, modMixBuf, modFbBuf, modTimeBuf, modSpaceBuf, modRevBuf;
+#endif
     // Paket 3 modulation
     std::atomic<float>* pSlot[wts::kNumModSlots][4] {};      // source, target, depth, via
     std::atomic<float> *pModVelCut = nullptr, *pModKeyCut = nullptr, *pModEnvPitch = nullptr, *pModLfo1Cut = nullptr, *pMenvA = nullptr, *pMenvD = nullptr, *pLfo1Retrig = nullptr, *pLfo2Rate = nullptr, *pLfo2Shape = nullptr, *pMacroGrit = nullptr, *pMacroMotion = nullptr;

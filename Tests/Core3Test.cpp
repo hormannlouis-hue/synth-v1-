@@ -717,11 +717,74 @@ static void auditProcessorAndFxSafety()
     report (ok, "auditProcessorAndFxSafety (%s)", ok ? "ok" : why.c_str());
 }
 
+static void auditRound2Checks()
+{
+    bool ok = true; std::string why;
+    // (a) PitchEcho incremental window-switch clear: block size 1 vs 64 bit-identical, finite, bounded
+    {
+        auto runSweep = [] (int blk)
+        {
+            PitchEcho pe; pe.prepare (48000.0);
+            constexpr int N = 48000;
+            std::vector<float> l ((size_t) N), r ((size_t) N);
+            for (int i = 0; i < N; ++i) l[(size_t) i] = r[(size_t) i] = 0.2f * std::sin (6.283185307179586f * 440.0f * (float) i / 48000.0f);
+            for (int at = 0; at < N; at += blk)
+            {
+                const int m = std::min (blk, N - at);
+                PitchEchoParams p; p.mix = 1.0f; p.fb = 0.4f; p.pitch = 7.0f; p.bassHz = 60.0f;
+                p.time = at < 8192 ? 0.15f : (at < 28672 ? 0.35f : 0.15f);
+                pe.process (l.data() + at, r.data() + at, m, p);
+            }
+            return std::pair { std::move (l), std::move (r) };
+        };
+        const auto [l1, r1] = runSweep (1);
+        const auto [l64, r64] = runSweep (64);
+        float maxDiff = 0.0f, peak = 0.0f; bool allFin = true;
+        for (size_t i = 0; i < l1.size(); ++i)
+        {
+            allFin &= std::isfinite (l1[i]) && std::isfinite (r1[i]) && std::isfinite (l64[i]) && std::isfinite (r64[i]);
+            maxDiff = std::max (maxDiff, std::max (std::abs (l1[i] - l64[i]), std::abs (r1[i] - r64[i])));
+            peak = std::max (peak, std::max (std::abs (l1[i]), std::abs (r1[i])));
+        }
+        if (! allFin || maxDiff != 0.0f || peak > 8.0f) { ok = false; why += "pitchecho(diff=" + std::to_string (maxDiff) + ",pk=" + std::to_string (peak) + ") "; }
+    }
+    // (b) SynthEngine::reportChord sorts 6 unsorted held MIDI notes strictly ascending
+    {
+        SynthEngine e; e.prepare (48000.0);
+        Params p; p.voiceMode = 0; p.amp.sustain = 1.0f; p.amp.release = 0.5f;
+        e.setParams (p);
+        juce::AudioBuffer<float> buf (2, 64);
+        juce::MidiBuffer mid;
+        const int notes[6] { 72, 60, 67, 64, 76, 62 };
+        for (int i = 0; i < 6; ++i) mid.addEvent (juce::MidiMessage::noteOn (1, notes[i], (juce::uint8) 100), i * 2);
+        float drv[64] {}, emx[64] {}, efb[64] {};
+        ChordEvent ch[16] {}; SynthEngine::FxModOut fx; fx.drive = drv; fx.echoMix = emx; fx.echoFb = efb; fx.chord = ch; fx.chordMax = 16;
+        buf.clear(); e.render (buf, mid, 0, 64, nullptr, nullptr, &fx);
+        const int want[6] { 60, 62, 64, 67, 72, 76 };
+        bool sortedOk = fx.chordEvents > 0 && ch[fx.chordEvents - 1].n == 6;
+        if (sortedOk) for (int i = 0; i < 6; ++i) sortedOk &= ch[fx.chordEvents - 1].note[i] == want[i];
+        if (! sortedOk) { ok = false; why += "chord_sort "; }
+    }
+    // (c) Cached FilterDisplay (Filter 2 DFT) & WaveDisplay / EnvDisplay repaint cleanly twice
+    {
+        auto pr = std::make_unique<WTSynthProcessor>();
+        pr->prepareToPlay (48000.0, 64);
+        if (auto* f2 = pr->apvts.getParameter ("f2_type")) f2->setValueNotifyingHost (f2->convertTo0to1 (3.0f));
+        pr->uiPage.store (5);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (pr->createEditor());
+        ed->setSize (960, 600); ed->setVisible (true);
+        juce::Image img (juce::Image::ARGB, 960, 600, true);
+        for (int pass = 0; pass < 2; ++pass) { juce::Graphics g (img); ed->paintEntireComponent (g, false); }
+        ed.reset();
+    }
+    report (ok, "auditRound2Checks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

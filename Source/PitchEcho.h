@@ -14,7 +14,9 @@ struct PitchShift      // an Op for Stft
 {
     double ratio = 1.0;
     void prepare (const Stft& s) { bins = s.bins(); pad = (bins + 7) & ~3; hop = s.step(); window = s.window(); mem.assign ((size_t) (12 * pad), 0.0f); peak.assign ((size_t) (bins / 2 + 4), 0); restart(); }
-    void restart() noexcept { std::fill (mem.begin(), mem.end(), 0.0f); peaks = 0; at = -1; }
+    void restart() noexcept { std::fill (mem.begin(), mem.end(), 0.0f); resetMeta(); }
+    void resetMeta() noexcept { peaks = 0; at = -1; }
+    std::vector<float>& memory() noexcept { return mem; }
     void begin() noexcept { q = ratio; peaks = 0; at = -1; }
     int passes() const noexcept { return 4; }
     int length (int p) const noexcept { return p == 1 || p == 2 ? bins : pad / 4; }
@@ -82,7 +84,7 @@ public:
     template <typename F> void eachLine (F&& f) { for (auto& b : line) f (b); for (auto& s : st) f (s.memory()); }
     void restart() noexcept
     {
-        w = count = 0; fresh = true; use = coming = -1; run = 0; fadeAt = -1; blend = blendStep = 0; mixCur = -1; split.reset(); out.reset(); for (auto& s : st) s.restart(); for (auto& o : op) o.restart();
+        w = count = 0; fresh = true; use = coming = cleaning = -1; cleanAt = 0; run = 0; fadeAt = -1; blend = blendStep = 0; mixCur = -1; split.reset(); out.reset(); for (auto& s : st) s.restart(); for (auto& o : op) o.restart();
         for (auto* g : { &gFb, &gPing, &gLp, &gHp }) g->reset(); rFb = rPing = {}; for (int c = 0; c < 2; ++c) { back[c] = 0; fLp[c].reset(); fHp[c].reset(); }
     }
     void process (float* l, float* r, int n, const PitchEchoParams& p) noexcept
@@ -90,7 +92,8 @@ public:
         for (int i = 0; i < n; ++i)
         {
             if (count == 0) tick (p, i);
-            count = (count + 1) & 15; float lowL, lowR, x[2], y[2]; split.process (l[i], r[i], lowL, lowR, x[0], x[1]);
+            count = (count + 1) & 15; if (cleaning >= 0) cleanStep();
+            float lowL, lowR, x[2], y[2]; split.process (l[i], r[i], lowL, lowR, x[0], x[1]);
             shifted (use, y); if (coming >= 0) { float z[2]; shifted (coming, z); const float g = run < warm ? 0.0f : fxSmoothstep ((float) (run - warm) / (float) fadeLen); y[0] += g * (z[0] - y[0]); y[1] += g * (z[1] - y[1]); if (++run >= warm + fadeLen) { use = coming; coming = -1; } }
             // round again: high-pass, low-pass, the sides change places. tanh keeps it from ever running away
             for (int c = 0; c < 2; ++c) { double lo, hi; fHp[c].process ((double) y[c], h[0], h[1], h[2], lo, hi); fLp[c].process (hi, t[0], t[1], t[2], lo, hi); back[c] = fxFlush ((float) std::tanh ((double) rFb.v * lo)); }
@@ -103,6 +106,17 @@ public:
     }
 
 private:
+    static constexpr size_t kCleanRate = 256;
+    void cleanStep() noexcept
+    {
+        auto& a = st[cleaning].memory(); auto& b = op[cleaning].memory();
+        const size_t na = a.size(), total = na + b.size();
+        const size_t end = std::min (total, cleanAt + kCleanRate);
+        if (cleanAt < na) { const size_t hi = std::min (na, end); std::fill (a.begin() + (ptrdiff_t) cleanAt, a.begin() + (ptrdiff_t) hi, 0.0f); }
+        if (end > na) { const size_t lo = cleanAt > na ? cleanAt - na : 0; std::fill (b.begin() + (ptrdiff_t) lo, b.begin() + (ptrdiff_t) (end - na), 0.0f); }
+        cleanAt = end;
+        if (cleanAt >= total) { st[cleaning].restart(); op[cleaning].resetMeta(); coming = cleaning; cleaning = -1; cleanAt = 0; run = 0; warm = st[coming].latency() + st[coming].window(); }
+    }
     void shifted (int k, float* y) noexcept { float in[2]; for (int c = 0; c < 2; ++c) { auto tap = [&] (int d) { return line[c][(size_t) ((w - std::max (1, d - st[k].latency())) & mask)]; }; const float a = tap (at0[c]); in[c] = fadeAt < 0 ? a : a + blend * (tap (at1[c]) - a); } st[k].process (in[0], in[1], y[0], y[1], op[k]); }
     void tick (const PitchEchoParams& p, int i) noexcept
     {
@@ -122,17 +136,17 @@ private:
             if (fadeAt >= fadeLen) { fadeAt = -1; for (int q = 0; q < 2; ++q) at0[q] = at1[q]; blend = blendStep = 0.0f; }
             else { blend = fxSmoothstep ((float) fadeAt / (float) fadeLen); fadeAt += 16; blendStep = (fxSmoothstep ((float) fadeAt / (float) fadeLen) - blend) / 16.0f; }
         }
-        // --- window: the other one runs along unheard until it is full, then 25 ms from one to the other
-        if (coming < 0)
+        // --- window: the other one is cleared incrementally and runs along unheard until it is full, then 25 ms from one to the other
+        if (coming < 0 && cleaning < 0)
         {
             const bool big = fits (want), room = std::min (want[0], want[1]) > st[1].latency();
             if (use == 0 && big) start (1); else if (use == 1 && ! room) start (0);
         }
     }
     bool fits (const int* want) const noexcept { return std::min (want[0], want[1]) >= std::max ((int) (kLong * sr), st[1].latency() + 32); }
-    void start (int k) noexcept { st[k].reset(); op[k].restart(); coming = k; run = 0; warm = st[k].latency() + st[k].window(); }
+    void start (int k) noexcept { cleaning = k; cleanAt = 0; }
 
-    double sr = 48000, t[3] {}, h[3] {}; int mask = 0, w = 0, count = 0, use = 0, coming = -1, run = 0, warm = 0, fadeLen = 1200, fadeAt = -1, at0[2] {}, at1[2] {}; bool fresh = true; std::vector<float> line[2]; Stft st[2]; PitchShift op[2];
+    double sr = 48000, t[3] {}, h[3] {}; int mask = 0, w = 0, count = 0, use = 0, coming = -1, cleaning = -1, run = 0, warm = 0, fadeLen = 1200, fadeAt = -1, at0[2] {}, at1[2] {}; size_t cleanAt = 0; bool fresh = true; std::vector<float> line[2]; Stft st[2]; PitchShift op[2];
     FxSplit split, out; FxGlide gFb, gPing, gLp, gHp; FxRamp rFb, rPing; Tpt2 fLp[2], fHp[2]; float back[2] {}, blend = 0, blendStep = 0, mixCur = -1, mixTo = 0, mixC = 0.01f;
 };
 }

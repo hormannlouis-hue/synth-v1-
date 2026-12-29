@@ -10,12 +10,14 @@ bool sameSlots (const std::array<WTSynthProcessor::SoundSlot, 2>& a, const std::
     for (int k = 0; k < 2; ++k) if (a[(size_t) k].key != b[(size_t) k].key || a[(size_t) k].sound != b[(size_t) k].sound || a[(size_t) k].takes != b[(size_t) k].takes || a[(size_t) k].cuts != b[(size_t) k].cuts) return false;
     return true;
 }
+#if ! WTSYNTH_FX
 bool samePlaces (const std::array<WTSynthProcessor::OwnPlace, WTSynthProcessor::kOwnPlaces>& a, const std::array<WTSynthProcessor::OwnPlace, WTSynthProcessor::kOwnPlaces>& b)      // what was asked for, not whether it is ready yet
 {
     auto id = [] (const WTSynthProcessor::OwnPlace& p) { return p.next.isNotEmpty() ? p.next : p.source; };
     for (size_t k = 0; k < a.size(); ++k) if (id (a[k]) != id (b[k]) || (id (a[k]).isEmpty() && a[k].table != b[k].table)) return false;
     return true;
 }
+#endif
 bool sameRoom (const WTSynthProcessor::Room& a, const WTSynthProcessor::Room& b) { return a.key == b.key && a.sound == b.sound && a.take[0] == b.take[0] && a.take[1] == b.take[1]; }
 // A float parameter holds the plain value, and its normalised form does not always lead back to it (skewed range, last bit). So a step
 // keeps the plain value too, and undo looks for the normalised neighbour that gives exactly that one.
@@ -62,9 +64,15 @@ void WTSynthProcessor::forgetIfReplaced()
 WTSynthProcessor::Side WTSynthProcessor::look() const
 {
     Side s;
-    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots; s.places = places; s.play = play; }
+    { const std::lock_guard<std::recursive_mutex> only (buildMutex); s.slots = slots;
+#if ! WTSYNTH_FX
+        s.places = places;
+#endif
+        s.play = play; }
     s.room = room(); s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
+#if ! WTSYNTH_FX
     s.level = { diceLevelPending(), levelJobCategory, levelJobClass };
+#endif
     return s;
 }
 
@@ -90,7 +98,11 @@ WTSynthProcessor::Edit::~Edit() { if (--p.editDepth == 0) p.commitEdit(); }
 bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
 {
     for (const auto& c : s.changes) if (! juce::exactlyEqual (c.before, getParameters()[c.index]->getValue())) return true;
-    return ! sameSlots (s.before.slots, now.slots) || ! samePlaces (s.before.places, now.places) || ! (s.before.play == now.play) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
+    return ! sameSlots (s.before.slots, now.slots)
+#if ! WTSYNTH_FX
+        || ! samePlaces (s.before.places, now.places)
+#endif
+        || ! (s.before.play == now.play) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
 }
 
 void WTSynthProcessor::commitEdit (bool dragged)
@@ -104,7 +116,11 @@ void WTSynthProcessor::commitEdit (bool dragged)
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
-    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots) && samePlaces (s.before.places, s.after.places) && s.before.play == s.after.play && sameRoom (s.before.room, s.after.room); };
+    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots)
+#if ! WTSYNTH_FX
+        && samePlaces (s.before.places, s.after.places)
+#endif
+        && s.before.play == s.after.play && sameRoom (s.before.room, s.after.room); };
     if (onlyKnobs (*step) && redoSteps.empty() && ! undoSteps.empty())
     {
         auto& top = *undoSteps.back();
@@ -133,7 +149,9 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
     const juce::ScopedValueSetter<bool> inside (applying, true); const Mute quiet (*this);
     if (s.replaced) invalidateRelevel();
     if (! sameSlots (now.slots, to.slots) && ! sameSlots (s.before.slots, s.after.slots)) setSlots (to.slots);
+#if ! WTSYNTH_FX
     if (! samePlaces (now.places, to.places) && ! samePlaces (s.before.places, s.after.places)) setPlaces (to.places);
+#endif
     if (! (now.play == to.play) && ! (s.before.play == s.after.play)) setPlay (to.play);
     const bool roomMoves = ! sameRoom (s.before.room, s.after.room);
     bool effects = roomMoves;
@@ -153,7 +171,9 @@ bool WTSynthProcessor::undo()
 {
     commitEdit(); if (undoSteps.empty()) return false;
     auto s = std::move (undoSteps.back()); undoSteps.pop_back();
+#if ! WTSYNTH_FX
     if (s->replaced && diceLevelPending()) s->after.level = { true, levelJobCategory, levelJobClass };      // taken back before its level was known
+#endif
     applyStep (*s, true); redoSteps.push_back (std::move (s));
     return true;
 }

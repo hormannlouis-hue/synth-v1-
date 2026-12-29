@@ -2,6 +2,7 @@
 // thread gets the patterns step by step (SharedArpPattern), the melodies ready made (PlaceExchange) and the tuning with the other tables (syncMoves).
 #include "PluginProcessor.h"
 
+#if ! WTSYNTH_FX
 void WTSynthProcessor::setPlay (const Play& next)
 {
     if constexpr (wts::kFxEdition) { juce::ignoreUnused (next); return; }
@@ -66,3 +67,13 @@ void WTSynthProcessor::readPlay (const juce::ValueTree& extra)      // whatever 
     }
     setPlay (p);
 }
+#else
+void WTSynthProcessor::setPlay (const Play&) {}
+void WTSynthProcessor::changePlay (const std::function<void (Play&)>&) {}
+int WTSynthProcessor::arpToDraw() { return -1; }
+void WTSynthProcessor::takeScale (const wts::tuning::Scale&) {}
+void WTSynthProcessor::melodyToKnobs() {}
+wts::GenSettings WTSynthProcessor::shownMelody() const { return {}; }
+void WTSynthProcessor::writePlay (juce::ValueTree&) const {}
+void WTSynthProcessor::readPlay (const juce::ValueTree&) {}
+#endif

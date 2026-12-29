@@ -81,7 +81,7 @@ juce_add_binary_data(WTSynthAssets SOURCES
     docs/melody-generator/ui-reference/art/play.png docs/melody-generator/ui-reference/art/stop.png
     Assets/fonts/PatrickHand-Regular.ttf)
 
-set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/SynthEngine.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp Source/RawSound.cpp Source/Formula.cpp Source/OwnTable.cpp Source/TableFile.cpp)
+set(WTSYNTH_DSP_SOURCES Source/WtGen.cpp Source/Wavetable.cpp Source/MelodyCore.cpp Source/MelodyData.cpp Source/Motion.cpp Source/Sequencer.cpp Source/FactoryPresets.cpp Source/SpectralModel.cpp Source/RoomResponse.cpp Source/RawSound.cpp Source/Formula.cpp Source/OwnTable.cpp Source/TableFile.cpp)
 # JUCE_ASIO=0: no ASIO in the standalone (the ASIO SDK is GPLv3/proprietary and is not used); the VST3 plugin does not use audio devices at all.
 set(WTSYNTH_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_ASIO=0)
 
@@ -108,11 +108,12 @@ target_link_libraries(${plugin}
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 endforeach()
+target_sources(WTSynth PRIVATE Source/SynthEngine.cpp)
 target_compile_definitions(WTSynthFX PUBLIC WTSYNTH_FX=1)
 
 if(WTSYNTH_BUILD_TESTS)
     juce_add_console_app(WTSynthTests PRODUCT_NAME "WTSynthTests")
-    target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp ${WTSYNTH_DSP_SOURCES})
+    target_sources(WTSynthTests PRIVATE Tests/RenderTest.cpp Source/SynthEngine.cpp ${WTSYNTH_DSP_SOURCES})
     target_include_directories(WTSynthTests PRIVATE Source)
     target_compile_definitions(WTSynthTests PRIVATE ${WTSYNTH_DEFS})
     target_link_libraries(WTSynthTests PRIVATE
@@ -123,7 +124,7 @@ if(WTSYNTH_BUILD_TESTS)
     endif()
     # Core rebuild: engine-level tests of the new filter types, second oscillator, Core tables, attack and timbre drift, plus their measurement tables.
     juce_add_console_app(WTSynthCoreTests PRODUCT_NAME "WTSynthCoreTests")
-    target_sources(WTSynthCoreTests PRIVATE Tests/CoreTest.cpp ${WTSYNTH_DSP_SOURCES})
+    target_sources(WTSynthCoreTests PRIVATE Tests/CoreTest.cpp Source/SynthEngine.cpp ${WTSYNTH_DSP_SOURCES})
     target_include_directories(WTSynthCoreTests PRIVATE Source)
     target_compile_definitions(WTSynthCoreTests PRIVATE ${WTSYNTH_DEFS})
     target_link_libraries(WTSynthCoreTests PRIVATE

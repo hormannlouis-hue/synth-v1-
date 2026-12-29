@@ -660,28 +660,33 @@ struct WaveDisplay final : Display
     void paint (Graphics& g) override
     {
         frame (g);
-        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(), pos = now[0];
-        const float between = osc == 0 ? now[6] : 0.0f; if (now[1] != copied || between != copiedAt) { proc.copyDisplayTable (points, frames, osc, between); copied = now[1]; copiedAt = between; }
-        constexpr int N = WTSynthProcessor::kDisplayPoints;
-        const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
-        auto at = [&] (int i) { const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)]; return a + (b - a) * fr; };
-        std::vector<Point<float>> pts; auto put = [&] (float x, float y) { pts.push_back ({ x, y }); };      // one cycle first, the places in the picture below
-        wts::shaper::Pair kinds; for (int s = 0; s < 2; ++s) { const int k = roundToInt (now[(size_t) (2 + 2 * s)]); kinds.kind[s] = k < wts::kNumWarpKinds ? k : 0; }
-        const bool pulse = osc == 1 && roundToInt (now[6]) == 0; if (pulse) for (int& k : kinds.kind) if (wts::shaper::isPhase (k)) k = 0;
-        if (frames >= 2 && ! pulse && ! kinds.any()) for (int i = 0; i < N; ++i) put ((float) i / (float) (N - 1), at (i));
-        else if (frames >= 2)
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight();
+        if (now != cachedNow || getWidth() != cachedW || getHeight() != cachedH)
         {
-            auto read = [&] (double q) { const double x = q * (double) (N - 1); const int i = jlimit (0, N - 2, (int) x); return at (i) + (at (i + 1) - at (i)) * (float) (x - (double) i); };
-            for (auto& q : shaped (proc, kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
+            cachedNow = now; cachedW = getWidth(); cachedH = getHeight(); cachedPts.clear();
+            const float pos = now[0], between = osc == 0 ? now[6] : 0.0f;
+            if (now[1] != copied || between != copiedAt) { proc.copyDisplayTable (points, frames, osc, between); copied = now[1]; copiedAt = between; }
+            constexpr int N = WTSynthProcessor::kDisplayPoints;
+            const float fp = pos * (float) (frames - 1); const int f0 = jlimit (0, jmax (0, frames - 2), (int) fp); const float fr = fp - (float) f0;
+            auto at = [&] (int i) { const float a = points[(size_t) (f0 * N + i)], b = points[(size_t) ((f0 + 1) * N + i)]; return a + (b - a) * fr; };
+            auto put = [&] (float x, float y) { cachedPts.push_back ({ x, y }); };      // one cycle first, the places in the picture below
+            wts::shaper::Pair kinds; for (int s = 0; s < 2; ++s) { const int k = roundToInt (now[(size_t) (2 + 2 * s)]); kinds.kind[s] = k < wts::kNumWarpKinds ? k : 0; }
+            const bool pulse = osc == 1 && roundToInt (now[6]) == 0; if (pulse) for (int& k : kinds.kind) if (wts::shaper::isPhase (k)) k = 0;
+            if (frames >= 2 && ! pulse && ! kinds.any()) for (int i = 0; i < N; ++i) put ((float) i / (float) (N - 1), at (i));
+            else if (frames >= 2)
+            {
+                auto read = [&] (double q) { const double x = q * (double) (N - 1); const int i = jlimit (0, N - 2, (int) x); return at (i) + (at (i + 1) - at (i)) * (float) (x - (double) i); };
+                for (auto& q : shaped (proc, kinds, now[3], now[5], [&] (double q) { if (! pulse) return read (q); const double r = q + (double) now[7]; return 0.6f * (read (q) - read (r - std::floor (r))); })) put (q.x, q.y);
+            }
+            if (now.back() > 0.5f && cachedPts.size() > 2)
+            {
+                double c = 0.0, s = 0.0; for (auto& q : cachedPts) { c += (double) q.y * wts::curve::cosTurn ((double) q.x); s += (double) q.y * wts::curve::sinTurn ((double) q.x); }
+                const double k = 2.0 / (double) cachedPts.size(); for (auto& q : cachedPts) q.y -= (float) (k * (c * wts::curve::cosTurn ((double) q.x) + s * wts::curve::sinTurn ((double) q.x)));
+            }
+            for (auto& q : cachedPts) q = { 14.0f + (w - 28.0f) * q.x, h * 0.5f - jlimit (-1.3f, 1.3f, q.y) * (h * 0.36f) };
         }
-        if (now.back() > 0.5f && pts.size() > 2)
-        {
-            double c = 0.0, s = 0.0; for (auto& q : pts) { c += (double) q.y * wts::curve::cosTurn ((double) q.x); s += (double) q.y * wts::curve::sinTurn ((double) q.x); }
-            const double k = 2.0 / (double) pts.size(); for (auto& q : pts) q.y -= (float) (k * (c * wts::curve::cosTurn ((double) q.x) + s * wts::curve::sinTurn ((double) q.x)));
-        }
-        for (auto& q : pts) q = { 14.0f + (w - 28.0f) * q.x, h * 0.5f - jlimit (-1.3f, 1.3f, q.y) * (h * 0.36f) };
         pencilLine (g, { { 14.0f, h * 0.5f }, { w - 14.0f, h * 0.5f } }, line.withAlpha (0.25f), 0.9f, 2.0f);
-        pencilLine (g, pts, line, 2.0f, 11.0f);
+        pencilLine (g, cachedPts, line, 2.0f, 11.0f);
     }
     // One cycle through the shapers as the engine runs them, as high as the original
     template <typename Read> static std::vector<Point<float>> shaped (const WTSynthProcessor& proc, const wts::shaper::Pair& kinds, float a0, float a1, Read read)
@@ -699,7 +704,7 @@ struct WaveDisplay final : Display
         if (forms) { const float k = (float) std::sqrt (was / jmax (1.0e-6, is)); for (auto& p : out) p.y = (p.y - (float) mean) * k; }
         return out;
     }
-    WTSynthProcessor& proc; const int osc; const Colour line; std::vector<float> points; int frames = 0; float copied = -1.0f, copiedAt = -1.0f;
+    WTSynthProcessor& proc; const int osc; const Colour line; std::vector<float> points, cachedNow; std::vector<Point<float>> cachedPts; int frames = 0, cachedW = -1, cachedH = -1; float copied = -1.0f, copiedAt = -1.0f;
 };
 
 // The curve of filter 1 as it sounds: with its resonance compensation and, while a note sounds, where the matrix has moved cutoff and resonance.
@@ -733,44 +738,71 @@ struct FilterDisplay final : Display
     void paint (Graphics& g) override
     {
         frame (g);
-        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight(); const int listed = roundToInt (now[3]), kind = listed < wts::kNumFilterKinds ? listed : 0;
-        const double fc = now[0]; constexpr double kSr = 48000.0, kKey = 48.0; std::vector<Point<float>> pts;
-        auto over = [&] (auto db) { for (int i = 0; i <= 160; ++i) pts.push_back ({ X ((double) i / 160.0), Y (db (20.0 * std::pow (1000.0, (double) i / 160.0))) }); };      // 20 Hz .. 20 kHz
-        auto corner = [&] { const float cx = X (std::log10 (fc / 20.0) / 3.0); pencilLine (g, { { cx, 10.0f }, { cx, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f); };
-        auto zero = [&] (float y) { pencilLine (g, { { 14.0f, y }, { w - 14.0f, y } }, line.withAlpha (0.25f), 0.9f, 3.0f); };
-        if (kind != 0)
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight();
+        if (now != cachedNow || getWidth() != cachedW || getHeight() != cachedH)
         {
-            wts::ext::Coefs c; wts::ext::make (c, kind, std::log2 (fc), now[1], now[4], kKey, kSr, now[8], &wts::ext::formSet (roundToInt (now[9]))); String extra;
-            if (kind == wts::fkSampler || kind == wts::fkRing)
+            cachedNow = now; cachedW = getWidth(); cachedH = getHeight();
+            cachedPts.clear(); cachedHasZero = cachedHasCorner = false; cachedLeft.clear(); cachedRight.clear();
+            const int listed = roundToInt (now[3]), kind = listed < wts::kNumFilterKinds ? listed : 0;
+            const double fc = now[0]; constexpr double kSr = 48000.0, kKey = 48.0;
+            auto over = [&] (auto db) { for (int i = 0; i <= 160; ++i) cachedPts.push_back ({ X ((double) i / 160.0), Y (db (20.0 * std::pow (1000.0, (double) i / 160.0))) }); };      // 20 Hz .. 20 kHz
+            auto corner = [&] { cachedHasCorner = true; cachedCornerX = X (std::log10 (fc / 20.0) / 3.0); };
+            auto zero = [&] (float y) { cachedHasZero = true; cachedZeroY = y; };
+            if (kind != 0)
             {
-                constexpr int M = 672; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = std::sin (6.2831853f * 214.2857f * (float) i / (float) kSr); wts::ext::State st; st.reset (3);
-                for (int i = 0; i < M; i += wts::ext::kRun) wts::ext::Runner::run (kind, st, c, c, nullptr, 0, kSr, &x[(size_t) i], &x[(size_t) i], 0, wts::ext::kRun);
-                for (int i = 0; i < M; ++i) pts.push_back ({ X ((double) i / (double) (M - 1)), h * 0.5f - 0.36f * h * jlimit (-1.3f, 1.3f, x[(size_t) i]) }); zero (h * 0.5f);
+                wts::ext::Coefs c; wts::ext::make (c, kind, std::log2 (fc), now[1], now[4], kKey, kSr, now[8], &wts::ext::formSet (roundToInt (now[9]))); String extra;
+                if (kind == wts::fkSampler || kind == wts::fkRing)
+                {
+                    constexpr int M = 672; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = std::sin (6.2831853f * 214.2857f * (float) i / (float) kSr); wts::ext::State st; st.reset (3);
+                    for (int i = 0; i < M; i += wts::ext::kRun) wts::ext::Runner::run (kind, st, c, c, nullptr, 0, kSr, &x[(size_t) i], &x[(size_t) i], 0, wts::ext::kRun);
+                    for (int i = 0; i < M; ++i) cachedPts.push_back ({ X ((double) i / (double) (M - 1)), h * 0.5f - 0.36f * h * jlimit (-1.3f, 1.3f, x[(size_t) i]) }); zero (h * 0.5f);
+                }
+                else if (kind == wts::fkDiffusor)
+                {
+                    std::vector<double> ms; double top = 1.0e-3; for (int i = 0; i <= 160; ++i) { ms.push_back (1000.0 * wts::ext::lateness (c, 20.0 * std::pow (1000.0, (double) i / 160.0), kSr)); top = jmax (top, ms.back()); }
+                    for (int i = 0; i <= 160; ++i) cachedPts.push_back ({ X ((double) i / 160.0), h - 16.0f - (float) (ms[(size_t) i] / top) * (h - 46.0f) }); zero (h - 16.0f); corner(); extra = String (CharPointer_UTF8 ("sp\xc3\xa4t um ")) + (top < 10.0 ? String (top, 1) : String (roundToInt (top))) + " ms";
+                }
+                else { zero (Y (0.0)); over ([&] (double f) { return 20.0 * std::log10 (std::abs (wts::ext::answer (kind, c, f, kSr)) + 1.0e-9); }); if (kind != wts::fkVowel && kind != wts::fkForm && kind != wts::fkTint) corner(); }
+                static const char* const var[wts::kNumFilterKinds] { "", "Breite", "Breite", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "Tief, Kerbe, Hoch", "Stimmung", "Stimmung", "Stufen", "a e i o u", "Antrieb", "Stufen", "Zittern", "frei / Taste", "Antrieb", "Antrieb", "X", "Tiefpass, nichts, Hochpass", "Antrieb", "Stimmung" };
+                cachedLeft = String (CharPointer_UTF8 (wts::hyn::filter[kind])); cachedRight = extra.isNotEmpty() ? extra : "Var: " + String (CharPointer_UTF8 (var[kind]));
             }
-            else if (kind == wts::fkDiffusor)
+            else if (slot == 1)
             {
-                std::vector<double> ms; double top = 1.0e-3; for (int i = 0; i <= 160; ++i) { ms.push_back (1000.0 * wts::ext::lateness (c, 20.0 * std::pow (1000.0, (double) i / 160.0), kSr)); top = jmax (top, ms.back()); }
-                for (int i = 0; i <= 160; ++i) pts.push_back ({ X ((double) i / 160.0), h - 16.0f - (float) (ms[(size_t) i] / top) * (h - 46.0f) }); zero (h - 16.0f); corner(); extra = String (CharPointer_UTF8 ("sp\xc3\xa4t um ")) + (top < 10.0 ? String (top, 1) : String (roundToInt (top))) + " ms";
+                const int type = roundToInt (now[2]); zero (Y (0.0));
+                if (type <= 0 || type > wts::Filter2::SallenKeyV2) { cachedLeft = "Filter 2 ist aus"; }
+                else
+                {
+                    struct Steps { double cr[161], ci[161]; Steps() noexcept { for (int i = 0; i <= 160; ++i) { const double hz = 20.0 * std::pow (1000.0, (double) i / 160.0), a = -6.283185307179586 * hz / 48000.0; cr[i] = std::cos (a); ci[i] = std::sin (a); } } };
+                    static const Steps kSteps;
+                    wts::Filter2 f; f.setCoefficients (fc, now[1], 0.0f, kSr, 1.0f); constexpr int M = 2048; float x[M]; for (int i = 0; i < M; ++i) x[i] = 1000.0f * f.process ((wts::Filter2::Type) type, i == 0 ? 0.001f : 0.0f);      // measured: a small impulse
+                    for (int idx = 0; idx <= 160; ++idx)
+                    {
+                        double sr = 0.0, si = 0.0; const double cr = kSteps.cr[idx], ci = kSteps.ci[idx];
+                        for (int i = M; --i >= 0;) { const double nr = sr * cr - si * ci + (double) x[i]; si = sr * ci + si * cr; sr = nr; }
+                        cachedPts.push_back ({ X ((double) idx / 160.0), Y (20.0 * std::log10 (std::sqrt (sr * sr + si * si) + 1.0e-9)) });
+                    }
+                    corner(); cachedLeft = "wie bisher";
+                }
             }
-            else { zero (Y (0.0)); over ([&] (double f) { return 20.0 * std::log10 (std::abs (wts::ext::answer (kind, c, f, kSr)) + 1.0e-9); }); if (kind != wts::fkVowel && kind != wts::fkForm && kind != wts::fkTint) corner(); }
-            pencilLine (g, pts, line, 2.0f, 13.0f);
-            static const char* const var[wts::kNumFilterKinds] { "", "Breite", "Breite", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "S\xc3\xa4ttigung", "Tief, Kerbe, Hoch", "Stimmung", "Stimmung", "Stufen", "a e i o u", "Antrieb", "Stufen", "Zittern", "frei / Taste", "Antrieb", "Antrieb", "X", "Tiefpass, nichts, Hochpass", "Antrieb", "Stimmung" };
-            note (g, String (CharPointer_UTF8 (wts::hyn::filter[kind])), Justification::topLeft); note (g, extra.isNotEmpty() ? extra : "Var: " + String (CharPointer_UTF8 (var[kind])), Justification::topRight); return;
+            else
+            {
+                const double k = wts::resonanceToDamping (now[1]); const int mode = roundToInt (now[2]);
+                const double gain = mode == 2 ? 1.0 : std::pow (k / 1.41421356, 0.5 * (double) now[5]);      // as the engine lowers low and high pass
+                over ([&] (double f) { const double x = f / fc, den = std::sqrt ((1 - x * x) * (1 - x * x) + k * k * x * x); return 20.0 * std::log10 (gain * (mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den) + 1e-9); });      // LP / HP / BP (unity at cutoff)
+                zero (Y (0.0)); corner();
+                if (paper) cachedLeft = "wie bisher"; else if (now[6] > 0.5f || now[7] > 0.5f) cachedRight = "ohne Filter 2";
+            }
         }
-        if (slot == 1)
-        {
-            const int type = roundToInt (now[2]); zero (Y (0.0)); if (type <= 0 || type > wts::Filter2::SallenKeyV2) { note (g, "Filter 2 ist aus", Justification::topLeft); return; }
-            wts::Filter2 f; f.setCoefficients (fc, now[1], 0.0f, kSr, 1.0f); constexpr int M = 2048; std::vector<float> x ((size_t) M); for (int i = 0; i < M; ++i) x[(size_t) i] = 1000.0f * f.process ((wts::Filter2::Type) type, i == 0 ? 0.001f : 0.0f);      // measured: a small impulse
-            over ([&] (double hz) { const std::complex<double> step = std::polar (1.0, -6.283185307179586 * hz / kSr); std::complex<double> sum = 0.0; for (int i = M; --i >= 0;) sum = sum * step + (double) x[(size_t) i]; return 20.0 * std::log10 (std::abs (sum) + 1.0e-9); });
-            pencilLine (g, pts, line, 2.0f, 13.0f); corner(); note (g, "wie bisher", Justification::topLeft); return;
-        }
-        const double k = wts::resonanceToDamping (now[1]); const int mode = roundToInt (now[2]);
-        const double gain = mode == 2 ? 1.0 : std::pow (k / 1.41421356, 0.5 * (double) now[5]);      // as the engine lowers low and high pass
-        over ([&] (double f) { const double x = f / fc, den = std::sqrt ((1 - x * x) * (1 - x * x) + k * k * x * x); return 20.0 * std::log10 (gain * (mode == 0 ? 1.0 / den : mode == 1 ? x * x / den : k * x / den) + 1e-9); });      // LP / HP / BP (unity at cutoff)
-        zero (Y (0.0)); pencilLine (g, pts, line, 2.0f, 13.0f); corner();
-        if (paper) note (g, "wie bisher", Justification::topLeft); else if (now[6] > 0.5f || now[7] > 0.5f) note (g, "ohne Filter 2", Justification::topRight);
+        if (cachedHasZero) pencilLine (g, { { 14.0f, cachedZeroY }, { w - 14.0f, cachedZeroY } }, line.withAlpha (0.25f), 0.9f, 3.0f);
+        if (! cachedPts.empty()) pencilLine (g, cachedPts, line, 2.0f, 13.0f);
+        if (cachedHasCorner) pencilLine (g, { { cachedCornerX, 10.0f }, { cachedCornerX, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f);
+        if (cachedLeft.isNotEmpty()) note (g, cachedLeft, Justification::topLeft);
+        if (cachedRight.isNotEmpty()) note (g, cachedRight, Justification::topRight);
     }
     WTSynthProcessor& proc; const int slot; const bool paper; const Colour line;
+    std::vector<float> cachedNow; std::vector<Point<float>> cachedPts; int cachedW = -1, cachedH = -1;
+    bool cachedHasZero = false, cachedHasCorner = false; float cachedZeroY = 0.0f, cachedCornerX = 0.0f;
+    String cachedLeft, cachedRight;
 };
 
 struct EnvDisplay final : Display
@@ -795,12 +827,18 @@ struct EnvDisplay final : Display
     void paint (Graphics& g) override
     {
         frame (g);
-        const float w = (float) getWidth(), h = (float) getHeight();
-        auto total = [&] (const char* p) { const String s (p); return v ((s + "_a").toRawUTF8()) + v ((s + "_d").toRawUTF8()) + v ((s + "_r").toRawUTF8()); };
-        const float T = jmax (total ("amp"), total ("flt")) * 1.25f;
-        pencilLine (g, curve ("flt", T, w, h), kAmber, 2.0f, 17.0f);
-        pencilLine (g, curve ("amp", T, w, h), kPaper, 2.0f, 19.0f);
+        const auto now = values(); const float w = (float) getWidth(), h = (float) getHeight();
+        if (now != cachedNow || getWidth() != cachedW || getHeight() != cachedH)
+        {
+            cachedNow = now; cachedW = getWidth(); cachedH = getHeight();
+            const float T = jmax (now[0] + now[1] + now[3], now[4] + now[5] + now[7]) * 1.25f;
+            cachedFlt = curve ("flt", T, w, h);
+            cachedAmp = curve ("amp", T, w, h);
+        }
+        pencilLine (g, cachedFlt, kAmber, 2.0f, 17.0f);
+        pencilLine (g, cachedAmp, kPaper, 2.0f, 19.0f);
     }
+    std::vector<float> cachedNow; std::vector<Point<float>> cachedFlt, cachedAmp; int cachedW = -1, cachedH = -1;
 };
 } // namespace
 

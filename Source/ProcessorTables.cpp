@@ -4,6 +4,7 @@
 #include "Formula.h"
 #include "TableFile.h"
 
+#if ! WTSYNTH_FX
 static juce::String utf (const char* t) { return juce::String (juce::CharPointer_UTF8 (t)); }
 static juce::String utf (const std::string& t) { return utf (t.c_str()); }
 
@@ -175,3 +176,24 @@ void WTSynthProcessor::readTables (const juce::ValueTree& extra)
     }
     setPlaces (next);
 }
+#else
+WTSynthProcessor::OwnPlace WTSynthProcessor::ownPlace (int) const { return {}; }
+wts::own::OwnTablePtr WTSynthProcessor::ownTableOf (int) const { return {}; }
+void WTSynthProcessor::setPlaces (const std::array<OwnPlace, kOwnPlaces>&) {}
+void WTSynthProcessor::setPresetTable (const char*) {}
+void WTSynthProcessor::serveTables (bool) {}
+bool WTSynthProcessor::tablesBusy() const { return false; }
+juce::String WTSynthProcessor::takeTableProblem() { return {}; }
+void WTSynthProcessor::fillPlace (int, wts::own::OwnTablePtr, wts::own::TableWork) {}
+void WTSynthProcessor::clearOwnTable (int) {}
+bool WTSynthProcessor::ownTableFromSound (int, int, bool) { return false; }
+void WTSynthProcessor::ownTableFromFile (int, const juce::File&) {}
+bool WTSynthProcessor::saveOwnTable (int, const juce::File&) { return false; }
+void WTSynthProcessor::finishSaving() {}
+bool WTSynthProcessor::ownTableFromFormula (int, const juce::String&, juce::String&, int&, int) { return false; }
+void WTSynthProcessor::ownTableFromBars (int, std::vector<wts::own::Bars>, const juce::String&) {}
+std::vector<wts::own::Bars> WTSynthProcessor::barsOfOscillator (int, int) const { return {}; }
+void WTSynthProcessor::freezeSound (int) {}
+void WTSynthProcessor::writeTables (juce::ValueTree&) const {}
+void WTSynthProcessor::readTables (const juce::ValueTree&) {}
+#endif

@@ -1011,3 +1011,21 @@ Anschließend wurden die kritischen, hash-neutralen Funde aus der Gesamtprüfung
 - `core3` 68 und 69 grün (`core3 parts 70, failures 0`).
 - Voller `ctest`-Lauf: **552/552** bestanden (0 Fehler, 2198,82 s).
 - `pluginval` Strictness 10 (einzeln): `WT Synth.vst3` und `WT Synth FX.vst3` beide `RC:0`, `Fuzz parameters` abgeschlossen, `SUCCESS`.
+
+## 56. Code-Prüfung Runde 2: Header-Split, FX-Schlankkur, Echtzeit-PitchEcho und UI-Cache (29.12.2026)
+
+Vorlauf: CI-Lauf `52557069153` (Commit `509aad8`) ist auf **Linux (33m29s) und Windows (46m31s) grün**.
+
+| Bereich | Änderungen |
+|---|---|
+| Build & Compiler-Hygiene | `Source/SynthEngine.h` (3.632 → 1.549 Zeilen, −57 %) durch Auslagern von 61 großen Methoden (2.145 Zeilen) nach `Source/SynthEngine.cpp` (2.211 Zeilen) aufgespalten; GCC-`-Wstringop-overflow=`-Warnung in `SynthEngine::reportChord` durch 4-Zeilen-Insertion-Sort über max. 6 Noten behoben (0 Warnungen in `Source/`). |
+| `WT Synth FX` Schlankkur (`WTSYNTH_FX=1`) | Toten `SynthEngine`, Synth-Puffer (`fxModBuf`, `subBuf`, `melodyL/R`, `mod*Buf`), Sequencer/Arp/PlayScale/PatternExchange sowie 4 ungenutzte Hintergrund-Thread-Pools (`SoundLoader`, `TableMaker`, `SetMaker`, `RawMaker`, `levelThread`) per `#if ! WTSYNTH_FX` aus dem FX-Target entfernt und `Source/SynthEngine.cpp` vom Target `WTSynthFX` ausgeschlossen (`CMakeLists.txt`, `PluginProcessor.{h,cpp}`, `ProcessorHistory.cpp`, `ProcessorPlay.cpp`, `ProcessorTables.cpp`). `syncWavetable` ruft im FX-Modus weiterhin `syncSounds(wait)` unter `buildMutex` auf, sodass `BodyReverb`-Slots A/B unverändert arbeiten. `WT Synth FX.so`: `14.101.656` → `13.779.976` Bytes (−321.680 Bytes / −314 KB) plus eingespartem RAM und 4 Worker-Threads je FX-Instanz. |
+| Echtzeit-Sicherheit `PitchEcho` | In `Source/PitchEcho.h` das synchrone ~300–780-KB-Löschen bei Fensterwechsel (`PitchEcho::start()`) durch deterministisches inkrementelles Leeren pro Sample (`kCleanRate = 256`, `cleanStep()`, `PitchShift::memory()`, `PitchShift::resetMeta()`) ersetzt. |
+| Editor-Anzeigen (`Source/PluginEditor.cpp`) | `WaveDisplay`, `FilterDisplay` und `EnvDisplay` auf `(values(), w, h)` gecacht; in `FilterDisplay` (`slot == 1`, Filter 2) die 161 Frequenz-Schrittvektoren `(cos, sin)` statisch vorberechnet und die `std::complex<double>`-DFT durch eine skalare `double`-Horner-Schleife ersetzt. |
+| Regressionstest | `Tests/Core3Test.cpp` um Teil 70 (`auditRound2Checks`, `core3 parts 71`) erweitert: `PitchEcho`-Fensterwechsel (Block 1 vs. 64 bitgleich), `SynthEngine::reportChord`-Sortierung (6 unsortierte Noten) und doppeltes Neuzeichnen des gecachten Filter-2-`FilterDisplay`. |
+
+**Messwerte**
+- Alle **343/343** Preset-Prüfsummen bitgleich zur Basis `509aad8` (`DIFF_LINES:0`, mit `WT-Synth-Klaenge.wtlib`).
+- `core3 70` grün (`core3 parts 71, failures 0`).
+- Voller `ctest`-Lauf: **552/552** bestanden (0 Fehler, `2038,97 s`; `host_100` in `17,84 s` statt `23,47 s`).
+- `pluginval` Strictness 10: `WT Synth FX.vst3` (`RC:0`, `Fuzz parameters`, `SUCCESS`) und `WT Synth.vst3` (`--validate-in-process` mehrfach `RC:0`, `Fuzz parameters`, `SUCCESS`; vereinzelte Container-SIGSEGVs bei `Open plugin (cold)` treffen die bekannte `pluginval 1.0.4`-Linux-Stelle `juce::RunLoop::Impl::registerEventHandler` ohne eigenen Code im Stack, s. Abschnitt 51).
