@@ -1,0 +1,12 @@
+# Stand-alone comparison, not part of the plugin build. Build the Blood library into build/ first (see README.md).
+cmake_minimum_required(VERSION 3.22)
+project(WtsBloodCompare CXX)
+add_executable(compare compare.cpp)
+target_compile_features(compare PRIVATE cxx_std_20)
+target_include_directories(compare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../Source ${CMAKE_CURRENT_SOURCE_DIR}/build)
+if(MSVC)
+    target_link_libraries(compare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/build/wtsdsp.lib)
+else()
+    target_compile_options(compare PRIVATE -ffp-contract=off)
+    target_link_libraries(compare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/build/libwtsdsp.so)
+endif()

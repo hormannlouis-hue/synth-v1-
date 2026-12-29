@@ -1,0 +1,6 @@
+Package {
+    name: "wtsdsp"
+    version: "0.1.0"
+    entry: "wtsdsp.main"
+    ffi: Ffi { symbols: ["wts_*"] }
+}
