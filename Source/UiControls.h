@@ -198,7 +198,7 @@ struct Knob final : ParamWidget
         std::vector<Point<float>> arc; const int n = 2 + (int) (40.0f * std::abs (b - a)); for (int i = 0; i <= n; ++i) { const float w = turn (a + (b - a) * (float) i / (float) n); arc.push_back ({ cx + r * std::sin (w), cy - r * std::cos (w) }); }
         { Path p; p.startNewSubPath (arc[0]); for (auto& q : arc) p.lineTo (q);
           auto stroke = [&] (Colour c, float width) { g.setColour (c); g.strokePath (p, PathStrokeType (width, PathStrokeType::curved, PathStrokeType::rounded)); };
-          if (mv.lit) stroke (kInk.withAlpha (0.55f), 6.0f); else { stroke (kPaper.withAlpha (0.35f), 6.0f); stroke (kInk.withAlpha (0.7f), 3.4f); } }
+          if (mv.lit) stroke (kInk.withAlpha (0.55f), 6.0f); else { stroke (kPaper.withAlpha (0.7f), 6.0f); stroke (kInk.withAlpha (0.75f), 3.0f); } }
         if (mv.lit) pencilLine (g, arc, kAmber, 3.2f, 6.0f);
         const float w = turn (mv.at); g.setColour (kPaper); g.fillEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f); g.setColour (kInk); g.drawEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f, 1.0f);
         badge (g, mv, cx + s * 0.5f - 7.0f, cy - s * 0.5f + 7.0f);
