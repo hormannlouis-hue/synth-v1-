@@ -105,6 +105,31 @@ public:
             written.store (w, std::memory_order_release);
         }
     } uiSpectrum;
+    // The tone under the scrub slider of the import overlay: one cycle at kHz, only while the slider is held, on top of the finished output. Gain and phase run per sample, so block sizes do not matter.
+    struct Audition
+    {
+        static constexpr int kSize = 2048;
+        static constexpr double kHz = 110.0;
+        std::atomic<bool> held { false };
+        std::atomic<float> wave[kSize] {};                            // the window writes it band limited; a change while it sounds is heard at once
+        float gain = 0.0f; double phase = 0.0;                        // audio thread
+        void reset() noexcept { gain = 0.0f; phase = 0.0; }
+        void add (float* l, float* r, int n, double sr) noexcept      // audio thread: no lock, no allocation
+        {
+            const bool on = held.load (std::memory_order_relaxed);
+            if (! on && gain <= 0.0f) { phase = 0.0; return; }
+            const float step = (float) (1.0 / (0.005 * sr));
+            for (int i = 0; i < n; ++i)
+            {
+                gain = on ? (gain + step < 1.0f ? gain + step : 1.0f) : (gain - step > 0.0f ? gain - step : 0.0f);
+                const int a = (int) phase & (kSize - 1); const float m = (float) (phase - std::floor (phase));
+                const float u = wave[a].load (std::memory_order_relaxed), v = wave[(a + 1) & (kSize - 1)].load (std::memory_order_relaxed);
+                const float y = 0.25f * gain * (u + (v - u) * m);
+                l[i] += y; if (r != l) r[i] += y;
+                phase += kHz * kSize / sr; if (phase >= kSize) phase -= kSize;
+            }
+        }
+    } uiAudition;
     static void pushAtomicMax (std::atomic<float>& dst, float v) noexcept
     {
         if (v > dst.load (std::memory_order_relaxed)) dst.store (v, std::memory_order_relaxed);
@@ -211,6 +236,7 @@ public:
     struct OwnPlace { wts::own::OwnTablePtr table; juce::String source, next; wts::own::TableWork work; };      // next: what it waits for, empty = nothing
     bool ownTablePlays (int osc) const noexcept { return (ownMask.load() & (1 << osc)) != 0; } OwnPlace ownPlace (int) const; bool tablesBusy() const; juce::String takeTableProblem();       // message thread
     bool ownTableFromSound (int place, int slot, bool original = false); bool ownTableFromFormula (int place, const juce::String& text, juce::String& error, int& at, int chosen = 0); void ownTableFromFile (int place, const juce::File&); bool saveOwnTable (int place, const juce::File&); void freezeSound (int place); void clearOwnTable (int place);      // each one step of undo
+    void ownTableImported (int place, wts::own::OwnTablePtr ready) { if (ready != nullptr) fillPlace (place, std::move (ready), nullptr); }      // from the import overlay: one step of undo
     void ownTableFromBars (int place, std::vector<wts::own::Bars> keys, const juce::String& name = {}); std::vector<wts::own::Bars> barsOfOscillator (int osc, int keys) const;
     void loadRecording (const juce::Array<juce::File>&, int slot);                      // analysis in the background; the result arrives through soundPoll()
     void cancelLoading() {

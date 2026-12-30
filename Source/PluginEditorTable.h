@@ -88,7 +88,7 @@ struct TableTab final : Component, Live
         static const char* const ways[] { "tblFromA", "tblFromB", "tblOrigA", "tblOrigB" }, * const names[] { "Aus Klang A", "Aus Klang B", "Original A", "Original B" };
         for (int k = 0; k < 4; ++k) button (ways[k], { 36 + 107 * k, 209, k == 3 ? 103 : 105, 31 }, fixed (names[k]), [this, k] { if (const int t = target(); t >= 0 && ! proc.ownTableFromSound (t, k % 2, k > 1)) say (k % 2 == 0 ? u8 ("Klang A ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.") : u8 ("Klang B ist leer: erst auf der Seite Aufnahme einen w\xc3\xa4hlen.")); }, 17.0f);
         button ("tblFreeze", { 36, 242, 105, 31 }, fixed ("Einfrieren"), [this] { if (const int t = target(); t >= 0) proc.freezeSound (t); }); button ("tblClear", { 143, 242, 105, 31 }, fixed ("Leeren"), [this] { if (place < WTSynthProcessor::kPresetPlace) proc.clearOwnTable (place); });
-        button ("tblLoad", { 250, 242, 105, 31 }, fixed ("WAV laden"), [this] { browse (false); }, 17.0f); button ("tblSave", { 357, 242, 103, 31 }, fixed ("WAV sichern"), [this] { if (proc.ownPlace (place).table == nullptr) say (u8 ("Dieser Platz ist leer, es gibt nichts zu speichern.")); else browse (true); }, 17.0f);
+        button ("tblLoad", { 250, 242, 105, 31 }, fixed ("Datei laden"), [this] { browse (false); }, 17.0f); button ("tblSave", { 357, 242, 103, 31 }, fixed ("WAV sichern"), [this] { if (proc.ownPlace (place).table == nullptr) say (u8 ("Dieser Platz ist leer, es gibt nichts zu speichern.")); else browse (true); }, 17.0f);
         button ("tblNoFund", { 468, 242, 113, 31 }, fixed ("Grundton weg"), [this] { bars->change ([] (wts::own::Bars& b) { b[0] = 0; }); }, 17.0f); button ("tblOdd", { 583, 242, 113, 31 }, fixed ("Nur ungerade"), [this] { bars->change ([] (wts::own::Bars& b) { for (size_t i = 1; i < b.size(); i += 2) b[i] = 0; }); }, 17.0f);
         for (int way : { -1, 1 }) button (way < 0 ? "tblDark" : "tblLight", { way < 0 ? 698 : 812, 242, 112, 31 }, fixed (way < 0 ? "Dunkler" : "Heller"), [this, way] { bars->change ([way] (wts::own::Bars& b) { for (size_t i = 1; i < b.size(); ++i) if (b[i] > 0) b[i] = (uint8_t) jlimit (1, 255, (int) b[i] + roundToInt (3.0 * way * std::log2 ((double) i + 1.0) / 0.4)); }); }, 17.0f);      // 3 dB per octave
         addAndMakeVisible (field); field.setBounds (100, 295, 716, 28); field.setComponentID ("tblFormula"); field.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::plain))); field.setInputRestrictions (wts::formula::kMaxText);
@@ -100,14 +100,15 @@ struct TableTab final : Component, Live
     }
     void browse (bool save)
     {
-        const auto name = File::createLegalFileName (u8 (proc.ownPlace (place).table != nullptr ? proc.ownPlace (place).table->name.c_str() : "Tabelle")); chooser = std::make_unique<FileChooser> (u8 (save ? "Tabelle als WAV speichern" : "Wavetable laden (WAV)"), File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (save ? name + ".wav" : String()), "*.wav");
+        const auto name = File::createLegalFileName (u8 (proc.ownPlace (place).table != nullptr ? proc.ownPlace (place).table->name.c_str() : "Tabelle")); chooser = std::make_unique<FileChooser> (u8 (save ? "Tabelle als WAV speichern" : "Wavetable oder Aufnahme laden"), File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (save ? name + ".wav" : String()), save ? "*.wav" : "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a");
         chooser->launchAsync (save ? FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting : FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = SafePointer<TableTab> (this), save, from = place] (const FileChooser& c) { if (safe != nullptr && c.getResult() != File()) safe->take (c.getResult(), save, from); });
     }
     void take (const File& f, bool save, int from)
     {
         if (save) { say (proc.saveOwnTable (from, f.withFileExtension ("wav")) ? u8 ("wird gespeichert \xe2\x80\xa6") : u8 ("Dieser Platz ist leer, es gibt nichts zu speichern.")); return; }
-        if (const int t = target(); t >= 0) proc.ownTableFromFile (t, f);
+        if (const int t = target(); t >= 0) { if (importFile != nullptr && ! isTable (f)) importFile (f, t); else proc.ownTableFromFile (t, f); }      // a recording goes through the import window
     }
+    std::function<bool (const File&)> isTable; std::function<void (const File&, int)> importFile;
     void add (Component& c, Rectangle<int> r, const String& id) { addAndMakeVisible (c); c.setBounds (r); c.setComponentID (id); }
     String placeName (int k) const { const auto p = proc.ownPlace (k); return (k == place ? "* " : "") + (k == WTSynthProcessor::kPresetPlace ? String ("Preset") : String (k + 1)) + ": " + (p.table != nullptr ? u8 (p.table->name.c_str()) : p.next.isNotEmpty() ? u8 ("\xe2\x80\xa6") : String ("leer")); }
     void choose (int k) { place = k; if (const auto t = proc.ownPlace (k).table; t != nullptr && t->kind == wts::own::kFormula) field.setText (u8 (t->text.c_str()), false); say ({}); waves->look(); bars->key = 0; bars->look(); }

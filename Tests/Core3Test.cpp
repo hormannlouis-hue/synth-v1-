@@ -8,6 +8,7 @@
 #include "UniShape.h"
 #include "Formula.h"
 #include "TableFile.h"
+#include "TableImport.h"
 #include "SpectralModel.h"
 #include "Fft.h"
 #include "FxChain.h"
@@ -1276,11 +1277,126 @@ static void auditRoutingChecks()
     report (ok, "auditRoutingChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// Stage 4B: a recording becomes a wavetable. The period is measured, the frames are whole cycles without offset, a "clm " file goes in as it is, and the window does it all.
+static void auditImportChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+    const double rate = 48000.0;
+    own::ImportClip saw; saw.rate = rate;      // one second of a band limited sawtooth at 220 Hz with silence around it and an offset
+    for (int i = 0; i < 4800; ++i) saw.x.push_back (0.0f);
+    for (int i = 0; i < 48000; ++i) { double v = 0.0; for (int h = 1; h <= 40; ++h) v += std::sin (2.0 * 3.141592653589793 * 220.0 * h * i / rate) / h; saw.x.push_back ((float) (0.4 * v + 0.1)); }
+    for (int i = 0; i < 4800; ++i) saw.x.push_back (0.0f);
+    const double period = rate / 220.0;
+    double sure = 0.0; const double found = own::yinPeriod (saw.x, 24000.0, rate / 4000.0, rate / 30.0, sure);
+    if (std::abs (found - period) > 0.05 || sure < 0.9) fail ("yin(" + std::to_string (found) + "," + std::to_string (sure) + ")");
+
+    own::ImportSettings set;
+    auto partial = [] (const std::vector<float>& frames, int f, int h) { std::vector<std::complex<double>> s (2048); for (int i = 0; i < 2048; ++i) s[(size_t) i] = frames[(size_t) (f * 2048 + i)]; fft (s, false); return std::abs (s[(size_t) h]) / 1024.0; };
+    auto check = [&] (const own::ImportSettings& how, const char* what)
+    {
+        const auto r = own::importTable (saw, how); if (r.table == nullptr) { fail (std::string (what) + "_" + r.error); return; }
+        if (std::abs (r.period - period) > 0.1) fail (std::string (what) + "_period(" + std::to_string (r.period) + ")");
+        if (r.start < 3800.0 || r.start > 5000.0 || r.end < 52000.0 || r.end > 53500.0) fail (std::string (what) + "_trim(" + std::to_string (r.start) + "," + std::to_string (r.end) + ")");
+        std::vector<float> frames; own::toFrames (*r.table, frames); double offset = 0.0, lowest = 1.0;
+        for (int f = 0; f < own::kFrames; ++f)
+        {
+            double sum = 0.0; for (int i = 0; i < 2048; ++i) sum += frames[(size_t) (f * 2048 + i)]; offset = std::max (offset, std::abs (sum / 2048.0));
+            const double one = partial (frames, f, 1), two = partial (frames, f, 2); lowest = std::min (lowest, one); if (std::abs (two / one - 0.5) > 0.03) { fail (std::string (what) + "_shape(" + std::to_string (two / one) + ")"); break; }
+        }
+        if (offset > 1.0e-4) fail (std::string (what) + "_dc(" + std::to_string (offset) + ")");
+        if (lowest < 0.05) fail (std::string (what) + "_quiet");
+    };
+    check (set, "auto");
+    set.mode = own::imFixedPitch; set.period = period; check (set, "fixed");
+    set = {}; set.phase = own::ipZero; check (set, "zero");
+    set = {}; set.phase = own::ipOriginal; set.perFrame = false; set.frames = 1; check (set, "original");
+    set = {}; set.mode = own::imSpectral; { const auto r = own::importTable (saw, set); if (r.table == nullptr || r.table->kind != own::kSound) fail ("spectral"); }
+    set = {}; { const auto r = own::importTable (saw, set); if (r.cuts.size() != (size_t) own::kFrames) fail ("cuts"); else for (const auto& c : r.cuts) if (std::abs (c.length - period) > 1.5) { fail ("cycle(" + std::to_string (c.length) + ")"); break; } }
+    { own::ImportClip none; none.x.assign (48000, 0.0f); if (own::importTable (none, {}).table != nullptr) fail ("silence"); }
+
+    // which files go in without the window
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts_import", ""); dir.createDirectory();
+    auto wav = [&] (const char* name, const std::vector<float>& x)
+    {
+        std::vector<uint8_t> b; auto id = [&] (const char* s) { b.insert (b.end(), s, s + 4); }; auto put = [&] (uint32_t v, int n) { for (int k = 0; k < n; ++k) b.push_back ((uint8_t) (v >> (8 * k))); };
+        id ("RIFF"); put (36 + (uint32_t) x.size() * 4u, 4); id ("WAVE"); id ("fmt "); put (16, 4); put (3, 2); put (1, 2); put (48000, 4); put (192000, 4); put (4, 2); put (32, 2); id ("data"); put ((uint32_t) x.size() * 4u, 4);
+        for (float v : x) { uint32_t u; std::memcpy (&u, &v, 4); put (u, 4); }
+        const auto f = dir.getChildFile (name); f.replaceWithData (b.data(), b.size()); return f;
+    };
+    const auto recording = wav ("Saege 220.wav", saw.x);
+    const auto made = own::importTable (saw, {}).table;
+    if (made != nullptr)
+    {
+        const auto bytes = own::toFile (*made); own::WaveFile w; std::string error;
+        if (! own::readWaveFile (bytes.data(), bytes.size(), w, error) || ! w.named || w.count != 64) fail ("clm");
+    }
+    { own::WaveFile w; std::string error; juce::MemoryBlock b; wav ("two.wav", std::vector<float> (4096, 0.1f)).loadFileAsData (b); if (! own::readWaveFile (static_cast<const uint8_t*> (b.getData()), b.getSize(), w, error) || w.named) fail ("no_clm"); }
+
+    // the tone under the slider: silent when not held, the same whatever the block size, never in a render
+    auto render = [] (bool held, int blk, bool offline)
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, blk); p->setNonRealtime (offline); p->prepareToPlay (48000.0, blk);
+        for (int i = 0; i < 2048; ++i) p->uiAudition.wave[i].store ((float) std::sin (2.0 * 3.141592653589793 * i / 2048.0));
+        p->uiAudition.held.store (held); std::vector<float> out; juce::AudioBuffer<float> b (2, blk); juce::MidiBuffer m;
+        while (out.size() < 4096) { b.clear(); p->processBlock (b, m); for (int i = 0; i < blk; ++i) out.push_back (b.getSample (0, i)); }
+        out.resize (4096); return out;
+    };
+    const auto quiet = render (false, 256, false), loud = render (true, 256, false), small = render (true, 37, false), bounced = render (true, 256, true);
+    auto peak = [] (const std::vector<float>& v) { float m = 0.0f; for (float x : v) m = std::max (m, std::abs (x)); return m; };
+    if (peak (quiet) != 0.0f) fail ("audition_off"); if (peak (loud) < 0.1f || peak (loud) > 0.3f) fail ("audition_level(" + std::to_string (peak (loud)) + ")");
+    if (loud != small) fail ("audition_blocks"); if (peak (bounced) != 0.0f) fail ("audition_render");
+
+    // the window: it covers the page, reads, works, and "Importieren" fills the place as one step of undo
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+    p->uiPage.store (17);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto* window = find (*ed, "importOverlay");
+    if (window == nullptr || window->isVisible()) { fail ("window"); report (ok, "auditImportChecks (%s)", why.c_str()); dir.deleteRecursively(); return; }
+    auto press = [] (juce::Component* c)
+    {
+        if (c == nullptr) return;
+        const auto t = juce::Time::getCurrentTime(); const juce::Point<float> at (8.0f, 8.0f);
+        c->mouseDown ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, at, t, 1, false });
+    };
+    auto shot = [&] (const char* file)
+    {
+        we->updateNow(); const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); if (to.isEmpty()) return;
+        juce::PNGImageFormat png; juce::File f (to + "/" + file); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    };
+    auto settle = [&] { for (int i = 0; i < 400; ++i) { std::this_thread::sleep_for (std::chrono::milliseconds (20)); we->updateNow(); } };
+    const int depth = p->undoDepth();
+    // the page hands a recording to the window and a finished table straight to the place
+    if (! we->openImportForTest (recording)) fail ("opens");
+    settle(); shot ("import.png");
+    press (find (*window, "impFine")); shot ("import_fein.png");
+    press (find (*window, "impSpectral")); settle(); shot ("import_spektral.png");
+    press (find (*window, "impAuto")); settle();
+    press (find (*window, "impTake"));
+    if (window->isVisible()) fail ("closes");
+    const auto placed = p->ownPlace (0).table;
+    if (placed == nullptr || placed->name != "Saege 220" || placed->kind != own::kOriginal) fail ("placed");
+    if (p->undoDepth() != depth + 1) fail ("one_step");
+    p->undo(); if (p->ownPlace (0).table != nullptr) fail ("undo");
+    if (! we->openImportForTest (recording)) fail ("opens_again");
+    press (find (*window, "impCancel")); if (window->isVisible()) fail ("cancel");
+    ed.reset(); dir.deleteRecursively();
+    report (ok, "auditImportChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
     { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks }, { auditRoutingChecks },
+    { auditImportChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

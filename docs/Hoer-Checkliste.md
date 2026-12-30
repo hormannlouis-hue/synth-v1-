@@ -234,6 +234,7 @@ Nebenbei, wenn du das Filter als Effekt benutzt: Die Art „Diode“ singt bei v
 - [ ] **60. A/B:** Klang einstellen, „B“ klicken (erst eine Kopie), B verändern, mehrmals hin und her, auch bei gehaltenem Akkord und laufender Melodie. Knackt es? „Zurück“ nimmt auch den Wechsel zurück. A/B wird nicht mit dem Projekt gespeichert.
 - [ ] **61. Eigene Presets:** Klänge > „Preset speichern“, Name mit Umlaut. Kann man im Feld tippen, ohne dass FL die Tasten abfängt, und startet die Leertaste danach wieder FL? FL neu starten: unter „Eigene“ und in der Suche da, lädt es richtig? (Ordner: `%APPDATA%\WT Synth\Eigene Presets`.)
 - [ ] **62. Schaltbild:** Details > Filter > „Zerre + Wege“. Quellen anklicken (auch Rechtsklick und Mausrad), Filter 2 und Zerre an- und ausklicken, die FB-Pille ziehen und doppelklicken, bei gehaltenem Akkord. Knackt es, und versteht man das Bild ohne Anleitung?
+- [ ] **63. Aufnahme als Wavetable:** Details > Quellen > „Tabelle“ > „Datei laden“, eine eigene Aufnahme eines gehaltenen Tons wählen. Stimmt der Grundton? Unteren Regler gedrückt halten: hörst du das Bild (110 Hz), knackt es beim Loslassen? „Importieren“ und spielen: klingt es nach der Aufnahme? „Zurück“ nimmt den Import zurück. Zum Vergleich dieselbe Datei auf „Spektral/Frei“. Geht eine mp3 unter Windows auf?
 
 Die Liste zu den Aufnahmen und Werkklängen (Motor 2) und die älteren liegen unverändert in `docs/Hoer-Checkliste-Archiv.md` und sind weiter offen.
 

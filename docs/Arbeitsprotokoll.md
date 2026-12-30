@@ -1226,3 +1226,33 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1715 s, 4 parall
 Preset-Prüfsummen bitgleich zu `227b333` (beide auf derselben Maschine, mit `WT-Synth-Klaenge.wtlib`). pluginval
 Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI, Bedienung in FL ungeprüft
 (Hör-Checkliste 62). Offen: 4B, 4C, 4D.
+
+## 63. UI/UX Stufe 4B: Aufnahme als Wavetable (30.12.2026)
+
+Basis `544d4f5`. Zweiter Meilenstein des Stufe-4-Plans.
+
+- `Source/TableImport.{h,cpp}` (reines C++, nur in Arbeits-Threads): YIN mit parabolischer Verfeinerung, Schnitt am
+  steigenden Nulldurchgang, 16-Punkt-Kaiser-Sinc (beta 7) auf 2048 Werte, Nahtblende in den Zyklus davor. Ergebnis ist
+  eine gewöhnliche eigene Tabelle der Art `kOriginal` (64 Bilder, 512 Teiltöne mit Phasen). Projektformat unverändert.
+- `Source/UiImportOverlay.h`: Fenster über dem ganzen Editor. Arten „Auto-Tonhöhe“, „Feste Tonhöhe“, „Spektral/Frei“
+  (die vorhandene Analyse `fromSound`), Grundton tippen (A4, 220 Hz, 218 Smp; Oktaven wie in FL, C5 = Mitte),
+  Phase Auto/Null/Original, Pegel je Bild oder wie aufgenommen, Griffe für Anfang und Ende, Zoom, „Feinschliff“
+  (Bilder, Naht, Nulldurchgang). Jedes Öffnen beginnt neu. „Importieren“ ist ein Undo-Schritt.
+- „WAV laden“ heißt jetzt „Datei laden“. Direkt geladen wird wie bisher: WAV mit `clm `-Chunk, ohne Chunk nur ganze
+  Vielfache von 2048 bis 256 Bilder. Alles andere öffnet das Fenster. Ohne Chunk und über 256 Bilder ging bisher auch
+  direkt, das öffnet jetzt das Fenster.
+- Vorhören: `WTSynthProcessor::uiAudition` legt das gewählte Bild als 110-Hz-Ton (Teiltöne bis 180) auf den fertigen
+  Ausgang, nur solange der untere Regler gehalten wird und nie beim Rendern. Ohne Halten wird nichts addiert.
+- Abweichungen vom Plan: Es gibt keinen Schalter für den Gleichanteil, die Tabelle speichert nur Teiltöne ab dem ersten.
+  Tab-Leiste und Quellenleiste werden nicht ausgeblendet, sondern verdeckt. „Global“ gleicht wie `fromWaves` nach
+  Energie ab, nicht nach Spitze. Das Backend ist nicht mit dem im Plan genannten Modell geschrieben.
+- Falle: Der Stille-Trim muss bis aufs Sample gehen. Blockweise begann das erste Bild in der Stille (Verhältnis 2. zu 1.
+  Teilton 0,95 statt 0,5).
+- Test `core3 77` (`auditImportChecks`): 220-Hz-Sägezahn (YIN auf 0,05 Sample, Gleichanteil unter 1e-4, Teiltonverhältnis),
+  `clm `, Vorhörton bei zwei Blockgrößen, Fenster öffnen, importieren, zurücknehmen. `WTSYNTH_FOCUS_DIR` legt Bilder ab.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1746 s, 4 parallel). 343/343 Preset-Prüfsummen bitgleich zu
+`544d4f5` (beide auf derselben Maschine, mit `WT-Synth-Klaenge.wtlib`). pluginval Strictness 10 einzeln für beide Plugins
+`RC:0`, `SUCCESS`. Nach dem `ctest`-Lauf nur noch 6 Pixel im Wasserfall des Fensters verschoben, danach `core3 77` und
+pluginval neu. Windows-Build ungeprüft bis zur CI, mp3/m4a-Import, Bedienung und Klang in FL ungeprüft
+(Hör-Checkliste 63). Offen: 4C, 4D.

@@ -10,6 +10,9 @@
 #include "ValueEntry.h"
 #include "PresetFinder.h"
 #include "HostFocus.h"
+#include "TableFile.h"
+#include "TableImport.h"
+#include "Fft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <cmath>
 
@@ -933,6 +936,7 @@ struct SoundTab final : Component, Live
 #include "PluginEditorFx.h"
 #include "PluginEditorKorn.h"
 #include "PluginEditorTable.h"
+#include "UiImportOverlay.h"
 #include "PluginEditorPlay.h"
 
 struct DetailPage final : Component, Live
@@ -1276,6 +1280,8 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         meter = std::make_unique<OutputMeter> (p, assets); addAndMakeVisible (*meter);
         quality = std::make_unique<QualityBadge> (prm ("osc_os"), assets); addAndMakeVisible (*quality);
         statusBar = std::make_unique<StatusBar> (assets); addAndMakeVisible (*statusBar); statusBar->setBounds (24, 582, 912, 18);
+        import = std::make_unique<ImportOverlay> (p, assets); addChildComponent (*import); import->setBounds (0, 0, kLogicalW, kLogicalH);
+        detail->table->isTable = [] (const File& f) { return isWavetableFile (f); }; detail->table->importFile = [this] (const File& f, int to) { import->open (f, to); };
         moves.onAlert = [this] (const String& msg) { statusBar->alert (msg); };
         entry = std::make_unique<ValueEntry> (assets); addChildComponent (*entry); entry->setComponentID ("valueEntry");
         paramMenu = std::make_unique<ParamMenu> (p, assets, [this] (ParamWidget& t) { entry->open (t, getLocalArea (&t, t.getLocalBounds()), getLocalBounds()); });
@@ -1303,6 +1309,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         setPage (p.uiPage.load());
     }
 
+    bool openImport (const File& f) { detail->table->take (f, false, detail->table->place); return import->isVisible(); }      // for the tests: as the file chooser would
     void dismissMenuIfOutside (Component* hit)
     {
         if (paramMenu != nullptr && paramMenu->isVisible() && hit != paramMenu.get() && ! paramMenu->isParentOf (hit))
@@ -1337,10 +1344,11 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     {
         if (entry != nullptr) entry->close();
         if (paramMenu != nullptr) paramMenu->close();
+        if (import != nullptr) import->close();
         page = pg; proc.uiPage.store (pg);
         moves.hotSource = 0; moves.hovered = nullptr;                 // the mouse may never say that it has left
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != paramMenu.get() && c != history.get() && c != ab.get() && c != mono.get() && c != meter.get() && c != quality.get() && c != statusBar.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != paramMenu.get() && c != history.get() && c != ab.get() && c != mono.get() && c != meter.get() && c != quality.get() && c != statusBar.get() && c != import.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         proc.uiWantsRaw.store (pg >= 3 && detail->tab == DetailPage::kKornTab, std::memory_order_relaxed);
@@ -1466,7 +1474,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<QualityBadge> quality; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<HistoryButtons> history; std::unique_ptr<AbButtons> ab; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<QualityBadge> quality; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<HistoryButtons> history; std::unique_ptr<AbButtons> ab; std::unique_ptr<ImportOverlay> import; int page = 0;
 };
 
 #endif
@@ -1504,6 +1512,11 @@ void WTSynthEditor::mouseUp (const juce::MouseEvent& e)
     proc.commitEdit (dragged);
 }
 
+#if WTSYNTH_FX
+bool WTSynthEditor::openImportForTest (const juce::File&) { return false; }      // no tables there
+#else
+bool WTSynthEditor::openImportForTest (const juce::File& f) { return content->openImport (f); }
+#endif
 juce::StringArray WTSynthEditor::controlledParameterIds() const
 {
     juce::StringArray ids;
