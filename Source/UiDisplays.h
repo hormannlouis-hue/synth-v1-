@@ -111,6 +111,7 @@ struct LiveToggle final : Component
     void paint (Graphics& g) override
     {
         const bool lit = on.load(); const float w = (float) getWidth(), h = (float) getHeight();
+        g.setColour (line == kInk ? kPaper : kInk); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f);      // covers the corner frequency line
         if (lit) { g.setColour (line.withAlpha (0.18f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f); }
         pencilLine (g, { { 2.0f, 2.0f }, { w - 2.0f, 2.0f }, { w - 2.0f, h - 2.0f }, { 2.0f, h - 2.0f }, { 2.0f, 2.0f } }, line.withAlpha (lit ? 0.9f : 0.4f), 1.0f, 8.0f);
         g.setColour (line.withAlpha (lit ? 1.0f : 0.6f)); g.setFont (handFont (assets, 14.0f)); g.drawText ("Live", getLocalBounds(), Justification::centred, false);
