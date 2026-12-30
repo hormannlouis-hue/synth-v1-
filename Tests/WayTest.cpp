@@ -19,7 +19,7 @@ static void allElsewhere (WTSynthProcessor& p) { for (const auto& d : kWaParams)
 // ------------------------------------------------ step 1: parameters, targets, ten places
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params - kNumPzParams; int bad = 0, names = 0;
     static const char* const ids[] = { "fx_slot6", "fx_slot7", "fx_slot8", "fx_slot9", "fx_on6", "fx_on7", "fx_on8", "fx_on9", "fx_way0", "fx_way1", "fx_way2", "fx_way3", "fx_way4", "fx_way5", "fx_way6", "fx_way7", "fx_way8", "fx_way9",
         "fx_band0", "fx_band1", "fx_band2", "fx_band3", "fx_band4", "fx_band5", "fx_band6", "fx_band7", "fx_band8", "fx_band9", "fx_split", "way_a", "way_b", "way_a_hp", "way_b_hp",
         "sa_o1", "sa_o2", "sa_o3", "sa_spc", "sa_korn", "sa_noise", "sa_sum", "sb_o1", "sb_o2", "sb_o3", "sb_spc", "sb_korn", "sb_noise", "sb_sum",

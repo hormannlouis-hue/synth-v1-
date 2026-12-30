@@ -14,7 +14,7 @@ using namespace synthrig;
 // ------------------------------------------------ step 1: parameters and targets
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params; int bad = 0, names = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumHyParams - kNumKoParams - kNumWaParams - kNumPlParams - kNumC5Params - kNumC6Params - kNumPzParams; int bad = 0, names = 0;
     static const int lengths[] = { 32, 0, 32, 0, 32, 0, 32, 0, 16, 0, 0, 4, 0, 0, 32, 0, 32, 0, 8, 0, 8, 8, 8, 8, 8, 8, 8, -1, 0, 8 }; static_assert (std::size (lengths) == kNumHyParams);
     static const char* const ids[] = { "o1_w1", "o1_w1a", "o1_w2", "o1_w2a", "o2_w1", "o2_w1a", "o2_w2", "o2_w2a", "vs_type", "vs_amt", "vs_bias", "vs_pos", "vs_mix", "vs_hp", "f1_ext", "f1_var", "f2_ext", "f2_var", "flt_route", "flt_bal", "way_o1", "way_o2", "way_o3", "way_spc", "way_noise", "sub_ext", "uni_stack", "o1_tbl_b", "o1_morph", "o_fund" };
     auto* wt = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("wt_table"));

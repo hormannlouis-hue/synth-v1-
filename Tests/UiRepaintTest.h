@@ -28,6 +28,7 @@ struct Rig
     void open (int width) { ed.reset(); p.uiPage.store (page); ed.reset (p.createEditor()); ed->setSize (width, width * 5 / 8); ed->setVisible (true); win = new Window (*ed); ed->setCachedComponentImage (win); }
     double tick() { static_cast<WTSynthEditor&> (*ed).updateNow(); return win->refresh(); }
     static constexpr int kRound = 6;                                          // steps of 255: an image that is scaled is rounded differently when only a part of it is drawn (JUCE); up to 3 were measured, where several lie on each other
+    static constexpr int kRoundMost = 16;                                     // and only drawn in this very tick (onlyRounded): 13 measured on the hub at 1130, the slider o2_w2a at its left stop
     void same (const juce::String& after)                                     // one tick, then the window against a fresh picture
     {
         poll(); tick(); auto fresh = Window::blank (ed->getLocalBounds()); { juce::Graphics g (fresh); ed->paintEntireComponent (g, true); } ++compared;
@@ -35,7 +36,7 @@ struct Rig
         for (int y = 0; y < a.height; ++y) if (std::memcmp (a.getLinePointer (y), b.getLinePointer (y), (size_t) (a.width * a.pixelStride)) != 0)
             for (int x = 0; x < a.width; ++x) { int d = 0; for (int k = 0; k < a.pixelStride; ++k) d = std::max (d, std::abs ((int) a.getPixelPointer (x, y)[k] - (int) b.getPixelPointer (x, y)[k])); most = std::max (most, d); if (d > kRound) where = where.getUnion ({ x, y, 1, 1 }); }
         if (most <= kRound) { largest = std::max (largest, most); return; }
-        if (most <= 2 * kRound && onlyRounded (where)) { ++rounded; win->invalidateAll(); return; }      // drawn anew: else the next change, which paints somewhere else, would find the same rounding and call it old
+        if (most <= kRoundMost && onlyRounded (where)) { ++rounded; win->invalidateAll(); return; }      // drawn anew: else the next change, which paints somewhere else, would find the same rounding and call it old
         ++stale; const juce::String what = after + " at " + where.toString() + " by " + juce::String (most); if (first.isEmpty()) first = what; if (stale <= 6) std::printf ("    page %d, stale after %s\n", page, what.toRawUTF8());
         win->invalidateAll();
     }

@@ -18,7 +18,7 @@ static int off (WTSynthProcessor& p) { int n = 0; for (const auto& d : kC5Params
 // ------------------------------------------------ step 1: parameters and targets
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumC5Params - kNumC6Params; int bad = 0; const std::map<std::string, int> length { { "o1_fm_kind", 16 }, { "o1_fm_src", 8 }, { "o2_fm_kind", 16 }, { "o2_fm_src", 8 }, { "f1_set", 32 }, { "f2_set", 32 } };
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumC5Params - kNumC6Params - kNumPzParams; int bad = 0; const std::map<std::string, int> length { { "o1_fm_kind", 16 }, { "o1_fm_src", 8 }, { "o2_fm_kind", 16 }, { "o2_fm_src", 8 }, { "f1_set", 32 }, { "f2_set", 32 } };
     static const char* const ids[] { "o1_fm_kind", "o1_fm", "o1_fm_src", "o1_fm_ratio", "o2_fm_kind", "o2_fm", "o2_fm_src", "o2_fm_ratio", "o1_fb", "f1_y", "f2_y", "f1_set", "f2_set" }; static_assert (std::size (ids) == kNumC5Params);
     for (int k = 0; k < kNumC5Params; ++k)
     {

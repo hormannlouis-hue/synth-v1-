@@ -42,7 +42,7 @@ static void turn (WTSynthProcessor& p, const char* id, float value) { auto* q = 
 static int off (WTSynthProcessor& p) { int n = 0; for (const auto& d : kC6Params) n += std::abs (plain (p, d.id) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); return n; }      // how many parameters are not on their default
 static void table()
 {
-    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumC6Params; int bad = 0;
+    auto p = std::make_unique<WTSynthProcessor>(); const auto& all = p->getParameters(); const int first = all.size() - kNumC6Params - kNumPzParams; int bad = 0;
     static const char* const ids[] { "o1_uni_crv", "o1_uni_blend", "o2_uni_crv", "o2_uni_blend", "uni_sym", "wt_smooth", "fshift_time", "fshift_blur", "conv_front" }; static_assert (std::size (ids) == kNumC6Params); static const float def[] { 0, 1, 0, 1, 0, 0, 0, 0, 0 }, top[] { 15, 1, 15, 1, 1, 1, 500, 1, 1 };
     for (int k = 0; k < kNumC6Params; ++k)
     {

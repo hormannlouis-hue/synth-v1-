@@ -579,6 +579,7 @@ wts::Params WTSynthProcessor::readParams() const noexcept
     fetch (pPlay, p.pl.data(), wts::plPathN); fetch (pPlay + wts::plPathEnd + 1, p.pl.data() + wts::plPathEnd + 1, wts::kNumPlParams - wts::plPathEnd - 1);      // without the drawing: that is syncMoves()
     for (int k = wts::kOldModSlots; k < wts::kNumModSlots; ++k) { p.slots[k].bend = snapZero (p.pl[wts::plSlot (k, wts::slCrv)]); p.slots[k].map = p.pl.pick (wts::plSlot (k, wts::slMap), wts::kNumSlotMaps); }
     fetch (pHybrid, p.hy.data(), wts::kNumHyParams); fetch (pCore2, p.c5.data(), wts::kNumC5Params); fetch (pCore3, p.c6.data(), wts::kNumC6Params); fetch (pMorph, p.pz.data(), wts::kNumPzParams);
+    for (auto& v : p.pz) v = wts::pzQuantised (v);
     fetch (pKorn, p.ko.data(), wts::kNumKoParams);
     fetch (pFx + wts::kNumFxParams, p.wa.data(), wts::kNumWaParams);
     readMovement (p);
