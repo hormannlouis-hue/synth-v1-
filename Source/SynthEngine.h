@@ -266,6 +266,11 @@ public:
         accumulate (last, sums);
     }
     // The present value of every source for the newest note (kNumModSources values), for the small pictures on the source chips. Reads only.
+    void readPointMods (float* out) const noexcept      // the values of the bound curve points as the newest note hears them, for the picture of the curve
+    {
+        const Voice* last = nullptr; for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
+        for (int k = 0; k < moves::kMaxPointMods; ++k) out[k] = k >= pointMods.n ? 0.0f : last != nullptr ? last->pm[k] : pointSharedPm[k];
+    }
     void readSources (float* out) const noexcept
     {
         const Voice* last = nullptr;
@@ -392,6 +397,7 @@ private:
         Adsr   ampEnv, fltEnv;
         Filter2 f2, f2R; int f2Type = 0;
         struct VMod { float pitch = 0, wt = 0, warp = 0, detune = 0, sub = 0, click = 0, cut = 0, res = 0, pre = 0, sync = 0, f2cut = 0, f2res = 0, warpOnly = 0, pmOnly = 0, amp = 0, pan = 0, o2lvl = 0, o2pit = 0, o2pos = 0, o2pw = 0, width = 0, o3lvl = 0, o3pit = 0, o3pos = 0, pmAll = 0, drift = 0, o1lvl = 0, spc[SpectralParams::kNumValues] {}, hy[kNumHyMod] {}, ko[kNumKoMod] {}, fm = 0, fltDec = 0, pt[4] {}, c5[kNumC5Mod] {}, c6[kNumC6Mod] {}; } mod, modPrev;   // Paket 3: this tick's modulation of the voice (modPrev = last tick, for ramps)
+        float pm[moves::kMaxPointMods] {};      // bound curve points: source times depth
         double mvPos[kNumMovers] {}; float mv[kNumMovers] {}, lfo3Fade = 1.0f; Adsr env3, env4;       // movement sources of this note
         float more[kNumMore] {}, moreFade[kNumNewLfos] { 1.0f, 1.0f, 1.0f }; double morePos[kNumNewLfos + 1] {}; moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; unsigned count = 0;      // chaos, LFO 4 to 6, path of this note; which note it is
         float zone[kNumZones] { 1, 1, 1, 1, 1, 1 }, zoneWas[kNumZones] { 1, 1, 1, 1, 1, 1 }; bool zoned = false;      // share of each source for this key and stroke
@@ -540,8 +546,30 @@ private:
         if (m == 0) return lfoValue (target.lfo3Shape, pos, target.lfo3Phase, once, v != nullptr ? v->seed : 0x2545F491u);
         if (m == 3) return stepValue (target.steps, pos, v != nullptr, once);
         const float loop = v != nullptr ? target.curveLoop[m - 1] : 0.0f; const float* const by = (v != nullptr ? v->mod.pt : pointShared) + 2 * (m - 1);      // where the matrix pushes the chosen point, one tick late
+        if (pointMods.n > 0 && (curveBound >> (m - 1) & 1u) != 0) return curveValue (boundCurve (m - 1, v != nullptr ? v->pm : pointSharedPm, by), pos, once, loop);
         if (pointsRouted && (by[0] != 0.0f || by[1] != 0.0f)) return curveValue (moves::moved (target.curve[m - 1], target.pl.pick (m == 1 ? plPoint1 : plPoint2, kCurvePoints + 1), moves::kPointX * by[0], moves::kPointY * by[1]), pos, once, loop);
         return curveValue (target.curve[m - 1], pos, once, loop);
+    }
+    // Curve c with what is bound to its points (values from the tick before) and with the matrix on its chosen point
+    CurveShape boundCurve (int c, const float* values, const float* by) const noexcept
+    {
+        moves::PointShift s;
+        for (int k = 0; k < pointMods.n; ++k)
+        {
+            const auto& b = pointMods.m[k]; if (b.curve != c || b.point >= kCurvePoints) continue;
+            if (b.axis == moves::paX) s.x[b.point] += moves::kPointX * values[k]; else if (b.axis == moves::paY) s.y[b.point] += moves::kPointY * values[k]; else s.bend[b.point] += moves::kPointBend * values[k];
+        }
+        const int own = target.pl.pick (c == 0 ? plPoint1 : plPoint2, kCurvePoints + 1) - 1;
+        if (pointsRouted && own >= 0 && own < target.curve[c].count()) { s.x[own] += moves::kPointX * by[0]; s.y[own] += moves::kPointY * by[1]; }
+        return moves::shifted (target.curve[c], s);
+    }
+    void takePointMods() noexcept      // a new set of bindings, taken over at a control tick
+    {
+        pointMods = moveSetNow->points; curveBound = 0; for (int k = 0; k < pointMods.n; ++k) curveBound |= 1u << pointMods.m[k].curve;
+    }
+    void evalPointMods (const Voice* v, float* out, bool withFade) const noexcept
+    {
+        for (int k = 0; k < pointMods.n; ++k) out[k] = pointMods.m[k].depth * srcValue (pointMods.m[k].src, v, withFade, 1000 + k);
     }
     double moverStep (int m) const noexcept      // cycles (steps) per control tick
     {
@@ -552,7 +580,7 @@ private:
     // --- the movements of Hybrid 4: chaos, LFO 4 to 6, drawn path. They cost nothing while no connection asks for them.
     bool ownMore (int i) const noexcept { return i < 4 ? target.pl.pick (i < 2 ? plCha1Voice : plCha2Voice, 2) != 0 : target.newClock[i < 7 ? i - 4 : kNumNewLfos].mode != 0; }      // per note
     static unsigned moreBit (int s) noexcept { return s >= srcChaos1X && s <= srcLfo6 ? 1u << (s - srcChaos1X) : s == srcPathX ? 1u << 7 : s == srcPathY ? 1u << 8 : 0u; }
-    unsigned moreAsked() const noexcept { unsigned m = 0; for (int k = kOldModSlots; k < kNumModSlots; ++k) m |= moreBit (target.slots[k].src) | moreBit (target.slots[k].via); return m; }      // a note may come before the first control tick
+    unsigned moreAsked() const noexcept { unsigned m = 0; for (int k = kOldModSlots; k < kNumModSlots; ++k) m |= moreBit (target.slots[k].src) | moreBit (target.slots[k].via); for (int k = 0; k < pointMods.n; ++k) m |= moreBit (pointMods.m[k].src); return m; }      // a note may come before the first control tick
     double newStep (int j) const noexcept { const auto& c = target.newClock[j]; return c.beats > 0.0f ? (double) kControlPeriod / (samplesPerBeat * (double) c.beats) : (double) c.hz * kControlPeriod / sr; }
     double newShared (int j) const noexcept { const auto& c = target.newClock[j]; return c.beats > 0.0f ? beatPos / (double) c.beats : newPos[j]; }
     const moves::Path& pathNow() const noexcept { const int form = target.pl.pick (plPathForm, kNumPathForms); return form == pfOwn ? moveSetNow->path : pathWorks[(size_t) form]; }
@@ -652,6 +680,7 @@ private:
     // the same for every voice anyway; per-note sources are averaged over the sounding voices, weighted by their level (amp envelope x
     // velocity gain), so a new quiet note does not take over the effect of a held chord and nothing jumps when a note starts or ends.
     void accumulateGlobal (float* acc) const noexcept;
+    void sharePointMods() noexcept;
     // Unison stack: the outermost copies (with two voices: the second one) go up, or the one in the middle goes down
     double stackGoal (int u) const noexcept
     {
@@ -1534,6 +1563,7 @@ private:
         const moves::Set* load() const noexcept { return v.load(); } void store (const moves::Set* p) noexcept { v.store (p); }
     };
     MovesPlace movesNext, movesNow; std::vector<std::shared_ptr<const moves::Set>> movesKept; const moves::Set* moveSetNow = &movesNone;
+    moves::PointMods pointMods; unsigned curveBound = 0; float pointSharedPm[moves::kMaxPointMods] {};      // bindings of single curve points, their values for the whole instrument
     moves::Orbit orbit[kNumChaos]; int orbitKind[kNumChaos] { -1, -1 }; double newPos[kNumNewLfos + 1] {}; float moreOut[kNumMore] {}, macroCur[kNumNewMacros] {}, activeCur = 0.0f, kartenCur = 0.0f, pointShared[4] {}; bool pointsRouted = false, zonesOn = false; unsigned moreUsed = 0, playedNotes = 0, echoNotes = 0;
     float bendNow[kNewModSlots] {}, mapW[kNewModSlots] {}, mapShared[kNewModSlots] {}, fadeMapW[kNewModSlots] {}; int mapKind[kNewModSlots] {}, fadeMap[kNewModSlots] {}; bool mapFresh[kNewModSlots] {}; unsigned mapsOn = 0;
     int slotKey[kNumModSlots] {}, fadeKey[kNumModSlots] {}; float fadeDepth[kNumModSlots] {};

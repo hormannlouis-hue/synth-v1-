@@ -1519,12 +1519,118 @@ static void auditMorphFilterChecks()
     report (ok, "auditMorphFilterChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// Stage 4D: modulation bound to single points of a drawn curve (not matrix connections)
+static void auditPointModChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+
+    // two points that cross meet in the middle; their order holds without sorting, so y and bend stay with their point
+    {
+        CurveShape c; c.n = 5; const float xs[] { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f }, ys[] { -1.0f, 0.5f, -0.25f, 0.75f, 1.0f }; for (int i = 0; i < 5; ++i) { c.x[i] = xs[i]; c.y[i] = ys[i]; } c.bend[1] = 0.4f;
+        const auto same = moves::shifted (c, {}); for (int i = 0; i < 5; ++i) if (same.xAt (i) != c.xAt (i) || same.y[i] != c.y[i] || same.bend[i] != c.bend[i]) fail ("rest");
+        moves::PointShift s; s.x[1] = 0.5f; s.x[2] = -0.4f; const auto r = moves::shifted (c, s);
+        for (int i = 1; i < 5; ++i) if (r.x[i] < r.x[i - 1]) fail ("order(" + std::to_string (i) + ")");
+        for (int i = 0; i < 5; ++i) if (r.y[i] != c.y[i] || r.bend[i] != c.bend[i]) fail ("swap");
+        if (std::abs (r.x[1] - 0.425f) > 1.0e-6f || r.x[1] != r.x[2]) fail ("meet(" + std::to_string (r.x[1]) + ")");
+        moves::PointShift ends; ends.x[0] = 0.5f; ends.x[4] = -0.5f; const auto e = moves::shifted (c, ends); if (e.x[0] != 0.0f || e.x[4] != 1.0f) fail ("ends");
+    }
+    // the curve as shaper of oscillator 1 and as a source of its own per note, with three bindings
+    const Settings s = with (kSteady, { { "o1_w1", (float) wkCurve1 }, { "o1_w1a", 0.9f }, { "macro_grit", 1.0f }, { "curve1_mode", 1 }, { "m1_src", 15 }, { "m1_dst", 7 }, { "m1_amt", 0.4f } });
+    const std::vector<Ev> notes { { 0.0, 45, 110 }, { 0.11, 52, 40 }, { 0.3, 45, 0 } };
+    auto build = [&] (int block, bool bound)
+    {
+        auto p = make (s, 48000.0, block);
+        if (bound) { p->bindPoint (0, 1, moves::paY, 9, -0.8f); p->bindPoint (0, 1, moves::paX, 5, 0.6f); p->bindPoint (0, 0, moves::paBend, 3, 0.5f); }
+        return p;
+    };
+    {
+        Stereo first;
+        for (int blk : { 512, 1, 17, 64 }) { auto p = build (blk, true); const auto o = render (*p, notes, 0.4, blk); if (blk == 512) first = o; else if (! (o == first)) fail ("blocks(" + std::to_string (blk) + ")"); }
+        auto plainP = build (512, false); if (render (*plainP, notes, 0.4, 512) == first) fail ("heard");
+        // saved and loaded: the same bits
+        auto a = build (512, true); juce::MemoryBlock state; a->getStateInformation (state);
+        auto b = make (s); b->setStateInformation (state.getData(), (int) state.getSize()); b->syncWavetable(); b->prepareToPlay (48000.0, 512); settle (*b);
+        auto c = make (s); c->setStateInformation (state.getData(), (int) state.getSize()); c->syncWavetable(); c->prepareToPlay (48000.0, 512); settle (*c);
+        if (b->pointBindings() != 3 || ! (b->pointBinding (0, 1) == a->pointBinding (0, 1)) || ! (b->pointBinding (0, 0) == a->pointBinding (0, 0))) fail ("saved");
+        juce::MemoryBlock again; b->getStateInformation (again); auto d = make (s); d->setStateInformation (again.getData(), (int) again.getSize()); if (! (d->pointBinding (0, 1) == a->pointBinding (0, 1))) fail ("saved_twice");
+        if (! (render (*b, notes, 0.4, 512) == render (*c, notes, 0.4, 512))) fail ("loaded_bits");
+        // a factory preset takes the bindings along, undo brings them back
+        b->chooseProgram (3); if (b->pointBindings() != 0) fail ("program_clears"); b->undo(); if (b->pointBindings() != 3) fail ("program_undo");
+        juce::MemoryBlock old; juce::File (WTSYNTH_TESTS_DIR).getChildFile ("projekt_7936d97.bin").loadFileAsData (old); b->setStateInformation (old.getData(), (int) old.getSize()); if (b->pointBindings() != 0) fail ("old_project");
+    }
+    // the ID stays with its point when a point before it goes, and all 32 places are the limit
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+        p->bindPoint (0, 1, moves::paX, 9, 0.5f); p->bindPoint (0, 2, moves::paY, 9, -0.25f); const auto id = p->pointBinding (0, 2).id;
+        if (id == 0 || id == p->pointBinding (0, 1).id) fail ("ids");
+        p->pointRemoved (0, 1); if (p->pointBinding (0, 1).id != id || p->pointBinding (0, 1).depth[1] != -2500 || p->pointBindings() != 1) fail ("removed");
+        p->pointInserted (0, 1); if (p->pointBinding (0, 2).id != id || p->pointBinding (0, 1).any()) fail ("inserted");
+        p->unbindPoint (0, 2, moves::paY); if (p->pointBindings() != 0 || p->pointBinding (0, 2).id != 0) fail ("unbound");
+        int made = 0; for (int curve = 0; curve < 2; ++curve) for (int at = 1; at < 8; ++at) for (int a = 0; a < 3; ++a) made += p->bindPoint (curve, at, a, 9, 0.1f) ? 1 : 0; if (made != moves::kMaxPointMods || p->pointBindings() != moves::kMaxPointMods) fail ("limit(" + std::to_string (made) + ")");
+    }
+    // the window: a chip from the strip onto a point, the three places, the popover; removing the point before it
+    {
+        auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->uiPage.store (3 + 7);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (960, 600); ed->setVisible (true);
+        auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+        std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+        {
+            if (c.getComponentID() == id) return &c;
+            for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+            return nullptr;
+        };
+        auto* curve = find (*ed, "curve1"); auto* strip = find (*ed, "sources");
+        if (curve == nullptr || strip == nullptr || ! curve->isVisible() || curve->getWidth() != 856 || curve->getHeight() != 300) fail ("canvas");
+        else
+        {
+            auto src = juce::Desktop::getInstance().getMainMouseSource();
+            auto ev = [&] (juce::Component* c, juce::Point<float> at, juce::Point<float> down, bool moved, int clicks = 1)
+            { const auto t = juce::Time::getCurrentTime(); return juce::MouseEvent (src, at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, down, t, clicks, moved); };
+            auto node = [&] (float x, float y) { return juce::Point<float> (16.0f + x * 824.0f, 150.0f - y * 134.0f); };
+            auto carry = [&] (juce::Point<float> chip, std::vector<juce::Point<float>> over)
+            {
+                strip->mouseDown (ev (strip, chip, chip, false));
+                for (auto at : over) { strip->mouseDrag (ev (strip, strip->getLocalPoint (curve, at), chip, true)); we->updateNow(); }
+                strip->mouseUp (ev (strip, strip->getLocalPoint (curve, over.back()), chip, true)); we->updateNow();
+            };
+            const float cw = (float) (strip->getWidth() / 9); const juce::Point<float> grit (6.0f * cw + 10.0f, 34.0f);      // page 1, second row, seventh chip: Macro Grit
+            const auto top = node (0.5f, 1.0f);
+            carry (grit, { top, top.translated (-40.0f, 0.0f) });      // at the upper edge the Y place stands on the left
+            if (p->pointBinding (0, 1).src[1] != 9 || p->pointBinding (0, 1).depth[1] != 3000) fail ("drop_y(" + std::to_string (p->pointBinding (0, 1).src[1]) + ")");
+            carry (grit, { top });                                      // let go on the point: the places stay open
+            curve->mouseDown (ev (curve, top.translated (40.0f, 0.0f), top.translated (40.0f, 0.0f), false)); we->updateNow();
+            if (p->pointBinding (0, 1).src[0] != 9) fail ("click_x");
+            const int depth = p->undoDepth();
+            curve->mouseDoubleClick (ev (curve, top, top, false, 2)); we->updateNow();
+            if (p->pointBindings() != 0 || (int) plain (*p, "curve1_n") != 2) fail ("remove");
+            if (p->undoDepth() != depth + 1) fail ("one_step"); p->undo(); we->updateNow();
+            if (p->pointBindings() != 2 || (int) plain (*p, "curve1_n") != 3) fail ("remove_undo");
+            const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {});
+            auto shot = [&] (const char* file)
+            {
+                we->updateNow(); if (to.isEmpty()) return;
+                juce::PNGImageFormat png; juce::File f (to + "/" + file); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+            };
+            curve->mouseMove (ev (curve, top, top, false)); shot ("punkt_schnurrhaare.png");
+            {
+                const auto t = juce::Time::getCurrentTime(); curve->mouseDown (juce::MouseEvent (src, top, juce::ModifierKeys (juce::ModifierKeys::rightButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, curve, curve, t, top, t, 1, false)); we->updateNow();
+                bool shown = false; for (auto* k : curve->getChildren()) shown = shown || k->isVisible(); if (! shown) fail ("popover");
+                shot ("punkt_popover.png"); curve->mouseDown (ev (curve, node (0.2f, -0.9f), node (0.2f, -0.9f), false)); curve->mouseUp (ev (curve, node (0.2f, -0.9f), node (0.2f, -0.9f), false));
+            }
+            strip->mouseDown (ev (strip, grit, grit, false)); strip->mouseDrag (ev (strip, strip->getLocalPoint (curve, node (0.5f, 1.0f)), grit, true)); shot ("punkt_faecher.png"); strip->mouseUp (ev (strip, juce::Point<float> (-50.0f, -50.0f), grit, true));
+        }
+    }
+    report (ok, "auditPointModChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
     { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks }, { auditRoutingChecks },
     { auditImportChecks }, { auditMorphFilterChecks },
+    { auditPointModChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

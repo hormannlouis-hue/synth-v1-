@@ -625,100 +625,7 @@ struct DrawnValues
     ~DrawnValues() { done(); }
 };
 
-struct CurveEditor final : Component, MultiParam, Live
-{
-    CurveEditor (WTSynthProcessor& p, const Assets& a, int index) : proc (p), assets (a), c (index)
-    {
-        for (int i = 0; i < WTSynthProcessor::kCurveData; ++i) data.prm.push_back (p.apvts.getParameter (WTSynthProcessor::moveDataId (c * WTSynthProcessor::kCurveData + i)));
-        data.prm.push_back (p.apvts.getParameter ("curve" + String (c + 1) + "_n"));
-    }
-    static constexpr int kNx = wts::kCurvePoints - 2, kY = kNx, kB = kNx + wts::kCurvePoints, kN = WTSynthProcessor::kCurveData;      // places in `data`
-    StringArray paramIds() const override { StringArray ids; for (int i = 0; i < kN; ++i) ids.add (WTSynthProcessor::moveDataId (c * WTSynthProcessor::kCurveData + i)); return ids; }
-    wts::CurveShape shape() const
-    {
-        wts::CurveShape s; s.n = roundToInt (data.get (kN));
-        for (int i = 0; i < kNx; ++i) s.x[1 + i] = data.get (i);
-        for (int i = 0; i < wts::kCurvePoints; ++i) s.y[i] = data.get (kY + i);
-        for (int i = 0; i < wts::kCurvePoints - 1; ++i) s.bend[i] = data.get (kB + i);
-        return s;
-    }
-    void store (const wts::CurveShape& s)
-    {
-        const int n = s.count(); data.set (kN, (float) n);
-        for (int i = 0; i < n; ++i) { if (i > 0 && i < n - 1) data.set (i - 1, s.x[i]); data.set (kY + i, s.y[i]); if (i < n - 1) data.set (kB + i, s.bend[i]); }
-    }
-    float X (float x) const { return 16.0f + x * ((float) getWidth() - 32.0f); }
-    float Y (float y) const { return (float) getHeight() * 0.5f - y * ((float) getHeight() * 0.5f - 16.0f); }
-    float toX (float px) const { return jlimit (0.0f, 1.0f, (px - 16.0f) / ((float) getWidth() - 32.0f)); }
-    float toY (float py) const { return jlimit (-1.0f, 1.0f, ((float) getHeight() * 0.5f - py) / ((float) getHeight() * 0.5f - 16.0f)); }
-    std::vector<float> values() const                                  // every parameter that paint() reads
-    {
-        std::vector<float> now; for (int i = 0; i <= kN; ++i) now.push_back (data.get (i));
-        const String id ("curve" + String (c + 1)); for (const char* end : { "_loop", "_mode", "_pt" }) now.push_back (proc.apvts.getRawParameterValue (id + end)->load()); now.push_back (moves() ? 1.0f : 0.0f); return now;
-    }
-    void look() override { if (shown.due (values())) repaint(); }
-    void paint (Graphics& g) override
-    {
-        shown.painted (values()); const float w = (float) getWidth(), h = (float) getHeight(); const auto s = shape();
-        g.setColour (Colours::black.withAlpha (0.18f)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
-        pencilLine (g, { { 4, 4 }, { w - 4, 4 }, { w - 4, h - 4 }, { 4, h - 4 }, { 4, 4 } }, kPaper.withAlpha (0.45f), 1.1f, 5.0f);
-        for (int q = 1; q < 4; ++q) pencilLine (g, { { X (0.25f * (float) q), 12.0f }, { X (0.25f * (float) q), h - 12.0f } }, kPaper.withAlpha (q == 2 ? 0.3f : 0.16f), 0.8f, 2.0f + (float) q);
-        pencilLine (g, { { X (0), Y (0) }, { X (1), Y (0) } }, kPaper.withAlpha (0.3f), 0.8f, 7.0f);
-        const String id ("curve" + String (c + 1)); const float loop = proc.apvts.getRawParameterValue (id + "_loop")->load();
-        if ((int) proc.apvts.getRawParameterValue (id + "_mode")->load() == 1 && loop > 0.0f)
-        {
-            pencilLine (g, { { X (loop), 10.0f }, { X (loop), h - 10.0f } }, kAmber.withAlpha (0.8f), 1.4f, 3.0f);
-            g.setFont (handFont (assets, 14.0f)); g.setColour (kAmber); g.drawText ("Schleife", roundToInt (X (loop)) + (loop > 0.75f ? -60 : 4), 8, 56, 16, loop > 0.75f ? Justification::centredRight : Justification::centredLeft);
-        }
-        std::vector<Point<float>> pts; for (int i = 0; i <= 200; ++i) { const float x = (float) i / 200.0f; pts.push_back ({ X (x), Y (s.at (x)) }); }
-        pencilLine (g, pts, kAmber, 2.2f, 11.0f + (float) c);
-        for (int i = 0; i < s.count(); ++i)
-        {
-            const float r = i == held ? 7.0f : 5.0f; const Point<float> q (X (s.xAt (i)), Y (s.y[i]));
-            g.setColour (kPaper); g.fillEllipse (q.x - r, q.y - r, 2 * r, 2 * r); g.setColour (kInk); g.drawEllipse (q.x - r, q.y - r, 2 * r, 2 * r, 1.2f);
-            if (moves() && i == roundToInt (proc.apvts.getRawParameterValue (id + "_pt")->load()) - 1) { g.setColour (kPaper); g.drawEllipse (q.x - 9, q.y - 9, 18, 18, 1.6f); }
-        }
-    }
-    bool moves() const { for (int m = wts::kOldModSlots + 1; m <= wts::kNumModSlots; ++m) { const int t = (int) proc.apvts.getRawParameterValue ("m" + String (m) + "_dst")->load() - wts::ptCurve1X - 2 * c; if (t == 0 || t == 1) return true; } return false; }      // something is connected with the point
-    int pointAt (Point<float> m) const
-    {
-        const auto s = shape(); int best = -1; float d = 13.0f;
-        for (int i = 0; i < s.count(); ++i) { const float e = m.getDistanceFrom ({ X (s.xAt (i)), Y (s.y[i]) }); if (e < d) { d = e; best = i; } }
-        return best;
-    }
-    int pieceAt (float px) const { const auto s = shape(); const float x = toX (px); for (int i = 0; i < s.count() - 1; ++i) if (x < s.xAt (i + 1)) return i; return s.count() - 2; }
-    void mouseDown (const MouseEvent& e) override
-    {
-        held = pointAt (e.position); piece = held < 0 ? pieceAt (e.position.x) : -1;
-        if (piece >= 0) bend0 = shape().bend[piece];
-        repaint();
-    }
-    void mouseDrag (const MouseEvent& e) override
-    {
-        const auto s = shape();
-        if (held >= 0)
-        {
-            if (held > 0 && held < s.count() - 1) data.set (held - 1, jlimit (s.xAt (held - 1), s.xAt (held + 1), toX (e.position.x)));
-            data.set (kY + held, std::abs (toY (e.position.y)) < 0.03f ? 0.0f : toY (e.position.y));              // catches the middle line
-        }
-        else if (piece >= 0) data.set (kB + piece, jlimit (-1.0f, 1.0f, bend0 + (s.y[piece + 1] >= s.y[piece] ? 1.0f : -1.0f) * (float) e.getDistanceFromDragStartY() / 90.0f));      // pull the line down: it bends down
-        repaint();
-    }
-    void mouseUp (const MouseEvent&) override { data.done(); held = -1; piece = -1; repaint(); }
-    void mouseDoubleClick (const MouseEvent& e) override       // on a point: remove it, elsewhere: a new point
-    {
-        auto s = shape(); const int n = s.count(), at = pointAt (e.position);
-        if (at > 0 && at < n - 1) { for (int i = at; i < n - 1; ++i) { s.x[i] = s.x[i + 1]; s.y[i] = s.y[i + 1]; s.bend[i] = s.bend[jmin (i + 1, wts::kCurvePoints - 1)]; } s.n = n - 1; }
-        else if (at < 0 && n < wts::kCurvePoints)
-        {
-            const int i = pieceAt (e.position.x); for (int k = n; k > i + 1; --k) { s.x[k] = k == n ? 1.0f : s.x[k - 1]; s.y[k] = s.y[k - 1]; s.bend[k] = s.bend[k - 1]; }
-            s.x[i + 1] = toX (e.position.x); s.y[i + 1] = toY (e.position.y); s.bend[i + 1] = 0.0f; s.bend[i] = 0.0f; s.n = n + 1;
-        }
-        else return;
-        store (s); data.done(); held = -1; repaint();
-    }
-    WTSynthProcessor& proc; const Assets& assets; int c; DrawnValues data; int held = -1, piece = -1; float bend0 = 0.0f; Drawn<std::vector<float>> shown;
-};
+#include "UiCurveEditor.h"
 
 struct StepEditor final : Component, MultiParam, Live
 {
@@ -963,7 +870,8 @@ struct DetailPage final : Component, Live
                 else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 226 + (i / 4) * 56 : 370, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
-                Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 || i >= 30 ? 0 : i < 16 ? 1 : 2) : 0, nullptr }; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
+                Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 || i >= 30 ? 0 : i < 16 ? 1 : 2) : 0, nullptr };
+                if (t == kMoveTab && (i < 10 || i >= 30)) it.curve = i >= 30 ? i - 30 : i / 5; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
                 if (String (tl[i].id).startsWith ("f1_fm")) { it.sw = p.apvts.getRawParameterValue ("f1_ext"); it.whenOn = true; }      // only the plain low-, high- and band-pass can be moved
                 const int y = r.getY() + 20;
                 if (tl[i].kind == 0) { auto* c = new PebbleSlider (prm (tl[i].id), assets, false); put (c, { r.getX(), y, w, 26 }); it.w_ = c; }
@@ -1014,7 +922,12 @@ struct DetailPage final : Component, Live
             moveTabs[i] = std::make_unique<PencilButton> (as, [this, i] { return String (i == moveView ? "* " : "") + u8 (views[i]); }, [this, i] { showMove (i); }, kPaper);
             addChildComponent (*moveTabs[i]); moveTabs[i]->setBounds (36 + i * 150, 58, i == 2 ? 200 : 142, 32);
         }
-        for (int i = 0; i < 2; ++i) { curves[i] = std::make_unique<CurveEditor> (p, as, i); addChildComponent (*curves[i]); curves[i]->setBounds (36 + i * 458, 98, 430, 172); }
+        for (int i = 0; i < 2; ++i) { curves[i] = std::make_unique<CurveEditor> (p, as, mv, i); addChildComponent (*curves[i]); curves[i]->setBounds (52, 96, 856, 300); }
+        for (int i = 0; i < 2; ++i)
+        {
+            curveTabs[i] = std::make_unique<PencilButton> (as, [this, i] { return String (i == moveCurve ? "* " : "") + "Kurve " + String (i + 1); }, [this, i] { moveCurve = i; setTab (kMoveTab); }, kPaper);
+            addChildComponent (*curveTabs[i]); curveTabs[i]->setBounds (660 + i * 134, 58, 126, 32); curveTabs[i]->setComponentID ("curveTab" + String (i + 1));
+        }
         steps = std::make_unique<StepEditor> (p, as); addChildComponent (*steps); steps->setBounds (36, 98, 888, 172);
         suggest = std::make_unique<PencilButton> (as, [] { return String ("Muster vorschlagen"); }, [this] { suggestPattern(); });
         static const char* const sequences[] = { "Euklid", "Fibonacci", "Collatz", "Pi" };
@@ -1029,7 +942,7 @@ struct DetailPage final : Component, Live
         addChildComponent (choices); choices.setBounds (24, 58, 912, 484); choices.setComponentID ("choices");
         setInterceptsMouseClicks (false, true);
     }
-    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; bool whenOn = false; };
+    struct Item { DetailTile t; int page; Rectangle<int> r; int w; Component* w_; int sub = 0; std::atomic<float>* sw = nullptr; bool whenOn = false; int curve = -1; };
     void wire (int k, bool via, int source)      // chosen from the sheet or dropped on the row
     {
         const int to = moves.wire (k, via, source); if (to == k) return;
@@ -1041,7 +954,7 @@ struct DetailPage final : Component, Live
         }
         moves.say (moves.moved (to), to >= 0 ? Point<int> (330, 74 + (to & 7) * 40) : Point<int> (330, 74 + (k & 7) * 40));
     }
-    bool shows (const Item& it) const { return it.page == tab && (tab != kMoveTab || it.sub == moveView) && (tab != kModTab || slotPage < 2); }      // the connections 17 to 24 need the right half for bend and map
+    bool shows (const Item& it) const { return it.page == tab && (tab != kMoveTab || it.sub == moveView) && (it.curve < 0 || it.curve == moveCurve) && (tab != kModTab || slotPage < 2); }      // the connections 17 to 24 need the right half for bend and map
     void setTab (int t)
     {
         choices.setVisible (false);
@@ -1051,7 +964,7 @@ struct DetailPage final : Component, Live
         for (auto& w : slotW) w.first->setVisible (t == kModTab && w.second == slotPage);
         slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); morph->setVisible (t == kMorphTab); for (auto& o : own) o.page->setVisible (t == o.tab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
-        for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
+        for (int i = 0; i < 2; ++i) { curves[i]->setVisible (t == kMoveTab && moveView == 0 && moveCurve == i); curveTabs[i]->setVisible (t == kMoveTab && moveView == 0); if (! curves[i]->isVisible()) curves[i]->closePopover(); }
         for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab); route->setVisible (t == kWayTab);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
@@ -1063,8 +976,8 @@ struct DetailPage final : Component, Live
     void showMove (int view) { moveView = view; setTab (kMoveTab); }        // 0 curves, 1 steps, 2 LFO 3 and envelopes
     static Rectangle<int> movePlace (int i)
     {
-        if (i >= 30) return { (i == 30 ? 36 : 494) + 225, 316 + 2 * 52, 0, 0 };
-        if (i < 10) { const int k = i % 5; return { (i < 5 ? 36 : 494) + (k % 2) * 225, 316 + (k / 2) * 52, 0, 0 }; }
+        if (i >= 30) return { 36 + 225, 404 + 52, 0, 0 };      // the two curves share the places below the canvas: only the chosen one shows
+        if (i < 10) { const int k = i % 5; return { 36 + (k % 4) * 225, 404 + (k / 4) * 52, 0, 0 }; }
         if (i < 16) return { 36 + ((i - 10) % 4) * 225, 316 + ((i - 10) / 4) * 52, 0, 0 };
         if (i < 22) return { 36 + ((i - 16) % 4) * 225, 134 + ((i - 16) / 4) * 60, 0, 0 };
         return { 36 + ((i - 22) % 4) * 225, 344 + ((i - 22) / 4) * 60, 0, 0 };
@@ -1128,7 +1041,7 @@ struct DetailPage final : Component, Live
         else if (tab == kMoveTab)
         {
             static const char* const hints[] = {
-                "Punkt ziehen, an der Linie ziehen = Biegung, Doppelklick = Punkt setzen oder entfernen. Zu h\xc3\xb6ren \xc3\xbc" "ber eine Verbindung mit Quelle Curve 1 oder 2. Der bewegliche Punkt (heller Ring) folgt den Zielen \"Curve 1 Point X\" und \"Y\" der Verbindungen 17-24.",
+                "Ziehen: Punkt (Umschalt fein, Alt ohne Raster) oder Biegung. Doppelklick: Punkt setzen/entfernen, gebogene Linie gerade. Quelle aus der Leiste auf einen Punkt = Punkt bewegt sich.",
                 "Balken ziehen, rechte Maustaste = Null. Melodie folgen nimmt die T\xc3\xb6ne der Melodie-Seite mit versetzter L\xc3\xa4nge. Zu h\xc3\xb6ren \xc3\xbc" "ber eine Verbindung mit Quelle Steps.",
                 "Quellen f\xc3\xbcr den Reiter Modulation: LFO 3, Env 3, Env 4. Running = l\xc3\xa4uft mit dem Takt des Hosts, Per Note = jede Note beginnt neu, Once = ein Durchlauf, dann Halt." };
             if (moveView == 2) { text ("LFO 3", { 36, 104, 300, 24 }, 20.0f, kPaper); text (u8 ("Zwei H\xc3\xbcllkurven je Note"), { 36, 316, 400, 24 }, 20.0f, kInk); }
@@ -1137,7 +1050,7 @@ struct DetailPage final : Component, Live
                 const int m = proc.followMelodyLength(); const String s = m > 0 ? String (proc.stepsLength()) + " Schritte gegen " + String (m) + " der Melodie: das Muster wandert" : told;
                 text (s, { 430, 424, 490, 38 }, 18.0f, kInk);
             }
-            pen.note (u8 (hints[moveView]), { 36, 480, 880, 48 }, 17.0f, 2);
+            pen.note (u8 (hints[moveView]), moveView == 0 ? Rectangle<int> (36, 502, 888, 32) : Rectangle<int> (36, 480, 880, 48), moveView == 0 ? 14.0f : 17.0f, 2);
         }
         else
         {
@@ -1162,8 +1075,8 @@ struct DetailPage final : Component, Live
     std::vector<Item> items; std::vector<std::pair<Component*, int>> slotW; std::vector<RangedAudioParameter*> slotAmt, slotCrv; juce::OwnedArray<Component> owned;
     std::unique_ptr<MorphPage> morph;
     static constexpr int kMorphTab = 22, kTabs = 23, kOscTab = 0, kFmTab = 20, kUniTab = 21, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<OscHub> osc; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
-    std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
-    int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
+    std::unique_ptr<PencilButton> slotPager, moveTabs[3], curveTabs[2], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
+    int slotPage = 0, moveView = 0, moveCurve = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers
     std::unique_ptr<FilterDisplay> filters[2];                              // on the page of the filter kinds
     std::unique_ptr<RoutingView> route;                                     // on the page of the ways
@@ -1324,11 +1237,13 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     std::vector<std::pair<Rectangle<int>, String>> dropPlaces()
     {
         std::vector<std::pair<Rectangle<int>, String>> v;
+        for (auto& c : detail->curves) if (shown (c.get())) { const auto s = c->shape(); for (int i = 0; i < s.count(); ++i) v.push_back ({ getLocalArea (c.get(), Rectangle<int> (24, 24).withCentre (c->at (s, i).roundToInt())), "Punkt " + String (i + 1) }); }
         for (auto* w : places) if (shown (w)) v.push_back ({ getLocalArea (w, w->getLocalBounds()), w->view != nullptr ? u8 (w->target->name) : u8 ("Verbindung ") + dynamic_cast<AudioProcessorParameterWithID&> (w->param).paramID.substring (1).upToFirstOccurrenceOf ("_", false, false) + (dynamic_cast<AudioProcessorParameterWithID&> (w->param).paramID.endsWith ("_via") ? ", Via" : ", Quelle") });
         return v;
     }
     void drop (Point<int> at)
     {
+        for (auto& c : detail->curves) if (shown (c.get()) && c->drop (c->getLocalPoint (this, at), moves.dragged)) return;
         for (auto* w : places)
         {
             if (! shown (w) || ! getLocalArea (w, w->getLocalBounds()).contains (at)) continue;

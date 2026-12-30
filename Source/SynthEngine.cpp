@@ -55,6 +55,7 @@ void SynthEngine::reset () noexcept
     modWheel = wheelSm = gritCur = motionCur = 0.0f; aftertouch = aftertouchSm = 0.0f; fxEchoTime = fxSpaceMix = 0.0f; for (auto& f : fixCur) f = 0.0f; for (auto& d : slotDepth) d = 0.0f; for (auto& k : slotKey) k = 0; wiringKnown = false; liveCount = fadeCount = 0; for (auto& d : fadeDepth) d = 0.0f; for (auto& k : fadeKey) k = 0; modTop = kOldModTargets; slotEnd = kOldModSlots; sourcesUsed = 0;
     for (int n = 0; n < kNewModSlots; ++n) { bendNow[n] = target.slots[kOldModSlots + n].bend; mapKind[n] = target.slots[kOldModSlots + n].map; mapW[n] = mapShared[n] = fadeMapW[n] = 0.0f; fadeMap[n] = smOff; mapFresh[n] = true; } mapsOn = 0;
     zonesOn = zonesSet(); moveSetNow = takeMoves(); kartenCur = target.pl[plKarten]; pointsRouted = false; for (float& x : pointShared) x = 0.0f;
+    takePointMods(); for (float& x : pointSharedPm) x = 0.0f;
     restartMore(); moreUsed = 0; for (float& x : moreOut) x = 0.0f; for (int k = 0; k < kNumNewMacros; ++k) macroCur[k] = target.pl[(size_t) (plMacro3 + k)]; activeCur = 0.0f;
     lfo2Phase = 0.0; lfo2Out = 0.0f; lfo2Rng = 0x2545F491u; noteRng = 0x9E3779B1u; lfo2A = randBipolar (lfo2Rng); lfo2B = randBipolar (lfo2Rng);
     fxDrive = fxEchoMix = fxEchoFb = 0.0f; for (auto& x : fxMore) x = 0.0f; lfoRateMul = 1.0f; lfo1Inc = 0.0f; menvDecayCoef = 0.99f;
@@ -195,6 +196,7 @@ void SynthEngine::advanceMovers (bool rewired) noexcept
     {
         uint64_t used = 0; auto mark = [&used] (int s) { if (s >= 12 && s < kNumModSources) used |= (uint64_t) 1 << s; };      // 64 bits: the sources go on behind 31
         for (int k = 0; k < slotEnd; ++k) { mark (target.slots[k].src); mark (target.slots[k].via); if (fadeDepth[k] != 0.0f) { mark (fadeKey[k] & 255); mark (fadeKey[k] >> 16); } }
+        for (int k = 0; k < pointMods.n; ++k) mark (pointMods.m[k].src);
         sourcesUsed = used; moverUsed = (unsigned) ((used >> 12 & 1u) | (used >> 14 & 14u)); envUsed = (used & (3u << 13)) != 0;
     }
     for (int m = 0; m < kNumMovers; ++m)
@@ -287,6 +289,7 @@ void SynthEngine::evalVoiceMod (Voice& v) const noexcept
     v.mod = { acc[1] * 12.0f + fixCur[2] * v.menv, acc[2] * 0.5f, acc[3], acc[4] * 50.0f, acc[5], acc[6], cutOct, acc[8], acc[9] };
     v.mod.sync = acc[13] * 3.0f; v.mod.f2cut = acc[14] * 4.0f; v.mod.f2res = acc[15]; v.mod.warpOnly = acc[16]; v.mod.pmOnly = acc[17]; v.mod.amp = acc[18]; v.mod.pan = acc[19]; v.mod.o2lvl = acc[22]; v.mod.o2pit = acc[23] * 12.0f; v.mod.o2pos = acc[24] * 0.5f; v.mod.o2pw = acc[25] * 0.45f; v.mod.width = acc[26]; v.mod.o3lvl = acc[27]; v.mod.o3pit = acc[28] * 12.0f; v.mod.o3pos = acc[29] * 0.5f; v.mod.pmAll = acc[30]; v.mod.drift = acc[31]; v.mod.o1lvl = acc[33]; for (int k = 0; k < SpectralParams::kNumValues; ++k) v.mod.spc[k] = acc[34 + k] * SpectralParams::kScale[k];   // roadmap step 1b
     if (modTop > kOldModTargets) { for (int k = 0; k < kNumHyMod; ++k) v.mod.hy[k] = acc[kHyModTarget[k]]; for (int k = 0; k < kNumKoMod; ++k) v.mod.ko[k] = acc[kKoModTarget[k]] * kKoModScale[k]; v.mod.fm = acc[kFmDepthTarget]; v.mod.fltDec = acc[ptFltDecay]; for (int k = 0; k < 4; ++k) v.mod.pt[k] = acc[ptCurve1X + k]; if (modTop > kPlModTargets) { for (int k = 0; k < kNumC5Mod; ++k) v.mod.c5[k] = acc[kC5ModTarget[k]]; for (int k = 0; k < kNumC6Mod; ++k) v.mod.c6[k] = acc[kC6ModTarget[k]]; } }
+    if (pointMods.n > 0) evalPointMods (&v, v.pm, true);
     if (kartenCur > 0.0f) { const auto& c = moves::kCards[indexOf (v) & 7]; v.mod.pitch += 0.01f * c.cents * kartenCur; v.mod.wt += c.wt * kartenCur; v.mod.cut += c.cut * kartenCur; }
     v.lfo1Fix = 0.0f;
     if (lfo1Shaped())            // the LFO destination block is global (cutoff, pitch, wave): each voice adds the difference between its own shaped LFO and the global one
@@ -348,6 +351,21 @@ void SynthEngine::accumulateGlobal (float* acc) const noexcept
     if (modTop > kOldModTargets) for (int t = kFirstNewGlobal; t <= kLastNewGlobal; ++t) acc[t] = sum[t] / wSum;      // the others behind the old 64 belong to a voice
     if (modTop > kPlModTargets) for (const int t : { (int) ctShTime, (int) ctShBlur }) acc[t] = sum[t] / wSum;
     if (pointsRouted) for (int t = ptCurve1X; t < ptCurve1X + 4; ++t) acc[t] = sum[t] / wSum;      // a note that begins starts its curves from here
+}
+
+// The values of the bound points for the whole instrument (shapers and running curves): as for the global targets, averaged over the sounding voices by their level.
+void SynthEngine::sharePointMods() noexcept
+{
+    float sum[moves::kMaxPointMods] {}, one[moves::kMaxPointMods] {}, wSum = 0.0f;
+    for (auto& v : voices)
+    {
+        if (! v.active) continue;
+        const float velG = target.velAmp >= 1.0f ? v.velSmooth : 1.0f - target.velAmp * (1.0f - v.velSmooth);
+        const float w = v.ampEnv.value() * velG + 1.0e-6f; evalPointMods (&v, one, false);
+        for (int k = 0; k < pointMods.n; ++k) sum[k] += w * one[k];
+        wSum += w;
+    }
+    if (wSum > 0.0f) for (int k = 0; k < pointMods.n; ++k) pointSharedPm[k] = sum[k] / wSum; else evalPointMods (nullptr, pointSharedPm, false);
 }
 
 bool SynthEngine::stepSides (int o, int U) noexcept
@@ -426,7 +444,7 @@ void SynthEngine::beginNote (Voice& v, int note, float vel, bool fresh) noexcept
         else if (fresh) v.lfoSm = lfoShapeValue (target.lfoShape, v.lfoPh);      // a shaped LFO starts at its start value instead of gliding up from zero
     }
     if (target.lfo2Voice) { v.lfo2Ph = 0.0f; v.lfo2Rng = 0x2545F491u ^ ((uint32_t) note * 2654435761u); v.lfo2A = randBipolar (v.lfo2Rng); v.lfo2B = randBipolar (v.lfo2Rng); v.lfo2Out = v.lfo2A; }
-    v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note); for (int k = 0; k < 4; ++k) v.mod.pt[k] = pointShared[k]; zonesOn = zonesSet(); stepZones (v, fresh); startMoves (v, fresh);
+    v.rnd = randBipolar (noteRng); v.keyVal = keyValOf (note); for (int k = 0; k < 4; ++k) v.mod.pt[k] = pointShared[k]; for (int k = 0; k < pointMods.n; ++k) v.pm[k] = pointSharedPm[k]; zonesOn = zonesSet(); stepZones (v, fresh); startMoves (v, fresh);
     if (mapsOn != 0) followMaps (&v, fresh); evalVoiceMod (v); findDecays (v, true); v.modPrev = v.mod;
     if (lfo1Shaped()) v.pitchPrev = v.pitchCur = v.pitchGl + v.penv + lfoPitchFix (v) + v.varPitch;
     setFilter (v);
@@ -439,7 +457,7 @@ void SynthEngine::beginPending (Voice& v) noexcept
     v.filter.reset(); v.filterR.reset(); v.f2.reset(); v.f2R.reset(); wayStates[(size_t) indexOf (v)].reset(); fmVoices[(size_t) indexOf (v)].reset(); v.stereoOn = false; v.fltEnv.reset(); v.menv = 0.0f; v.polyAtSm = 0.0f;
     beginNote (v, v.pendingNote, v.pendingVel, false); stepZones (v, true);      // silent here: the zones of the new key count at once
     if (v.pendingFrom >= 0) { glideFrom (v, pitchOf (v.pendingFrom)); v.pendingFrom = -1; }
-    startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed || mapsOn != 0 || moreUsed != 0) { if (mapsOn != 0) followMaps (&v, true); evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
+    startPmEnv (v); startMoves (v, true); if (moverUsed != 0 || envUsed || mapsOn != 0 || moreUsed != 0 || pointMods.n > 0) { if (mapsOn != 0) followMaps (&v, true); evalVoiceMod (v); v.modPrev = v.mod; setFilter (v); }
     v.velSmooth = v.velocity;                           // voice is silent here, no ramp needed
     if (lfo1Shaped() || target.lfo2DelayMs > 0.0f || target.lfo2FadeMs > 0.0f)   // silent voice: LFO fade and start value without a ramp
     {
@@ -657,7 +675,8 @@ void SynthEngine::startTick () noexcept
         const float fx[4] { target.modVelCut, target.modKeyCut, target.modEnvPitch, target.modLfo1Cut };
         for (int k = 0; k < 4; ++k) fixCur[k] += (fx[k] - fixCur[k]) * smoothCoef;
         slotEnd = kNumModSlots; while (slotEnd > kOldModSlots && target.slots[slotEnd - 1].src == 0 && target.slots[slotEnd - 1].dst == 0 && slotDepth[slotEnd - 1] == 0.0f && fadeDepth[slotEnd - 1] == 0.0f) --slotEnd;      // the new connections cost nothing while they are empty
-        bool rewired = ! wiringKnown || slotEnd != wiredEnd; wiringKnown = true; wiredEnd = slotEnd;      // what follows from the connections alone is worked out again only when one of them changes, begins, ends or fades
+        moveSetNow = takeMoves(); const bool rebound = ! (moveSetNow->points == pointMods); if (rebound) takePointMods();
+        bool rewired = rebound || ! wiringKnown || slotEnd != wiredEnd; wiringKnown = true; wiredEnd = slotEnd;      // what follows from the connections alone is worked out again only when one of them changes, begins, ends or fades
         for (int k = 0; k < slotEnd; ++k)
         {
             const ModSlot& sl = target.slots[k];
@@ -686,6 +705,7 @@ void SynthEngine::startTick () noexcept
         float acc[kAllModTargets];
         accumulateGlobal (acc);
         for (int k = 0; k < 4; ++k) pointShared[k] = pointsRouted ? acc[ptCurve1X + k] : 0.0f;
+        if (pointMods.n > 0) sharePointMods();
         fxDrive = acc[10]; fxEchoMix = acc[11]; fxEchoFb = 0.5f * acc[11];
         fxEchoTime = acc[20]; fxSpaceMix = acc[21]; fxReverbTime = acc[32]; for (int t = 0; t < kNumOldFxMod; ++t) fxMore[t] = acc[kFxModTarget[t]];
         for (int t = kNumOldFxMod; t < kNumFxMod; ++t) fxMore[t] = modTop > kFxModTarget[t] ? acc[kFxModTarget[t]] : 0.0f;
@@ -1227,7 +1247,8 @@ void SynthEngine::stepHybrid () noexcept
         bool used = false; for (int k = 0; k < 4; ++k) used = used || warpKind[k] == wkCurve1 + c;
         if (! used) { drawnCur[c].forget(); continue; }
         const float dx = pointsRouted ? pointShared[2 * c] : 0.0f, dy = pointsRouted ? pointShared[2 * c + 1] : 0.0f;
-        if (dx != 0.0f || dy != 0.0f) drawnCur[c].step (moves::moved (target.curve[c], target.pl.pick (c == 0 ? plPoint1 : plPoint2, kCurvePoints + 1), moves::kPointX * dx, moves::kPointY * dy), (double) smoothCoef);
+        if (pointMods.n > 0 && (curveBound >> c & 1u) != 0) drawnCur[c].step (boundCurve (c, pointSharedPm, pointShared + 2 * c), (double) smoothCoef);
+        else if (dx != 0.0f || dy != 0.0f) drawnCur[c].step (moves::moved (target.curve[c], target.pl.pick (c == 0 ? plPoint1 : plPoint2, kCurvePoints + 1), moves::kPointX * dx, moves::kPointY * dy), (double) smoothCoef);
         else drawnCur[c].step (target.curve[c], (double) smoothCoef);
     }
     for (int o = 0; o < 2; ++o)      // the fundamental goes and comes the same way

@@ -792,11 +792,14 @@ void WTSynthProcessor::syncMoves()
     using namespace wts; auto v = [this] (int k) { return pPlay[k]->load(); }; moves::Drawing d; d.n = juce::jlimit (2, kPathPoints, (int) v (plPathN)); d.closed = v (plPathClosed) > 0.5f;
     for (int k = 0; k < kPathPoints; ++k) { d.x[k] = v (plPathX + k); d.y[k] = v (plPathY + k); d.b[k] = v (plPathB + k); }
     own::OwnTablePtr wanted[kNumLfoTables]; for (int j = 0; j < kNumNewLfos; ++j) { const int own = (int) v (plLfo4 + 6 * j) - nlOwn1; if (own >= 0 && own < kNumLfoTables) wanted[own] = places[(size_t) own].table; }
-    const int root = juce::jlimit (0, 11, (int) v (plTuningRoot)); bool same = engine.moveSet() != nullptr && d == lineBuilt && play.scale == scaleBuilt && (root == scaleRoot || play.scale.empty()); for (int k = 0; k < kNumLfoTables; ++k) same = same && wanted[k] == lfoBuilt[k]; if (same) return;
+    moves::PointMods points;
+    for (int c = 0; c < 2; ++c) for (int at = 0; at < kCurvePoints; ++at) for (int a = 0; a < 3; ++a)
+        if (const auto& b = play.points[(size_t) c][(size_t) at]; b.bound (a) && points.n < moves::kMaxPointMods) points.m[points.n++] = { (uint8_t) c, (uint8_t) at, (uint8_t) a, (uint8_t) b.src[(size_t) a], b.depthOf (a) };
+    const int root = juce::jlimit (0, 11, (int) v (plTuningRoot)); bool same = engine.moveSet() != nullptr && d == lineBuilt && play.scale == scaleBuilt && (root == scaleRoot || play.scale.empty()); for (int k = 0; k < kNumLfoTables; ++k) same = same && wanted[k] == lfoBuilt[k]; same = same && engine.moveSet()->points == points; if (same) return;
     auto s = std::make_shared<moves::Set>(); s->path = moves::Path::of (pfOwn, d);
     if (! play.scale.empty()) s->tuning = std::make_shared<const std::array<float, 128>> (tuning::keys (play.scale, root)); scaleBuilt = play.scale; scaleRoot = root;
     for (int k = 0; k < kNumLfoTables; ++k) if (wanted[k] != nullptr) { if (wanted[k] == lfoBuilt[k] && engine.moveSet() != nullptr) s->own[k] = engine.moveSet()->own[k]; else { std::vector<float> frames; own::toFrames (*wanted[k], frames); s->own[k] = moves::Pictures::of (frames, WavetableSet::kFrameSize); } }
-    lineBuilt = d; for (int k = 0; k < kNumLfoTables; ++k) lfoBuilt[k] = wanted[k]; engine.setMoves (std::move (s));
+    s->points = points; lineBuilt = d; for (int k = 0; k < kNumLfoTables; ++k) lfoBuilt[k] = wanted[k]; engine.setMoves (std::move (s));
 }
 #else
 wts::Params WTSynthProcessor::readParams() const noexcept { return {}; }
@@ -966,6 +969,7 @@ void WTSynthProcessor::soundPoll()
 const char* WTSynthProcessor::startName (int k) { static const char* const n[kNumStarts] = { "Nat\xc3\xbcrlich", "Bass", "Lead", "Fl\xc3\xa4" "che", "Glas", "Hauch" }; return n[juce::jlimit (0, kNumStarts - 1, k)]; }
 void WTSynthProcessor::applyStart (int which)
 {
+    dropPointBindings();
     struct V { const char* id; float v; };
     static const std::vector<V> base { { "osc1_level", 0.0f }, { "spc_level", 1.0f }, { "cutoff", 20000.0f }, { "resonance", 0.0f }, { "flt_env_amt", 0.0f }, { "amp_a", 0.001f }, { "amp_d", 1.0f }, { "amp_s", 1.0f }, { "amp_r", 0.25f } };
     static const std::vector<V> own6[kNumStarts] = {
@@ -1127,6 +1131,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     { float sums[wts::kAllModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kAllModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     { float more[wts::SynthEngine::kNumMore]; engine.readMore (more); for (size_t i = 0; i < uiMore.size(); ++i) uiMore[i].store (more[i], std::memory_order_relaxed); }
     { float src[wts::kNumModSources]; engine.readSources (src); for (int s = 0; s < wts::kNumModSources; ++s) uiSources[s].store (src[s], std::memory_order_relaxed); }
+    { float pm[wts::moves::kMaxPointMods]; engine.readPointMods (pm); for (int k = 0; k < wts::moves::kMaxPointMods; ++k) uiPointMods[k].store (pm[k], std::memory_order_relaxed); }
     uiSounding.store (engine.activeVoices() > 0, std::memory_order_relaxed);
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     if (uiWantsRaw.load (std::memory_order_relaxed))
@@ -1651,6 +1656,7 @@ void WTSynthProcessor::applyFactory (int index)
     juce::ignoreUnused (index);
 #else
     const auto& fp = wts::kFactoryPresets[index];
+    dropPointBindings();
     setPresetTable (fp.table); setSlots ({ slotFor (fp.soundA), slotFor (fp.soundB) });                        // own recordings stay in the project (page "Aufnahme"), whatever preset is chosen
     juce::Array<juce::RangedAudioParameter*> prms; std::vector<float> norm;
     for (auto* base : getParameters())

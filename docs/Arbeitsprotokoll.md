@@ -1293,3 +1293,30 @@ Basis `e3c9a6b`. Dritter Meilenstein des Stufe-4-Plans.
   pluginval mit Strictness 10 für beide Plugins „SUCCESS“.
 - Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft, Klang ungehört (`Hoer-Checkliste.md`, Punkt 64).
   Nächster Meilenstein des Plans wäre 4D.
+
+## 65. UI/UX Stufe 4D: Punkt-Modulation auf den gezeichneten Kurven (30.12.2026)
+
+Basis `2cdf394`. Vierter Meilenstein des Stufe-4-Plans.
+
+- Jeder Punkt von Kurve 1 und 2 kann für X, Y und Krümmung je eine Quelle mit Tiefe bekommen, ohne Matrixplatz und ohne
+  neues Modulationsziel. Höchstens 32 Bindungen (Punkt × Achse) zugleich. Die älteren Wege („Beweglicher Punkt“,
+  `plPoint1/2`) bleiben, wie sie sind.
+- Zustand: `Play::points` (`PluginProcessor.h`), also in Projekt, eigenen Presets, A/B und „Zurück“. Jeder gebundene Punkt
+  hat eine feste Kennung, die beim Setzen und Entfernen anderer Punkte mitwandert. Tiefen liegen als ganze Zehntausendstel
+  vor, darum kommt Gespeichertes bitgleich zurück. Ein Projekt ohne `<Point>`-Einträge lädt ohne Bindungen.
+- Motor: `moves::shifted` (`PlayMoves.h`) je 16-Sample-Takt. x läuft durch die symmetrische Projektion
+  (laufendes Maximum von links, laufendes Minimum von rechts, Mittel). Nichts wird sortiert, y und Krümmung bleiben beim
+  Punkt. Die Endpunkte behalten x = 0 und 1. Je Stimme mit eigener Lage, für die globalen Ziele das Mittel nach Pegel.
+- Oberfläche: `UiCurveEditor.h` (aus `PluginEditor.cpp` ausgelagert), 856 × 300, „Kurve 1/2“ umschaltbar. Punkt ziehen
+  (Umschalt fein), Linie ziehen biegt. Chip aus der Quellenleiste auf einen Punkt: drei Felder X, Y, Kurve, danach ein
+  kleines Fenster (Tiefe, ±, ×). Rechtsklick auf den Punkt öffnet es wieder. Gebundene Punkte tragen einen Doppelring,
+  beim Zeigen Schnurrhaare mit Griffen, beim Spielen die laufende Kurve und eine Klammer, wenn ein Nachbar x anhält.
+- Auslegungen und Abweichungen vom Plan: „Alt kehrt das Einrasten um“ ist als „Raster rastet leicht ein, mit Alt nicht“
+  gebaut. Doppelklick auf eine gerade Linie setzt weiter einen Punkt, nur auf einer gebogenen macht er sie gerade.
+  Die gezeichnete Kurve als Zerre im Effektweg und das FX-Plugin folgen den Bindungen nicht. Werkpresets und
+  Startvorlagen leeren die Bindungen („Zurück“ holt sie wieder).
+- Test `core3 79` (`auditPointModChecks`): Projektion bei Kreuzung, Kennungen beim Löschen und Einfügen, Grenze 32,
+  Blockgrößen 1/17/64/512, Speichern und Laden bitgleich, altes Projekt, Bedienung der Fläche.
+- Gemessen (Linux, Cloud-Container): `hash 0 400` 343 von 343 Prüfsummen wie auf `2cdf394`, `core3 79` grün.
+  Der volle `ctest`-Lauf und pluginval stehen bei diesem Stand noch aus.
+- Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft, Klang ungehört (`Hoer-Checkliste.md`, Punkt 65).

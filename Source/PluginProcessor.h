@@ -88,6 +88,7 @@ public:
     std::atomic<float> uiMoves[wts::kAllModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
     std::atomic<bool> uiSounding { false };                    // a voice is playing: only then the pictures follow the movement
     std::atomic<float> uiSources[wts::kNumModSources] {};     // the present value of each source (the small pictures on the source chips)
+    std::atomic<float> uiPointMods[wts::moves::kMaxPointMods] {};      // source times depth of each bound curve point, in the order of the bindings
     std::atomic<float> uiPeakL { 0.0f }, uiPeakR { 0.0f }, uiLimiterGr { 0.0f }; // post-limiter peak L/R and max gain reduction in dB (>= 0), audio -> UI (relaxed)
     // Tap of the output for the live spectrum in the filter picture: the last kSize samples (mono), written by the audio thread only while the picture asks for it.
     // The window only ever wants the newest samples, so there is no read position: the oldest are overwritten.
@@ -159,14 +160,34 @@ public:
 #endif
     }
     // Section "Spiel": what belongs to it and is no parameter (Source/ProcessorPlay.cpp). Message thread
+    // What modulates one point of a drawn curve: a source and a depth for x, y and bend. It stands at the index of its point and moves with it (insert, remove); `id` stays with the point for good.
+    struct PointBinding
+    {
+        static constexpr int kFull = 10000;      // depth 1: whole numbers, so that a saved project gives the same bits back
+        uint32_t id = 0; std::array<int, 3> src {}, depth {};
+        bool bound (int axis) const noexcept { return src[(size_t) axis] > 0; }
+        bool any() const noexcept { return bound (0) || bound (1) || bound (2); }
+        float depthOf (int axis) const noexcept { return (float) depth[(size_t) axis] / (float) kFull; }
+        bool operator== (const PointBinding&) const = default;
+    };
+    using CurveBindings = std::array<std::array<PointBinding, wts::kCurvePoints>, 2>;
     struct Play
     {
+        CurveBindings points;
         std::array<wts::ArpPattern, wts::kNumArpOwn> arp; std::array<std::optional<wts::GenSettings>, wts::MelodyPlaces::kPlaces> melodies; std::array<juce::String, wts::kNumNewMacros> macroNames; wts::tuning::Scale scale;
         bool operator== (const Play&) const = default;
     };
     const Play& playState() const noexcept { return play; } wts::GenSettings shownMelody() const;      // the melody that plays: of the chosen place, or of the knobs
     void changePlay (const std::function<void (Play&)>&);      // one step for undo
     int arpToDraw();                                           // the own pattern to draw in, -1 = all four are taken
+    // Point modulation (curve 0 or 1, point from 0, axis wts::moves::PointAxis). Each is one step for undo, none of them touches the matrix.
+    const PointBinding& pointBinding (int curve, int point) const noexcept { return play.points[(size_t) curve][(size_t) point]; }
+    bool bindPoint (int curve, int point, int axis, int source, float depth);      // false: all kMaxPointMods places are taken
+    void unbindPoint (int curve, int point, int axis);
+    void pointInserted (int curve, int at);                    // the point at `at` is new: what stood there and behind moves up
+    void pointRemoved (int curve, int at);                     // what was bound to the point goes with it
+    int pointBindings() const noexcept;
+    void dropPointBindings();      // a sound that resets the curves takes their bindings along
     std::shared_ptr<void> beginEdit() { return std::make_shared<Edit> (*this); }      // as long as it is held, everything is one step for undo: a drawing with the mouse
     void takeScale (const wts::tuning::Scale&);                // an own tuning, which plays from now on
     void melodyToKnobs();                                      // the melody of the chosen place goes back into the knobs, the place stays as it is

@@ -114,7 +114,14 @@ struct Pictures
         const double c = std::floor (q), t = (q - c) * kPoints; const int f = wrapStep ((long long) c, kCount), i = std::min (kPoints - 1, (int) t); const float* const w = v.data() + f * kPoints, k = (float) (t - (double) i); return w[i] + (w[(i + 1) % kPoints] - w[i]) * k;
     }
 };
-struct Set { Path path; std::shared_ptr<const Pictures> own[kNumLfoTables]; std::shared_ptr<const std::array<float, 128>> tuning; };      // what the background makes for the audio thread
+// Modulation bound to single points of the two drawn curves (not matrix connections). The message thread resolves the bindings to point indices; here they are plain numbers.
+inline constexpr int kMaxPointMods = 32;      // one for every bound point and axis
+enum PointAxis { paX = 0, paY = 1, paBend = 2 };
+struct PointMod { uint8_t curve = 0, point = 0, axis = 0, src = 0; float depth = 0.0f; bool operator== (const PointMod&) const = default; };
+struct PointMods { int n = 0; PointMod m[kMaxPointMods] {}; bool operator== (const PointMods&) const = default; };
+struct PointShift { float x[kCurvePoints] {}, y[kCurvePoints] {}, bend[kCurvePoints] {}; bool moved = false; };
+
+struct Set { Path path; std::shared_ptr<const Pictures> own[kNumLfoTables]; std::shared_ptr<const std::array<float, 128>> tuning; PointMods points {}; };      // what the background makes for the audio thread
 inline float newLfo (int shape, double pos, float phase, bool once, uint32_t seed, const Set& set) noexcept      // shape: NewLfoShape; an empty place is a sine
 {
     if (shape < nlOwn1 || shape >= kNumNewLfoShapes) return lfoValue (shape < nlOwn1 ? shape : 0, pos, phase, once, seed);
@@ -166,7 +173,20 @@ inline CurveShape moved (const CurveShape& c, int point, float dx, float dy) noe
     r.x[i] = std::min (1.0f, std::max (0.0f, r.x[i] + dx)); float up[kCurvePoints], down[kCurvePoints]; up[0] = r.x[0]; for (int k = 1; k < n; ++k) up[k] = std::max (up[k - 1], r.x[k]); down[n - 1] = r.x[n - 1]; for (int k = n - 1; k-- > 0;) down[k] = std::min (down[k + 1], r.x[k]);
     for (int k = 0; k < n; ++k) r.x[k] = up[k] == down[k] ? up[k] : 0.5f * (up[k] + down[k]); return r;
 }
-inline constexpr float kPointX = 0.5f, kPointY = 1.0f;      // reach of a point at depth 1
+inline constexpr float kPointX = 0.5f, kPointY = 1.0f, kPointBend = 1.0f;      // reach of a point at depth 1
+
+// The curve with every point pushed. x goes through the same symmetric projection as `moved`: the order of the points holds without sorting, so y and bend stay with their point when two cross.
+inline CurveShape shifted (const CurveShape& c, const PointShift& s) noexcept
+{
+    const int n = c.count(); CurveShape r = c;
+    for (int k = 0; k < n; ++k)
+    {
+        r.x[k] = k == 0 ? 0.0f : k == n - 1 ? 1.0f : std::min (1.0f, std::max (0.0f, c.xAt (k) + s.x[k]));
+        r.y[k] = std::min (1.0f, std::max (-1.0f, c.y[k] + s.y[k])); r.bend[k] = std::min (1.0f, std::max (-1.0f, c.bend[k] + s.bend[k]));
+    }
+    float up[kCurvePoints], down[kCurvePoints]; up[0] = r.x[0]; for (int k = 1; k < n; ++k) up[k] = std::max (up[k - 1], r.x[k]); down[n - 1] = r.x[n - 1]; for (int k = n - 1; k-- > 0;) down[k] = std::min (down[k + 1], r.x[k]);
+    for (int k = 0; k < n; ++k) r.x[k] = up[k] == down[k] ? up[k] : 0.5f * (up[k] + down[k]); return r;
+}
 
 // "Klangkarten": eight fixed small deviations, voice k has card k mod 8, always the same. Cents, table position, octaves of the cutoff, factor on the decay times; and the card as a source of the matrix
 struct Card { float cents, wt, cut, decay, source; };
