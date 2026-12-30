@@ -53,4 +53,44 @@ struct Favourites
         return file().getParentDirectory().createDirectory() && file().replaceWithText (lines.joinIntoString ("\n") + "\n");
     }
 };
+
+// Own presets: one file each in "Eigene Presets" next to the favourites. The name inside the file counts, the file name is only derived from it.
+struct UserPreset { juce::File file; juce::String name; int category = 0; };
+
+struct UserPresets
+{
+    static constexpr int kMost = 500, kMaxName = 40;
+    static juce::File folder() { return Favourites::file().getSiblingFile ("Eigene Presets"); }
+    // a name that every system takes: umlauts stay, path and control characters, trailing dots and the device names of Windows do not
+    static juce::String fileName (const juce::String& name)
+    {
+        juce::String s;
+        for (auto p = name.getCharPointer(); ! p.isEmpty();) { const auto c = p.getAndAdvance(); if (c >= 32 && c != 127 && ! juce::String ("\"/\\?*:|<>").containsChar (c)) s += c; }
+        s = s.trim().substring (0, kMaxName).trimCharactersAtEnd (". ").trimCharactersAtStart (".");
+        const auto stem = s.upToFirstOccurrenceOf (".", false, false).trim().toUpperCase();
+        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || ((stem.startsWith ("COM") || stem.startsWith ("LPT")) && stem.length() == 4 && juce::CharacterFunctions::isDigit (stem[3]))) s = "_" + s;
+        return s.isEmpty() ? juce::String ("Preset") : s;
+    }
+    static std::vector<UserPreset> list (int categories)
+    {
+        std::vector<UserPreset> all;
+        for (const auto& f : folder().findChildFiles (juce::File::findFiles, false, "*.wtpreset"))
+        {
+            if ((int) all.size() >= kMost) break;
+            if (f.getSize() > (juce::int64) 64 << 20) continue;
+            juce::XmlDocument doc (f); const auto head = doc.getDocumentElement (true); if (head == nullptr || ! head->hasAttribute ("presetName")) continue;
+            all.push_back ({ f, head->getStringAttribute ("presetName").substring (0, kMaxName), juce::jlimit (0, categories - 1, head->getIntAttribute ("presetCategory")) });
+        }
+        std::sort (all.begin(), all.end(), [] (const UserPreset& a, const UserPreset& b) { return a.name.compareNatural (b.name) < 0; });
+        return all;
+    }
+    // where a preset of this name goes: its own file if it exists (then "exists"), else a file that no other preset has
+    static juce::File fileFor (const juce::String& name, int categories, bool& exists)
+    {
+        for (const auto& p : list (categories)) if (p.name.equalsIgnoreCase (name.trim())) { exists = true; return p.file; }
+        exists = false; const auto stem = fileName (name); auto f = folder().getChildFile (stem + ".wtpreset");
+        for (int i = 2; f.exists(); ++i) f = folder().getChildFile (stem + " " + juce::String (i) + ".wtpreset");
+        return f;
+    }
+};
 }

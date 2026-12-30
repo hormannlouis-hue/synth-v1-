@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Core3Test.h"
+#include "PresetFinder.h"
 #include "UniShape.h"
 #include "Formula.h"
 #include "TableFile.h"
@@ -1095,11 +1096,118 @@ static void auditSpectrumChecks()
     report (ok, "auditSpectrumChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// A/B and own presets: switching and loading give back exactly what was there, each is one step of undo, and nothing else of the user's is touched.
+static void auditAbAndPresetChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+    const auto before = wts::finder::Favourites::file();
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts_ab", "");
+    wts::finder::Favourites::file() = dir.getChildFile ("Lieblingspresets.txt"); dir.createDirectory(); wts::finder::Favourites::file().replaceWithText ("7\tx\n");
+    const auto starred = wts::finder::Favourites::file().loadFileAsString();
+
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); p->setCurrentProgram (135);
+    auto sound = [&]
+    {
+        std::vector<float> v; for (auto* b : p->getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (b)) if (! q->paramID.startsWith ("gen_") && q->paramID != "play_scale" && q->paramID != "fx_hall2_presets") v.push_back (q->getValue());
+        return v;
+    };
+    auto turn = [&] (const char* id, float plain) { auto* q = p->apvts.getParameter (id); q->beginChangeGesture(); q->setValueNotifyingHost (q->convertTo0to1 (plain)); q->endChangeGesture(); p->commitEdit (true); };
+
+    // --- A/B
+    const auto a = sound(); const int steps = p->undoDepth();
+    p->abSwitch (1);
+    if (p->abSide() != 1 || sound() != a) fail ("first_B_is_copy");
+    if (p->undoDepth() != steps + 1) fail ("switch_is_a_step(" + std::to_string (p->undoDepth() - steps) + ")");
+    turn ("cutoff", 777.0f); turn ("resonance", 0.71f); const auto b = sound();
+    if (a == b) fail ("B_not_changed");
+    p->abSwitch (0); if (p->abSide() != 0 || sound() != a) fail ("back_to_A");
+    p->abSwitch (1); if (sound() != b) fail ("back_to_B");
+    p->undo(); if (p->abSide() != 0 || sound() != a) fail ("undo_switch");
+    p->redo(); if (p->abSide() != 1 || sound() != b) fail ("redo_switch");
+    p->setCurrentProgram (3); const auto other = sound(); p->abSwitch (0);
+    if (p->getCurrentProgram() != 135 || sound() != a) fail ("program_of_A");
+    p->abSwitch (1); if (p->getCurrentProgram() != 3 || sound() != other) fail ("program_of_B");
+    p->abCopy(); p->abSwitch (0); if (sound() != other || p->getCurrentProgram() != 3) fail ("copy_B_to_A");
+    { juce::MemoryBlock m; p->getStateInformation (m); p->setStateInformation (m.getData(), (int) m.getSize()); }
+    if (p->abSide() != 0 || p->undoDepth() != 0) fail ("project_clears");
+    turn ("cutoff", 1234.0f); const auto loaded = sound(); p->abSwitch (1); if (sound() != loaded) fail ("fresh_B_after_project");
+    p->abSwitch (0);
+
+    // --- own presets
+    p->setCurrentProgram (135); turn ("cutoff", 911.0f); turn ("resonance", 0.33f);
+    p->changePlay ([] (WTSynthProcessor::Play& pl) { pl.macroNames[0] = "Biss"; });
+    const auto mine = sound(); const auto slotA = p->soundSlot (0).key;
+    const juce::String name = juce::String::fromUTF8 ("B\xc3\xa4sse: \xc3\x9c/Test?");
+    bool exists = true; const auto file = wts::finder::UserPresets::fileFor (name, wts::kArchiveCategory, exists);
+    if (exists || file.getParentDirectory() != dir.getChildFile ("Eigene Presets")) fail ("where");
+    if (file.getFileName() != juce::String::fromUTF8 ("B\xc3\xa4sse \xc3\x9cTest.wtpreset")) fail ("file_name(" + file.getFileName().toStdString() + ")");
+    if (wts::finder::UserPresets::fileName ("con.") != "_con" || wts::finder::UserPresets::fileName ("../..") != "Preset") fail ("sanitise");
+    if (! p->saveUserPreset (name, 2, file)) fail ("save");
+    const auto list = wts::finder::UserPresets::list (wts::kArchiveCategory);
+    if (list.size() != 1 || list[0].name != name || list[0].category != 2) fail ("list");
+    wts::finder::UserPresets::fileFor (name.toUpperCase(), wts::kArchiveCategory, exists); if (! exists) fail ("same_name_found");
+
+    p->setCurrentProgram (3); turn ("gen_rs", 17.0f); const auto elsewhere = sound(); const float seed = p->apvts.getRawParameterValue ("gen_rs")->load();
+    if (p->userPresetName().isNotEmpty()) fail ("program_keeps_own_name");
+    const int depth = p->undoDepth();
+    if (! p->loadUserPreset (file)) fail ("load");
+    if (sound() != mine) { const auto now = sound(); int n = 0; for (size_t i = 0; i < now.size(); ++i) if (now[i] != mine[i]) ++n; fail ("parameters_differ(" + std::to_string (n) + ")"); }
+    if (p->soundSlot (0).key != slotA || p->playState().macroNames[0] != "Biss" || p->userPresetName() != name) fail ("rest_of_the_patch");
+    if (p->apvts.getRawParameterValue ("gen_rs")->load() != seed) fail ("melody_touched");
+    if (p->undoDepth() != depth + 1) fail ("load_is_a_step");
+    p->undo(); if (sound() != elsewhere || p->userPresetName().isNotEmpty()) fail ("undo_load");
+    p->redo(); if (sound() != mine || p->userPresetName() != name) fail ("redo_load");
+    const auto broken = file.getSiblingFile ("kaputt.wtpreset"); broken.replaceWithText ("<Nope/>");
+    if (p->loadUserPreset (broken) || sound() != mine) fail ("broken_file");
+    if (wts::finder::Favourites::file().loadFileAsString() != starred) fail ("favourites_touched");
+
+    // --- in the window: the sheet saves, the grid lists and loads, the switch switches
+    p->uiPage.store (2);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id && c.getParentComponent() != nullptr && c.getParentComponent()->isVisible()) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto press = [] (juce::Component* c, juce::Point<float> at)
+    {
+        if (c == nullptr) return;
+        const auto t = juce::Time::getCurrentTime();
+        c->mouseDown ({ juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, at, t, 1, false });
+    };
+    auto shot = [&] (const char* file_)
+    {
+        const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); if (to.isEmpty()) return;
+        we->updateNow(); juce::PNGImageFormat png; juce::File f (to + "/" + file_); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    };
+    press (find (*ed, "presetSave"), { 10, 10 });
+    auto* field = dynamic_cast<juce::TextEditor*> (find (*ed, "presetName"));
+    if (field == nullptr) fail ("sheet");
+    else
+    {
+        field->setText ("Zweites", false); shot ("speichern.png"); press (find (*ed, "presetStore"), { 10, 10 });
+        if (wts::finder::UserPresets::list (wts::kArchiveCategory).size() != 2 || find (*ed, "presetName") != nullptr) fail ("sheet_saves");
+    }
+    press (find (*ed, "presetOwn"), { 10, 10 }); shot ("eigene.png");
+    p->setCurrentProgram (3); we->updateNow();
+    if (auto* on = find (*ed, "presetOwn")) press (on->getParentComponent(), { 100, 120 });          // the first tile of the grid
+    if (p->userPresetName() != name) fail ("tile_loads(" + p->userPresetName().toStdString() + ")");
+    auto* sw = find (*ed, "abSwitch");
+    press (sw, { 33, 11 }); if (p->abSide() != 1) fail ("button_B");
+    press (sw, { 11, 11 }); if (p->abSide() != 0) fail ("button_A");
+    for (const auto& [page, pic] : { std::pair<int, const char*> { 0, "seite0.png" }, { 1, "seite1.png" }, { 3, "seite3.png" }, { 2, "seite2.png" } }) { ed.reset(); p->uiPage.store (page); ed.reset (p->createEditor()); we = dynamic_cast<WTSynthEditor*> (ed.get()); ed->setSize (960, 600); ed->setVisible (true); shot (pic); }
+    ed.reset(); wts::finder::Favourites::file() = before; dir.deleteRecursively();
+    report (ok, "auditAbAndPresetChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

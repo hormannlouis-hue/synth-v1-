@@ -161,7 +161,7 @@ struct MelodyPage final : Component, Live
         put (viewBtn.get(), { 790, 462, 120, 40 });
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, std::move (toSynth), kPaper);
         put (back.get(), { 40, 540, 120, 38 });
-        places = std::make_unique<MelodyPlacesRow> (p, as); put (places.get(), { 252, 542, 668, 34 }); places->setComponentID ("melodyPlaces");
+        places = std::make_unique<MelodyPlacesRow> (p, as); put (places.get(), { 302, 542, 634, 34 }); places->setComponentID ("melodyPlaces");
         setInterceptsMouseClicks (false, true);
     }
     bool fromPlace() const { const auto s = places->now(); return s.want > 0 && s.want <= 8 && (s.filled >> (s.want - 1) & 1) != 0; }      // a place plays, the knobs wait
@@ -214,7 +214,61 @@ struct MelodyPage final : Component, Live
     wts::GenSettings lastShown; PageList list; String number; Random rng; bool shownOnce = false;
 };
 
-// ---------------------------------------------------------------- sound page: factory presets by category, dice, locks, undo
+// a text field that gives the keyboard back to the host when it is left, so that space plays there again
+struct HostField final : TextEditor
+{
+    void mouseDown (const MouseEvent& m) override { remember(); TextEditor::mouseDown (m); }
+    void take() { remember(); grabKeyboardFocus(); }
+    void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }
+    void remember() { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); }
+    void* before = nullptr;
+};
+
+// the small sheet "Preset speichern" of the sound page: name and category
+struct SaveSheet final : Component
+{
+    SaveSheet (WTSynthProcessor& p, const Assets& as, std::function<void()> done) : proc (p), assets (as), saved (std::move (done))
+    {
+        setComponentID ("saveSheet");
+        addAndMakeVisible (name); name.setBounds (20, 48, 400, 32); name.setFont (handFont (as, 20.0f)); name.setInputRestrictions (wts::finder::UserPresets::kMaxName); name.setSelectAllWhenFocused (true); name.setComponentID ("presetName");
+        name.setTextToShowWhenEmpty ("Name", kPaper.withAlpha (0.6f));
+        name.setColour (TextEditor::backgroundColourId, kInk); name.setColour (TextEditor::textColourId, kPaper); name.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); name.setColour (TextEditor::focusedOutlineColourId, kAmber); name.setColour (CaretComponent::caretColourId, kAmber);
+        name.onTextChange = [this] { replace = false; problem = false; repaint(); };
+        name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { close(); };
+        kind = std::make_unique<PencilButton> (as, [this] { return String ("Kategorie: ") + u8 (wts::kPresetCategories[category]); }, [this] { category = (category + 1) % wts::kArchiveCategory; });
+        ok = std::make_unique<PencilButton> (as, [this] { return u8 (replace ? "Ersetzen" : "Speichern"); }, [this] { store(); });
+        no = std::make_unique<PencilButton> (as, [] { return String ("Abbrechen"); }, [this] { close(); });
+        int at = 0; for (auto* b : { kind.get(), ok.get(), no.get() }) { b->row = true; addAndMakeVisible (*b); b->setBounds (at == 0 ? Rectangle<int> (20, 90, 400, 34) : Rectangle<int> (20 + (at - 1) * 205, 134, 195, 34)); ++at; }
+        kind->setComponentID ("presetKind"); ok->setComponentID ("presetStore"); no->setComponentID ("presetCancel");
+    }
+    void open (int startCategory, const String& current)
+    {
+        category = jlimit (0, wts::kArchiveCategory - 1, startCategory); replace = problem = false; name.setText (current, false);
+        setVisible (true); toFront (false); repaint(); if (isShowing()) name.take();
+    }
+    void close() { if (! isVisible()) return; name.leave(); setVisible (false); }
+    void store()
+    {
+        const auto n = name.getText().trim(); if (n.isEmpty()) return;
+        bool exists = false; const auto file = wts::finder::UserPresets::fileFor (n, wts::kArchiveCategory, exists);
+        if (exists && ! replace) { replace = true; repaint(); return; }          // a second click replaces
+        if (! proc.saveUserPreset (n, category, file)) { problem = true; repaint(); return; }
+        close(); saved();
+    }
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (2.0f);
+        g.setColour (kInk.withAlpha (0.95f)); g.fillRoundedRectangle (r, 6.0f);
+        std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+        pencilLine (g, box, kPaper, 1.5f, 4.0f);
+        g.setFont (handFont (assets, 22.0f)); g.setColour (kPaper); g.drawText ("Preset speichern", Rectangle<int> (20, 10, 400, 30), Justification::centredLeft, false);
+        g.setFont (handFont (assets, 16.0f)); g.setColour (kAmber);
+        if (problem || replace) g.drawText (u8 (problem ? "Speichern fehlgeschlagen" : "Name gibt es schon"), Rectangle<int> (200, 10, 220, 30), Justification::centredRight, false);
+    }
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> saved; HostField name; std::unique_ptr<PencilButton> kind, ok, no; int category = 0; bool replace = false, problem = false;
+};
+
+// ---------------------------------------------------------------- sound page: factory and own presets by category, dice, locks, undo
 struct SoundPage final : Component, Live
 {
     SoundPage (WTSynthProcessor& p, const Assets& as, std::function<void()> toSynth) : proc (p), assets (as)
@@ -244,23 +298,41 @@ struct SoundPage final : Component, Live
         favBtn = std::make_unique<PencilButton> (as, [this] { return String (favouritesOnly ? "* Lieblinge" : "Lieblinge"); }, [this] { favouritesOnly = ! favouritesOnly; favourites = wts::finder::Favourites::read(); page = 0; repaint(); }, kPaper);
         put (favBtn.get(), { 492, 10, 140, 40 }); favBtn->setComponentID ("presetFavourites");
         favourites = wts::finder::Favourites::read();
+        saveBtn = std::make_unique<PencilButton> (as, [] { return u8 ("Preset speichern"); }, [this] { openSave(); }, kPaper);
+        put (saveBtn.get(), { 40, 291, 180, 28 }); saveBtn->setComponentID ("presetSave");
+        ownBtn = std::make_unique<PencilButton> (as, [this] { return String (ownOnly ? "* Eigene" : "Eigene"); }, [this] { ownOnly = ! ownOnly; readOwn(); page = 0; repaint(); }, kPaper);
+        put (ownBtn.get(), { 226, 291, 120, 28 }); ownBtn->setComponentID ("presetOwn");
+        saveBtn->fontHeight = ownBtn->fontHeight = 17.0f;
+        sheet = std::make_unique<SaveSheet> (p, as, [this] { readOwn(); repaint(); }); addChildComponent (*sheet); sheet->setBounds (260, 110, 440, 182);
+        readOwn();
         setInterceptsMouseClicks (true, true);
+    }
+    void readOwn() { own = wts::finder::UserPresets::list (wts::kArchiveCategory); ++ownRead; }
+    void openSave()
+    {
+        const auto shownName = proc.userPresetName(); int c = proc.programCategory (proc.getCurrentProgram());
+        for (const auto& u : own) if (u.name == shownName) c = u.category;
+        sheet->open (c >= 0 && c < wts::kArchiveCategory ? c : 0, shownName);
     }
     ~SoundPage() override { removeMouseListener (&clickAway); }
     void leaveSearch() { search.leave(); }
+    void leaveFields() { leaveSearch(); sheet->close(); }
     struct ClickAway final : MouseListener
     {
         explicit ClickAway (SoundPage& o) : page (o) {}
-        void mouseDown (const MouseEvent& e) override { if (e.eventComponent != &page.search && ! page.search.isParentOf (e.eventComponent) && page.search.hasKeyboardFocus (true)) page.leaveSearch(); }
+        void mouseDown (const MouseEvent& e) override
+        {
+            for (auto* field : { &page.search, &page.sheet->name }) if (e.eventComponent != field && ! field->isParentOf (e.eventComponent) && field->hasKeyboardFocus (true)) field->leave();
+        }
         SoundPage& page;
     } clickAway { *this };
-    void visibilityChanged() override { if (! isVisible()) leaveSearch(); }
+    void visibilityChanged() override { if (! isVisible()) leaveFields(); }
     static constexpr int kCols = 4, kRows = 5, kPerPage = kCols * kRows;
-    bool searching() const { return search.getText().trim().isNotEmpty() || favouritesOnly; }
+    bool searching() const { return search.getText().trim().isNotEmpty() || favouritesOnly || ownOnly; }
     // shows the current program: its category and the page it stands on
     void syncCategory()
     {
-        favourites = wts::finder::Favourites::read(); const int c = proc.programCategory (proc.getCurrentProgram()); if (c < 0) return;
+        favourites = wts::finder::Favourites::read(); readOwn(); const int c = proc.programCategory (proc.getCurrentProgram()); if (c < 0 || proc.userPresetName().isNotEmpty()) return;
         cat = c; if (searching()) return;
         const auto v = programsOf (c); const auto it = std::find (v.begin(), v.end(), proc.getCurrentProgram()); page = it == v.end() ? 0 : (int) (it - v.begin()) / kPerPage;
     }
@@ -271,10 +343,16 @@ struct SoundPage final : Component, Live
         return v;
     }
     // what the grid lists: one category, or everything that matches the search word and the favourites switch, the archive at the end
+    // an entry from 0 on is a program, -1 - k is own preset k
     std::vector<int> listed() const
     {
-        if (! searching()) return programsOf (cat);
-        return wts::finder::search (proc.getNumPrograms(), [this] (int i) { return proc.getProgramName (i); }, [this] (int i) { return proc.programCategory (i); }, [] (int c) { return u8 (wts::kPresetCategories[c]); }, search.getText(), favouritesOnly, favourites, wts::kArchiveCategory);
+        const auto word = search.getText().trim(); std::vector<int> mine;
+        if (! favouritesOnly) for (int k = 0; k < (int) own.size(); ++k)
+            if (searching() ? wts::finder::matches (word, own[(size_t) k].name) || wts::finder::matches (word, u8 (wts::kPresetCategories[own[(size_t) k].category])) : own[(size_t) k].category == cat) mine.push_back (-1 - k);
+        if (ownOnly) return mine;                                  // own presets have no star: with "Lieblinge" on there are none
+        if (! searching()) { auto v = programsOf (cat); v.insert (v.end(), mine.begin(), mine.end()); return v; }
+        auto found = wts::finder::search (proc.getNumPrograms(), [this] (int i) { return proc.getProgramName (i); }, [this] (int i) { return proc.programCategory (i); }, [] (int c) { return u8 (wts::kPresetCategories[c]); }, search.getText(), favouritesOnly, favourites, wts::kArchiveCategory);
+        found.insert (found.begin(), mine.begin(), mine.end()); return found;
     }
     static int pagesOf (size_t n) { return jmax (1, ((int) n + kPerPage - 1) / kPerPage); }
     Rectangle<int> tabRect (int i) const { return { 36 + i * 893 / wts::kNumPresetCategories, 62, jmin (44, 893 / wts::kNumPresetCategories), 34 }; }
@@ -283,14 +361,15 @@ struct SoundPage final : Component, Live
     static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }
     void mouseDown (const MouseEvent& e) override
     {
-        for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; page = 0; favouritesOnly = false; search.setText ({}, false); repaint(); return; }
+        for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; page = 0; favouritesOnly = ownOnly = false; search.setText ({}, false); repaint(); return; }
         const auto v = listed(); const int pages = pagesOf (v.size()); page = jlimit (0, pages - 1, page);
         if (pages > 1 && pagerRect().contains (e.getPosition())) { page = (page + 1) % pages; repaint(); return; }
         for (int k = 0; k < kPerPage && page * kPerPage + k < (int) v.size(); ++k)
         {
             const auto r = cellRect (k); if (! r.contains (e.getPosition())) continue;
             const int i = v[(size_t) (page * kPerPage + k)];
-            if (e.x < r.getX() + 28) { wts::finder::Favourites::set (i, proc.getProgramName (i), favourites.count (i) == 0); favourites = wts::finder::Favourites::read(); }
+            if (i < 0) { if (! proc.loadUserPreset (own[(size_t) (-1 - i)].file)) readOwn(); }      // gone or damaged: the list is read anew
+            else if (e.x < r.getX() + 28) { wts::finder::Favourites::set (i, proc.getProgramName (i), favourites.count (i) == 0); favourites = wts::finder::Favourites::read(); }
             else proc.chooseProgram (i);
             repaint(); return;
         }
@@ -300,7 +379,8 @@ struct SoundPage final : Component, Live
         const int pages = pagesOf (listed().size()), p = jlimit (0, pages - 1, page + (w.deltaY < 0 ? 1 : -1));
         if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); }
     }
-    std::tuple<int, int, int, bool, String, int> state() const { return { proc.getCurrentProgram(), cat, page, favouritesOnly, search.getText(), (int) favourites.size() }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
+    using State = std::tuple<int, int, int, bool, String, int, bool, int, String>;
+    State state() const { return { proc.getCurrentProgram(), cat, page, favouritesOnly, search.getText(), (int) favourites.size(), ownOnly, ownRead, proc.userPresetName() }; }      // all that paint() reads: names and categories of the programs are fixed, the buttons look after themselves
     void look() override { if (shown.due (state())) repaint(); }
     void paint (Graphics& g) override
     {
@@ -308,7 +388,8 @@ struct SoundPage final : Component, Live
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft)
         { pageText (g, assets, t, r, h, c, j, true); };
         text (u8 ("Kl\xc3\xa4nge"), { 36, 4, 300, 50 }, 46.0f, kPaper);
-        text (proc.getProgramName (proc.getCurrentProgram()), { 640, 14, 280, 30 }, 22.0f, kPaper, Justification::centredRight);
+        const auto mineShown = proc.userPresetName();
+        text (mineShown.isNotEmpty() ? mineShown : proc.getProgramName (proc.getCurrentProgram()), { 690, 14, 230, 30 }, 22.0f, kPaper, Justification::centredRight);
         for (int i = 0; i < wts::kNumPresetCategories; ++i)
         {
             const auto r = tabRect (i).toFloat().reduced (2.0f);
@@ -321,26 +402,28 @@ struct SoundPage final : Component, Live
         for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k)
         {
             const int i = v[(size_t) (at * kPerPage + k)]; const auto r = cellRect (k);
-            if (i == proc.getCurrentProgram()) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
+            if (i < 0)
+            {
+                const auto& mine = own[(size_t) (-1 - i)];
+                if (mine.name == mineShown) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
+                g.setColour (kAmber); g.fillEllipse ((float) r.getX() + 10.0f, (float) r.getCentreY() - 4.0f, 8.0f, 8.0f);
+                text (mine.name, r.withTrimmedLeft (28).withTrimmedRight (4), 19.0f, kPaper); continue;
+            }
+            if (i == proc.getCurrentProgram() && mineShown.isEmpty()) { g.setColour (kPaper.withAlpha (0.26f)); g.fillRoundedRectangle (r.toFloat().reduced (1.0f), 4.0f); }
             const bool fav = favourites.count (i) != 0, old = searching() && proc.programCategory (i) == wts::kArchiveCategory;
             Path star; star.addStar (Point<float> ((float) r.getX() + 14.0f, (float) r.getCentreY()), 5, 3.6f, 8.0f); g.setColour (fav ? kAmber : kPaper.withAlpha (0.45f)); if (fav) g.fillPath (star); else g.strokePath (star, PathStrokeType (1.0f));
             text (proc.getProgramName (i), r.withTrimmedLeft (28).withTrimmedRight (old ? 52 : 4), 19.0f, old ? kPaper.withAlpha (0.65f) : kPaper);
             if (old) text ("Archiv", r.withTrimmedLeft (r.getWidth() - 52), 15.0f, kAmber, Justification::centred);
         }
-        if (v.empty()) text (favouritesOnly && search.getText().trim().isEmpty() ? u8 ("Noch keine Lieblinge: Stern vor einem Preset anklicken.") : u8 ("Nichts gefunden."), { 40, 150, 888, 40 }, 22.0f, kPaper, Justification::centred);
+        if (v.empty()) text (ownOnly && search.getText().trim().isEmpty() ? u8 ("Noch keine eigenen Presets: \"Preset speichern\" legt eines an.") : favouritesOnly && search.getText().trim().isEmpty() ? u8 ("Noch keine Lieblinge: Stern vor einem Preset anklicken.") : u8 ("Nichts gefunden."), { 40, 150, 888, 40 }, 22.0f, kPaper, Justification::centred);
         if (pages > 1) text ("Seite " + String (at + 1) + " von " + String (pages) + u8 ("  (Mausrad oder klicken)"), pagerRect(), 17.0f, kPaper, Justification::centredRight);
         text (u8 ("W\xc3\xbcrfel (ver\xc3\xa4ndert nur Klangregler, nie die Melodie; der Begrenzer bleibt an)"), { 40, 318, 880, 28 }, 21.0f, kInk);
         text (u8 ("Sperren: gesperrte Gruppen bleiben beim W\xc3\xbcrfeln unver\xc3\xa4ndert"), { 40, 424, 880, 24 }, 19.0f, kInk);
         text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
-    WTSynthProcessor& proc; const Assets& assets; int cat = 0, page = 0; Drawn<std::tuple<int, int, int, bool, String, int>> shown;
-    struct SearchBox final : TextEditor
-    {
-        void mouseDown (const MouseEvent& m) override { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); TextEditor::mouseDown (m); }
-        void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }      // space plays in the host again
-        void* before = nullptr;
-    };
-    SearchBox search; std::unique_ptr<PencilButton> favBtn; std::set<int> favourites; bool favouritesOnly = false; uint32 lastTurn = 0;
+    WTSynthProcessor& proc; const Assets& assets; int cat = 0, page = 0; Drawn<State> shown;
+    HostField search; std::unique_ptr<PencilButton> saveBtn, ownBtn; std::unique_ptr<SaveSheet> sheet; std::vector<wts::finder::UserPreset> own; int ownRead = 0; bool ownOnly = false;
+    std::unique_ptr<PencilButton> favBtn; std::set<int> favourites; bool favouritesOnly = false; uint32 lastTurn = 0;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
 };
 
@@ -759,12 +842,6 @@ struct SoundBrowser final : Component, Live
         if (all.empty()) { proc.library().rescan(); refresh(); }
     }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { const int p = jlimit (0, pages() - 1, page + (w.deltaY < 0 ? 1 : -1)); if (p != page && Time::getMillisecondCounter() - lastTurn > 150) { page = p; lastTurn = Time::getMillisecondCounter(); repaint(); } }
-    struct HostField final : TextEditor
-    {
-        void mouseDown (const MouseEvent& m) override { if (! hasKeyboardFocus (true)) before = wts::keyboardFocusNow(); TextEditor::mouseDown (m); }
-        void leave() { giveAwayKeyboardFocus(); wts::giveKeyboardFocusBack (before); before = nullptr; }
-        void* before = nullptr;
-    };
     WTSynthProcessor& proc; const Assets& assets; HostField search; std::vector<wts::LibraryEntry> all; StringArray favs, cats; int cat = 0, page = 0; uint32 lastTurn = 0; std::function<void (const String&)> onPick;
     Drawn<StringArray> seen; bool withOwn = true; std::function<String()> chosenKey;      // "Eigener Raum" shows the library only and marks its own choice
 };
@@ -1145,13 +1222,13 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         // melody generator strip (bottom): on/off bud, profile, dice (new melody), buildup slider
         {
             toMelody = std::make_unique<PencilButton> (assets, [] { return u8 ("Melodie \xe2\x86\x92"); }, [this] { setPage (1); }, kPaper);
-            addAndMakeVisible (*toMelody); toMelody->setBounds (40, 540, 128, 38);
+            addAndMakeVisible (*toMelody); toMelody->setBounds (40, 540, 112, 38);
             toSound = std::make_unique<PencilButton> (assets, [] { return u8 ("Kl\xc3\xa4nge \xe2\x86\x92"); }, [this] { setPage (2); }, kPaper);
-            addAndMakeVisible (*toSound); toSound->setBounds (172, 540, 128, 38);
+            addAndMakeVisible (*toSound); toSound->setBounds (155, 540, 112, 38);
             toDetail = std::make_unique<PencilButton> (assets, [] { return u8 ("Details \xe2\x86\x92"); }, [this] { setPage (3); }, kPaper);
-            addAndMakeVisible (*toDetail); toDetail->setBounds (304, 540, 128, 38);
+            addAndMakeVisible (*toDetail); toDetail->setBounds (270, 540, 112, 38);
             toRecording = std::make_unique<PencilButton> (assets, [] { return u8 ("Aufnahme \xe2\x86\x92"); }, [this] { setPage (11); }, kPaper);
-            addAndMakeVisible (*toRecording); toRecording->setBounds (436, 540, 140, 38); toRecording->setComponentID ("toRecording");
+            addAndMakeVisible (*toRecording); toRecording->setBounds (385, 540, 134, 38); toRecording->setComponentID ("toRecording");
             auto* ac = sliders.add (new PebbleSlider (prm ("accent"), assets, false)); addAndMakeVisible (ac); ac->setBounds (846, 548, 90, 24); accentSlider = ac;
         }
         // voices strip (top, on the sea): mode, glide, unison, detune, stereo spread, pitch envelope; tone (before the distortion) left of it
@@ -1196,6 +1273,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         addChildComponent (*toMoves);
         overlay = std::make_unique<MoveOverlay> (moves, assets, [this] { return dropPlaces(); }); addAndMakeVisible (*overlay); overlay->setBounds (0, 0, kLogicalW, kLogicalH);
         history = std::make_unique<HistoryButtons> (p, assets); addAndMakeVisible (*history);
+        ab = std::make_unique<AbButtons> (p, assets); addAndMakeVisible (*ab);
         mono = std::make_unique<MonoButton> (p.mono, assets); addAndMakeVisible (*mono);
         meter = std::make_unique<OutputMeter> (p, assets); addAndMakeVisible (*meter);
         quality = std::make_unique<QualityBadge> (prm ("osc_os"), assets); addAndMakeVisible (*quality);
@@ -1264,15 +1342,16 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         page = pg; proc.uiPage.store (pg);
         moves.hotSource = 0; moves.hovered = nullptr;                 // the mouse may never say that it has left
         for (auto* c : getChildren())
-            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != paramMenu.get() && c != history.get() && c != mono.get() && c != meter.get() && c != quality.get() && c != statusBar.get()) c->setVisible (pg == 0);
+            if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != paramMenu.get() && c != history.get() && c != ab.get() && c != mono.get() && c != meter.get() && c != quality.get() && c != statusBar.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);
         toDetail->setVisible (pg == 0); detail->setVisible (pg >= 3); if (pg >= 3) detail->setTab (pg - 3);
         proc.uiWantsRaw.store (pg >= 3 && detail->tab == DetailPage::kKornTab, std::memory_order_relaxed);
         const bool open = pg == 0 && stripOpen;                      // the simple page shows the sources only when asked to
         if (open) { toMelody->setVisible (false); toSound->setVisible (false); toDetail->setVisible (false); toRecording->setVisible (false); accentSlider->setVisible (false); }
-        toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 812 : 580, 540, open ? 124 : 128, 38);
-        strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 252, 535, open ? 668 : 684, 46); overlay->setVisible (true);
-        history->setBounds (pg == 0 ? 713 : 169, 536, HistoryButtons::kW, 44); history->toFront (false);
+        toMoves->setVisible (pg == 0); toMoves->setBounds (open ? 844 : 523, 540, open ? 92 : 124, 38);
+        strip->setVisible (open || pg >= 3); strip->setBounds (open ? 40 : 300, 535, open ? 668 : 636, 46); overlay->setVisible (true);
+        history->setBounds (pg != 0 ? 169 : open ? 713 : 651, 536, HistoryButtons::kW, 44); history->toFront (false);
+        ab->setBounds (pg != 0 ? 252 : open ? 796 : 735, 536, AbButtons::kW, AbButtons::kH); ab->toFront (false);
         if (pg >= 3)
         {
             mono->setBounds (800, 1, 100, MonoButton::kH / 2);
@@ -1389,7 +1468,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
     OwnedArray<Knob> knobs; OwnedArray<PebbleSlider> sliders; OwnedArray<FlowerSwitch> flowers; OwnedArray<Display> displays; OwnedArray<BudToggle> buds; OwnedArray<ProfileButton> profileButtons; OwnedArray<DiceButton> dices;
     std::vector<Label> labels; PageList list;
     std::unique_ptr<AboutPanel> about; std::unique_ptr<InfoButton> info;
-    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<QualityBadge> quality; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<HistoryButtons> history; int page = 0;
+    std::unique_ptr<MelodyPage> melody; std::unique_ptr<SoundPage> sound; std::unique_ptr<DetailPage> detail; std::unique_ptr<PencilButton> toMelody, toSound, toDetail, toMoves, toRecording; std::unique_ptr<SourceStrip> strip; std::unique_ptr<MoveOverlay> overlay; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<QualityBadge> quality; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<HistoryButtons> history; std::unique_ptr<AbButtons> ab; int page = 0;
 };
 
 #endif

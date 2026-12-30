@@ -794,6 +794,34 @@ struct HistoryButtons final : Component, Live
     WTSynthProcessor& proc; PencilButton back, again;
 };
 
+// A and B next to the history: two states to compare. The row below copies the one that sounds onto the other.
+struct AbButtons final : Component, Live
+{
+    AbButtons (WTSynthProcessor& p, const Assets& a) : proc (p), assets (a) { setComponentID ("abSwitch"); }
+    static constexpr int kW = 44, kH = 44;
+    void paint (Graphics& g) override
+    {
+        const int side = proc.abSide(); shown.painted (side);
+        auto button = [&] (Rectangle<int> at, const String& t, bool on, float seed)
+        {
+            const auto r = at.toFloat().reduced (2.0f);
+            g.setColour (on ? kAmber : Colours::black.withAlpha (0.28f)); g.fillRoundedRectangle (r, 4.0f);
+            std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
+            pencilLine (g, box, on ? kInk : kPaper, 1.3f, seed);
+            g.setFont (handFont (assets, 16.0f)); g.setColour (on ? kInk : kPaper); g.drawText (t, at, Justification::centred, false);
+        };
+        button ({ 0, 0, kW / 2, kH / 2 }, "A", side == 0, 3.0f); button ({ kW / 2, 0, kW / 2, kH / 2 }, "B", side == 1, 7.0f);
+        button ({ 0, kH / 2, kW, kH / 2 }, u8 (side == 0 ? "A\xe2\x86\x92" "B" : "B\xe2\x86\x92" "A"), false, 11.0f);
+    }
+    void look() override { if (shown.due (proc.abSide())) repaint(); }
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.y >= kH / 2) proc.abCopy(); else proc.abSwitch (e.x < kW / 2 ? 0 : 1);
+        proc.soundMessage = {}; repaint();
+    }
+    WTSynthProcessor& proc; const Assets& assets; Drawn<int> shown;
+};
+
 // Start/Stop of the generator (parameter gen_on): play / stop picture from the browser tool.
 struct PlayButton final : ParamWidget
 {

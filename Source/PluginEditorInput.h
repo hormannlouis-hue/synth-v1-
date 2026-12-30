@@ -6,6 +6,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         setComponentID ("content");
         fx = std::make_unique<FxTab> (p, assets); addAndMakeVisible (*fx); fx->setBounds (0, 0, kLogicalW, kLogicalH); fx->setComponentID ("fxTab");
         history = std::make_unique<HistoryButtons> (p, assets); addAndMakeVisible (*history); history->setBounds (36, 536, HistoryButtons::kW, 44);
+        ab = std::make_unique<AbButtons> (p, assets); addAndMakeVisible (*ab); ab->setBounds (119, 536, AbButtons::kW, AbButtons::kH);
         mono = std::make_unique<MonoButton> (p.mono, assets); addAndMakeVisible (*mono); mono->setBounds (806, 14, 2 * MonoButton::kW + 6, MonoButton::kH / 2);
         meter = std::make_unique<OutputMeter> (p, assets); addAndMakeVisible (*meter); meter->setBounds (936, 6, OutputMeter::kW, OutputMeter::kH);
         statusBar = std::make_unique<StatusBar> (assets); addAndMakeVisible (*statusBar); statusBar->setBounds (24, 582, 912, 18); statusBar->setPageName ("Effekte");
@@ -53,5 +54,5 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         pageText (g, assets, u8 ("Effekte f\xc3\xbcr diese Spur"), { 262, 14, 400, 30 }, 18.0f, kPaper, Justification::centredLeft, false);
     }
     WTSynthProcessor& proc; SharedResourcePointer<Assets> sharedAssets; const Assets& assets { *sharedAssets }; std::vector<std::pair<Component*, Live*>> lives;
-    std::unique_ptr<FxTab> fx; std::unique_ptr<HistoryButtons> history; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<InfoButton> info; std::unique_ptr<AboutPanel> about; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu;
+    std::unique_ptr<FxTab> fx; std::unique_ptr<HistoryButtons> history; std::unique_ptr<AbButtons> ab; std::unique_ptr<MonoButton> mono; std::unique_ptr<OutputMeter> meter; std::unique_ptr<StatusBar> statusBar; std::unique_ptr<InfoButton> info; std::unique_ptr<AboutPanel> about; std::unique_ptr<ValueEntry> entry; std::unique_ptr<ParamMenu> paramMenu;
 };

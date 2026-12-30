@@ -1160,3 +1160,36 @@ Basis `6f946e5`. Zweiter Meilenstein des Stufe-3-Plans.
 Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. 343/343 Preset-Prüfsummen bitgleich zu 3A (gleiche
 Maschine). pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI,
 Bedienung in FL ungeprüft. Offen: 3C.
+
+## 61. UI/UX Stufe 3C: A/B-Vergleich und eigene Presets (30.12.2026)
+
+Basis `db7d406`. Letzter Meilenstein des Stufe-3-Plans.
+
+### A/B
+- Schalter „A“ / „B“ rechts neben „Zurück/Wieder“ auf jeder Seite, auch in WT Synth FX; darunter „A→B“ bzw. „B→A“
+  (überschreibt die andere Seite mit dem, was gerade klingt).
+- Beide Seiten sind flüchtig: kein Parameter, nicht im Projekt, beim Laden eines Projekts weg.
+- Abweichung vom Plan: nicht über `get/setStateInformation`, weil das die Undo-Historie leert. Ein Wechsel ist ein
+  gewöhnlicher `Step` (`ProcessorHistory.cpp`, `abSwitch`): Parameter bitgenau, Klang-Slots, eigene Tabellen, Raum,
+  Spiel-Daten, Programm. `gen_on` bleibt, damit ein Vergleich die Melodie nicht startet oder stoppt.
+- Wer eine Seite verlässt, auch per „Zurück“, legt dort den jetzigen Stand ab. „A→B“ selbst ist nicht rücknehmbar.
+
+### Eigene Presets
+- Klänge-Seite: „Preset speichern“ (Name, Kategorie aus den ersten 13; gleicher Name erst nach zweitem Klick
+  „Ersetzen“) und „Eigene“. Eigene stehen in ihrer Kategorie hinter den Werk-Presets, in der Suche davor, mit Punkt
+  statt Stern. Keine Lieblinge, kein Löschen und Umbenennen in der Oberfläche.
+- Ablage: `WT Synth/Eigene Presets/*.wtpreset` neben `Lieblingspresets.txt`: der Projekt-State als XML mit
+  `presetName` und `presetCategory`. Von den Aufnahmen gehen nur die der beiden Slots mit.
+- Laden ist ein Undo-Schritt und lässt wie ein Werk-Preset `gen_*`, `play_scale`, die Hall-2-Liste und die Melodien
+  stehen. Arp-Muster, eigene Tabellen und Stimmung kommen mit; was das Preset leer lässt, bleibt aus dem Projekt.
+- Sie sind keine Host-Programme: FL zeigt weiter das letzte Werk-Programm. Der Name auf der Klänge-Seite wird nicht
+  mit dem Projekt gespeichert.
+- `WT Synth FX` hat keine Klänge-Seite und damit keine eigenen Presets (dort gibt es die eigenen Vorlagen).
+
+### Nebenbei
+- Untere Reihe der Startseite schmaler, Quellenleiste der Details und „Melodie-Plätze“ rücken nach rechts.
+- `getStateInformation`/`setStateInformation` in Teile zerlegt (`makeState`, `readRecordings`, `readSlots`, `readRoom`,
+  `parsePlay`), das Projektformat ist unverändert. `HostField` gibt es in `PluginEditor.cpp` nur noch einmal.
+- Falle: `juce::File::replaceWithText` schreibt `\r\n`, auch auf Linux.
+- Test `core3 75` (`auditAbAndPresetChecks`); `WTSYNTH_FOCUS_DIR=<ordner>` legt Bilder der Seiten ab. `UiRepaintTest`
+  wechselt bei den Presets auch die Seite A/B.

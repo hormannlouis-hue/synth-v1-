@@ -71,6 +71,14 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    // A/B and own presets (Source/ProcessorHistory.cpp), message thread. Neither is a parameter and neither goes into the project.
+    int abSide() const noexcept { return historyEpoch.load() != historySeen ? 0 : abNow; }      // 0 = A, 1 = B
+    void abSwitch (int side);                        // one step for undo; the first time the other side starts as a copy of this one
+    void abCopy();                                   // the present sound onto the other side
+    bool saveUserPreset (const juce::String& name, int category, const juce::File&);
+    bool loadUserPreset (const juce::File&);         // like choosing a preset: one step for undo, melody and generator stay
+    juce::String userPresetName() const { return userShown.load() && historyEpoch.load() == historySeen ? userName : juce::String(); }      // empty: a program is shown
+
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)
     void plugEffect (int place, int module); void pickEffect (int place, int module); void swapEffects (int a, int b);      // effect chain, message thread
     std::atomic<int> uiPage { 0 };                 // 0 synth, 1 melody, 2 sound, 3-24 detail tabs (saved in the Extra tree)
@@ -313,7 +321,7 @@ private:
     wts::RawMaker rawMaker; std::array<wts::RawStore::Job, 2> rawGiven; std::array<std::vector<float>, 2> cutsGiven; std::atomic<bool> keepOriginals { true };
 #endif
     void fillPlace (int, wts::own::OwnTablePtr ready, wts::own::TableWork); void serveTables (bool now); void setPresetTable (const char* source); void finishSaving(); void setPlaces (const std::array<OwnPlace, kOwnPlaces>&); wts::own::OwnTablePtr ownTableOf (int osc) const;
-    void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
+    void writeTables (juce::ValueTree& extra) const; void readTables (const juce::ValueTree& extra, bool keepOthers = false); static void buildListTable (int index, wts::WavetableSet&); static int numListTables();      // index as in the choice "Wavetable", from 1 on
     void applyFactory (int index);
     void diceRelevel (int category, int cls);
     DiceLevelInfo measureLevel (bool high, bool chord, double aSlow);     // renders the probe (worker or message thread); ran = false when cancelled
@@ -341,7 +349,13 @@ private:
 #if ! WTSYNTH_FX
         std::array<OwnPlace, kOwnPlaces> places;
 #endif
-        Play play; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; };      // what is not a parameter
+        Play play; Room room; int program = 0, category = -1, cls = -1; UndoLevel level; int ab = 0; juce::String ownName; };      // what is not a parameter
+    struct Snapshot { Side side; std::vector<std::pair<float, float>> values; };          // one side of A/B: every parameter, normalised and plain
+    std::unique_ptr<Snapshot> capture() const;
+    std::array<std::unique_ptr<Snapshot>, 2> abSlots; int abNow = 0;
+    juce::String userName; std::atomic<bool> userShown { false };          // userName: message thread only; a host may change the program from another one
+    juce::ValueTree makeState(); void readSlots (const juce::ValueTree& extra, std::array<SoundSlot, 2>&, const std::vector<Recording>&); void readRoom (const juce::ValueTree& extra);
+    std::vector<Recording> readRecordings (const juce::ValueTree& extra) const;
     struct Step { std::vector<Change> changes; Side before, after; bool replaced = false, dragged = false; double time = 0.0; };      // replaced: dice, sound, effects, room, preset: a level still being measured is dropped
     struct Gestures final : juce::AudioProcessorParameter::Listener
     {
@@ -434,7 +448,7 @@ private:
     std::atomic<float>* pVoiceMode = nullptr; std::atomic<float>* pGlide = nullptr; std::atomic<float>* pUnison = nullptr; std::atomic<float>* pDetune = nullptr;
     int currentProgram = 0;
     // Melody generator (Stage 3b): pattern made on the message thread, played by the sequencer in the audio thread.
-    Play play; void setPlay (const Play&); void writePlay (juce::ValueTree& extra) const; void readPlay (const juce::ValueTree& extra);
+    Play play; void setPlay (const Play&); void writePlay (juce::ValueTree& extra) const; void readPlay (const juce::ValueTree& extra); Play parsePlay (const juce::ValueTree& extra) const;
 #if ! WTSYNTH_FX
     wts::PatternExchange patternExchange; std::unique_ptr<wts::PlaceExchange> melodyPlaces = std::make_unique<wts::PlaceExchange>(); bool melodiesGiven = false;
     std::array<wts::SharedArpPattern, wts::kNumArpOwn> arpOwn;

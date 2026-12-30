@@ -41,7 +41,8 @@ void WTSynthProcessor::writePlay (juce::ValueTree& extra) const
     if (! play.scale.empty()) { juce::ValueTree c ("Scale"); juce::StringArray s; for (double x : play.scale.cents) s.add (juce::String (x, 9)); c.setProperty ("name", juce::String::fromUTF8 (play.scale.name.c_str()), nullptr); c.setProperty ("cents", s.joinIntoString (" "), nullptr); t.appendChild (c, nullptr); }
     extra.appendChild (t, nullptr);
 }
-void WTSynthProcessor::readPlay (const juce::ValueTree& extra)      // whatever a project holds: what cannot be read is left out
+void WTSynthProcessor::readPlay (const juce::ValueTree& extra) { setPlay (parsePlay (extra)); }
+WTSynthProcessor::Play WTSynthProcessor::parsePlay (const juce::ValueTree& extra) const      // whatever a project holds: what cannot be read is left out
 {
     Play p; auto in = [] (const juce::ValueTree& c, const char* id, int lo, int hi, int def) { return juce::jlimit (lo, hi, (int) c.getProperty (id, def)); };
     for (const auto& c : extra.getChildWithName ("Play"))
@@ -65,7 +66,7 @@ void WTSynthProcessor::readPlay (const juce::ValueTree& extra)      // whatever 
             for (const auto& x : juce::StringArray::fromTokens (c["cents"].toString().substring (0, 4000), " ", {})) { const double v = x.getDoubleValue(); good = good && std::isfinite (v) && std::abs (v) <= 12000.0; s.cents.push_back (v); } if (good && ! s.cents.empty() && s.cents.size() <= (size_t) wts::tuning::kMostTones && s.cents.back() > 0.0) p.scale = s;
         }
     }
-    setPlay (p);
+    return p;
 }
 #else
 void WTSynthProcessor::setPlay (const Play&) {}
@@ -76,4 +77,5 @@ void WTSynthProcessor::melodyToKnobs() {}
 wts::GenSettings WTSynthProcessor::shownMelody() const { return {}; }
 void WTSynthProcessor::writePlay (juce::ValueTree&) const {}
 void WTSynthProcessor::readPlay (const juce::ValueTree&) {}
+WTSynthProcessor::Play WTSynthProcessor::parsePlay (const juce::ValueTree&) const { return {}; }
 #endif

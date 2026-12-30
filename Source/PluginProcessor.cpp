@@ -1389,7 +1389,7 @@ void WTSynthProcessor::setCurrentProgram (int i)
     if (wts::kFxEdition || i < 0 || i >= getNumPrograms()) return;
     std::unique_ptr<Mute> fromHost; if (editDepth == 0) fromHost = std::make_unique<Mute> (*this);      // the host's preset menu is no step of this window
     invalidateRelevel();
-    currentProgram = i;
+    currentProgram = i; userShown.store (false);
     diceCategory = programCategory (i);
     diceClass = wts::dice::classOfName (getProgramName (i).toRawUTF8());
     if (auto named = play; ! (named.macroNames == decltype (named.macroNames) {})) { named.macroNames = {}; setPlay (named); }      // the names belonged to the sound before
@@ -1475,6 +1475,12 @@ static constexpr int kStateVersion = 2;
 
 void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
+    if (auto xml = makeState().createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+juce::ValueTree WTSynthProcessor::makeState()
+{
     auto state = apvts.copyState();
     state.setProperty ("wtsVersion", kStateVersion, nullptr);
     // JUCE only stores parameters that differ from their default: write every parameter explicitly so that restoring never depends on the
@@ -1521,8 +1527,7 @@ void WTSynthProcessor::getStateInformation (juce::MemoryBlock& dest)
         }
 #endif
     }
-    if (auto xml = state.createXml())
-        copyXmlToBinary (*xml, dest);
+    return state;
 }
 
 void WTSynthProcessor::setStateInformation (const void* data, int size)
@@ -1561,34 +1566,58 @@ void WTSynthProcessor::setStateInformation (const void* data, int size)
         }
     {   // second engine: whatever is not in the state is not loaded; a damaged recording leaves its slot empty and says so
         const std::lock_guard<std::recursive_mutex> only (buildMutex);
-        const auto sp = tree.getChildWithName ("Extra").getChildWithName ("Spectral"); std::array<SoundSlot, 2> next; int slot = 0;
+        const auto extra = tree.getChildWithName ("Extra"); std::array<SoundSlot, 2> next;
 #if ! WTSYNTH_FX
-        own.clear();
-        for (const auto& t : sp) if (t.hasType ("Recording") && (int) own.size() < kMaxRecordings)
-        {
-            Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString(); r.oldAttack = (int) t.getProperty ("an", 1) < 2;
-            if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
-            if (const auto o = t["orig"].toString(); r.sound != nullptr && o.isNotEmpty() && o.length() <= kMaxPacked) r.takes = wts::unpackOriginals (o, r.sound->zones.size());
-            if (r.sound != nullptr) own.push_back (std::move (r));
-        }
+        own = readRecordings (extra);
+        keepOriginals = (int) extra.getChildWithName ("Spectral").getProperty ("orig", 1) != 0;
 #endif
-        for (const auto& t : sp) if (t.hasType ("Slot") && slot < 2) next[(size_t) slot++] = slotFor (t["key"].toString().substring (0, 80), t["name"].toString().substring (0, 80));
-#if ! WTSYNTH_FX
-        slot = 0; for (const auto& t : sp) if (t.hasType ("Slot") && slot < 2) { std::vector<float> c; for (const auto& v : juce::StringArray::fromTokens (t["cuts"].toString().substring (0, 2000), " ", {})) if (v.isNotEmpty()) c.push_back (v.getFloatValue()); next[(size_t) slot++].cuts = tidyCuts (std::move (c)); }
-        keepOriginals = (int) sp.getProperty ("orig", 1) != 0;
-#endif
+        readSlots (extra, next, {});
         setSlots (next);
     }
-    {   // "Eigener Raum": not in the state = none
-        const auto t = tree.getChildWithName ("Extra").getChildWithName ("Room"); Room r;
-        for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
-        setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
-    }
+    readRoom (tree.getChildWithName ("Extra"));
     if constexpr (! wts::kFxEdition) { readTables (tree.getChildWithName ("Extra")); readPlay (tree.getChildWithName ("Extra")); syncWavetable (false, true); }
     const auto gen = tree.getChildWithName ("Extra").getChildWithName ("Generator");
     if (gen.isValid()) { uiPage.store (juce::jlimit (0, kLastPage, (int) gen.getProperty ("page", 0))); uiView.store ((int) gen.getProperty ("view", 0) != 0 ? 1 : 0); }
     diceLockMask.store (((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("locks", 0)) & 31);
     setDiceTarget ((int) tree.getChildWithName ("Extra").getChildWithName ("Dice").getProperty ("target", 0));
+}
+
+std::vector<WTSynthProcessor::Recording> WTSynthProcessor::readRecordings (const juce::ValueTree& extra) const
+{
+    std::vector<Recording> all;
+#if WTSYNTH_FX
+    juce::ignoreUnused (extra);
+#else
+    for (const auto& t : extra.getChildWithName ("Spectral")) if (t.hasType ("Recording") && (int) all.size() < kMaxRecordings)
+    {
+        Recording r; r.key = t["key"].toString().substring (0, 80); r.name = t["name"].toString().substring (0, 80); r.packed = t["data"].toString(); r.oldAttack = (int) t.getProperty ("an", 1) < 2;
+        if (r.key.startsWith ("own:") && r.packed.length() <= kMaxPacked) r.sound = wts::unpackSound (r.packed);
+        if (const auto o = t["orig"].toString(); r.sound != nullptr && o.isNotEmpty() && o.length() <= kMaxPacked) r.takes = wts::unpackOriginals (o, r.sound->zones.size());
+        if (r.sound != nullptr) all.push_back (std::move (r));
+    }
+#endif
+    return all;
+}
+
+// The two slots of a state. extraRecordings: recordings that are not (or not yet) in the project; setSlots takes them in.
+void WTSynthProcessor::readSlots (const juce::ValueTree& extra, std::array<SoundSlot, 2>& next, const std::vector<Recording>& extraRecordings)
+{
+    int slot = 0;
+    for (const auto& t : extra.getChildWithName ("Spectral")) if (t.hasType ("Slot") && slot < 2)
+    {
+        auto& s = next[(size_t) slot++]; s = slotFor (t["key"].toString().substring (0, 80), t["name"].toString().substring (0, 80));
+        if (s.missing()) for (const auto& r : extraRecordings) if (r.key == s.key) { s.name = r.name; s.sound = r.sound; s.oldAttack = r.oldAttack; s.takes = r.takes; }
+#if ! WTSYNTH_FX
+        std::vector<float> c; for (const auto& v : juce::StringArray::fromTokens (t["cuts"].toString().substring (0, 2000), " ", {})) if (v.isNotEmpty()) c.push_back (v.getFloatValue()); s.cuts = tidyCuts (std::move (c));
+#endif
+    }
+}
+
+void WTSynthProcessor::readRoom (const juce::ValueTree& extra)      // "Eigener Raum": not in the state = none
+{
+    const auto t = extra.getChildWithName ("Room"); Room r;
+    for (const auto& c : t) if (c.hasType ("Take")) { const int k = juce::jlimit (0, 1, (int) c.getProperty ("side", 0)); r.take[k] = wts::unpackRoomTake (c["data"].toString()); r.takeName[k] = r.take[k] != nullptr ? c["name"].toString().substring (0, 80) : juce::String(); }
+    setRoom (r); setRoom (roomFor (t["key"].toString().substring (0, 80)));
 }
 
 // What a host gets when it puts a new instance on a track: the start sound of the new core (preset "INIT Kern"). The parameter defaults stay as they are, because old projects

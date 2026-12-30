@@ -58,7 +58,7 @@ void WTSynthProcessor::Gestures::parameterGestureChanged (int index, bool starti
 
 void WTSynthProcessor::forgetIfReplaced()
 {
-    if (const auto now = historyEpoch.load(); now != historySeen) { historySeen = now; undoSteps.clear(); redoSteps.clear(); pending.reset(); openGestures.clear(); }
+    if (const auto now = historyEpoch.load(); now != historySeen) { historySeen = now; undoSteps.clear(); redoSteps.clear(); pending.reset(); openGestures.clear(); abSlots = {}; abNow = 0; userShown.store (false); }
 }
 
 WTSynthProcessor::Side WTSynthProcessor::look() const
@@ -69,7 +69,7 @@ WTSynthProcessor::Side WTSynthProcessor::look() const
         s.places = places;
 #endif
         s.play = play; }
-    s.room = room(); s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
+    s.room = room(); s.ab = abNow; if (userShown.load()) s.ownName = userName; s.program = currentProgram; s.category = diceCategory; s.cls = diceClass;
 #if ! WTSYNTH_FX
     s.level = { diceLevelPending(), levelJobCategory, levelJobClass };
 #endif
@@ -102,7 +102,7 @@ bool WTSynthProcessor::changedSomething (const Step& s, const Side& now) const
 #if ! WTSYNTH_FX
         || ! samePlaces (s.before.places, now.places)
 #endif
-        || ! (s.before.play == now.play) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program;
+        || ! (s.before.play == now.play) || ! sameRoom (s.before.room, now.room) || s.before.program != now.program || s.before.ab != now.ab || s.before.ownName != now.ownName;
 }
 
 void WTSynthProcessor::commitEdit (bool dragged)
@@ -116,7 +116,7 @@ void WTSynthProcessor::commitEdit (bool dragged)
     c.erase (std::remove_if (c.begin(), c.end(), [&] (const Change& x) { return juce::exactlyEqual (x.before, x.after) && ! (step->replaced && x.index == outTrimIndex); }), c.end());
     step->time = juce::Time::getMillisecondCounterHiRes();
     // wheel notches and a double click: the same single control again, right away, stays one step
-    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && sameSlots (s.before.slots, s.after.slots)
+    auto onlyKnobs = [] (const Step& s) { return ! s.replaced && ! s.dragged && s.changes.size() == 1 && s.before.program == s.after.program && s.before.ownName == s.after.ownName && sameSlots (s.before.slots, s.after.slots)
 #if ! WTSYNTH_FX
         && samePlaces (s.before.places, s.after.places)
 #endif
@@ -147,6 +147,8 @@ void WTSynthProcessor::applyStep (const Step& s, bool back)
 {
     const Side& to = back ? s.before : s.after; const Side now = look();
     const juce::ScopedValueSetter<bool> inside (applying, true); const Mute quiet (*this);
+    if (s.before.ab != s.after.ab) { abSlots[(size_t) now.ab] = capture(); abNow = to.ab; }          // the side that is left keeps what it sounds like now
+    if (s.before.ownName != s.after.ownName) { userName = to.ownName; userShown.store (userName.isNotEmpty()); }
     if (s.replaced) invalidateRelevel();
     if (! sameSlots (now.slots, to.slots) && ! sameSlots (s.before.slots, s.after.slots)) setSlots (to.slots);
 #if ! WTSYNTH_FX
@@ -191,6 +193,92 @@ int WTSynthProcessor::undoDepth() const noexcept
     return std::min ((int) kUndoDepth, (int) undoSteps.size() + (open ? 1 : 0));
 }
 int WTSynthProcessor::redoDepth() const noexcept { return historyEpoch.load() != historySeen ? 0 : (int) redoSteps.size(); }
+
+std::unique_ptr<WTSynthProcessor::Snapshot> WTSynthProcessor::capture() const
+{
+    auto s = std::make_unique<Snapshot>(); s->side = look();
+    for (int i = 0; i < getParameters().size(); ++i) s->values.push_back ({ getParameters()[i]->getValue(), plainOf (i) });
+    return s;
+}
+
+// A switch is a step like any other, put together from what the other side holds. "gen_on" is left alone: comparing must not start or stop the generator.
+void WTSynthProcessor::abSwitch (int side)
+{
+    commitEdit();
+    if (editDepth > 0 || side < 0 || side > 1 || side == abNow) return;
+    if (abSlots[(size_t) side] == nullptr) abSlots[(size_t) side] = capture();
+    const auto& to = *abSlots[(size_t) side];
+    auto step = std::make_unique<Step>(); step->before = look(); step->after = to.side; step->after.ab = side; step->replaced = true;
+    for (int i = 0; i < getParameters().size(); ++i)
+    {
+        auto* p = getParameters()[i];
+        if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (p); q != nullptr && q->paramID == "gen_on") continue;
+        const auto [value, plain] = to.values[(size_t) i];
+        if (! juce::exactlyEqual (p->getValue(), value) || i == outTrimIndex) step->changes.push_back ({ i, p->getValue(), value, plainOf (i), plain });
+    }
+    applyStep (*step, false);
+    undoSteps.push_back (std::move (step)); redoSteps.clear();
+    if ((int) undoSteps.size() > kUndoDepth) undoSteps.pop_front();
+}
+
+void WTSynthProcessor::abCopy()
+{
+    commitEdit();
+    if (editDepth == 0) abSlots[(size_t) (1 - abNow)] = capture();
+}
+
+// An own preset is the state of a project, with its name and category on top. Of the recordings only those that a slot plays go with it.
+bool WTSynthProcessor::saveUserPreset (const juce::String& name, int category, const juce::File& file)
+{
+    commitEdit();
+    auto state = makeState();
+    auto sp = state.getChildWithName ("Extra").getChildWithName ("Spectral");
+    for (int i = sp.getNumChildren(); --i >= 0;)
+        if (const auto c = sp.getChild (i); c.hasType ("Recording") && c["key"].toString() != soundSlot (0).key && c["key"].toString() != soundSlot (1).key) sp.removeChild (i, nullptr);
+    state.setProperty ("presetName", name, nullptr); state.setProperty ("presetCategory", category, nullptr);
+    const auto xml = state.createXml();
+    if (xml == nullptr || ! file.getParentDirectory().createDirectory() || ! file.replaceWithText (xml->toString())) return false;
+    userName = name; userShown.store (true);
+    return true;
+}
+
+// Loading changes what a factory preset would change, and takes own tables, patterns and the tuning along. The project keeps its melodies, its generator
+// settings and every own table or pattern place that the preset leaves empty.
+bool WTSynthProcessor::loadUserPreset (const juce::File& file)
+{
+    if (! file.existsAsFile() || file.getSize() > (juce::int64) 64 << 20) return false;
+    const auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return false;
+    const auto tree = juce::ValueTree::fromXml (*xml); const auto extra = tree.getChildWithName ("Extra");
+    if (! tree.getChildWithProperty ("id", "cutoff").isValid()) return false;
+    commitEdit();
+    const Edit step (*this); markReplaced();
+    {
+        const FxLoad whole (*this, true);
+        std::array<SoundSlot, 2> next; readSlots (extra, next, readRecordings (extra)); setSlots (next);
+        readRoom (extra);
+        for (auto* p : getParameters())
+            if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (p); q != nullptr && ! staysOnPresetChange (q->paramID))
+            {
+                const auto c = tree.getChildWithProperty ("id", q->paramID);
+                float v = c.isValid() ? (float) (double) c.getProperty ("value", (double) q->convertFrom0to1 (q->getDefaultValue())) : q->convertFrom0to1 (q->getDefaultValue());
+                if (! std::isfinite (v)) v = q->convertFrom0to1 (q->getDefaultValue());
+                setExactly (*q, c.isValid() ? q->convertTo0to1 (v) : q->getDefaultValue(), v);
+            }
+    }
+    if constexpr (! wts::kFxEdition)
+    {
+        readTables (extra, true);
+        auto wanted = parsePlay (extra); wanted.melodies = play.melodies;
+        for (size_t k = 0; k < wanted.arp.size(); ++k) if (wanted.arp[k] == wts::ArpPattern()) wanted.arp[k] = play.arp[k];
+        if (wanted.scale.empty()) wanted.scale = play.scale;
+        setPlay (wanted); syncWavetable (false);
+    }
+    userName = tree.getProperty ("presetName", file.getFileNameWithoutExtension()).toString().substring (0, 60); userShown.store (true);
+    diceCategory = (int) tree.getProperty ("presetCategory", -1); diceClass = wts::dice::classOfName (userName.toRawUTF8());
+    updateHostDisplay();
+    return true;
+}
 
 // the window goes away in the middle of a gesture: the host must still hear its end
 void WTSynthProcessor::endEdits()

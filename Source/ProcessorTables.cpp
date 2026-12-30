@@ -163,7 +163,7 @@ void WTSynthProcessor::writeTables (juce::ValueTree& extra) const      // under 
     }
     if (all.getNumChildren() > 0) extra.appendChild (all, nullptr);
 }
-void WTSynthProcessor::readTables (const juce::ValueTree& extra)
+void WTSynthProcessor::readTables (const juce::ValueTree& extra, bool keepOthers)
 {
     std::array<OwnPlace, kOwnPlaces> next; constexpr int kMost = 400000;      // a whole table is 33 KB before packing, with the phases of every frame 131 KB
     for (const auto& c : extra.getChildWithName ("Tables"))
@@ -174,6 +174,7 @@ void WTSynthProcessor::readTables (const juce::ValueTree& extra)
         t->kind = juce::jlimit (1, (int) wts::own::kNumKinds - 1, (int) c.getProperty ("kind", 1)); t->name = c["name"].toString().substring (0, 80).toStdString(); t->text = c["text"].toString().substring (0, wts::formula::kMaxText).toStdString(); t->sure = juce::jlimit (0.0f, 1.0f, (float) c.getProperty ("sure", 1.0));
         next[(size_t) k].table = t; if (k == kPresetPlace) next[(size_t) k].source = c["source"].toString().substring (0, wts::formula::kMaxText + 10);
     }
+    if (keepOthers) { const std::lock_guard<std::recursive_mutex> only (buildMutex); for (int k = 0; k < kPresetPlace; ++k) if (next[(size_t) k].table == nullptr) next[(size_t) k] = places[(size_t) k]; }
     setPlaces (next);
 }
 #else
@@ -195,5 +196,5 @@ void WTSynthProcessor::ownTableFromBars (int, std::vector<wts::own::Bars>, const
 std::vector<wts::own::Bars> WTSynthProcessor::barsOfOscillator (int, int) const { return {}; }
 void WTSynthProcessor::freezeSound (int) {}
 void WTSynthProcessor::writeTables (juce::ValueTree&) const {}
-void WTSynthProcessor::readTables (const juce::ValueTree&) {}
+void WTSynthProcessor::readTables (const juce::ValueTree&, bool) {}
 #endif
