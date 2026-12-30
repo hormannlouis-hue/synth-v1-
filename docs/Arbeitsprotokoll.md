@@ -1198,3 +1198,31 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1114 s, 4 parall
 `stale: 0` und 0,0 % Ruhelast). 343/343 Preset-Prüfsummen bitgleich zu `db7d406` (beide auf derselben Maschine, mit
 `WT-Synth-Klaenge.wtlib`). pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft
 bis zur CI, Bedienung in FL ungeprüft (Hör-Checkliste 60 und 61). Stufe 3 ist damit abgeschlossen.
+
+## 62. UI/UX Stufe 4A: Schaltbild für Wege und Rückführung (30.12.2026)
+
+Basis `227b333`. Erster Meilenstein des Stufe-4-Plans (4A Schaltbild, 4B Audio-Import, 4C Morph-Filter, 4D Punkt-Modulation).
+Nur Oberfläche: kein Parameter, kein DSP.
+
+- Seite „Zerre + Wege“: oben ein Schaltbild (`Source/UiRoutingView.h`, 888 × 134), darunter die sechs Zerre-Regler und die
+  Zeile zum Ausgang. Die fünf Listen `way_o1` bis `way_noise` sind aus den Kacheln raus, sie sitzen jetzt im Bild.
+  `way_korn` kommt dazu (bleibt auch auf der Körner-Seite).
+- Bedienung: Quelle Klick = nächster Weg, Mausrad vor und zurück, Rechtsklick = „Nur Modulator“ und zurück. Blöcke
+  „Reihe/Nebeneinander“, „F2“ und „Zerre“ schalten per Klick. FB-Pille senkrecht ziehen (`o1_fb`), Doppelklick 0,
+  Rechtsklick Menü, rechts ziehen Mod-Tiefe, Ziel für Quellen-Chips.
+- Die Leitungen folgen `busesFor` und `stepWays`: „Wie bisher“ aufgelöst, nebeneinander gibt es kein „zwischen den
+  Filtern“, „Direkt“ geht auch an der Zerre vorbei.
+- Abweichungen vom Plan, weil der Motor es so will oder keine neuen Parameter erlaubt sind:
+  - Der Sub hat keinen Weg-Parameter und geht immer an Filtern und Zerre vorbei; er ist fest eingezeichnet.
+  - Filter 1 lässt sich nicht abschalten (Art „Aus“ ist das bisherige Filter). Bypass gibt es für Filter 2 (`f2_type` und
+    `f2_ext` zusammen, der Stand davor kommt zurück, solange das Fenster offen ist), Zerre und Quellen.
+  - `o1_fb` geht von -100 bis +100 %, nicht nur nach oben.
+  - Die Aufnahme (`way_spc`) ist als Quelle mit im Bild.
+  - Höhe 134 statt 116.
+  - `flt_bal` wird im Bild gezeigt (Strichstärke und Zahl), eingestellt wird es weiter auf „Filterarten“.
+- Test `core3 76` (`auditRoutingChecks`); `WTSYNTH_FOCUS_DIR=<ordner>` legt drei Bilder ab.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1715 s, 4 parallel), darunter `UiRepaintTest`. 343/343
+Preset-Prüfsummen bitgleich zu `227b333` (beide auf derselben Maschine, mit `WT-Synth-Klaenge.wtlib`). pluginval
+Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI, Bedienung in FL ungeprüft
+(Hör-Checkliste 62). Offen: 4B, 4C, 4D.

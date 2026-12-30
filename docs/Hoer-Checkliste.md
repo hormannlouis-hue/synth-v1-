@@ -233,6 +233,7 @@ Nebenbei, wenn du das Filter als Effekt benutzt: Die Art „Diode“ singt bei v
 - [ ] **59. Bedienung:** Versteht man die Seite ohne Anleitung? Alle Texte lesbar bei deiner Windows-Skalierung? Eigene Vorlage speichern, FL neu starten: Ist sie noch da?
 - [ ] **60. A/B:** Klang einstellen, „B“ klicken (erst eine Kopie), B verändern, mehrmals hin und her, auch bei gehaltenem Akkord und laufender Melodie. Knackt es? „Zurück“ nimmt auch den Wechsel zurück. A/B wird nicht mit dem Projekt gespeichert.
 - [ ] **61. Eigene Presets:** Klänge > „Preset speichern“, Name mit Umlaut. Kann man im Feld tippen, ohne dass FL die Tasten abfängt, und startet die Leertaste danach wieder FL? FL neu starten: unter „Eigene“ und in der Suche da, lädt es richtig? (Ordner: `%APPDATA%\WT Synth\Eigene Presets`.)
+- [ ] **62. Schaltbild:** Details > Filter > „Zerre + Wege“. Quellen anklicken (auch Rechtsklick und Mausrad), Filter 2 und Zerre an- und ausklicken, die FB-Pille ziehen und doppelklicken, bei gehaltenem Akkord. Knackt es, und versteht man das Bild ohne Anleitung?
 
 Die Liste zu den Aufnahmen und Werkklängen (Motor 2) und die älteren liegen unverändert in `docs/Hoer-Checkliste-Archiv.md` und sind weiter offen.
 

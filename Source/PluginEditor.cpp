@@ -26,6 +26,7 @@ using namespace juce;
 #include "UiDisplays.h"
 #include "UiModStrip.h"
 #include "UiOscPage.h"
+#include "UiRoutingView.h"
 
 // Credits (About): click anywhere to close. Full texts: THIRD_PARTY_NOTICES.txt in the repository.
 struct AboutPanel final : Component
@@ -527,20 +528,15 @@ static const DetailTile kTilesFmForm[] = {        // four per row: oscillator 1,
     { "f2_set", "Filter 2: Satz", 1 },
     { "o1_fb", "Filter 1 \xe2\x86\x92 Oszillator 1", 0 },
 };
-static const DetailTile kTilesWays[] = {          // drive per note (6), then the ways of the sources (5)
+static const DetailTile kTilesWays[] = {          // drive per note (6), then what happens at the output (4); the ways of the sources are the diagram (UiRoutingView.h)
     { "vs_type", "Zerre: Art", 1 },
     { "vs_amt", "St\xc3\xa4rke", 0 },
     { "vs_bias", "Schieflage", 0 },
     { "vs_mix", "Anteil", 0 },
     { "vs_pos", "Ort", 1 },
     { "vs_hp", "Hochpass danach (Hz)", 0 },
-    { "way_o1", "Oszillator 1", 1 },
-    { "way_o2", "Oszillator 2", 1 },
-    { "way_o3", "Oszillator 3", 1 },
-    { "way_spc", "Aufnahme", 1 },
-    { "way_noise", "Rauschen", 1 },
-    { "o_fund", "Grundton weg", 1 },
-    { "xover_hz", "Weiche Verz./Raum", 0 },          // what happens at the output: a row of its own
+    { "o_fund", "Grundton weg", 1 },                 // what happens at the output: a row of its own
+    { "xover_hz", "Weiche Verz./Raum", 0 },
     { "xover_dry", "Bassband trocken", 2 },
     { "limiter", "Begrenzer", 2 },
 };
@@ -959,7 +955,7 @@ struct DetailPage final : Component, Live
                 else if (t == kKindTab) { const int k = i < 10 ? i : i + 2; r = { 36 + (k % 4) * 225, 84 + (k / 4) * 56, 0, 0 }; }
                 else if (t == kFmTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : i < 12 ? 308 : 408, 0, 0 };
                 else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
-                else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i < 12 ? i - 6 : i - 12) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : i < 12 ? 316 + ((i - 6) / 4) * 56 : 436, 0, 0 };
+                else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 226 + (i / 4) * 56 : 370, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
                 Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 || i >= 30 ? 0 : i < 16 ? 1 : 2) : 0, nullptr }; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
@@ -1023,6 +1019,7 @@ struct DetailPage final : Component, Live
         for (int i = 0; i < 3; ++i) moveTabs[i]->setComponentID ("view" + String (i));
         slotPager->setComponentID ("slotPager"); suggest->setComponentID ("suggest"); steps->setComponentID ("steps"); curves[0]->setComponentID ("curve1"); curves[1]->setComponentID ("curve2");
         addAndMakeVisible (*back); back->setBounds (40, 540, 120, 38);
+        route = std::make_unique<RoutingView> (p, as); addChildComponent (*route); route->setBounds (36, 60, RoutingView::kW, RoutingView::kH); route->setComponentID ("routingView");
         addChildComponent (choices); choices.setBounds (24, 58, 912, 484); choices.setComponentID ("choices");
         setInterceptsMouseClicks (false, true);
     }
@@ -1049,7 +1046,7 @@ struct DetailPage final : Component, Live
         slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); for (auto& o : own) o.page->setVisible (t == o.tab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
-        for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab);
+        for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab); route->setVisible (t == kWayTab);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
@@ -1083,7 +1080,7 @@ struct DetailPage final : Component, Live
         if (tab == kOscTab || tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return; for (auto& o : own) if (o.tab == tab) return;
         if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
-        if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); text (u8 ("Am Ausgang: Weiche zwischen Verzerrung und Raum, Begrenzer"), { 36, 416, 888, 20 }, 18.0f, kInk); }
+        if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 200, 888, 22 }, 18.0f, kPaper); text (u8 ("Am Ausgang: Grundton, Weiche zwischen Verzerrung und Raum, Begrenzer"), { 36, 346, 888, 20 }, 18.0f, kInk); }
         if (tab == kFmTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("Filterarten Formwandler (Y, Satz) und Doppelkamm (Y = Abstand)"), { 36, 284, 888, 22 }, 18.0f, kInk); text (u8 ("Das Filter wirkt auf den Oszillator zur\xc3\xbc" "ck"), { 36, 384, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
         {
@@ -1149,7 +1146,7 @@ struct DetailPage final : Component, Live
                 "", "", "",
                 "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt. Umformen: Kurve 1 oder 2 aus Bewegung ist die Kennlinie, links die tiefsten Ausschl\xc3\xa4ge.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt. Oszillator bewegt Filter 1: nur bei Art \"Aus\", bis zu drei Oktaven auf und ab, so schnell wie der Ton selbst.",
-                "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "", "", "", "", "", "",
+                "Klick auf eine Quelle = n\xc3\xa4" "chster Weg. In Reihe l\xc3\xa4uft Filter 1 in Filter 2 weiter, Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an Filtern, Zerre und Hochpass vorbei. FB: Pille ziehen = Filter 1 zur\xc3\xbc" "ck auf Oszillator 1. Grundton weg macht Platz f\xc3\xbcr den Sub.", "", "", "", "", "", "", "",
                 "Die Oszillatoren modulieren sich, ohne sich zu verstimmen; ganze Verh\xc3\xa4ltnisse klingen rein. Durch null ist am klarsten, Rauschen macht den Ton rau. Die R\xc3\xbc" "ckkopplung wird ab etwa 30 % rau, das ist Absicht. Alles ungeh\xc3\xb6rt.",
                 "" };
             pen.note (u8 (notes[tab]), { 36, 486, 880, 44 }, 17.0f, 2);
@@ -1162,6 +1159,7 @@ struct DetailPage final : Component, Live
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers
     std::unique_ptr<FilterDisplay> filters[2];                              // on the page of the filter kinds
+    std::unique_ptr<RoutingView> route;                                     // on the page of the ways
     std::unique_ptr<PencilButton> tabs[kTabs], groups[kGroups], back; int tab = 0, lastOf[kGroups] {};
 };
 
@@ -1287,7 +1285,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
             if (auto* pw = dynamic_cast<ParamWidget*> (&c))
             {
                 pw->statusBar = statusBar.get();
-                if (dynamic_cast<Knob*> (&c) != nullptr || dynamic_cast<PebbleSlider*> (&c) != nullptr)
+                if (dynamic_cast<Knob*> (&c) != nullptr || dynamic_cast<PebbleSlider*> (&c) != nullptr || dynamic_cast<RouteFeedback*> (&c) != nullptr)
                 {
                     const auto* q = dynamic_cast<AudioProcessorParameterWithID*> (&pw->param); const String id = q != nullptr ? q->paramID : String();
                     pw->percent = (pw->getParentComponent() == this && wts::entry::percentOnMainPage (id)) || (dynamic_cast<SoundTab*> (pw->getParentComponent()) != nullptr && wts::entry::percentOnSoundPage (id));

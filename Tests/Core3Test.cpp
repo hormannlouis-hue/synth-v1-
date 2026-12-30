@@ -35,6 +35,7 @@ using namespace wts; using fxtest::report; using fxtest::Vec; using fxtest::db; 
 using Turns = std::vector<std::pair<double, Settings>>;
 static Settings with (Settings a, const Settings& b) { a.insert (a.end(), b.begin(), b.end()); return a; }
 static float plain (WTSynthProcessor& p, const char* id) { auto* q = p.apvts.getParameter (id); return q == nullptr ? -99.0f : q->convertFrom0to1 (q->getValue()); }
+static void turn (WTSynthProcessor& p, const char* id, float value) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (value)); }
 
 // ------------------------------------------------ step 1: parameters and targets
 static int off (WTSynthProcessor& p) { int n = 0; for (const auto& d : kC6Params) n += std::abs (plain (p, d.id) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def)); return n; }      // how many parameters are not on their default
@@ -1203,11 +1204,83 @@ static void auditAbAndPresetChecks()
     report (ok, "auditAbAndPresetChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// The wiring diagram of the page "Zerre + Wege": its controls set the existing parameters, and the wires show what the engine does.
+static void auditRoutingChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+    p->uiPage.store (15);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto* view = find (*ed, "routingView");
+    if (view == nullptr || ! view->isVisible()) { fail ("view"); report (ok, "auditRoutingChecks (%s)", why.c_str()); return; }
+    auto in = [&] (const char* id) { auto* c = find (*view, id); if (c == nullptr) fail (std::string ("control_") + id); return c; };
+    auto press = [] (juce::Component* c, bool right)
+    {
+        if (c == nullptr) return;
+        const auto t = juce::Time::getCurrentTime(); const juce::Point<float> at (8.0f, 8.0f);
+        const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (right ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, at, t, 1, false);
+        c->mouseDown (e); c->mouseUp (e);
+    };
+    auto is = [&] (const char* id, float want, const char* what) { if (std::abs (plain (*p, id) - want) > 0.01f) fail (std::string (what) + "(" + std::to_string (plain (*p, id)) + ")"); };
+    auto shot = [&] (const char* file)
+    {
+        we->updateNow(); const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); if (to.isEmpty()) return;
+        juce::PNGImageFormat png; juce::File f (to + "/" + file); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    };
+    shot ("wege_start.png");
+
+    // a source: click = the next way, right button = only modulator and back
+    auto* o1 = in ("way_o1");
+    press (o1, false); is ("way_o1", (float) wyFilter1, "next_way");
+    press (o1, true); is ("way_o1", (float) wyModOnly, "mute");
+    press (o1, true); is ("way_o1", (float) wyFilter1, "unmute");
+    for (int i = 1; i < kNumSourceWays; ++i) press (o1, false);
+    is ("way_o1", (float) wyAsBefore, "round");                              // the spare entries of the list are never offered
+    // filter order, filter 2 and drive: their blocks switch and switch back
+    press (in ("flt_route"), false); is ("flt_route", 1.0f, "side_by_side");
+    press (in ("f2_type"), false); is ("f2_type", 1.0f, "f2_on");
+    press (in ("f2_type"), false); is ("f2_type", 0.0f, "f2_off");
+    turn (*p, "f2_ext", (float) fkVowel); press (in ("f2_type"), false); is ("f2_ext", 0.0f, "f2_further_off");
+    press (in ("f2_type"), false); is ("f2_ext", (float) fkVowel, "f2_further_back");
+    auto* zerre = in ("vs_type");
+    press (zerre, false); if (plain (*p, "vs_type") < 0.5f) fail ("drive_on");
+    shot ("wege_neben.png");
+    // the drive moves to where the engine has it: side by side there is no "between"
+    we->updateNow(); const int side = zerre != nullptr ? zerre->getX() : 0;
+    press (in ("flt_route"), false); we->updateNow(); const int between = zerre != nullptr ? zerre->getX() : 0;
+    if (! (between < side)) fail ("drive_place");
+    press (zerre, false); is ("vs_type", 0.0f, "drive_off");
+    // the pill: drag up adds, double click takes it back
+    auto* fb = in ("o1_fb");
+    if (fb != nullptr)
+    {
+        const auto t = juce::Time::getCurrentTime(); const juce::Point<float> at (40.0f, 12.0f), up (40.0f, -38.0f);
+        const juce::ModifierKeys left (juce::ModifierKeys::leftButtonModifier); auto src = juce::Desktop::getInstance().getMainMouseSource();
+        fb->mouseDown ({ src, at, left, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, fb, fb, t, at, t, 1, false });
+        fb->mouseDrag ({ src, up, left, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, fb, fb, t, at, t, 1, true });
+        fb->mouseUp ({ src, up, left, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, fb, fb, t, at, t, 1, true });
+        is ("o1_fb", 0.5f, "drag");
+        turn (*p, "way_o2", (float) wyDirect); turn (*p, "way_o3", (float) wyFilter2); turn (*p, "vs_type", (float) vdTube); turn (*p, "vs_pos", (float) vpBehind); turn (*p, "flt_route", 1.0f); turn (*p, "flt_bal", 0.3f);
+        shot ("wege_voll.png");
+        fb->mouseDoubleClick ({ src, at, left, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, fb, fb, t, at, t, 2, false });
+        is ("o1_fb", 0.0f, "double_click");
+    }
+    report (ok, "auditRoutingChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks }, { auditRoutingChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }
