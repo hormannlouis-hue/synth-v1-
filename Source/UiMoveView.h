@@ -58,10 +58,10 @@ struct MoveView
         for (auto& sl : slot)
         {
             const int s = whole (sl.src), d = whole (sl.dst); const float amt = sl.amt->convertFrom0to1 (sl.amt->getValue());
-            if (s <= 0 || d <= 0 || std::abs (amt) < 0.0005f) continue;
+            if (s <= 0 || s >= wts::kNumModSources || d <= 0 || std::abs (amt) < 0.0005f) continue;      // the lists have spare entries behind the sources: silent
             const int by = whole (sl.via);
             ++wires[d]; feeds[d] |= bit (s); ++used[s];                        // a "via" source takes part in the connection too
-            if (by > 0) { feeds[d] |= bit (by); if (by != s) ++used[by]; }
+            if (by > 0 && by < wts::kNumModSources) { feeds[d] |= bit (by); if (by != s) ++used[by]; }
             float a, b; range (s, a, b); if (by > 0) { a = jmin (0.0f, a); b = jmax (0.0f, b); }
             lo[d] += jmin (a * amt, b * amt); hi[d] += jmax (a * amt, b * amt);
         }
