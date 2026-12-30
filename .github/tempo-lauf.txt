@@ -1,0 +1,11 @@
+25.12.: erster Vergleich Basis d16c490 gegen den Stand mit allen Tempo-Commits
+25.12.: zweiter Lauf, der erste brach an den Namen der Zwischendateien ab
+26.12.: Endstand mit der Korrektur für den Ratenwechsel
+27.12.: Hybrid 1 gegen seine Basis 4608c1e, dazu die 12 Presets „Welle 5“
+27.12.: Hybrid 1 nach den Behebungen der unabhängigen Prüfung
+27.12.: Hybrid 2 gegen seine Basis 41a366a, dazu die 12 Presets „Welle 6“
+28.12.: Hybrid 3 gegen seine Basis 6ef71c0, dazu die 12 Presets „Welle 7“
+28.12.: Hybrid 4 gegen seine Basis e1a34a9, dazu die 12 Presets „Welle 8“
+28.12.: Hybrid 5a gegen seine Basis 53666ba, dazu die 6 Presets „Welle 9“
+Hybrid 5a nach der Prüfung
+29.12.: Hybrid 5b gegen seine Basis 27f42e6, dazu die 12 Presets „Welle 9“

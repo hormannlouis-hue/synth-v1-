@@ -48,3 +48,5 @@ Nur 8 von 20 Chorklängen liegen bei höchstens 6 dB (5,1 bis 9,7 dB), hohe Lage
 | Tasten | Pfeifenorgel (4.3) |
 
 Schreibweise in der CSV ohne Umlaute; im Plugin schöne deutsche Namen vergeben. Wo die Bibliothek mehr Tonhöhen hat, darf Claude Code passendere wählen als die drei gemessenen. Klänge unter 0,5 s (z. B. Tagelharpa) mit vollem Ausklang prüfen.
+
+**Stand nach dem Bau (Motor 2):** 18 der 40 Klänge nutzen teils andere Tonhöhen als die ursprünglich gemessenen; in der CSV fehlen bei diesen Zeilen die Prototyp-Werte. Neue Spalten: `anzeigename` (Name im Plugin), `taste_hz` (nur Klänge ohne Tonhöhe), `laenge_s`. Ergebnisse je Klang: `docs/Messung-Motor-2.md`.
