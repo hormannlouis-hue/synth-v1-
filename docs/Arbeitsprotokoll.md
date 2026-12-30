@@ -1138,3 +1138,25 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün, darunter `UiRepa
 0,0 %. 343/343 Preset-Prüfsummen bitgleich zu `97b3f5a` (beide auf derselben Maschine, mit `WT-Synth-Klaenge.wtlib`).
 pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI, Bedienung in FL
 ungeprüft. Offen: 3B und 3C.
+
+## 60. UI/UX Stufe 3B: Live-Spektrum im Filterbild (30.12.2026)
+
+Basis `6f946e5`. Zweiter Meilenstein des Stufe-3-Plans.
+
+- Schalter „Live“ oben rechts in jedem Filterbild (Startseite und Seite der Filterarten), ein gemeinsamer Zustand, beim
+  Öffnen des Fensters aus, nicht gespeichert. Ist er an, liegt hinter der Kurve die Silhouette des Spektrums
+  (1024 Punkte, Hann, 20 Hz bis 20 kHz, 0 bis -80 dB, schnell hoch, langsam runter).
+- Die Silhouette zeigt den **ganzen Ausgang** (nach Effekten, Lautstärke und Begrenzer), nicht den Ausgang des einen
+  Filters. Ihre dB-Skala ist eine eigene und nicht die der Filterkurve.
+- Abgriff `WTSynthProcessor::uiSpectrum` (`SpectrumTap`) in beiden Plugins: Ring aus `std::atomic<float>`, nur ein
+  Schreibzeiger. Abweichung vom Plan (Lese- und Schreibzeiger): Gebraucht werden immer die neuesten Werte, die ältesten
+  werden überschrieben. Ist „Live“ aus, liest der Audio-Thread nur das Flag.
+- Abweichung vom Plan: Auf dem dunklen Filterbild der Startseite ist die Silhouette hell (Linienfarbe mit Alpha 0,18),
+  Tinte wäre dort nicht zu sehen. Tinte nur auf Papier.
+- Liefert der Host keine Blöcke mehr, fällt das Bild nach 8 Takten des 30-Hz-Timers ab, statt stehen zu bleiben.
+- Test `core3 74` (`auditSpectrumChecks`): Ton bitgleich mit und ohne „Live“, kein Kopieren im Aus-Zustand, Silhouette
+  erscheint und verschwindet. `UiRepaintTest` spielt die Note auf jeder Seite auch mit „Live“.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. 343/343 Preset-Prüfsummen bitgleich zu 3A (gleiche
+Maschine). pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI,
+Bedienung in FL ungeprüft. Offen: 3C.
