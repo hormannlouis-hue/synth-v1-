@@ -1064,3 +1064,17 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. UiRepaintTest 25
 247 von 249 Bildern byte-gleich zu `9355aed`; die zwei Melodie-Bilder weichen auch zwischen zwei Läufen desselben Stands ab
 (laufende Animation). Compiler-Warnungen der Editor-Quellen nach Art und Anzahl unverändert. pluginval nicht gelaufen (nur
 Editor-Code verschoben), Windows-Build ungeprüft bis zur CI.
+
+### 2A-2: `UiMoveView.h`, `UiDisplays.h` und `UiModStrip.h` ausgelagert (reines Verschieben)
+Basis `57f06db`.
+- `Source/UiMoveView.h`: `MoveTarget`, `kMoveTargets`, `MoveView`. Wird vor `UiControls.h` eingebunden.
+- `Source/UiDisplays.h`: `Display`, `WaveDisplay`, `FilterDisplay`, `EnvDisplay`, `MelodyPlot`, `SoundPicture`.
+- `Source/UiModStrip.h`: `SourceStrip`, `MoveOverlay`.
+- Reihenfolge in `PluginEditor.cpp`: Theme, MoveView, Controls, Displays, ModStrip. Die externe Linkage blieb, deshalb in
+  `UiDisplays.h` und `UiModStrip.h` wieder ohne `-Wsubobject-linkage`. `CMakeLists.txt` listet keine Header, unverändert.
+- `PluginEditor.cpp`: 2289 → 1577 Zeilen.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün, darunter `UiRepaintTest` mit `stale: 0`, Seite 0 in Ruhe
+0,0 %. Compiler-Warnungen der Editor-Quellen nach Art und Anzahl unverändert. 246 von 249 Bildern byte-gleich zu
+`57f06db`; die zwei Melodie-Bilder sind laufende Animation, `aufnahme_ohne_bibliothek` zeigt den Pfad des Build-Ordners.
+pluginval nicht gelaufen (nur Editor-Code verschoben), Windows-Build ungeprüft bis zur CI.
