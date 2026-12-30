@@ -40,7 +40,7 @@ struct ParamWidget : Component, Live
         if (entered) typeIn (*this);
         return entered;
     }
-    std::function<void (ParamWidget&)> typeIn, openMenu; StatusBar* statusBar = nullptr; String note;      // note: a short explanation for the status bar, in place of the gestures bool entered = false, percent = false, rightDown = false, rightDragged = false; float wheelAt = 0.0f, wheelLeft = -1.0f;      // percent: this place writes the value in percent
+    std::function<void (ParamWidget&)> typeIn, openMenu; StatusBar* statusBar = nullptr; String note; bool entered = false, percent = false, rightDown = false, rightDragged = false; float wheelAt = 0.0f, wheelLeft = -1.0f;      // percent: this place writes the value in percent; note: a short explanation for the status bar, in place of the gestures
     void resetToDefault() { setNorm (param.getDefaultValue(), false); }
 
     // --- movement by the matrix
