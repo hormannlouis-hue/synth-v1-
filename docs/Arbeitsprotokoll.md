@@ -1193,3 +1193,8 @@ Basis `db7d406`. Letzter Meilenstein des Stufe-3-Plans.
 - Falle: `juce::File::replaceWithText` schreibt `\r\n`, auch auf Linux.
 - Test `core3 75` (`auditAbAndPresetChecks`); `WTSYNTH_FOCUS_DIR=<ordner>` legt Bilder der Seiten ab. `UiRepaintTest`
   wechselt bei den Presets auch die Seite A/B.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1114 s, 4 parallel), darunter `UiRepaintTest` (prüft
+`stale: 0` und 0,0 % Ruhelast). 343/343 Preset-Prüfsummen bitgleich zu `db7d406` (beide auf derselben Maschine, mit
+`WT-Synth-Klaenge.wtlib`). pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft
+bis zur CI, Bedienung in FL ungeprüft (Hör-Checkliste 60 und 61). Stufe 3 ist damit abgeschlossen.
