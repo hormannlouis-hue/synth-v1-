@@ -1337,7 +1337,9 @@ Fünfter und letzter Meilenstein des Stufe-4-Plans. Keine neuen Parameter.
   (`fxListClose` ist neu).
 - Schaltbild: „Balance“ ist bei „Nebeneinander“ eine Pille zum Ziehen, Doppelklick = 50 %.
 - Test `core3 80` (`auditPolishChecks`).
-- Gemessen: `core3 80` grün. Volle Abnahme (`ctest`, `hash 0 400`, pluginval) steht bei diesem Stand noch aus.
+- Gemessen (Linux, Cloud-Container, Stand `2cc6a2b`): `ctest` 552 von 552 grün (`core3 79` und `80` laufen darin in
+  `host_rest`), `hash 0 400` 343 von 343 Prüfsummen wie auf `2cdf394`, pluginval Strictness 10 für beide Plugins beim
+  ersten Lauf „SUCCESS“.
 - Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft (Mausrad, Papierkorb unter Windows), `Hoer-Checkliste.md`,
   Punkt 66.
 
