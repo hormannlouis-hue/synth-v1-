@@ -1078,3 +1078,19 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün, darunter `UiRepa
 0,0 %. Compiler-Warnungen der Editor-Quellen nach Art und Anzahl unverändert. 246 von 249 Bildern byte-gleich zu
 `57f06db`; die zwei Melodie-Bilder sind laufende Animation, `aufnahme_ohne_bibliothek` zeigt den Pfad des Build-Ordners.
 pluginval nicht gelaufen (nur Editor-Code verschoben), Windows-Build ungeprüft bis zur CI.
+
+### 2B-1: Oszillator-Hub (`UiOscPage.h`)
+Basis `4c30d6e`.
+- `Source/UiOscPage.h` (`OscHub`, `UniPicture`) ersetzt den Kachel-Reiter „Osz 1“ (Seite 3, Reitername jetzt „Oszillatoren“).
+  Umschalter Osz 1 / Osz 2 / Osz 3 / Sub & Rauschen; Osz 1 und 2 mit Welle, Unisono-Bild und Phasen-Werkzeugen. „Mehr“ zeigt
+  statt der Phasen-Werkzeuge die Regler der ganzen Stimme.
+- Osz 1 hat keine eigene Stimmung und kein Panorama (keine solchen Parameter). `uni_shape` wirkt im Motor nur auf Osz 1.
+- Alle Parameter der Reiter „Osz 2+3“ und „Unisono“ sind auch im Hub, damit 2B-2 die beiden Reiter entfernen kann.
+  `kTilesOsc2`, `kTilesUni`, `kOrder` und `uiPage` sind unverändert. `kTilesOsc` ist entfallen.
+- `xover_hz`, `xover_dry`, `limiter` stehen unter „Zerre + Wege“ in einer eigenen Zeile „Am Ausgang“.
+- Offen für 2B-2: Die gewählte Quelle wird nicht mit dem Projekt gespeichert (`OscHub::show` ist der Einstieg für das Mapping).
+- `Tests/UiRepaintTest.h`: Seite 3 schaltet zusätzlich durch alle Quellen und „Mehr“.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. `UiRepaintTest` Seiten 0, 3, 12 einzeln nachgesehen: in Ruhe
+0,0 %, `stale: 0`. Keine neuen Compiler-Warnungen der Editor-Quellen (Vergleich mit `4c30d6e`). Preset-Prüfsummen und pluginval
+nicht gelaufen (nur Editor-Code; beides steht in 2B-2 an). Windows-Build ungeprüft bis zur CI, Bedienung in FL ungeprüft.

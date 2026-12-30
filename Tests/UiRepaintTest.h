@@ -119,6 +119,7 @@ struct Rig
             for (const char* id : { "tblExample0", "tblExample7", "tblCompute", "tblNoFund", "tblOdd", "tblDark", "tblLight", "tblPlace1", "tblFreeze", "tblPlace2", "tblFromA", "tblPlace4", "tblPlace0", "tblClear", "tblPlace1" }) { click (*soundtest::byId (*ed, id), { 10, 10 }); same (id); ready(); same (juce::String (id) + " done"); }
             bars->mouseDown (mouse (*bars, { 60, 60 }, { 60, 60 })); same ("bars held"); bars->mouseDrag (mouse (*bars, { 200, 90 }, { 60, 60 })); same ("bars drawn"); bars->mouseUp (mouse (*bars, { 200, 90 }, { 60, 60 })); same ("bars let go"); for (float x : { 45.0f, 150.0f, 20.0f }) { click (*bars, { x, 14 }); same ("pictures"); }
         }
+        if (page == 3) for (const char* view : { "oscSrc1", "oscMore", "oscMore", "oscSrc2", "oscSrc3", "oscSrc0", "oscMore" }) { click (*soundtest::byId (*ed, view), { 10, 10 }); same (view); parameters(); }      // the hub: every source, and the settings behind "Mehr"
         if (page == 5) { click (*soundtest::byId (*ed, "slotPager"), { 10, 10 }); same ("connections 9-16"); movement(); }
         if (page == 10) for (const char* view : { "view1", "view2", "view0" }) { click (*soundtest::byId (*ed, view), { 10, 10 }); same (view); parameters();
             for (auto* base : p.getParameters()) if (auto* q = dynamic_cast<juce::RangedAudioParameter*> (base)) if (q->paramID.startsWith ("curve") || q->paramID.startsWith ("step_")) { q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.1f : 0.9f); same (q->paramID); }

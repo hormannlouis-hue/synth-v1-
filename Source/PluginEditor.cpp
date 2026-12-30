@@ -24,6 +24,7 @@ using namespace juce;
 #include "UiControls.h"
 #include "UiDisplays.h"
 #include "UiModStrip.h"
+#include "UiOscPage.h"
 
 // Credits (About): click anywhere to close. Full texts: THIRD_PARTY_NOTICES.txt in the repository.
 struct AboutPanel final : Component
@@ -344,38 +345,6 @@ struct SoundPage final : Component, Live
 
 // ---------------------------------------------------------------- detail pages: all parameters of Sound-Plan packages 1-3 (oscillator, filter/fx, modulation matrix)
 struct DetailTile { const char* id; const char* label; int kind; };    // kind: 0 slider, 1 choice, 2 on/off
-static const DetailTile kTilesOsc[] = {
-    { "wt_table", "Wavetable", 1 },
-    { "osc_warp", "Phasen-Warp", 0 },
-    { "pm_depth", "PM-Tiefe", 0 },
-    { "pm_ratio", "PM-Verh\xc3\xa4" "ltnis", 1 },
-    { "sync_ratio", "Hard Sync", 0 },
-    { "ring_mix", "Ringmod", 0 },
-    { "ring_ratio", "Ring-Verh\xc3\xa4" "ltnis", 1 },
-    { "osc_os", "Osz. 2x Oversampling", 2 },
-    { "click_level", "Rausch-Klick", 0 },
-    { "click_ms", "Klick-Zeit", 0 },
-    { "click_color", "Klick-Farbe", 1 },
-    { "uni_shape", "Unisono-Form", 0 },
-    { "uni_rand_phase", "Zufallsphase", 2 },
-    { "uni_wt_spread", "WT-Streuung", 0 },
-    { "drift_cents", "Drift", 0 },
-    { "var_amt", "Varianz", 0 },
-    { "fund_remove", "Fundament entfernen", 2 },
-    { "sub_phase", "Sub-Phase", 0 },
-    { "xover_hz", "Weiche Verz./Raum", 0 },
-    { "xover_dry", "Bassband trocken", 2 },
-    { "limiter", "Begrenzer", 2 },
-    { "noise_level", "Rauschen", 0 },
-    { "noise_color", "Rauschfarbe", 0 },
-    { "noise_hp", "Rausch-Hochpass", 0 },
-    { "noise_post", "Rauschen nach Filter", 2 },
-    { "click_pre_flt", "Klick vor Filter", 2 },
-    { "drift_mode", "Drift-Art", 1 },
-    { "voice_var", "Varianz: Klang/Raum", 0 },
-    { "timbre_drift", "Lebendig", 0 },
-    { "timbre_rate", "Lebendig: Tempo", 0 },
-};
 static const DetailTile kTilesOsc2[] = {
     { "osc2_level", "Pegel", 0 },
     { "osc2_table", "Tabelle", 1 },
@@ -525,6 +494,9 @@ static const DetailTile kTilesWays[] = {          // drive per note (6), then th
     { "way_spc", "Aufnahme", 1 },
     { "way_noise", "Rauschen", 1 },
     { "o_fund", "Grundton weg", 1 },
+    { "xover_hz", "Weiche Verz./Raum", 0 },          // what happens at the output: a row of its own
+    { "xover_dry", "Bassband trocken", 2 },
+    { "limiter", "Begrenzer", 2 },
 };
 // The switch a control belongs to: while it is off the control steps back (it stays usable)
 static const char* switchOf (const String& id)
@@ -933,8 +905,8 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { kTilesOsc, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, kTilesUni };
-        const int counts[kTabs] = { (int) std::size (kTilesOsc), (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), (int) std::size (kTilesUni) };
+        const DetailTile* const tables[kTabs] = { nullptr, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, kTilesUni };
+        const int counts[kTabs] = { 0, (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), (int) std::size (kTilesUni) };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -943,14 +915,13 @@ struct DetailPage final : Component, Live
             {
                 Rectangle<int> r;
                 int w = 150;
-                if (t == 0) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
-                else if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
+                if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
                 else if (t == kMoveTab) r = movePlace (i);
                 else if (t == kKindTab) { const int k = i < 10 ? i : i + 2; r = { 36 + (k % 4) * 225, 84 + (k / 4) * 56, 0, 0 }; }
                 else if (t == kFmTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : i < 12 ? 308 : 408, 0, 0 };
                 else if (t == kUniTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : 308, 0, 0 };
                 else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
-                else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i - 6) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : 316 + ((i - 6) / 4) * 56, 0, 0 };
+                else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i < 12 ? i - 6 : i - 12) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : i < 12 ? 316 + ((i - 6) / 4) * 56 : 436, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
                 else { w = 90; r = { 640 + (i % 2) * 150, 84 + (i / 2) * 56, 0, 0 }; }
                 Item it { tl[i], t, r, w, nullptr, t == kMoveTab ? (i < 10 || i >= 30 ? 0 : i < 16 ? 1 : 2) : 0, nullptr }; if (auto* sw = switchOf (tl[i].id)) it.sw = p.apvts.getRawParameterValue (sw);
@@ -975,7 +946,7 @@ struct DetailPage final : Component, Live
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
         // Two rows: the groups, below them the tabs of the group. The page numbers are saved with the project: a new tab gets a new number and its place in its group here.
-        static const char* const tabNames[kTabs] = { "Osz 1", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung", "FM + Formen", "Unisono" };
+        static const char* const tabNames[kTabs] = { "Oszillatoren", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung", "FM + Formen", "Unisono" };
         static const char* const groupNames[kGroups] = { "Quellen", "Filter", "Bewegung", "Effekte", "Spiel" };
         for (int k = 0; k < kGroups; ++k)
         {
@@ -987,6 +958,7 @@ struct DetailPage final : Component, Live
                 addChildComponent (*tabs[t]); { const int wide = kOrder[k][kPerGroup - 1] >= 0 ? 104 : 118; tabs[t]->setBounds (206 + i * wide, 28, wide - 2, 27); } tabs[t]->setComponentID ("tab" + String (t)); tabs[t]->fontHeight = 19.0f;
             }
         }
+        osc = std::make_unique<OscHub> (p, as); addChildComponent (*osc); osc->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); osc->toBack(); osc->setComponentID ("oscHub");
         sound = std::make_unique<SoundTab> (p, as); addChildComponent (*sound); sound->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); sound->toBack(); sound->setComponentID ("soundTab");
         fx = std::make_unique<FxTab> (p, as); addChildComponent (*fx); fx->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); fx->toBack(); fx->setComponentID ("fxTab");
         korn = std::make_unique<KornTab> (p, as, [this] { goPage (3 + kSoundTab); }); addChildComponent (*korn); korn->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); korn->toBack(); korn->setComponentID ("kornTab");
@@ -1035,7 +1007,7 @@ struct DetailPage final : Component, Live
         tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
         for (auto& it : items) it.w_->setVisible (shows (it));
         for (auto& w : slotW) w.first->setVisible (t == kModTab && w.second == slotPage);
-        slotPager->setVisible (t == kModTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); for (auto& o : own) o.page->setVisible (t == o.tab);
+        slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); for (auto& o : own) o.page->setVisible (t == o.tab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
         for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab);
@@ -1069,7 +1041,7 @@ struct DetailPage final : Component, Live
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
-        if (tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return; for (auto& o : own) if (o.tab == tab) return;
+        if (tab == kOscTab || tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return; for (auto& o : own) if (o.tab == tab) return;
         if (tab == kOsc2Tab)
         {
             text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
@@ -1077,7 +1049,7 @@ struct DetailPage final : Component, Live
         }
         if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
-        if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); }
+        if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); text (u8 ("Am Ausgang: Weiche zwischen Verzerrung und Raum, Begrenzer"), { 36, 416, 888, 20 }, 18.0f, kInk); }
         if (tab == kUniTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("F\xc3\xbcr beide Oszillatoren"), { 36, 284, 888, 22 }, 18.0f, kInk); }
         if (tab == kFmTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("Filterarten Formwandler (Y, Satz) und Doppelkamm (Y = Abstand)"), { 36, 284, 888, 22 }, 18.0f, kInk); text (u8 ("Das Filter wirkt auf den Oszillator zur\xc3\xbc" "ck"), { 36, 384, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
@@ -1134,7 +1106,7 @@ struct DetailPage final : Component, Live
         else
         {
             static const char* const notes[kTabs] = {
-                "Alle Regler hier stehen auf Aus/Neutral, bis du sie aufdrehst (Klang dann bitgleich wie ohne). Alles ungeh\xc3\xb6" "rt.",
+                "",
                 "Filter 2 liegt hinter Filter 1. Verzerrung, Echo, Chorus, Hall und alles Neue stehen im Reiter Effekte.",
                 "",
                 "",
@@ -1147,12 +1119,12 @@ struct DetailPage final : Component, Live
                 "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "", "", "", "", "", "",
                 "Die Oszillatoren modulieren sich, ohne sich zu verstimmen; ganze Verh\xc3\xa4ltnisse klingen rein. Durch null ist am klarsten, Rauschen macht den Ton rau. Die R\xc3\xbc" "ckkopplung wird ab etwa 30 % rau, das ist Absicht. Alles ungeh\xc3\xb6rt.",
                 "Die Verteilung sagt, wo zwischen den \xc3\xa4u\xc3\x9f" "ersten Kopien die \xc3\xbc" "brigen sitzen; Zufall w\xc3\xbcrfelt bei jeder Note neu. Au\xc3\x9f" "enkopien bei 0 l\xc3\xa4sst nur die Mitte. Seiten ausgeglichen: links und rechts gleich viel Hohes und Tiefes. Weich lesen hat keinen Knick zwischen zwei Bildern. Alles ungeh\xc3\xb6rt." };
-            if (tab != 0) pen.note (u8 (notes[tab]), { 36, 486, 880, 44 }, 17.0f, 2);
+            pen.note (u8 (notes[tab]), { 36, 486, 880, 44 }, 17.0f, 2);
         }
     }
     WTSynthProcessor& proc; const Assets& assets; MoveView& moves; std::function<void (int)> goPage; ChoiceSheet choices;
     std::vector<Item> items; std::vector<std::pair<Component*, int>> slotW; std::vector<RangedAudioParameter*> slotAmt, slotCrv; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 22, kFmTab = 20, kUniTab = 21, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
+    static constexpr int kTabs = 22, kOscTab = 0, kFmTab = 20, kUniTab = 21, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<OscHub> osc; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers
