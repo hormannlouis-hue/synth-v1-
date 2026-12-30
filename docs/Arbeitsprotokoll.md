@@ -1094,3 +1094,21 @@ Basis `4c30d6e`.
 Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. `UiRepaintTest` Seiten 0, 3, 12 einzeln nachgesehen: in Ruhe
 0,0 %, `stale: 0`. Keine neuen Compiler-Warnungen der Editor-Quellen (Vergleich mit `4c30d6e`). Preset-Prüfsummen und pluginval
 nicht gelaufen (nur Editor-Code; beides steht in 2B-2 an). Windows-Build ungeprüft bis zur CI, Bedienung in FL ungeprüft.
+
+### 2B-2: Reiter „Osz 2+3“ und „Unisono“ entfernt, alte Seitennummern (30.12.2026)
+Basis `7325e4d`, Code in `cbe7171`.
+- Gruppe „Quellen“ hat 5 Reiter (116 px breit) statt 7. `kTilesOsc2` und `kTilesUni` sind gelöscht, die Seitennummern bleiben
+  vergeben (`kOsc2Tab` = 6, `kUniTab` = 21, ohne Knopf).
+- `DetailPage::setTab` leitet `uiPage` 9 auf den Hub mit „Osz 2“, 24 auf den Hub mit „Osz 1“ (Unisono steht dort in der Mitte).
+  Die gespeicherte Zahl bleibt, bis ein anderer Reiter gewählt wird.
+- Die gewählte Quelle wird weiterhin nicht gespeichert.
+- Mit den beiden Reitern sind ihre Erklärzeilen am Seitenfuß entfallen (PM, Breite, Akkord auffächern, Verteilung,
+  Außenkopien, Seiten ausgeglichen, Weich lesen). Der Hub hat keine.
+- Neue Regler für Oszillatoren und Unisono gehören in `OscHub` (`Source/UiOscPage.h`), nicht in eine Kacheltabelle.
+- Test `core3 72` (`auditOscHubChecks`): Reiter der Gruppe, Umleitung beider Seiten, Erreichbarkeit aller früheren Regler
+  sowie `xover_hz`, `xover_dry`, `limiter`.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. 343/343 Preset-Prüfsummen bitgleich zu `9355aed` (beide Stände
+auf derselben Maschine gebaut, mit `WT-Synth-Klaenge.wtlib`). pluginval Strictness 10 einzeln für beide Plugins `RC:0`,
+`SUCCESS`. Keine Compiler-Meldungen aus `Source/` und `Tests/` im Bau. Windows-Build ungeprüft bis zur CI, Bedienung in FL
+ungeprüft.
