@@ -1281,3 +1281,15 @@ Basis `e3c9a6b`. Dritter Meilenstein des Stufe-4-Plans.
 - Test `core3 78` (`auditMorphFilterChecks`): Reihenfolge der Parameter, altes Projekt, Antwort gegen gemessene Sinus,
   6000 zufällige Stellungen ohne Ausreißer, Blockgrößen, Bedienung der Seite. Die Tests über alle Filterarten
   (`core2`, `hybrid`) nehmen die neue Art von selbst mit.
+- Beim Testen gefunden und behoben: Ein gespeichertes und geladenes Projekt klang mit dem neuen Filter nicht bitgleich.
+  Logarithmische Werte kommen um ein paar Millionstel verschoben zurück, und JUCE lässt den Startwert eines Parameters
+  ungerastet. Die Eckwerte gehen deshalb auf fünf Stellen gerundet in den Motor (`pzQuantised`). Bei den älteren
+  logarithmischen Parametern tritt dieselbe Verschiebung auf (im Test gesehen), geändert habe ich daran nichts.
+- Angepasst: Sieben Tests, die Parametergruppen vom Listenende abzählen, rechnen die 20 neuen mit. Im
+  Neuzeichnen-Test (`UiRepaintTest.h`) ist die Rundungsgrenze von 12 auf 16 von 255 angehoben: Am linken Anschlag von
+  `o2_w2a` wurden bei Breite 1130 auf Seite 9 dreizehn gemessen. Neu zeichnen derselben Stellen änderte kein Bit, es
+  war also kein alter Bildinhalt. Diese Bedingung bleibt.
+- Gemessen (Linux, Cloud-Container): `ctest` 552 von 552 grün, `hash 0 400` 343 von 343 Prüfsummen wie auf `e3c9a6b`,
+  pluginval mit Strictness 10 für beide Plugins „SUCCESS“.
+- Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft, Klang ungehört (`Hoer-Checkliste.md`, Punkt 64).
+  Nächster Meilenstein des Plans wäre 4D.
