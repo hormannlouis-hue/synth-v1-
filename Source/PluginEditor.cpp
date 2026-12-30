@@ -345,32 +345,6 @@ struct SoundPage final : Component, Live
 
 // ---------------------------------------------------------------- detail pages: all parameters of Sound-Plan packages 1-3 (oscillator, filter/fx, modulation matrix)
 struct DetailTile { const char* id; const char* label; int kind; };    // kind: 0 slider, 1 choice, 2 on/off
-static const DetailTile kTilesOsc2[] = {
-    { "osc2_level", "Pegel", 0 },
-    { "osc2_table", "Tabelle", 1 },
-    { "osc2_route", "Weg", 1 },
-    { "osc2_semi", "Halbt\xc3\xb6ne", 0 },
-    { "osc2_fine", "Fein (ct)", 0 },
-    { "osc2_pos", "Position", 0 },
-    { "osc2_pw", "Pulsbreite", 0 },
-    { "osc2_phase", "Startphase", 0 },
-    { "osc2_unison", "Unisono", 0 },
-    { "osc2_detune", "Verstimmung (ct)", 0 },
-    { "osc2_spread", "Unisono-Breite", 0 },
-    { "osc2_pan", "Panorama", 0 },
-    { "osc3_level", "Osz 3: Pegel", 0 },
-    { "osc3_table", "Osz 3: Tabelle", 1 },
-    { "osc3_route", "Osz 3: Weg", 1 },
-    { "osc3_semi", "Osz 3: Halbt\xc3\xb6ne", 0 },
-    { "osc3_fine", "Osz 3: Fein (ct)", 0 },
-    { "osc3_pos", "Osz 3: Position/Farbe", 0 },
-    { "pm_env_amt", "PM-H\xc3\xbc" "llkurve: St\xc3\xa4rke", 0 },
-    { "pm_env_a", "PM: Anstieg (ms)", 0 },
-    { "pm_env_d", "PM: Abklingen (ms)", 0 },
-    { "voice_width", "Breite (ganze Stimme)", 0 },
-    { "voice_spread", "Akkord auff\xc3\xa4" "chern", 0 },
-    { "uni_low", "Unisono: unten schmaler", 0 },
-};
 static const DetailTile kTilesFx[] = {
     { "f2_type", "Filter 2", 1 },
     { "f2_cutoff", "F2 Cutoff", 0 },
@@ -468,18 +442,6 @@ static const DetailTile kTilesFmForm[] = {        // four per row: oscillator 1,
     { "f2_y", "Filter 2: Y", 0 },
     { "f2_set", "Filter 2: Satz", 1 },
     { "o1_fb", "Filter 1 \xe2\x86\x92 Oszillator 1", 0 },
-};
-static const DetailTile kTilesUni[] = {           // two rows: oscillator 1, oscillator 2 (blend and curve beside what the other pages hold), then the switches
-    { "o1_uni_crv", "Verteilung", 1 },
-    { "o1_uni_blend", "Au\xc3\x9f" "enkopien", 0 },
-    { "unison", "Kopien", 1 },
-    { "detune", "Verstimmung", 0 },
-    { "o2_uni_crv", "Verteilung", 1 },
-    { "o2_uni_blend", "Au\xc3\x9f" "enkopien", 0 },
-    { "osc2_unison", "Kopien", 0 },
-    { "osc2_detune", "Verstimmung", 0 },
-    { "uni_sym", "Seiten ausgeglichen", 2 },
-    { "wt_smooth", "Tabellen weich lesen", 2 },
 };
 static const DetailTile kTilesWays[] = {          // drive per note (6), then the ways of the sources (5)
     { "vs_type", "Zerre: Art", 1 },
@@ -905,8 +867,8 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { nullptr, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, kTilesOsc2, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, kTilesUni };
-        const int counts[kTabs] = { 0, (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), (int) std::size (kTilesOsc2), (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), (int) std::size (kTilesUni) };
+        const DetailTile* const tables[kTabs] = { nullptr, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, nullptr, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, nullptr };
+        const int counts[kTabs] = { 0, (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), 0, (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), 0 };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -915,11 +877,9 @@ struct DetailPage final : Component, Live
             {
                 Rectangle<int> r;
                 int w = 150;
-                if (t == kOsc2Tab) r = { 36 + (i % 4) * 225, 100 + (i / 4) * 52 + (i >= 12 ? 88 : 0), 0, 0 };      // sections with a heading of their own
-                else if (t == kMoveTab) r = movePlace (i);
+                if (t == kMoveTab) r = movePlace (i);
                 else if (t == kKindTab) { const int k = i < 10 ? i : i + 2; r = { 36 + (k % 4) * 225, 84 + (k / 4) * 56, 0, 0 }; }
                 else if (t == kFmTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : i < 12 ? 308 : 408, 0, 0 };
-                else if (t == kUniTab) r = { 36 + (i % 4) * 225, i < 8 ? 98 + (i / 4) * 78 : 308, 0, 0 };
                 else if (t == kWarpTab) r = { 36 + (i % 4) * 225, i < 8 ? 86 + (i / 4) * 54 : 222, 0, 0 };
                 else if (t == kWayTab) r = { 36 + ((i < 6 ? i : i < 12 ? i - 6 : i - 12) % 4) * 225, i < 6 ? 98 + (i / 4) * 56 : i < 12 ? 316 + ((i - 6) / 4) * 56 : 436, 0, 0 };
                 else if (t != kModTab) r = { 36 + (i % 4) * 225, 84 + (i / 4) * 56, 0, 0 };
@@ -1004,7 +964,8 @@ struct DetailPage final : Component, Live
     void setTab (int t)
     {
         choices.setVisible (false);
-        tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
+        if (t == kOsc2Tab || t == kUniTab) { osc->show (t == kOsc2Tab ? OscHub::osc2 : OscHub::osc1); t = kOscTab; }      // saved pages of the two former tabs: the hub took them over
+        tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) if (tabs[k] != nullptr) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
         for (auto& it : items) it.w_->setVisible (shows (it));
         for (auto& w : slotW) w.first->setVisible (t == kModTab && w.second == slotPage);
         slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); for (auto& o : own) o.page->setVisible (t == o.tab);
@@ -1014,7 +975,7 @@ struct DetailPage final : Component, Live
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
-    static constexpr int kGroups = 5, kPerGroup = 7, kOrder[kGroups][kPerGroup] = { { 0, 6, 21, 10, 8, 13, 14 }, { 1, 11, 12, 20, -1, -1, -1 }, { 2, 7, 15, 16, 17, -1, -1 }, { 9, -1, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1, -1 } };
+    static constexpr int kGroups = 5, kPerGroup = 7, kOrder[kGroups][kPerGroup] = { { 0, 10, 8, 13, 14, -1, -1 }, { 1, 11, 12, 20, -1, -1, -1 }, { 2, 7, 15, 16, 17, -1, -1 }, { 9, -1, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1, -1 } };
     static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
     bool idle (const Item& it) const { return it.sw != nullptr && (it.sw->load() < 0.5f) != it.whenOn; }      // its function is off
     void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
@@ -1042,15 +1003,9 @@ struct DetailPage final : Component, Live
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
         if (tab == kOscTab || tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return; for (auto& o : own) if (o.tab == tab) return;
-        if (tab == kOsc2Tab)
-        {
-            text (u8 ("Oszillator 2  (vor Filter 1; Pegel 0 = aus, bei PM und Ring ist der Pegel die St\xc3\xa4rke)"), { 36, 74, 888, 22 }, 18.0f, kPaper);
-            text (u8 ("Oszillator 3, Helligkeit im Anschlag (PM-H\xc3\xbc" "llkurve) und Raumbild"), { 36, 316, 888, 22 }, 18.0f, kInk);
-        }
         if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 74, 888, 22 }, 18.0f, kPaper); text (u8 ("Welche Quelle geht durch welches Filter"), { 36, 290, 888, 22 }, 18.0f, kInk); text (u8 ("Am Ausgang: Weiche zwischen Verzerrung und Raum, Begrenzer"), { 36, 416, 888, 20 }, 18.0f, kInk); }
-        if (tab == kUniTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("F\xc3\xbcr beide Oszillatoren"), { 36, 284, 888, 22 }, 18.0f, kInk); }
         if (tab == kFmTab) { text ("Oszillator 1", { 36, 76, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 154, 400, 22 }, 18.0f, kPaper); text (u8 ("Filterarten Formwandler (Y, Satz) und Doppelkamm (Y = Abstand)"), { 36, 284, 888, 22 }, 18.0f, kInk); text (u8 ("Das Filter wirkt auf den Oszillator zur\xc3\xbc" "ck"), { 36, 384, 888, 22 }, 18.0f, kInk); }
         for (auto& it : items)
         {
@@ -1112,13 +1067,13 @@ struct DetailPage final : Component, Live
                 "",
                 "Der Ausgangs-Trim gleicht die Lautst\xc3\xa4" "rke der Presets an; ein Presetwechsel stellt ihn neu ein.",
                 "Delay und Einblenden z\xc3\xa4hlen ab jeder neuen Note (Legato startet nicht neu). Sie wirken nicht auf Verzerrung, Echo und Raum. Nur einmal = ein Durchlauf, dann Halt.",
-                "PM = ein Oszillator verbiegt den anderen (Glocken, Tasten); die H\xc3\xbc" "llkurve macht den Anschlag hell. Breite: Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig. Akkord auff\xc3\xa4" "chern: jede weitere Taste bekommt einen eigenen Platz.",
+                "",
                 "", "", "",
                 "Zwei Verformer hintereinander verbiegen oder falten die Welle; das Bild zeigt, was herauskommt. Die St\xc3\xa4rken lassen sich modulieren. Im Prototyp geh\xc3\xb6rt: Sinusfalter, Biegen zur Mitte, Sync mit Fenster; alles andere ist ungeh\xc3\xb6rt. Umformen: Kurve 1 oder 2 aus Bewegung ist die Kennlinie, links die tiefsten Ausschl\xc3\xa4ge.",
                 "Art \"Aus\" = das bisherige Filter. Ecke und Resonanz sind dieselben Regler wie auf der Synth-Seite, Var bedeutet bei jeder Art etwas anderes. Nebeneinander: beide Filter h\xc3\xb6ren dasselbe, Balance mischt. Oszillator bewegt Filter 1: nur bei Art \"Aus\", bis zu drei Oktaven auf und ab, so schnell wie der Ton selbst.",
                 "Der Ort bestimmt, ob die Zerre vor, zwischen oder hinter den Filtern sitzt. In Reihe l\xc3\xa4uft Filter 1 weiter in Filter 2, und der Weg Filter 2 \xc3\xbc" "berspringt Filter 1. Direkt geht an allem vorbei, auch an Zerre und Hochpass. Nur Modulator ist nicht zu h\xc3\xb6ren. Grundton weg macht Platz f\xc3\xbcr den Sub, mit weniger Spitze als der Hochpass.", "", "", "", "", "", "", "",
                 "Die Oszillatoren modulieren sich, ohne sich zu verstimmen; ganze Verh\xc3\xa4ltnisse klingen rein. Durch null ist am klarsten, Rauschen macht den Ton rau. Die R\xc3\xbc" "ckkopplung wird ab etwa 30 % rau, das ist Absicht. Alles ungeh\xc3\xb6rt.",
-                "Die Verteilung sagt, wo zwischen den \xc3\xa4u\xc3\x9f" "ersten Kopien die \xc3\xbc" "brigen sitzen; Zufall w\xc3\xbcrfelt bei jeder Note neu. Au\xc3\x9f" "enkopien bei 0 l\xc3\xa4sst nur die Mitte. Seiten ausgeglichen: links und rechts gleich viel Hohes und Tiefes. Weich lesen hat keinen Knick zwischen zwei Bildern. Alles ungeh\xc3\xb6rt." };
+                "" };
             pen.note (u8 (notes[tab]), { 36, 486, 880, 44 }, 17.0f, 2);
         }
     }

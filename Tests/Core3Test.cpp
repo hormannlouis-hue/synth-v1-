@@ -889,11 +889,65 @@ static void auditStage1UiChecks()
     report (ok, "auditStage1UiChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// The oscillator hub replaced the tabs "Osz 2+3" and "Unisono": five tabs in the first group, the saved page numbers of the two lead to the
+// hub, and every setting that was on them (and the three that moved to the ways) can still be reached.
+static void auditOscHubChecks()
+{
+    bool ok = true; std::string why;
+    std::function<juce::Component* (juce::Component&, const juce::String&, bool)> find = [&] (juce::Component& c, const juce::String& id, bool onlyShown) -> juce::Component*
+    {
+        for (auto* k : c.getChildren())
+        {
+            if (onlyShown && ! k->isVisible()) continue;
+            if (k->getComponentID() == id) return k;
+            if (auto* f = find (*k, id, onlyShown)) return f;
+        }
+        return nullptr;
+    };
+    auto pr = std::make_unique<WTSynthProcessor>();
+    pr->setPlayConfigDetails (0, 2, 48000.0, 256);
+    pr->prepareToPlay (48000.0, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> ed;
+    auto open = [&] (int page) { ed.reset(); pr->uiPage.store (page); ed.reset (pr->createEditor()); ed->setSize (960, 600); ed->setVisible (true); };
+    auto shown = [&] (const juce::String& id) { return find (*ed, id, true) != nullptr; };
+    auto press = [&] (const juce::String& id)
+    {
+        auto* c = find (*ed, id, true); if (c == nullptr) { ok = false; why += "no_" + id.toStdString() + " "; return; }
+        const auto t = juce::Time::getCurrentTime(); const juce::Point<float> at (10.0f, 10.0f);
+        const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, at, t, 1, false);
+        c->mouseDown (e); c->mouseUp (e);
+    };
+
+    open (3);
+    for (int tab : { 0, 10, 8, 13, 14 }) { auto* b = find (*ed, "tab" + juce::String (tab), true); if (b == nullptr || b->getWidth() != 116) { ok = false; why += "tab" + std::to_string (tab) + " "; } }
+    for (int tab : { 6, 21 }) if (find (*ed, "tab" + juce::String (tab), false) != nullptr) { ok = false; why += "old_tab" + std::to_string (tab) + " "; }
+
+    // saved page 3 + 6 ("Osz 2+3") and 3 + 21 ("Unisono"); the number stays in the project
+    open (9);  if (! (shown ("oscHub") && shown ("oscWave2") && ! shown ("oscWave1") && shown ("tab0") && pr->uiPage.load() == 9)) { ok = false; why += "page9 "; }
+    open (24); if (! (shown ("oscHub") && shown ("uniPicture1") && ! shown ("uniPicture2") && pr->uiPage.load() == 24)) { ok = false; why += "page24 "; }
+
+    // everything that was on the two tabs, found on one of the four sources of the hub
+    std::set<juce::String> missing { "osc2_level", "osc2_table", "osc2_route", "osc2_semi", "osc2_fine", "osc2_pos", "osc2_pw", "osc2_phase", "osc2_unison", "osc2_detune", "osc2_spread", "osc2_pan",
+                                     "osc3_level", "osc3_table", "osc3_route", "osc3_semi", "osc3_fine", "osc3_pos", "pm_env_amt", "pm_env_a", "pm_env_d", "voice_width", "voice_spread", "uni_low",
+                                     "o1_uni_crv", "o1_uni_blend", "unison", "detune", "o2_uni_crv", "o2_uni_blend", "uni_sym", "wt_smooth" };
+    open (3);
+    auto tick = [&] { for (auto it = missing.begin(); it != missing.end();) it = shown (*it) ? missing.erase (it) : std::next (it); };
+    for (int source = 0; source < 4; ++source)
+    {
+        press ("oscSrc" + juce::String (source)); tick();
+        if (source < 2) { press ("oscMore"); tick(); press ("oscMore"); }
+    }
+    for (const auto& id : missing) { ok = false; why += "unreachable_" + id.toStdString() + " "; }
+    open (15); for (const char* id : { "xover_hz", "xover_dry", "limiter" }) if (! shown (id)) { ok = false; why += std::string ("ways_") + id + " "; }
+    ed.reset();
+    report (ok, "auditOscHubChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }
