@@ -1317,6 +1317,8 @@ Basis `2cdf394`. Vierter Meilenstein des Stufe-4-Plans.
   Startvorlagen leeren die Bindungen („Zurück“ holt sie wieder).
 - Test `core3 79` (`auditPointModChecks`): Projektion bei Kreuzung, Kennungen beim Löschen und Einfügen, Grenze 32,
   Blockgrößen 1/17/64/512, Speichern und Laden bitgleich, altes Projekt, Bedienung der Fläche.
-- Gemessen (Linux, Cloud-Container): `hash 0 400` 343 von 343 Prüfsummen wie auf `2cdf394`, `core3 79` grün.
-  Der volle `ctest`-Lauf und pluginval stehen bei diesem Stand noch aus.
+- Gemessen (Linux, Cloud-Container, Stand `36fb329`): `ctest` 552 von 552 grün, `hash 0 400` 343 von 343 Prüfsummen wie
+  auf `2cdf394`. pluginval Strictness 10: FX beim ersten Lauf „SUCCESS“. Der Synth stürzte beim ersten Lauf in
+  „Fuzz parameters“ ab (rc 139) und lief danach unter `gdb` (`--validate-in-process`) dreimal mit „SUCCESS“ durch. Die
+  Stelle des Absturzes ist nicht bekannt; vermutet wird pluginvals eigene Ereignisschleife (Abschnitt 51).
 - Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft, Klang ungehört (`Hoer-Checkliste.md`, Punkt 65).
