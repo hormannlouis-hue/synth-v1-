@@ -1,4 +1,4 @@
-// The basic controls and the status bar (included by PluginEditor.cpp outside its namespace, after UiTheme.h, kMoveTargets and MoveView).
+// The basic controls and the status bar (included by PluginEditor.cpp outside its namespace, after UiTheme.h and UiMoveView.h).
 
 namespace
 {
