@@ -51,7 +51,7 @@ public:
         }
     }
     // The answer of the filter at one frequency for the picture and the tests: kind and Var as the module uses them
-    static int kindOf (int kind) noexcept { return kind <= 0 || kind >= kNumFilterKinds ? (int) fkMorph : kind; }      // entry 0: the morphing one, all the way at its low-pass
+    static int kindOf (int kind) noexcept { return kind <= 0 || kind >= fkPz ? (int) fkMorph : kind; }      // entry 0: the morphing one, all the way at its low-pass
     static double varOf (int kind, double var) noexcept { return kindOf (kind) == kind ? var : 0.0; }
     // There is no note here: a comb rings between C2 and C6 (Var), a ring modulator always takes the frequency of the knob
     static double keyOf (int kind) noexcept { return kind == fkRing ? 60.0 + 12.0 * 1.9342 : 60.0; }

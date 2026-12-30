@@ -64,6 +64,7 @@ struct Params
     WaValues wa;               // Hybrid 3 (Source/WayParams.h): the engine reads what feeds the ways, the filter FM and uni_low
     PlValues pl;               // Hybrid 4 (Source/PlayParams.h)
     C5Values c5;               // Hybrid 5a (Source/CoreParams2.h)
+    PzValues pz;               // corners of the filter kind "Pol/Nullstelle" (Source/MorphParams.h)
     C6Values c6;               // Hybrid 5b (Source/CoreParams3.h)
     float wtPos = 0.667f;      // 0..1 morph across frames
     int   filterMode = 0;      // 0 LP, 1 HP, 2 BP
@@ -1085,8 +1086,18 @@ private:
     static constexpr int kExtThru = kNumFilterKinds; ExtSlot extSlots[2], subSlot; std::vector<float> combMem; int combMask = 0; float compGate = 0.0f, compGatePrev = 0.0f, extIn[kAllVoices][2][kControlPeriod] {}, extOut1[kAllVoices][2][kControlPeriod] {};
     // "Formwandler": Y and the corners of the set glide, so another set is a way there and no step
     ext::FormSet forms[2]; float formY[2] { 0.5f, 0.5f }; int formAt[2] { 0, 0 }; bool formRests[2] { false, false };
+    // "Pol/Nullstelle": the corners glide like those of the sets
+    ext::PzSet pz[2] { ext::pzSet (PzValues {}, 0), ext::pzSet (PzValues {}, 1) }; ext::PzSet pzTo = pz[0]; PzValues pzFor; bool pzRests = true;
+    void stepPz (bool now) noexcept
+    {
+        const bool other = std::memcmp (pzFor.data(), target.pz.data(), sizeof (float) * (size_t) kNumPzParams) != 0; if (! now && pzRests && ! other) return;
+        if (other) { pzFor = target.pz; for (int c = 0; c < kNumPzCorners; ++c) for (int q = 0; q < kNumPzValues; ++q) pzTo.v[c][q] = ext::pzTarget (q, pzFor[(size_t) (c * kNumPzValues + q)]); }
+        double most = 0.0; for (auto& s : pz) for (int c = 0; c < kNumPzCorners; ++c) for (int q = 0; q < kNumPzValues; ++q) { double& x = s.v[c][q]; x += (pzTo.v[c][q] - x) * (now ? 1.0 : (double) smoothCoef); most = std::max (most, std::abs (pzTo.v[c][q] - x)); }
+        pzRests = now || most < 1.0e-5; if (pzRests) for (auto& s : pz) std::memcpy (s.v, pzTo.v, sizeof pzTo.v);
+    }
     void stepForms (bool now) noexcept
     {
+        stepPz (now);
         for (int f = 0; f < 2; ++f)
         {
             const float y = target.c5[(size_t) (c5F1Y + f)]; const int set = target.c5.pick (c5F1Set + f, kNumFormSets); if (! now && formRests[f] && set == formAt[f] && y == formY[f]) continue;
@@ -1113,7 +1124,7 @@ private:
     void makeKind (const Voice& v, int slot, int kind, double rate, ext::Coefs& to) const noexcept
     {
         const double var = (double) (hyCur[slot == 0 ? hF1Var : hF2Var] + v.mod.hy[slot == 0 ? hmF1Var : hmF2Var]);
-        ext::make (to, kind, slot == 0 ? v.svfFor : v.f2Oct, (double) (slot == 0 ? v.resEff : v.f2ResE), var, (double) v.pitchCur, rate, (double) (formY[slot] + v.mod.c5[cmF1Y + slot]), &forms[slot]);
+        ext::make (to, kind, slot == 0 ? v.svfFor : v.f2Oct, (double) (slot == 0 ? v.resEff : v.f2ResE), var, (double) v.pitchCur, rate, (double) (formY[slot] + v.mod.c5[cmF1Y + slot]), &forms[slot], &pz[slot]);
     }
     void stepExt (Voice& v) noexcept
     {

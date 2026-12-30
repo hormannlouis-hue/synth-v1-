@@ -14,7 +14,7 @@ enum HyP { hO1W1, hO1W1A, hO1W2, hO1W2A, hO2W1, hO2W1A, hO2W2, hO2W2A, hVsType, 
 enum WarpKind { wkOff, wkBendIn, wkBendOut, wkPulse, wkSkew, wkMirror, wkFlip, wkSteps, wkSync, wkReorder, wkSineFold, wkTriFold, wkTube, wkHard, wkDark, wkBright, wkOdd, wkEven, wkLevels, wkCurve1, wkCurve2, kNumWarpKinds };
 enum VoiceDriveKind { vdOff, vdTube, vdTape, vdDiode, vdHard, vdOctave, kNumVoiceDrives };
 enum VoiceDrivePlace { vpBefore, vpBetween, vpBehind, kNumVoiceDrivePlaces };
-enum FilterKind { fkOff, fkNotch, fkBell, fkLow24, fkHigh24, fkBand24, fkMorph, fkCombBright, fkCombHollow, fkDiffusor, fkVowel, fkDiode, fkPhaser, fkSampler, fkRing, fkLadder, fkLadderClean, fkForm, fkTint, fkInverter, fkCombDouble, kNumFilterKinds };
+enum FilterKind { fkOff, fkNotch, fkBell, fkLow24, fkHigh24, fkBand24, fkMorph, fkCombBright, fkCombHollow, fkDiffusor, fkVowel, fkDiode, fkPhaser, fkSampler, fkRing, fkLadder, fkLadderClean, fkForm, fkTint, fkInverter, fkCombDouble, fkPz, kNumFilterKinds };
 enum FilterRoute { frSeries, frParallel, kNumFilterRoutes };
 enum SourceWay { wyAsBefore, wyFilter1, wyFilter2, wyBoth, wyDirect, wyModOnly, kNumSourceWays };
 enum SubKind { skOff, skTriangle, skSoftSquare, skSaw, skPulse, kNumSubKinds };
@@ -27,7 +27,7 @@ namespace hyn     // texts of the choices
 inline constexpr const char* warp[] { "Aus", "Biegen zur Mitte", "Biegen zum Rand", "Pulsbreite", "Schief", "Spiegel", "Umklappen", "Phasentreppe", "Sync mit Fenster", "Umordnen", "Sinusfalter", "Dreieckfalter", "R\xc3\xb6hre", "Hart", "Dunkler", "Heller", "Nur ungerade", "Nur gerade", "Pegelstufen", "Umformen Kurve 1", "Umformen Kurve 2" };
 inline constexpr const char* drive[] { "Aus", "R\xc3\xb6hre", "Band", "Diode", "Hart", "Oktave" };
 inline constexpr const char* place[] { "Vor Filter 1", "Zwischen den Filtern", "Hinter Filter 2" };
-inline constexpr const char* filter[] { "Aus", "Kerbe", "Glocke", "Tiefpass 24", "Hochpass 24", "Bandpass 24", "Wandler", "Kamm hell", "Kamm hohl", "Diffusor", "Vokal", "Diode", "Phaser-Kette", "Abtaster", "Ring", "Leiter genau", "Leiter sauber", "Formwandler", "Farbe", "Inverter", "Doppelkamm" };
+inline constexpr const char* filter[] { "Aus", "Kerbe", "Glocke", "Tiefpass 24", "Hochpass 24", "Bandpass 24", "Wandler", "Kamm hell", "Kamm hohl", "Diffusor", "Vokal", "Diode", "Phaser-Kette", "Abtaster", "Ring", "Leiter genau", "Leiter sauber", "Formwandler", "Farbe", "Inverter", "Doppelkamm", "Pol/Nullstelle" };
 inline constexpr const char* route[] { "Reihe", "Nebeneinander" };
 inline constexpr const char* way[] { "Wie bisher", "Filter 1", "Filter 2", "Beide", "Direkt", "Nur Modulator" };
 inline constexpr const char* sub[] { "Aus", "Dreieck", "Weiches Rechteck", "S\xc3\xa4ge", "Puls" };

@@ -30,6 +30,7 @@ using namespace juce;
 #include "UiModStrip.h"
 #include "UiOscPage.h"
 #include "UiRoutingView.h"
+#include "UiMorphFilterPage.h"
 
 // Credits (About): click anywhere to close. Full texts: THIRD_PARTY_NOTICES.txt in the repository.
 struct AboutPanel final : Component
@@ -945,8 +946,8 @@ struct DetailPage final : Component, Live
     {
         auto prm = [&] (const char* id) -> RangedAudioParameter& { return *p.apvts.getParameter (id); };
         auto put = [&] (Component* c, Rectangle<int> r) { addChildComponent (c); c->setBounds (r); };
-        const DetailTile* const tables[kTabs] = { nullptr, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, nullptr, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, nullptr };
-        const int counts[kTabs] = { 0, (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), 0, (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), 0 };
+        const DetailTile* const tables[kTabs] = { nullptr, kTilesFx, kTilesMod, nullptr, kTilesExpr, kTilesPlay, nullptr, kTilesMove, nullptr, nullptr, kTilesWarp, kTilesKinds, kTilesWays, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, kTilesFmForm, nullptr, nullptr };
+        const int counts[kTabs] = { 0, (int) std::size (kTilesFx), (int) std::size (kTilesMod), 0, (int) std::size (kTilesExpr), (int) std::size (kTilesPlay), 0, (int) std::size (kTilesMove), 0, 0, (int) std::size (kTilesWarp), (int) std::size (kTilesKinds), (int) std::size (kTilesWays), 0, 0, 0, 0, 0, 0, 0, (int) std::size (kTilesFmForm), 0, 0 };
         for (int t = 0; t < kTabs; ++t)
         {
             const DetailTile* tl = tables[t];
@@ -984,7 +985,7 @@ struct DetailPage final : Component, Live
             slotAmt.push_back (&prm (("m" + n + "_amt").toRawUTF8()));
         }
         // Two rows: the groups, below them the tabs of the group. The page numbers are saved with the project: a new tab gets a new number and its place in its group here.
-        static const char* const tabNames[kTabs] = { "Oszillatoren", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung", "FM + Formen", "Unisono" };
+        static const char* const tabNames[kTabs] = { "Oszillatoren", "Filter", "Modulation", "Arp", "Ausdruck", "Spiel", "Osz 2+3", "Bewegung", "Aufnahme", "Effekte", "Verformer", "Filterarten", "Zerre + Wege", "K\xc3\xb6rner", "Tabelle", "Chaos + LFO", "Weg", "Makros", "Zonen", "Stimmung", "FM + Formen", "Unisono", "Morph-Filter" };
         static const char* const groupNames[kGroups] = { "Quellen", "Filter", "Bewegung", "Effekte", "Spiel" };
         for (int k = 0; k < kGroups; ++k)
         {
@@ -1003,6 +1004,7 @@ struct DetailPage final : Component, Live
         table = std::make_unique<TableTab> (p, as); addChildComponent (*table); table->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); table->toBack(); table->setComponentID ("tableTab");
         own[0] = { 3, std::make_unique<ArpTab> (p, as), "arpTab" }; own[1] = { kChaosTab, std::make_unique<ChaosTab> (p, as), "chaosTab" }; own[2] = { kPathTab, std::make_unique<PathTab> (p, as), "pathTab" }; own[3] = { kMacroTab, std::make_unique<MacroTab> (p, as), "macroTab" }; own[4] = { kZoneTab, std::make_unique<ZoneTab> (p, as), "zoneTab" }; own[5] = { kTuningTab, std::make_unique<TuningTab> (p, as), "tuningTab" };
         for (auto& o : own) { addChildComponent (*o.page); o.page->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); o.page->toBack(); o.page->setComponentID (o.id); }
+        morph = std::make_unique<MorphPage> (p, as, mv); addChildComponent (*morph); morph->setBounds (0, 0, WTSynthEditor::kLogicalW, WTSynthEditor::kLogicalH); morph->toBack(); morph->setComponentID ("morphTab");
         back = std::make_unique<PencilButton> (as, [] { return u8 ("\xe2\x86\x90 Synth"); }, [this] { goPage (0); }, kPaper);
         slotPager = std::make_unique<PencilButton> (as, [this] { return u8 (slotPage == 0 ? "Verbindungen 9-16 \xe2\x86\x92" : slotPage == 1 ? "Verbindungen 17-24 \xe2\x86\x92" : "\xe2\x86\x90 Verbindungen 1-8"); }, [this] { slotPage = (slotPage + 1) % 3; setTab (tab); });
         addChildComponent (*slotPager); slotPager->setBounds (410, 434, 220, 36);
@@ -1047,14 +1049,14 @@ struct DetailPage final : Component, Live
         tab = t; lastOf[groupOf (t)] = t; for (int k = 0; k < kTabs; ++k) if (tabs[k] != nullptr) tabs[k]->setVisible (groupOf (k) == groupOf (t)); stepBack();
         for (auto& it : items) it.w_->setVisible (shows (it));
         for (auto& w : slotW) w.first->setVisible (t == kModTab && w.second == slotPage);
-        slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); for (auto& o : own) o.page->setVisible (t == o.tab);
+        slotPager->setVisible (t == kModTab); osc->setVisible (t == kOscTab); sound->setVisible (t == kSoundTab); fx->setVisible (t == kFxTab); if (t == kFxTab) fx->show(); korn->setVisible (t == kKornTab); table->setVisible (t == kTableTab); morph->setVisible (t == kMorphTab); for (auto& o : own) o.page->setVisible (t == o.tab);
         for (auto& m : moveTabs) m->setVisible (t == kMoveTab);
         for (auto& c : curves) c->setVisible (t == kMoveTab && moveView == 0);
         for (auto& w : waves) w->setVisible (t == kWarpTab); for (auto& f : filters) f->setVisible (t == kKindTab); route->setVisible (t == kWayTab);
         steps->setVisible (t == kMoveTab && moveView == 1); suggest->setVisible (steps->isVisible()); sequence->setVisible (steps->isVisible());
         repaint();
     }
-    static constexpr int kGroups = 5, kPerGroup = 7, kOrder[kGroups][kPerGroup] = { { 0, 10, 8, 13, 14, -1, -1 }, { 1, 11, 12, 20, -1, -1, -1 }, { 2, 7, 15, 16, 17, -1, -1 }, { 9, -1, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1, -1 } };
+    static constexpr int kGroups = 5, kPerGroup = 7, kOrder[kGroups][kPerGroup] = { { 0, 10, 8, 13, 14, -1, -1 }, { 1, 11, 12, 20, 22, -1, -1 }, { 2, 7, 15, 16, 17, -1, -1 }, { 9, -1, -1, -1, -1, -1, -1 }, { 3, 4, 5, 18, 19, -1, -1 } };
     static int groupOf (int t) { for (int k = 0; k < kGroups; ++k) for (int i : kOrder[k]) if (i == t) return k; return 0; }
     bool idle (const Item& it) const { return it.sw != nullptr && (it.sw->load() < 0.5f) != it.whenOn; }      // its function is off
     void stepBack() { for (auto& it : items) if (it.page == tab && it.sw != nullptr) { const float a = idle (it) ? 0.5f : 1.0f; if (it.w_->getAlpha() != a) it.w_->setAlpha (a); } }
@@ -1081,7 +1083,7 @@ struct DetailPage final : Component, Live
     {
         auto text = [&] (const String& t, Rectangle<int> r, float h, Colour c, Justification j = Justification::centredLeft) { pen.text (t, r, h, c, j, true); };
         text (u8 ("Klang-Details"), { 36, 4, 204, 50 }, 36.0f, kPaper);
-        if (tab == kOscTab || tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab) return; for (auto& o : own) if (o.tab == tab) return;
+        if (tab == kOscTab || tab == kSoundTab || tab == kFxTab || tab == kKornTab || tab == kTableTab || tab == kMorphTab) return; for (auto& o : own) if (o.tab == tab) return;
         if (tab == kKindTab) { text ("Filter 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Filter 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWarpTab) { text ("Oszillator 1", { 36, 64, 400, 22 }, 18.0f, kPaper); text ("Oszillator 2", { 36, 200, 400, 22 }, 18.0f, kPaper); text ("Welle 1", { 36, 312, 400, 22 }, 18.0f, kInk); text ("Welle 2", { 490, 312, 400, 22 }, 18.0f, kInk); }
         if (tab == kWayTab) { text (u8 ("Zerre je Note: Jede Stimme verzerrt f\xc3\xbcr sich, Akkorde bleiben klar"), { 36, 200, 888, 22 }, 18.0f, kPaper); text (u8 ("Am Ausgang: Grundton, Weiche zwischen Verzerrung und Raum, Begrenzer"), { 36, 346, 888, 20 }, 18.0f, kInk); }
@@ -1158,7 +1160,8 @@ struct DetailPage final : Component, Live
     }
     WTSynthProcessor& proc; const Assets& assets; MoveView& moves; std::function<void (int)> goPage; ChoiceSheet choices;
     std::vector<Item> items; std::vector<std::pair<Component*, int>> slotW; std::vector<RangedAudioParameter*> slotAmt, slotCrv; juce::OwnedArray<Component> owned;
-    static constexpr int kTabs = 22, kOscTab = 0, kFmTab = 20, kUniTab = 21, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<OscHub> osc; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
+    std::unique_ptr<MorphPage> morph;
+    static constexpr int kMorphTab = 22, kTabs = 23, kOscTab = 0, kFmTab = 20, kUniTab = 21, kChaosTab = 15, kPathTab = 16, kMacroTab = 17, kZoneTab = 18, kTuningTab = 19, kModTab = 2, kOsc2Tab = 6, kMoveTab = 7, kSoundTab = 8, kFxTab = 9, kWarpTab = 10, kKindTab = 11, kWayTab = 12, kKornTab = 13, kTableTab = 14; std::unique_ptr<TableTab> table; std::unique_ptr<OscHub> osc; std::unique_ptr<SoundTab> sound; std::unique_ptr<FxTab> fx; std::unique_ptr<KornTab> korn; struct OwnPage { int tab = 0; std::unique_ptr<TilePage> page; const char* id = ""; }; OwnPage own[6];
     std::unique_ptr<PencilButton> slotPager, moveTabs[3], suggest, sequence; std::unique_ptr<CurveEditor> curves[2]; std::unique_ptr<StepEditor> steps;
     int slotPage = 0, moveView = 0, seq = 0, variant = 0; String told; PageList list;
     std::unique_ptr<WaveDisplay> waves[2];                                  // on the page of the shapers

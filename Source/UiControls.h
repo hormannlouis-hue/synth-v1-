@@ -238,7 +238,7 @@ struct Knob final : ParamWidget
     float dragNorm = 0.0f; int lastDy = 0;
 };
 
-struct PebbleSlider final : ParamWidget
+struct PebbleSlider : ParamWidget
 {
     PebbleSlider (RangedAudioParameter& p, const Assets& a, bool longTrack) : ParamWidget (p, a), isLong (longTrack) {}
     bool isContinuousControl() const noexcept override { return true; }

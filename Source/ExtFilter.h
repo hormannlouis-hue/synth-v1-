@@ -1,7 +1,7 @@
 #pragma once
 // Further filter kinds for both filters of a voice (docs/Hybrid-Plan.md, 4.3). Both channels of a voice run side by side in one D2; a mono voice feeds both lanes the same,
 // so nothing has to be copied when it turns stereo. Coefficients are made once per control tick and run in straight lines to the next one.
-#include "CoreParams2.h"
+#include "MorphParams.h"
 #include "Simd.h"
 #include <algorithm>
 #include <array>
@@ -45,6 +45,21 @@ inline const FormSet& formSet (int k) noexcept
         std::array<FormSet, kNumFormSets> a; for (int k2 = 0; k2 < kNumFormSets; ++k2) for (int c = 0; c < 4; ++c) for (int b = 0; b < 3; ++b) for (int q = 0; q < 4; ++q) a[(size_t) k2].v[c][b][q] = std::log2 (hz[k2][c][b][q]); return a;
     }();
     return sets[(size_t) (k > 0 && k < kNumFormSets ? k : 0)];
+}
+// "Pol/Nullstelle": one pair of poles and one pair of zeros between the four corners of the parameters (MorphParams.h). Hz and Q as log2, the level in dB, so half the way is half the way for the ear.
+// home: log2 of the cutoff and the resonance at which the corners sound as they are drawn
+struct PzSet { double v[kNumPzCorners][kNumPzValues] {}; double homeOct = 0.0, homeRes = 0.0; };
+inline double pzTarget (int value, float plain) noexcept { return value == pzGain ? (double) plain : std::log2 (std::max (1.0e-3, (double) plain)); }
+inline PzSet pzSet (const PzValues& p, int slot) noexcept
+{
+    PzSet s; for (int c = 0; c < kNumPzCorners; ++c) for (int q = 0; q < kNumPzValues; ++q) s.v[c][q] = pzTarget (q, p[(size_t) (c * kNumPzValues + q)]);
+    s.homeOct = std::log2 ((double) kPzHomeHz[slot]); s.homeRes = (double) kPzHomeRes[slot]; return s;
+}
+// The place x, y between the corners
+inline void pzAt (const PzSet& s, double x, double y, double (&out)[kNumPzValues]) noexcept
+{
+    const double w[kNumPzCorners] { (1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y };
+    for (int q = 0; q < kNumPzValues; ++q) out[q] = w[0] * s.v[0][q] + w[1] * s.v[1][q] + w[2] * s.v[2][q] + w[3] * s.v[3][q];
 }
 inline double pairSize (double w, double k) noexcept { const double a = 1.0 - w * w; return a * a + k * k * w * w; }      // |1 - w^2 + j k w|^2
 // Level of the three bands: as strong as the original over the octaves from 40 Hz to 16 kHz, and nowhere more than 5.8 dB above it. A pair of zeros above its poles would lift the bass by the
@@ -225,7 +240,7 @@ inline void coupleCombs (double* c, double low, double high, double sr, bool dee
     }
 }
 
-inline void make (Coefs& o, int kind, double oct, double res, double var, double key, double sr, double y = 0.5, const FormSet* form = nullptr) noexcept      // y and form: only "Formwandler" and "Doppelkamm"
+inline void make (Coefs& o, int kind, double oct, double res, double var, double key, double sr, double y = 0.5, const FormSet* form = nullptr, const PzSet* pz = nullptr) noexcept      // y and form: only "Formwandler" and "Doppelkamm"; y and pz: "Pol/Nullstelle"
 {
     res = std::min (1.0, std::max (0.0, res)); var = std::min (1.0, std::max (0.0, var)); double* c = o.c; const bool mine = o.made == kind; o.made = kind;
     auto limited = [sr] (double f) { return std::min (0.45 * sr, std::max (16.0, f)); }; auto tanOf = [&] (double f) { return std::tan (kPi * limited (f) / sr); };
@@ -277,6 +292,15 @@ inline void make (Coefs& o, int kind, double oct, double res, double var, double
                 const double far = h[b] / g[b]; c[4 * b] = g[b]; c[4 * b + 1] = k[b]; c[4 * b + 2] = z[b] * far - k[b]; c[4 * b + 3] = far * far - 1.0; level /= far * far;
             }
             c[12] = level * formLevel (g, k, h, z, sr); break;
+        }
+        case fkPz:      // H(s) = L (s^2 + wz/Qz s + wz^2) / (s^2 + wp/Qp s + wp^2), as an SVF with three ways out: straight, band, low
+        {
+            static const PzSet plain = pzSet (PzValues {}, 0); const PzSet& s = pz != nullptr ? *pz : plain;
+            double v[kNumPzValues]; pzAt (s, var, std::min (1.0, std::max (0.0, y)), v); const double shift = oct - s.homeOct;
+            const double g = tanOf (std::exp2 (v[pzPoleHz] + shift)), far = tanOf (std::exp2 (v[pzZeroHz] + shift)) / g;
+            const double k = std::min (8.0, std::max (1.0 / 60.0, std::exp2 (-v[pzPoleQ] - 4.0 * (res - s.homeRes))));      // any g > 0 and k > 0 is stable, also while it moves
+            const double level = std::pow (10.0, v[pzGain] / 20.0) / std::max (1.0, far * far);      // the higher of the two shelves stands at the level of the corner
+            c[0] = g; c[1] = k; c[2] = level; c[3] = level * (std::exp2 (-v[pzZeroQ]) * far - k); c[4] = level * (far * far - 1.0); break;
         }
         case fkTint:      // one knob: closed low-pass at 0, nothing in the middle, high-pass at 1
         {
@@ -335,6 +359,7 @@ public:
                 D2 lo; both (z, q[0], q[1], v, lo); const D2 h = D2::all (q[2] * q[1]) * z[0], heat = h * h * (D2::all (0.1) + D2::all (0.06) * h / (D2::all (1.0) + h.abs())); z[0] = z[0] / (D2::all (1.0) + D2::all (q[3]) * heat); return lo;
             }); break;
             case fkCombDouble: twoCombs (s, c, comb, mask, x, n); break;
+            case fkPz:     svfs (s, c, x, n, [] (const double* q, D2 v, D2* z) { D2 lo; const D2 bd = both (z, q[0], q[1], v, lo); return D2::all (q[2]) * v + D2::all (q[3]) * bd + D2::all (q[4]) * lo; }); break;
             default: break;
         }
         s.fresh = false;
@@ -547,6 +572,7 @@ inline std::complex<double> answer (int kind, const Coefs& o, double hz, double 
         case fkForm: { C y = c[12]; for (int b = 0; b < 3; ++b) { const double w = t / c[4 * b]; y *= one + (c[4 * b + 2] * j * w + c[4 * b + 3]) / den (c[4 * b], c[4 * b + 1]); } return y; }
         case fkTint: { const C lo = one / den (c[0], c[4]); const double w = t / c[2]; const C hi = C (-w * w, 0.0) / den (c[2], c[4]); return (one + c[1] * (lo - one)) * (one + c[3] * (hi - one)); }
         case fkInverter: return one / den (c[0], c[1]);
+        case fkPz: return c[2] + c[3] * bnd (c[0], c[1]) + c[4] / den (c[0], c[1]);
         case fkCombDouble:
         {
             const C lp = c[1] / (one - (1.0 - c[1]) * zi), hp = (1.0 - c[3]) * (one - zi) / (one - (1.0 - c[3]) * zi); auto ring = [&] (double length, double back) { const C l = back * std::polar (1.0, -om * length) * lp * hp; return l / (one - l); };

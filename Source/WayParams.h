@@ -72,7 +72,7 @@ inline constexpr FxParamDef kWaParams[] = {
 #undef WTS_SLOT
 #undef WTS_L
 static_assert ((int) std::size (kWaParams) == kNumWaParams, "enum WaP and kWaParams must have the same order and length");
-static_assert (std::size (wan::way) == kNumFxWays && std::size (wan::band) == kNumFxBands && std::size (wan::fm) == kNumFmSources && std::size (wan::filter) == kNumFilterKinds);
+static_assert (std::size (wan::way) == kNumFxWays && std::size (wan::band) == kNumFxBands && std::size (wan::fm) == kNumFmSources && std::size (wan::filter) == fkPz);      // the module has no corners of its own: "Pol/Nullstelle" is a kind of the voice filters only
 static_assert (wWay9 - wWay0 == kFxSlots - 1 && wBand9 - wBand0 == kFxSlots - 1 && wSlot9 - wSlot6 == kFxSlots - kFxOldSlots - 1 && wSbO1 - wSaO1 == kNumWaySources && wSaSum - wSaO1 == kNumWaySources - 1);
 
 // Its target in the voice; those of the effects stand in kFxModTarget. 85 belongs to a later order

@@ -1391,12 +1391,140 @@ static void auditImportChecks()
     report (ok, "auditImportChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// Stage 4C: the filter kind "Pol/Nullstelle" with its four corners, and the page "Morph-Filter"
+static void auditMorphFilterChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+
+    // the corners stand behind everything else, in their order; a project from before has them on their defaults; the filter of the effect chain does not offer the kind
+    const auto& all = p->getParameters(); const int first = all.size() - kNumPzParams;
+    for (int k = 0; k < kNumPzParams; ++k)
+    {
+        auto* q = dynamic_cast<juce::RangedAudioParameter*> (all[first + k]);
+        if (q == nullptr || q->paramID != kPzParams[k].id || std::abs (q->convertFrom0to1 (q->getDefaultValue()) - kPzParams[k].def) > 1.0e-3f * std::max (1.0f, std::abs (kPzParams[k].def))) { fail (std::string ("order_") + kPzParams[k].id); break; }
+    }
+    { auto* c = dynamic_cast<juce::AudioParameterChoice*> (p->apvts.getParameter ("ffx_kind")); if (c == nullptr || c->choices.size() != kFilterList || ! c->choices[fkPz].startsWith ("(frei")) fail ("fx_list"); }
+    {
+        for (const auto& d : kPzParams) turn (*p, d.id, d.lo);
+        juce::MemoryBlock old; juce::File (WTSYNTH_TESTS_DIR).getChildFile ("projekt_7936d97.bin").loadFileAsData (old); p->setStateInformation (old.getData(), (int) old.getSize());
+        for (const auto& d : kPzParams) if (std::abs (plain (*p, d.id) - d.def) > 1.0e-3f * std::max (1.0f, std::abs (d.def))) { fail (std::string ("old_project_") + d.id); break; }
+        turn (*p, "pz_c_fp", 1234.0f); juce::MemoryBlock state; p->getStateInformation (state); auto q = std::make_unique<WTSynthProcessor>(); q->setStateInformation (state.getData(), (int) state.getSize()); if (std::abs (plain (*q, "pz_c_fp") - 1234.0f) > 1.0f) fail ("saved");
+        p->setCurrentProgram (3); if (std::abs (plain (*p, "pz_c_fp") - 800.0f) > 1.0f) fail ("program_resets");
+    }
+
+    // what runs is what the picture shows: sines through the filter against its answer, in all four corners and between them
+    PzValues values;
+    for (double sr : { 44100.0, 96000.0 }) for (double x : { 0.0, 0.5, 1.0 }) for (double y : { 0.0, 1.0 })
+    {
+        const auto set1 = ext::pzSet (values, 0); ext::Coefs c; ext::make (c, fkPz, std::log2 (12000.0), 0.2, x, 60.0, sr, y, nullptr, &set1);
+        for (double hz : { 50.0, 500.0, 1600.0, 5000.0 })
+        {
+            std::vector<float> v (48000); for (size_t i = 0; i < v.size(); ++i) v[i] = (float) std::sin (2.0 * 3.141592653589793 * hz * (double) i / sr);
+            ext::State st; st.reset (1); for (size_t i = 0; i + 16 <= v.size(); i += 16) ext::Runner::run (fkPz, st, c, c, nullptr, 0, sr, &v[i], &v[i], 0, 16);
+            double sum = 0.0; const size_t from = v.size() / 2; for (size_t i = from; i < v.size(); ++i) sum += (double) v[i] * v[i];
+            const double got = std::sqrt (2.0 * sum / (double) (v.size() - from)), want = std::abs (ext::answer (fkPz, c, hz, sr));
+            if (std::abs (got - want) > 0.02 * want + 2.0e-3) { fail ("answer(" + std::to_string (hz) + "," + std::to_string (got) + "/" + std::to_string (want) + ")"); hz = 1.0e9; }
+        }
+    }
+    // a corner as drawn: its higher shelf stands at its level; half the way between two corners is half the way for the ear
+    {
+        const auto set1 = ext::pzSet (values, 0); ext::Coefs c; ext::make (c, fkPz, std::log2 (12000.0), 0.2, 0.0, 60.0, 48000.0, 0.0, nullptr, &set1);
+        const double low = std::abs (ext::answer (fkPz, c, 1.0, 48000.0)), high = std::abs (ext::answer (fkPz, c, 23999.0, 48000.0)); if (std::abs (low - 1.0) > 0.01 || high > 0.1) fail ("shelf(" + std::to_string (low) + "," + std::to_string (high) + ")");
+        double at[kNumPzValues]; ext::pzAt (set1, 0.5, 0.0, at); if (std::abs (std::exp2 (at[pzPoleHz]) - std::sqrt (500.0 * 3000.0)) > 0.01) fail ("halfway");
+    }
+    // any corners, any place, torn every tick: it never runs away
+    {
+        std::mt19937 rng (7); std::uniform_real_distribution<float> any (0.0f, 1.0f); ext::State st; st.reset (1); ext::Coefs was, now; double top = 0.0; float buf[16];
+        for (int t = 0; t < 6000; ++t)
+        {
+            PzValues r; for (int k = 0; k < kNumPzParams; ++k) { const auto& d = kPzParams[k]; const float u = any (rng) < 0.5f ? (any (rng) < 0.5f ? 0.0f : 1.0f) : any (rng); r[(size_t) k] = d.lo + u * (d.hi - d.lo); }
+            const auto s = ext::pzSet (r, t & 1); was = now; ext::make (now, fkPz, 4.3 + 10.0 * any (rng), any (rng), any (rng), 60.0, 48000.0, any (rng), nullptr, &s); if (t == 0) was = now;
+            for (auto& v : buf) v = 2.0f * any (rng) - 1.0f; ext::Runner::run (fkPz, st, was, now, nullptr, 0, 48000.0, buf, buf, 0, 16);
+            for (float v : buf) { if (! std::isfinite (v)) { fail ("not_finite"); t = 100000; break; } top = std::max (top, (double) std::abs (v)); }
+        }
+        if (top > 2000.0) fail ("runs_away(" + std::to_string (top) + ")");
+    }
+    // in the synth: corners, place and cutoff turned under a held chord, the same for every block size; a corner is heard
+    {
+        const Settings s = with (kSteady, { { "f1_ext", (float) fkPz }, { "cutoff", 3000.0f }, { "f2_ext", (float) fkPz }, { "m1_src", 3 }, { "m1_dst", (float) htF1Var }, { "m1_amt", 0.7f }, { "m2_src", 3 }, { "m2_dst", (float) ctF2Y }, { "m2_amt", -0.5f } });
+        const std::vector<Ev> notes { { 0.0, 45, 100 }, { 0.11, 52, 90 }, { 0.3, 45, 0 } };
+        const Turns turns { { 0.05, { { "pz_a_fp", 200.0f } } }, { 0.1237, { { "pz_b_qp", 20.0f }, { "pz_c_fz", 90.0f } } }, { 0.2, { { "f1_var", 0.9f }, { "f1_y", 0.1f }, { "cutoff", 900.0f } } }, { 0.27, { { "pz_d_g", 18.0f }, { "pz_a_qz", 25.0f } } } };
+        const float d = blockMatters (s, kPlain, notes, turns, 0.45); if (d != 0.0f) fail ("blocks(" + std::to_string (d) + ")");
+        auto a = make (s), b = make (with (s, { { "pz_b_fp", 90.0f } })); if (render (*a, notes, 0.3, 512).l == render (*b, notes, 0.3, 512).l) fail ("corner_heard");
+    }
+    // the page
+    p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512); p->uiPage.store (25);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor()); ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto* page = find (*ed, "morphTab");
+    if (page == nullptr || ! page->isVisible()) { fail ("page"); report (ok, "auditMorphFilterChecks (%s)", why.c_str()); return; }
+    auto in = [&] (const char* id) { auto* c = find (*page, id); if (c == nullptr) fail (std::string ("control_") + id); return c; };
+    auto src = juce::Desktop::getInstance().getMainMouseSource();
+    auto mouse = [&] (juce::Component* c, juce::Point<float> from, juce::Point<float> to, int mods = juce::ModifierKeys::leftButtonModifier)
+    {
+        if (c == nullptr) return;
+        const auto t = juce::Time::getCurrentTime(); const juce::ModifierKeys keys (mods); const bool moved = from != to;
+        c->mouseDown ({ src, from, keys, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, from, t, 1, false });
+        if (moved) c->mouseDrag ({ src, to, keys, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, from, t, 1, true });
+        c->mouseUp ({ src, to, keys, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, from, t, 1, moved });
+    };
+    auto press = [&] (const char* id) { auto* c = in (id); if (c != nullptr) mouse (c, { 8.0f, 8.0f }, { 8.0f, 8.0f }); we->updateNow(); };
+    auto drag = [&] (const char* from, const char* to, bool shift)
+    {
+        auto* a = in (from); auto* b = in (to); if (a == nullptr || b == nullptr) return; const auto end = a->getLocalPoint (b, b->getLocalBounds().getCentre()).toFloat();
+        mouse (a, { 8.0f, 8.0f }, end, juce::ModifierKeys::leftButtonModifier | (shift ? juce::ModifierKeys::shiftModifier : 0)); we->updateNow();
+    };
+    auto is = [&] (const char* id, float want, const char* what) { if (std::abs (plain (*p, id) - want) > 0.01f * std::max (1.0f, std::abs (want))) fail (std::string (what) + "(" + std::to_string (plain (*p, id)) + ")"); };
+    auto shot = [&] (const char* file)
+    {
+        we->updateNow(); const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); if (to.isEmpty()) return;
+        juce::PNGImageFormat png; juce::File f (to + "/" + file); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    };
+    shot ("morph_start.png");
+    press ("morphOn"); is ("f1_ext", (float) fkPz, "engage"); if (in ("morphOn") != nullptr && in ("morphOn")->isVisible()) fail ("engage_stays");
+    press ("morphChipB"); is ("f1_var", 1.0f, "follow_x"); is ("f1_y", 0.0f, "follow_y");
+    if (auto* c = in ("pz_b_fp"); c == nullptr || ! c->isVisible()) fail ("sliders_b"); if (auto* c = in ("pz_a_fp"); c != nullptr && c->isVisible()) fail ("sliders_a");
+    press ("morphFollow"); press ("morphChipA"); is ("f1_var", 1.0f, "not_following");
+    drag ("morphChipA", "morphChipC", false); is ("pz_c_fp", 500.0f, "copy"); is ("pz_a_fp", 500.0f, "copy_keeps");
+    drag ("morphChipB", "morphChipC", true); is ("pz_c_fp", 3000.0f, "swap_to"); is ("pz_b_fp", 500.0f, "swap_from");
+    int depth = p->undoDepth(); press ("morphRoll"); if (std::abs (plain (*p, "pz_a_fp") - 500.0f) < 0.5f && std::abs (plain (*p, "pz_a_qp") - 2.0f) < 0.005f) fail ("roll");
+    if (p->undoDepth() != depth + 1) fail ("one_step"); p->undo(); is ("pz_a_fp", 500.0f, "undo");
+    press ("morphReset"); is ("pz_a_fz", 8000.0f, "reset");
+    press ("morphCapture"); is ("pz_a_fp", 500.0f, "capture_at_b");      // the puck still stands at B, which now holds what A had
+    press ("morphAll"); is ("pz_d_fp", 500.0f, "to_all");
+    // the two points in the picture: dragged to the right, the pole goes up; with "Morph-Lock" all four corners take the step
+    auto* graph = dynamic_cast<juce::Component*> (in ("morphGraph"));
+    if (graph != nullptr)
+    {
+        turn (*p, "pz_b_fp", 1000.0f); press ("morphLock"); we->updateNow();
+        const float w = (float) graph->getWidth(), h = (float) graph->getHeight(); auto X = [&] (double hz) { return 14.0f + (w - 28.0f) * (float) (std::log10 (hz / 20.0) / 3.0); };
+        const juce::Point<float> pole (X (500.0), 12.0f + (h - 36.0f) * (float) ((36.0 - 20.0 * std::log10 (2.0)) / 84.0));
+        mouse (graph, pole, { X (1000.0), pole.y });
+        is ("pz_a_fp", 1000.0f, "node_drag"); is ("pz_b_fp", 2000.0f, "lock"); is ("pz_d_fp", 1000.0f, "lock_d"); is ("pz_a_qp", 2.0f, "node_q");
+        press ("morphLock"); mouse (graph, { X (1000.0), pole.y }, { X (400.0), pole.y }); is ("pz_a_fp", 400.0f, "node_back"); is ("pz_b_fp", 2000.0f, "unlocked");
+        const float var = plain (*p, "f1_var"); mouse (graph, { 300.0f, 100.0f }, { 300.0f, 100.0f }, juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier); is ("f1_var", var, "alt_gives_back");
+    }
+    mouse (in ("morphPad"), { 60.0f, 160.0f }, { 160.0f, 60.0f }); is ("f1_var", (160.0f - 26.0f) / 168.0f, "pad_x"); is ("f1_y", (60.0f - 26.0f) / 168.0f, "pad_y");
+    press ("morphSlot"); press ("morphOn"); is ("f2_ext", (float) fkPz, "engage_2"); if (auto* c = in ("f2_var"); c == nullptr || ! c->isVisible()) fail ("axis_2");
+    press ("morphSlot"); shot ("morph_seite.png");
+    ed.reset();
+    report (ok, "auditMorphFilterChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
     { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks }, { auditRoutingChecks },
-    { auditImportChecks },
+    { auditImportChecks }, { auditMorphFilterChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

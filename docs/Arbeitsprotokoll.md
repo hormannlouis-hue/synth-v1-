@@ -1256,3 +1256,28 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün (1746 s, 4 parall
 `RC:0`, `SUCCESS`. Nach dem `ctest`-Lauf nur noch 6 Pixel im Wasserfall des Fensters verschoben, danach `core3 77` und
 pluginval neu. Windows-Build ungeprüft bis zur CI, mp3/m4a-Import, Bedienung und Klang in FL ungeprüft
 (Hör-Checkliste 63). Offen: 4C, 4D.
+
+## 64. UI/UX Stufe 4C: Morph-Filter „Pol/Nullstelle“ (30.12.2026)
+
+Basis `e3c9a6b`. Dritter Meilenstein des Stufe-4-Plans.
+
+- Neue Filterart `fkPz` = 21 („Pol/Nullstelle“) auf einem Reserveplatz der Liste (Länge bleibt 32):
+  `L (s² + wz/Qz s + wz²) / (s² + wp/Qp s + wp²)` als SVF mit drei Ausgängen (`ExtFilter.h`). `L` stellt das höhere der
+  beiden Plateaus auf den Eckpegel. Stabil für jede Stellung, auch unter Bewegung.
+- 20 neue Parameter `pz_a_fp` bis `pz_d_g` (`Source/MorphParams.h`): 4 Ecken × Pol Hz/Güte, Nullstelle Hz/Güte, Pegel.
+  Sie stehen als allerletzte in beiden Plugins, im FX-Plugin auch hinter `gen_root`/`gen_scale`.
+- Gemorpht wird bilinear in Oktaven und dB. X = `f1_var`/`f2_var`, Y = `f1_y`/`f2_y`, beide schon Modulationsziele.
+  Die Ecken gleiten wie die Sätze des Formwandlers.
+- Cutoff und Resonanz wirken relativ: Bei der Voreinstellung (F1 12000 Hz / 0,20, F2 1200 Hz / 0,30) klingen die Ecken
+  wie gezeichnet, davon weg verschieben sie alle Punkte bzw. die Güte des Pols.
+- Seite „Morph-Filter“ (Gruppe Filter, `uiPage` 25, `Source/UiMorphFilterPage.h`): Kurve mit Punkten P und N, fünf Regler
+  der bearbeiteten Ecke, „Morph-Lock“, XY-Feld, Ecken-Chips (ziehen kopiert, mit Umschalt tauschen), Einfrieren, „→ Alle“,
+  Zurücksetzen, Zufall.
+- Abweichungen vom Plan: Die Ecken gelten für beide Filter gemeinsam (eigene Ecken für F2 ließen sich später anhängen).
+  „Alt halten“ hört die bearbeitete Ecke allein, nicht einen einzelnen Punkt. „Morph-Lock“ ist als „alle vier Ecken um
+  denselben Schritt mitziehen“ ausgelegt, getippte Werte und „Zurücksetzen“ aus dem Rechtsklickmenü ziehen nicht mit.
+  Das FX-Modul „Filter“ bietet die Art nicht an, es hat keine Ecken. Die Kurve ist
+  628 × 298 statt 628 × 330 groß, darüber steht die Filterwahl.
+- Test `core3 78` (`auditMorphFilterChecks`): Reihenfolge der Parameter, altes Projekt, Antwort gegen gemessene Sinus,
+  6000 zufällige Stellungen ohne Ausreißer, Blockgrößen, Bedienung der Seite. Die Tests über alle Filterarten
+  (`core2`, `hybrid`) nehmen die neue Art von selbst mit.
