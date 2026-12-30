@@ -53,16 +53,24 @@ struct MoveView
     void update()
     {
         for (int t = 0; t < wts::kAllModTargets; ++t) { lo[t] = hi[t] = 0.0f; now[t] = proc.uiMoves[t].load (std::memory_order_relaxed); }
+        for (int t = 0; t < wts::kAllModTargets; ++t) { feeds[t] = 0; wires[t] = 0; }
+        for (int& n : used) n = 0;
         for (auto& sl : slot)
         {
             const int s = whole (sl.src), d = whole (sl.dst); const float amt = sl.amt->convertFrom0to1 (sl.amt->getValue());
             if (s <= 0 || d <= 0 || std::abs (amt) < 0.0005f) continue;
-            float a, b; range (s, a, b); if (whole (sl.via) > 0) { a = jmin (0.0f, a); b = jmax (0.0f, b); }
+            const int by = whole (sl.via);
+            ++wires[d]; feeds[d] |= bit (s); ++used[s];                        // a "via" source takes part in the connection too
+            if (by > 0) { feeds[d] |= bit (by); if (by != s) ++used[by]; }
+            float a, b; range (s, a, b); if (by > 0) { a = jmin (0.0f, a); b = jmax (0.0f, b); }
             lo[d] += jmin (a * amt, b * amt); hi[d] += jmax (a * amt, b * amt);
         }
         if (saidFor > 0) --saidFor;
         if (flashTicks > 0) --flashTicks;
     }
+    static std::uint64_t bit (int source) { static_assert (wts::kNumModSources <= 64); return (std::uint64_t) 1 << source; }
+    // Focus: the sources of the control under the mouse (the strip lights their chips) / the controls of the chip under the mouse
+    std::uint64_t hoveredFeeds() const;
     static float moved (int t, float plain, float x)                   // the value of a control after the matrix has moved it by the sum x
     {
         switch (t)
@@ -141,6 +149,8 @@ struct MoveView
 
     WTSynthProcessor& proc; Slot slot[wts::kNumModSlots]; int last[wts::kAllModTargets];
     float lo[wts::kAllModTargets] {}, hi[wts::kAllModTargets] {}, now[wts::kAllModTargets] {};
+    std::uint64_t feeds[wts::kAllModTargets] {}; int wires[wts::kAllModTargets] {}, used[wts::kNumModSources] {};      // per target: its sources and connections; per source: connections
+    int hotSource = 0; Component::SafePointer<Component> hovered;      // the chip / the moved control under the mouse
     int dragged = 0; Point<int> dragFrom, dragAt;                      // source on its way to a control, in the coordinates of the page
     String said; Point<int> saidAt; int saidFor = 0;
     Rectangle<int> flashRect; int flashTicks = 0; std::function<void (const String&)> onAlert;

@@ -943,11 +943,89 @@ static void auditOscHubChecks()
     report (ok, "auditOscHubChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// Focus isolation: the way of a moved control turns amber only while the mouse is over the chip of one of its sources, and the other way round
+// the chips of its sources light up while the mouse is over the control. The chips get their pictures from uiSources.
+static void auditFocusChecks()
+{
+    bool ok = true; std::string why;
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto mouse = [] (juce::Component& c, juce::Point<float> at)
+    {
+        const auto t = juce::Time::getCurrentTime();
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, t, at, t, 1, false);
+    };
+    auto amber = [] (juce::Component& c, juce::Rectangle<int> r)
+    {
+        const auto img = c.createComponentSnapshot (r, true, 1.0f); int n = 0;
+        for (int y = 0; y < img.getHeight(); ++y) for (int x = 0; x < img.getWidth(); ++x)
+        {
+            const auto p = img.getPixelAt (x, y);
+            if (p.getAlpha() > 180 && std::abs (p.getRed() - 0xf3) < 40 && std::abs (p.getGreen() - 0xc9) < 40 && std::abs (p.getBlue() - 0x7a) < 40) ++n;
+        }
+        return n;
+    };
+
+    auto pr = std::make_unique<WTSynthProcessor>();
+    pr->setPlayConfigDetails (0, 2, 48000.0, 256);
+    pr->prepareToPlay (48000.0, 256);
+    auto put = [&] (const char* id, float v) { if (auto* p = pr->apvts.getParameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+    put ("m1_src", 3.0f); put ("m1_dst", 7.0f); put ("m1_amt", 0.4f);      // LFO 1 -> cutoff
+    put ("m2_src", 5.0f); put ("m2_dst", 7.0f); put ("m2_amt", 0.3f);      // velocity -> cutoff
+    {
+        juce::AudioBuffer<float> buf (2, 256); juce::MidiBuffer mid;
+        mid.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
+        for (int i = 0; i < 8; ++i) { pr->processBlock (buf, mid); mid.clear(); }
+        const float vel = pr->uiSources[5].load();
+        if (! (vel > 0.5f && vel <= 1.0f && pr->uiSources[1].load() > 0.0f)) { ok = false; why += "sources "; }
+    }
+    pr->uiPage.store (0);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (pr->createEditor());
+    ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    auto* toMoves = find (*ed, "toMoves");
+    auto* strip = find (*ed, "sources");
+    auto* cutoff = find (*ed, "cutoff");
+    if (we == nullptr || toMoves == nullptr || strip == nullptr || cutoff == nullptr) { report (false, "auditFocusChecks (missing_widgets)"); return; }
+    toMoves->mouseDown (mouse (*toMoves, { 10.0f, 10.0f }));
+    we->updateNow();
+    const int w = strip->getWidth() / 9;
+    const juce::Rectangle<int> lfo1 (0, 0, w - 4, 22), lfo2 (w, 0, w - 4, 22), velocity (w, 24, w - 4, 22);
+    const int area = lfo1.getWidth() * lfo1.getHeight();
+    const int rest = amber (*cutoff, cutoff->getLocalBounds());
+
+    auto hover = [&] (juce::Rectangle<int> chip) { strip->mouseMove (mouse (*strip, chip.getCentre().toFloat())); we->updateNow(); return amber (*cutoff, cutoff->getLocalBounds()); };
+    const int own = hover (lfo1), other = hover (lfo2);
+    if (! (own > rest + 20)) { ok = false; why += "not_lit(" + std::to_string (rest) + "," + std::to_string (own) + ") "; }
+    if (other != rest) { ok = false; why += "lit_by_stranger "; }
+    strip->mouseExit (mouse (*strip, { -1.0f, -1.0f })); we->updateNow();
+    if (amber (*cutoff, cutoff->getLocalBounds()) != rest) { ok = false; why += "stays_lit "; }
+
+    cutoff->mouseEnter (mouse (*cutoff, { 10.0f, 10.0f })); we->updateNow();
+    const int a = amber (*strip, lfo1), b = amber (*strip, velocity), c = amber (*strip, lfo2);
+    if (! (a > area / 3 && b > area / 3 && c < area / 4)) { ok = false; why += "chips(" + std::to_string (a) + "," + std::to_string (b) + "," + std::to_string (c) + "/" + std::to_string (area) + ") "; }
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); dir.isNotEmpty())      // pictures to look at
+    {
+        auto shot = [&] (const char* name) { juce::PNGImageFormat png; juce::File f (dir + "/" + name + ".png"); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out); };
+        shot ("fokus_regler");
+        cutoff->mouseExit (mouse (*cutoff, { -1.0f, -1.0f })); we->updateNow(); shot ("fokus_ruhe");
+        hover (lfo1); shot ("fokus_quelle");
+    }
+    cutoff->mouseExit (mouse (*cutoff, { -1.0f, -1.0f })); we->updateNow();
+    if (amber (*strip, lfo1) > area / 4) { ok = false; why += "chip_stays_lit "; }
+    ed.reset();
+    report (ok, "auditFocusChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

@@ -79,6 +79,7 @@ public:
     std::atomic<bool> uiRunning { false };         // generator is producing notes (own clock or host transport)
     std::atomic<float> uiMoves[wts::kAllModTargets] {};       // how far the matrix moves each target (shown as a dot at the controls)
     std::atomic<bool> uiSounding { false };                    // a voice is playing: only then the pictures follow the movement
+    std::atomic<float> uiSources[wts::kNumModSources] {};     // the present value of each source (the small pictures on the source chips)
     std::atomic<float> uiPeakL { 0.0f }, uiPeakR { 0.0f }, uiLimiterGr { 0.0f }; // post-limiter peak L/R and max gain reduction in dB (>= 0), audio -> UI (relaxed)
     static void pushAtomicMax (std::atomic<float>& dst, float v) noexcept
     {

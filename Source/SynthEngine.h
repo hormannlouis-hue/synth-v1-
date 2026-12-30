@@ -264,6 +264,13 @@ public:
         for (int t = modTop; t < kAllModTargets; ++t) sums[t] = 0.0f;
         accumulate (last, sums);
     }
+    // The present value of every source for the newest note (kNumModSources values), for the small pictures on the source chips. Reads only.
+    void readSources (float* out) const noexcept
+    {
+        const Voice* last = nullptr;
+        for (auto& v : voices) if (v.active && (last == nullptr || v.age > last->age)) last = &v;
+        out[0] = 0.0f; for (int s = 1; s < kNumModSources; ++s) out[s] = srcValue (s, last, true, 0);
+    }
     // Second engine: two sounds (A and B). As with the wavetables the audio thread reads the active one of a pair, the other one is filled off the audio thread.
     // nullptr / empty = nothing loaded. Several writers exclude each other in the processor.
     void setSound (int slot, const spec::Sound* s)

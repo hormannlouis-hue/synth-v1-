@@ -4,6 +4,8 @@ namespace
 {
 struct StatusBar;
 
+bool shownInWindow (const Component* c) { for (; c != nullptr; c = c->getParentComponent()) if (! c->isVisible()) return false; return true; }
+
 struct ParamWidget : Component, Live
 {
     ParamWidget (RangedAudioParameter& prm, const Assets& as) : param (prm), assets (as)
@@ -38,7 +40,7 @@ struct ParamWidget : Component, Live
         if (entered) typeIn (*this);
         return entered;
     }
-    std::function<void (ParamWidget&)> typeIn, openMenu; StatusBar* statusBar = nullptr; bool entered = false, percent = false, rightDown = false, rightDragged = false; float wheelAt = 0.0f, wheelLeft = -1.0f;      // percent: this place writes the value in percent
+    std::function<void (ParamWidget&)> typeIn, openMenu; StatusBar* statusBar = nullptr; String note;      // note: a short explanation for the status bar, in place of the gestures bool entered = false, percent = false, rightDown = false, rightDragged = false; float wheelAt = 0.0f, wheelLeft = -1.0f;      // percent: this place writes the value in percent
     void resetToDefault() { setNorm (param.getDefaultValue(), false); }
 
     // --- movement by the matrix
@@ -50,12 +52,28 @@ struct ParamWidget : Component, Live
         auto where = [&] (const float* sums) { return param.convertTo0to1 (jlimit (param.getNormalisableRange().start, param.getNormalisableRange().end, MoveView::moved (t, plain, sums[t] + (u > 0 ? sums[u] : 0.0f)))); };
         a = where (view->lo); b = where (view->hi); at = where (view->now);
     }
-    struct Way { bool on = false; float a = 0.0f, b = 0.0f, at = 0.0f; bool operator== (const Way&) const = default; };
-    Way movement() const { Way w; w.on = isMoved(); if (w.on) moveNorms (w.a, w.b, w.at); return w; }
+    // At rest the way is drawn in muted ink; in amber only while the mouse is over the chip of a source that moves this control
+    struct Way { bool on = false; float a = 0.0f, b = 0.0f, at = 0.0f; bool lit = false; int wires = 0; bool operator== (const Way&) const = default; };
+    Way movement() const
+    {
+        Way w; w.on = isMoved(); if (! w.on) return w;
+        moveNorms (w.a, w.b, w.at);
+        const int t = target->target, u = target->also;
+        w.lit = view->hotSource > 0 && (((view->feeds[t] | (u > 0 ? view->feeds[u] : 0)) >> view->hotSource) & 1u) != 0;
+        w.wires = view->wires[t] + (u > 0 ? view->wires[u] : 0);
+        return w;
+    }
+    void badge (Graphics& g, const Way& w, float x, float y) const      // how many connections move this control, from two on
+    {
+        if (w.wires < 2) return;
+        const Rectangle<float> r (x - 6.0f, y - 6.0f, 12.0f, 12.0f);
+        g.setColour (w.lit ? kAmber : kPaper); g.fillEllipse (r); g.setColour (kInk); g.drawEllipse (r, 1.0f);
+        g.setFont (handFont (assets, 11.0f)); g.drawText (String (w.wires), r.expanded (3.0f, 1.0f), Justification::centred, false);
+    }
     void look() override {}                                            // switches and lists do not show the movement
     template <typename Dot> void lookMoved (Dot dot)                   // dot: the place of the small circle for a value; while only that moves, only its two places are drawn again
     {
-        const Way was = way.last, now = movement(); const bool only = way.sure && was.on && now.on && was.a == now.a && was.b == now.b && getAlpha() >= 1.0f;      // a faded control is drawn whole: the edge of a part of it would be rounded differently
+        const Way was = way.last, now = movement(); const bool only = way.sure && was.on && now.on && was.a == now.a && was.b == now.b && was.lit == now.lit && was.wires == now.wires && getAlpha() >= 1.0f;      // a faded control is drawn whole: the edge of a part of it would be rounded differently
         if (! way.due (now)) return;
         if (only) { repaint (dot (was.at)); repaint (dot (now.at)); } else repaint();
     }
@@ -99,7 +117,7 @@ struct StatusBar final : Component, Live
     State current() const
     {
         if (alertTicks > 0) return { alertText, true };
-        if (auto* w = dynamic_cast<ParamWidget*> (hovered.getComponent()); w != nullptr && w->isShowing())
+        if (auto* w = dynamic_cast<ParamWidget*> (hovered.getComponent()); w != nullptr && shownInWindow (w))
         {
             const String name = w->target != nullptr ? u8 (w->target->name) : w->param.getName (48);
             String val;
@@ -107,7 +125,7 @@ struct StatusBar final : Component, Live
                 val = w->param.getCurrentValueAsText();
             else
                 val = wts::entry::shown (w->param, w->percent).text;
-            const String hint = w->isContinuousControl()
+            const String hint = w->note.isNotEmpty() ? u8 (" \xc2\xb7 ") + w->note : w->isContinuousControl()
                 ? u8 (" \xc2\xb7 Shift: fein \xc2\xb7 Doppelklick: Standard \xc2\xb7 Rechtsklick: Men\xc3\xbc / Ziehen: Mod-Tiefe")
                 : u8 (" \xc2\xb7 Klick: wechseln");
             return { name + u8 (" \xc2\xb7 ") + val + hint, false };
@@ -154,8 +172,15 @@ struct StatusBar final : Component, Live
     State cur {}; Drawn<State> shown;
 };
 
-inline void ParamWidget::mouseEnter (const MouseEvent&) { if (statusBar != nullptr) statusBar->hover (this); }
-inline void ParamWidget::mouseExit (const MouseEvent&) { if (statusBar != nullptr) statusBar->unhover (this); }
+inline void ParamWidget::mouseEnter (const MouseEvent&) { if (statusBar != nullptr) statusBar->hover (this); if (view != nullptr) view->hovered = this; }
+inline void ParamWidget::mouseExit (const MouseEvent&) { if (statusBar != nullptr) statusBar->unhover (this); if (view != nullptr && view->hovered.getComponent() == this) view->hovered = nullptr; }
+
+std::uint64_t MoveView::hoveredFeeds() const
+{
+    auto* w = dynamic_cast<ParamWidget*> (hovered.getComponent());
+    if (w == nullptr || w->target == nullptr || ! shownInWindow (w)) return 0;
+    return feeds[w->target->target] | (w->target->also > 0 ? feeds[w->target->also] : 0);
+}
 
 struct Knob final : ParamWidget
 {
@@ -171,9 +196,12 @@ struct Knob final : ParamWidget
         const auto mv = movement(); way.painted (mv); if (! mv.on) return;
         const float a = mv.a, b = mv.b, r = s * 0.5f - 3.0f, cx = (float) getWidth() * 0.5f, cy = (float) getHeight() * 0.5f;
         std::vector<Point<float>> arc; const int n = 2 + (int) (40.0f * std::abs (b - a)); for (int i = 0; i <= n; ++i) { const float w = turn (a + (b - a) * (float) i / (float) n); arc.push_back ({ cx + r * std::sin (w), cy - r * std::cos (w) }); }
-        g.setColour (kInk.withAlpha (0.55f)); { Path p; p.startNewSubPath (arc[0]); for (auto& q : arc) p.lineTo (q); g.strokePath (p, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
-        pencilLine (g, arc, kAmber, 3.2f, 6.0f);
+        { Path p; p.startNewSubPath (arc[0]); for (auto& q : arc) p.lineTo (q);
+          auto stroke = [&] (Colour c, float width) { g.setColour (c); g.strokePath (p, PathStrokeType (width, PathStrokeType::curved, PathStrokeType::rounded)); };
+          if (mv.lit) stroke (kInk.withAlpha (0.55f), 6.0f); else { stroke (kPaper.withAlpha (0.35f), 6.0f); stroke (kInk.withAlpha (0.7f), 3.4f); } }
+        if (mv.lit) pencilLine (g, arc, kAmber, 3.2f, 6.0f);
         const float w = turn (mv.at); g.setColour (kPaper); g.fillEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f); g.setColour (kInk); g.drawEllipse (cx + r * std::sin (w) - 4.0f, cy - r * std::cos (w) - 4.0f, 8.0f, 8.0f, 1.0f);
+        badge (g, mv, cx + s * 0.5f - 7.0f, cy - s * 0.5f + 7.0f);
     }
     static float turn (float n) { return degreesToRadians (-135.0f + 270.0f * n); }
     void look() override { lookMoved ([this] (float at) { const float r = (float) jmin (getWidth(), getHeight()) * 0.5f - 3.0f; return around ((float) getWidth() * 0.5f + r * std::sin (turn (at)), (float) getHeight() * 0.5f - r * std::cos (turn (at)), 6.0f); }); }
@@ -223,11 +251,19 @@ struct PebbleSlider final : ParamWidget
         if (mv)       // the way of the movement on the track, the pebble stays where the hand put it
         {
             const float x0 = xFor (jmin (w.a, w.b)), x1 = jmax (x0 + 3.0f, xFor (jmax (w.a, w.b)));
-            g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (x0 - 1.5f, cy - 4.0f, x1 - x0 + 3.0f, 8.0f, 4.0f);
-            pencilLine (g, { { x0, cy }, { (x0 + x1) * 0.5f, cy }, { x1, cy } }, kAmber, 4.0f, 6.0f);
+            if (w.lit)
+            {
+                g.setColour (kInk.withAlpha (0.55f)); g.fillRoundedRectangle (x0 - 1.5f, cy - 4.0f, x1 - x0 + 3.0f, 8.0f, 4.0f);
+                pencilLine (g, { { x0, cy }, { (x0 + x1) * 0.5f, cy }, { x1, cy } }, kAmber, 4.0f, 6.0f);
+            }
+            else
+            {
+                g.setColour (kPaper.withAlpha (0.35f)); g.fillRoundedRectangle (x0 - 1.5f, cy - 4.0f, x1 - x0 + 3.0f, 8.0f, 4.0f);
+                g.setColour (kInk.withAlpha (0.7f)); g.fillRoundedRectangle (x0, cy - 2.5f, x1 - x0, 5.0f, 2.5f);
+            }
         }
         g.setOpacity (1.0f); g.drawImage (assets.pebble, Rectangle<float> (xFor (norm) - d * 0.5f, ((float) getHeight() - d) * 0.5f, d, d), RectanglePlacement::stretchToFit);
-        if (mv) { g.setColour (kPaper); g.fillEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f); g.setColour (kInk); g.drawEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f, 1.0f); }
+        if (mv) { g.setColour (kPaper); g.fillEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f); g.setColour (kInk); g.drawEllipse (xFor (at) - 3.5f, cy - 3.5f, 7.0f, 7.0f, 1.0f); badge (g, w, (float) getWidth() - 6.0f, 6.0f); }
     }
     void look() override { lookMoved ([this] (float at) { return around (xFor (at), (float) getHeight() * 0.5f, 6.0f); }); }
     void setFromX (float x) { setNorm ((x - 15.0f) / ((float) getWidth() - 30.0f), true); }

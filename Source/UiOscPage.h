@@ -131,8 +131,21 @@ struct OscHub final : Component, Live
         if (kind == 0) { w = new PebbleSlider (prm, assets, false); w->setBounds (r.getX(), y + 19, 88, 26); }
         else if (kind == 1) { w = new ProfileButton (prm, assets); w->setBounds (r.getX(), y + 17, r.getWidth(), 30); }
         else { w = new BudToggle (prm, assets); w->setBounds (r.getX(), y + 15, 32, 32); }
+        w->note = noteFor (id);
         owned.add (w); addChildComponent (w);
         tiles.push_back ({ sources, view, kind, u8 (label), r, w, switchId != nullptr ? proc.apvts.getRawParameterValue (switchId) : nullptr });
+    }
+    static String noteFor (const String& id)      // what the two former tabs explained at the foot of the page, shown in the status bar
+    {
+        if (id == "pm_depth" || id == "pm_ratio") return u8 ("PM: ein Oszillator verbiegt den anderen (Glocken, Tasten)");
+        if (id.startsWith ("pm_env")) return u8 ("Die PM-H\xc3\xbc" "llkurve macht den Anschlag hell");
+        if (id == "spread" || id == "osc2_spread") return u8 ("Osz 1 und 2 wandern gegenl\xc3\xa4" "ufig nach au\xc3\x9f" "en, der Bass bleibt mittig");
+        if (id == "voice_spread") return u8 ("Jede weitere Taste bekommt einen eigenen Platz");
+        if (id == "o1_uni_crv" || id == "o2_uni_crv") return u8 ("Wo die inneren Kopien sitzen; Zufall w\xc3\xbcrfelt bei jeder Note neu");
+        if (id == "o1_uni_blend" || id == "o2_uni_blend") return u8 ("Bei 0 bleibt nur die Mitte");
+        if (id == "uni_sym") return u8 ("Links und rechts gleich viel Hohes und Tiefes");
+        if (id == "wt_smooth") return u8 ("Kein Knick zwischen zwei Bildern");
+        return {};
     }
     bool shows (const Tile& t) const { return (t.sources >> source & 1) != 0 && (t.view == anyView || (t.view == moreView) == more); }
     void arrange()

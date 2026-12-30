@@ -1123,6 +1123,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     cutKept = false;
     { float sums[wts::kAllModTargets]; engine.readMoves (sums); for (int t = 0; t < wts::kAllModTargets; ++t) uiMoves[t].store (sums[t], std::memory_order_relaxed); }
     { float more[wts::SynthEngine::kNumMore]; engine.readMore (more); for (size_t i = 0; i < uiMore.size(); ++i) uiMore[i].store (more[i], std::memory_order_relaxed); }
+    { float src[wts::kNumModSources]; engine.readSources (src); for (int s = 0; s < wts::kNumModSources; ++s) uiSources[s].store (src[s], std::memory_order_relaxed); }
     uiSounding.store (engine.activeVoices() > 0, std::memory_order_relaxed);
     uiSoundSec.store ((float) engine.soundSeconds(), std::memory_order_relaxed);
     if (uiWantsRaw.load (std::memory_order_relaxed))

@@ -1261,6 +1261,7 @@ struct WTSynthEditor::Content final : Component, FileDragAndDropTarget
         if (entry != nullptr) entry->close();
         if (paramMenu != nullptr) paramMenu->close();
         page = pg; proc.uiPage.store (pg);
+        moves.hotSource = 0; moves.hovered = nullptr;                 // the mouse may never say that it has left
         for (auto* c : getChildren())
             if (c != melody.get() && c != toMelody.get() && c != about.get() && c != sound.get() && c != toSound.get() && c != detail.get() && c != toDetail.get() && c != entry.get() && c != paramMenu.get() && c != history.get() && c != mono.get() && c != meter.get() && c != quality.get() && c != statusBar.get()) c->setVisible (pg == 0);
         toMelody->setVisible (pg == 0); toSound->setVisible (pg == 0); melody->setVisible (pg == 1); sound->setVisible (pg == 2);

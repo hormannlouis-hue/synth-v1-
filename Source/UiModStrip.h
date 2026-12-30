@@ -8,7 +8,7 @@
 #endif
 
 // ---------------------------------------------------------------- sources to drag onto a control
-struct SourceStrip final : Component
+struct SourceStrip final : Component, Live
 {
     SourceStrip (MoveView& v, const Assets& a, std::function<void (Point<int>)> drop) : view (v), assets (a), onDrop (std::move (drop)) {}
     // Three pages: movement first, then what the hands do; the newer movements; the further macros. The last place turns the page.
@@ -22,22 +22,55 @@ struct SourceStrip final : Component
     }
     Rectangle<int> cell (int i) const { const int w = getWidth() / kCols; return { (i % kCols) * w, (i / kCols) * 24, w - 4, 22 }; }
     int at (Point<int> p) const { for (int i = 0; i < kCount; ++i) if (sourceAt (i) > 0 && cell (i).contains (p)) return i; return -1; }
+    // What one chip shows: whether the control under the mouse is fed by it, its connections, and where the source is now (in steps of 1/8)
+    struct Chip { int source = 0, wires = 0, level = 0; bool lit = false; bool operator== (const Chip&) const = default; };
+    static bool swings (int s) { return s == 3 || s == 4 || s == 12 || (s >= 15 && s <= 17) || (s >= wts::srcChaos1X && s <= wts::srcLfo6) || s == wts::srcPathX || s == wts::srcPathY; }      // a dot; all others a bar
+    bool bipolar (int s) const { if (s >= wts::kOldModSources) return wts::kBipolar[s]; if (s >= 15) return true; float a, b; view.range (s, a, b); return a < 0.0f; }
+    Chip chip (int i, std::uint64_t fed) const
+    {
+        Chip c; c.source = sourceAt (i); if (c.source == 0) return c;
+        c.wires = view.used[c.source]; c.lit = ((fed >> c.source) & 1u) != 0;
+        const bool two = bipolar (c.source);      // without a note every picture rests
+        const float x = view.proc.uiSounding.load (std::memory_order_relaxed) ? view.proc.uiSources[c.source].load (std::memory_order_relaxed) : 0.0f;
+        c.level = roundToInt (8.0f * jlimit (0.0f, 1.0f, two ? 0.5f + 0.5f * x : x));
+        return c;
+    }
+    void look() override
+    {
+        const auto fed = view.hoveredFeeds();
+        for (int i = 0; i < kCount; ++i) if (drawn[i].due (chip (i, fed))) repaint (cell (i).expanded (1));
+    }
     void paint (Graphics& g) override
     {
+        const auto fed = view.hoveredFeeds();
         for (int i = 0; i < kCount; ++i)
         {
-            if (sourceAt (i) == 0) continue; const auto c = cell (i); const bool on = view.dragged == sourceAt (i);
+            const Chip chipNow = chip (i, fed); if (g.clipRegionIntersects (cell (i))) drawn[i].painted (chipNow);
+            if (chipNow.source == 0) continue; const auto c = cell (i); const bool on = view.dragged == chipNow.source || chipNow.lit;
             g.setColour (on ? kAmber.withAlpha (0.85f) : kInk.withAlpha (0.55f)); g.fillRoundedRectangle (c.toFloat(), 6.0f);
             g.setColour (on ? kInk : kAmber); g.drawRoundedRectangle (c.toFloat().reduced (0.6f), 6.0f, 1.0f);
-            g.setColour (on ? kInk : kPaper); g.setFont (handFont (assets, 16.0f)); g.drawFittedText (view.sourceName (sourceAt (i)), c.reduced (2, 0), Justification::centred, 1, 0.7f);
+            const Colour ink = on ? kInk : kPaper;
+            const float x = (float) c.getX() + 4.0f, y = (float) c.getY() + 5.0f, h = 1.5f * (float) chipNow.level;      // the picture: 10 x 12
+            if (swings (chipNow.source)) { g.setColour (ink.withAlpha (0.35f)); g.fillRect (x + 4.5f, y, 1.0f, 12.0f); g.setColour (ink); g.fillEllipse (x + 2.0f, y + 9.0f - 0.75f * (float) chipNow.level, 6.0f, 6.0f); }
+            else { g.setColour (ink.withAlpha (0.35f)); g.fillRect (x + 3.0f, y, 4.0f, 12.0f); g.setColour (ink); g.fillRect (x + 3.0f, y + 12.0f - h, 4.0f, jmax (1.0f, h)); }
+            g.setColour (ink); g.setFont (handFont (assets, 16.0f)); g.drawFittedText (view.sourceName (chipNow.source), c.withTrimmedLeft (15).withTrimmedRight (chipNow.wires > 0 ? 8 : 2), Justification::centred, 1, 0.7f);
+            if (chipNow.wires > 0)
+            {
+                const Rectangle<float> r ((float) c.getRight() - 11.0f, (float) c.getY() + 1.0f, 10.0f, 10.0f);
+                g.setColour (on ? kInk : kAmber); g.fillEllipse (r); g.setColour (on ? kAmber : kInk); g.setFont (handFont (assets, 10.0f)); g.drawText (String (chipNow.wires), r.expanded (3.0f, 1.0f), Justification::centred, false);
+            }
         }
         const auto c = cell (kCount); g.setColour (kPaper); g.setFont (handFont (assets, 16.0f)); g.drawRoundedRectangle (c.toFloat().reduced (0.6f), 6.0f, 1.0f); g.drawText (u8 (page_ == kPages - 1 ? "\xe2\x86\x90 zur\xc3\xbc" "ck" : "mehr \xe2\x86\x92"), c, Justification::centred, false);
     }
+    void hot (Point<int> p) { const int i = at (p); view.hotSource = i >= 0 ? sourceAt (i) : 0; }
+    void mouseEnter (const MouseEvent& e) override { hot (e.getPosition()); }
+    void mouseMove (const MouseEvent& e) override { hot (e.getPosition()); }
+    void mouseExit (const MouseEvent&) override { view.hotSource = 0; }
     Point<int> page (const MouseEvent& e) const { return e.getPosition() + getPosition(); }
-    void mouseDown (const MouseEvent& e) override { if (cell (kCount).contains (e.getPosition())) { page_ = (page_ + 1) % kPages; repaint(); return; } const int i = at (e.getPosition()); if (i >= 0) { view.dragged = sourceAt (i); view.dragFrom = cell (i).getCentre() + getPosition(); view.dragAt = page (e); getParentComponent()->repaint(); } }
+    void mouseDown (const MouseEvent& e) override { if (cell (kCount).contains (e.getPosition())) { page_ = (page_ + 1) % kPages; view.hotSource = 0; repaint(); return; } const int i = at (e.getPosition()); if (i >= 0) { view.dragged = sourceAt (i); view.dragFrom = cell (i).getCentre() + getPosition(); view.dragAt = page (e); getParentComponent()->repaint(); } }
     void mouseDrag (const MouseEvent& e) override { if (view.dragged > 0) { view.dragAt = page (e); getParentComponent()->repaint(); } }
     void mouseUp (const MouseEvent& e) override { if (view.dragged > 0) { view.dragAt = page (e); onDrop (view.dragAt); view.dragged = 0; getParentComponent()->repaint(); } }
-    MoveView& view; const Assets& assets; std::function<void (Point<int>)> onDrop;
+    MoveView& view; const Assets& assets; std::function<void (Point<int>)> onDrop; Drawn<Chip> drawn[kCount];
 };
 
 struct MoveOverlay final : Component, Live
