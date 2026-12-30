@@ -182,7 +182,7 @@ inline void run (int pg)
         auto r = std::make_unique<Rig> (pg); r->same ("opening"); const double calm = r->rest(); std::snprintf (m, sizeof m, "page %d at rest: nothing is painted (%.1f %% of the window per picture)", pg, 100.0 * calm); check (calm == 0.0, m);
         for (int width : { 960, 1130 })                                       // the second width: no pixel of the page falls on a pixel of the window
         {
-            if (width != 960) r->open (width); r->parameters(); r->movement(); r->presets(); r->note(); if (pg == 1) r->melody(); if (pg == 11) r->sounds(); if (pg == 12) r->room();
+            if (width != 960) r->open (width); r->parameters(); r->movement(); r->presets(); r->note(); r->p.uiSpectrum.wanted.store (true); r->same ("live spectrum on"); r->note(); r->p.uiSpectrum.wanted.store (false); r->same ("live spectrum off"); if (pg == 1) r->melody(); if (pg == 11) r->sounds(); if (pg == 12) r->room();
             if (width == 960) { r->hands(); r->places(); r->label(); r->carry(); }
         }
         std::snprintf (m, sizeof m, "page %d: %d changes, the window equals a fresh picture after each (stale: %d%s%s; rounding of scaled images at most %d of 255, more than %d in %d pictures)", pg, r->compared, r->stale, r->stale > 0 ? ", first after " : "", r->first.toRawUTF8(), r->largest, Rig::kRound, r->rounded); check (r->stale == 0, m);

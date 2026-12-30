@@ -91,6 +91,7 @@ void WTSynthProcessor::runInput (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
     for (int ch = 2; ch < channels; ++ch) buffer.clear (ch, 0, all);
     if (channels > 1 && ! bypassed) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), all, isNonRealtime());
+    if (channels > 0) uiSpectrum.push (buffer.getReadPointer (0), buffer.getReadPointer (channels > 1 ? 1 : 0), all);
     float pkL = 0.0f, pkR = 0.0f;
     if (channels > 0 && all > 0)
     {

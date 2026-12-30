@@ -1181,6 +1181,7 @@ void WTSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             for (int i = 0; i < n; ++i) if (! std::isfinite (d[i])) d[i] = 0.0f;
         }
     if (buffer.getNumChannels() > 1) mono.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, isNonRealtime());
+    if (buffer.getNumChannels() > 0) uiSpectrum.push (buffer.getReadPointer (0), buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0), n);
     float pkL = 0.0f, pkR = 0.0f;
     if (buffer.getNumChannels() > 0 && n > 0)
     {

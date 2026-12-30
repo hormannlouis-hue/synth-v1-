@@ -81,6 +81,22 @@ public:
     std::atomic<bool> uiSounding { false };                    // a voice is playing: only then the pictures follow the movement
     std::atomic<float> uiSources[wts::kNumModSources] {};     // the present value of each source (the small pictures on the source chips)
     std::atomic<float> uiPeakL { 0.0f }, uiPeakR { 0.0f }, uiLimiterGr { 0.0f }; // post-limiter peak L/R and max gain reduction in dB (>= 0), audio -> UI (relaxed)
+    // Tap of the output for the live spectrum in the filter picture: the last kSize samples (mono), written by the audio thread only while the picture asks for it.
+    // The window only ever wants the newest samples, so there is no read position: the oldest are overwritten.
+    struct SpectrumTap
+    {
+        static constexpr std::uint32_t kSize = 2048;                  // twice what the picture reads
+        std::atomic<bool> wanted { false };
+        std::atomic<std::uint32_t> written { 0 };                     // grows with every sample
+        std::atomic<float> ring[kSize] {};
+        void push (const float* l, const float* r, int n) noexcept    // audio thread: no lock, no allocation, the signal is only read
+        {
+            if (! wanted.load (std::memory_order_relaxed)) return;
+            std::uint32_t w = written.load (std::memory_order_relaxed);
+            for (int i = n > (int) kSize ? n - (int) kSize : 0; i < n; ++i, ++w) ring[w & (kSize - 1)].store (0.5f * (l[i] + r[i]), std::memory_order_relaxed);
+            written.store (w, std::memory_order_release);
+        }
+    } uiSpectrum;
     static void pushAtomicMax (std::atomic<float>& dst, float v) noexcept
     {
         if (v > dst.load (std::memory_order_relaxed)) dst.store (v, std::memory_order_relaxed);

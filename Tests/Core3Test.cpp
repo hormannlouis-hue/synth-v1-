@@ -1021,11 +1021,85 @@ static void auditFocusChecks()
     report (ok, "auditFocusChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// The live spectrum of the filter picture: off unless asked for, never touches the sound, and lies still again after silence.
+static void auditSpectrumChecks()
+{
+    bool ok = true; std::string why;
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id && c.getParentComponent() != nullptr && c.getParentComponent()->isVisible()) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto mouse = [] (juce::Component& c)
+    {
+        const auto t = juce::Time::getCurrentTime(); const juce::Point<float> at { 10.0f, 9.0f };
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, t, at, t, 1, false);
+    };
+    auto made = [] { auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); return p; };
+    auto plain = made(), tapped = made();
+    tapped->uiPage.store (0);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (tapped->createEditor());
+    ed->setSize (960, 600); ed->setVisible (true);
+    auto* we = dynamic_cast<WTSynthEditor*> (ed.get());
+    auto* toggle = find (*ed, "filterLive");
+    if (we == nullptr || toggle == nullptr) { report (false, "auditSpectrumChecks (missing_widgets)"); return; }
+    auto* picture = toggle->getParentComponent();
+    auto shot = [&] { return picture->createComponentSnapshot (picture->getLocalBounds(), true, 1.0f); };
+    auto differs = [] (const juce::Image& a, const juce::Image& b)
+    {
+        int n = 0; for (int y = 0; y < a.getHeight(); ++y) for (int x = 0; x < a.getWidth(); ++x) if (a.getPixelAt (x, y) != b.getPixelAt (x, y)) ++n;
+        return n;
+    };
+    if (tapped->uiSpectrum.wanted.load()) { ok = false; why += "on_at_start "; }
+
+    bool same = true;
+    auto play = [&] (int blocks, bool start, bool stop)
+    {
+        for (int i = 0; i < blocks; ++i)
+        {
+            juce::AudioBuffer<float> a (2, 256), b (2, 256); juce::MidiBuffer ma, mb;
+            if (i == 0 && start) { ma.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0); mb = ma; }
+            if (i == 0 && stop) { ma.addEvent (juce::MidiMessage::allSoundOff (1), 0); mb = ma; }
+            plain->processBlock (a, ma); tapped->processBlock (b, mb);
+            for (int ch = 0; ch < 2; ++ch) if (std::memcmp (a.getReadPointer (ch), b.getReadPointer (ch), 256 * sizeof (float)) != 0) same = false;
+        }
+    };
+    play (8, true, false); we->updateNow();
+    if (tapped->uiSpectrum.written.load() != 0) { ok = false; why += "copies_while_off "; }
+    play (1, false, true); play (400, false, false); we->updateNow();
+    const auto before = shot();
+
+    toggle->mouseDown (mouse (*toggle)); we->updateNow();
+    if (! tapped->uiSpectrum.wanted.load()) { ok = false; why += "toggle "; }
+    const auto silent = shot();
+    play (16, true, false); we->updateNow(); we->updateNow();
+    if (tapped->uiSpectrum.written.load() == 0) { ok = false; why += "nothing_copied "; }
+    const auto sounding = shot();
+    if (differs (silent, sounding) < 300) { ok = false; why += "no_silhouette(" + std::to_string (differs (silent, sounding)) + ") "; }
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {}); dir.isNotEmpty())
+    {
+        juce::PNGImageFormat png; juce::File f (dir + "/spektrum_live.png"); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    }
+    for (int i = 0; i < 60; ++i) we->updateNow();      // the host stops calling: the last samples must not stay on the screen
+    if (differs (silent, shot()) != 0) { ok = false; why += "freezes_after_stop "; }
+    play (1, false, true); play (400, false, false);
+    for (int i = 0; i < 60; ++i) { play (4, false, false); we->updateNow(); }
+    if (differs (silent, shot()) != 0) { ok = false; why += "stays_after_silence "; }
+
+    toggle->mouseDown (mouse (*toggle)); we->updateNow();
+    if (tapped->uiSpectrum.wanted.load() || differs (before, shot()) != 0) { ok = false; why += "off_again "; }
+    if (! same) { ok = false; why += "sound_changed "; }
+    toggle->mouseDown (mouse (*toggle)); ed.reset();
+    if (tapped->uiSpectrum.wanted.load()) { ok = false; why += "on_without_window "; }
+    report (ok, "auditSpectrumChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
-    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks },
+    { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

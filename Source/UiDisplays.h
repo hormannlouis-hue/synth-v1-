@@ -103,9 +103,73 @@ struct WaveDisplay final : Display
 // Not in the picture: the filter envelope, key tracking and filter 2 (said in the picture when filter 2 is on).
 // Filter 1 or 2 as it stands now, with what the matrix does to it. Every kind has a picture of its own: the answer over the frequency, for the diffusor the delay,
 // for the sampler and the ring a sine that went through it. The combs and the ring are drawn for the note C3.
+// The switch "Live" in the upper corner of a filter picture: one for all of them, off when the window opens.
+struct LiveToggle final : Component
+{
+    LiveToggle (std::atomic<bool>& f, const Assets& a, Colour c) : on (f), assets (a), line (c) { setComponentID ("filterLive"); }
+    void mouseDown (const MouseEvent&) override { on.store (! on.load()); repaint(); }
+    void paint (Graphics& g) override
+    {
+        const bool lit = on.load(); const float w = (float) getWidth(), h = (float) getHeight();
+        if (lit) { g.setColour (line.withAlpha (0.18f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 6.0f); }
+        pencilLine (g, { { 2.0f, 2.0f }, { w - 2.0f, 2.0f }, { w - 2.0f, h - 2.0f }, { 2.0f, h - 2.0f }, { 2.0f, 2.0f } }, line.withAlpha (lit ? 0.9f : 0.4f), 1.0f, 8.0f);
+        g.setColour (line.withAlpha (lit ? 1.0f : 0.6f)); g.setFont (handFont (assets, 14.0f)); g.drawText ("Live", getLocalBounds(), Justification::centred, false);
+    }
+    std::atomic<bool>& on; const Assets& assets; const Colour line;
+};
+
 struct FilterDisplay final : Display
 {
-    FilterDisplay (WTSynthProcessor& p, const Assets& a, int which = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), slot (which), paper (onPaper), line (onPaper ? kInk : kPaper) {}
+    FilterDisplay (WTSynthProcessor& p, const Assets& a, int which = 0, bool onPaper = false) : Display (p.apvts, a), proc (p), slot (which), paper (onPaper), line (onPaper ? kInk : kPaper),
+        toggle (p.uiSpectrum.wanted, a, onPaper ? kInk : kPaper) { addAndMakeVisible (toggle); }
+    void resized() override { toggle.setBounds (getWidth() - 50, 7, 40, 18); }
+
+    // The silhouette of what sounds, behind the curve. Its own scale (0 dB full scale at the top, kFloor at the bottom), not that of the curve. It belongs to the whole output, not to one filter.
+    static constexpr int kOrder = 10, kN = 1 << kOrder, kPoints = 97, kHold = 8;      // kHold: ticks without new samples until the host counts as silent (blocks longer than a tick)
+    static constexpr float kFloor = -80.0f;
+    struct Spectrum
+    {
+        juce::dsp::FFT fft { kOrder }; float data[2 * kN] {}, db[kPoints]; std::uint32_t seen = 0; int quiet = kHold;
+        Spectrum() { std::fill (std::begin (db), std::end (db), kFloor); }
+    };
+    void look() override
+    {
+        Display::look();
+        const bool on = proc.uiSpectrum.wanted.load();
+        if (on != (spec != nullptr))
+        {
+            if (on) { spec = std::make_unique<Spectrum>(); spec->seen = proc.uiSpectrum.written.load (std::memory_order_acquire); }      // what is in the ring is old
+            else { spec.reset(); specY.clear(); }
+            repaint();
+        }
+        if (spec == nullptr) return;
+        const std::uint32_t w = proc.uiSpectrum.written.load (std::memory_order_acquire);
+        spec->quiet = w != spec->seen ? 0 : jmin (kHold, spec->quiet + 1);
+        const bool fresh = w != spec->seen; spec->seen = w;
+        if (! fresh && spec->quiet < kHold) return;              // nothing new yet: the picture stays
+        std::fill (std::begin (spec->data), std::end (spec->data), 0.0f);
+        if (fresh) for (int i = 0; i < kN; ++i)
+        {
+            const float hann = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) kN);
+            spec->data[i] = hann * proc.uiSpectrum.ring[(w - (std::uint32_t) (kN - i)) & (WTSynthProcessor::SpectrumTap::kSize - 1)].load (std::memory_order_relaxed);
+        }
+        if (fresh) spec->fft.performFrequencyOnlyForwardTransform (spec->data, true);
+        const double rate = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0, perBin = rate / (double) kN;
+        bool any = false; std::vector<float> now; now.reserve (kPoints);
+        for (int p = 0; p < kPoints; ++p)
+        {
+            auto bin = [&] (double at) { return jlimit (0.0, (double) (kN / 2), 20.0 * std::pow (1000.0, at / (double) (kPoints - 1)) / perBin); };
+            const double lo = bin (p - 0.5), hi = bin (p + 0.5); float mag = 0.0f;
+            if (hi - lo < 1.0) { const double x = bin (p); const int i = jmin (kN / 2 - 1, (int) x); mag = spec->data[i] + (spec->data[i + 1] - spec->data[i]) * (float) (x - i); }      // low end: fewer bins than points
+            else for (int i = (int) lo; i <= (int) hi; ++i) mag = jmax (mag, spec->data[i]);
+            const float target = jlimit (kFloor, 0.0f, 20.0f * std::log10 (mag * 4.0f / (float) kN + 1.0e-9f));      // 0 dB: a full sine (Hann)
+            float& v = spec->db[p]; v = target > v ? v + 0.6f * (target - v) : jmax (target, v - 2.5f);      // fast up, slowly down
+            any = any || v > kFloor + 0.5f;
+            now.push_back (std::round (2.0f * (float) (getHeight() - 8) - 2.0f * (v - kFloor) / -kFloor * (float) (getHeight() - 16)) * 0.5f);      // to half a point
+        }
+        if (! any) now.clear();
+        if (now != specY) { specY = std::move (now); repaint(); }
+    }
     std::vector<const char*> ids() const override
     {
         if (slot == 1) return { "f2_cutoff", "f2_res", "f2_type", "f2_ext", "f2_var", "f2_y", "f2_set" };
@@ -126,7 +190,7 @@ struct FilterDisplay final : Display
     }
     float X (double part) const { return 14.0f + ((float) getWidth() - 28.0f) * (float) part; }
     float Y (double db) const { return (float) getHeight() - 16.0f - (float) ((jlimit (-42.0, 26.0, db) + 42.0) / 68.0) * ((float) getHeight() - 34.0f); }
-    void note (Graphics& g, const String& text, Justification place) const { g.setColour (paper ? kInk : kAmber); g.setFont (handFont (assets, 15.0f)); g.drawText (text, getLocalBounds().reduced (12, 8), place, false); }
+    void note (Graphics& g, const String& text, Justification place) const { g.setColour (paper ? kInk : kAmber); g.setFont (handFont (assets, 15.0f)); g.drawText (text, getLocalBounds().reduced (12, 8).withTrimmedRight (place == Justification::topRight ? 44 : 0), place, false); }
     void paint (Graphics& g) override
     {
         frame (g);
@@ -185,6 +249,13 @@ struct FilterDisplay final : Display
                 if (paper) cachedLeft = "wie bisher"; else if (now[6] > 0.5f || now[7] > 0.5f) cachedRight = "ohne Filter 2";
             }
         }
+        if ((int) specY.size() == kPoints)
+        {
+            Path area; area.startNewSubPath (14.0f, h - 8.0f);
+            for (int p = 0; p < kPoints; ++p) area.lineTo (X ((double) p / (double) (kPoints - 1)), specY[(size_t) p]);
+            area.lineTo (w - 14.0f, h - 8.0f); area.closeSubPath();
+            g.setColour (line.withAlpha (0.18f)); g.fillPath (area);
+        }
         if (cachedHasZero) pencilLine (g, { { 14.0f, cachedZeroY }, { w - 14.0f, cachedZeroY } }, line.withAlpha (0.25f), 0.9f, 3.0f);
         if (! cachedPts.empty()) pencilLine (g, cachedPts, line, 2.0f, 13.0f);
         if (cachedHasCorner) pencilLine (g, { { cachedCornerX, 10.0f }, { cachedCornerX, h - 10.0f } }, kAmber.withAlpha (0.5f), 1.0f, 4.0f);
@@ -195,6 +266,8 @@ struct FilterDisplay final : Display
     std::vector<float> cachedNow; std::vector<Point<float>> cachedPts; int cachedW = -1, cachedH = -1;
     bool cachedHasZero = false, cachedHasCorner = false; float cachedZeroY = 0.0f, cachedCornerX = 0.0f;
     String cachedLeft, cachedRight;
+    std::unique_ptr<Spectrum> spec; std::vector<float> specY;      // only while "Live" is on
+    LiveToggle toggle;
 };
 
 struct EnvDisplay final : Display

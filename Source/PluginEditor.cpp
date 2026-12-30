@@ -10,6 +10,7 @@
 #include "ValueEntry.h"
 #include "PresetFinder.h"
 #include "HostFocus.h"
+#include <juce_dsp/juce_dsp.h>
 #include <cmath>
 
 namespace
@@ -1410,7 +1411,7 @@ WTSynthEditor::WTSynthEditor (WTSynthProcessor& p) : AudioProcessorEditor (p)
     startTimerHz (30);
 }
 
-WTSynthEditor::~WTSynthEditor() { stopTimer(); removeMouseListener (this); static_cast<WTSynthProcessor&> (processor).endEdits(); }
+WTSynthEditor::~WTSynthEditor() { stopTimer(); removeMouseListener (this); static_cast<WTSynthProcessor&> (processor).endEdits(); static_cast<WTSynthProcessor&> (processor).uiSpectrum.wanted.store (false); }
 void WTSynthEditor::mouseDown (const juce::MouseEvent& e)
 {
     if (content != nullptr) content->dismissMenuIfOutside (e.eventComponent);
