@@ -1112,3 +1112,29 @@ Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün. 343/343 Preset-P
 auf derselben Maschine gebaut, mit `WT-Synth-Klaenge.wtlib`). pluginval Strictness 10 einzeln für beide Plugins `RC:0`,
 `SUCCESS`. Keine Compiler-Meldungen aus `Source/` und `Tests/` im Bau. Windows-Build ungeprüft bis zur CI, Bedienung in FL
 ungeprüft.
+
+## 59. UI/UX Stufe 3A: Fokus-Isolation, Quell-Chips mit Live-Bild, Hover-Texte im Hub (30.12.2026)
+
+Basis `97b3f5a`. Plan in drei Meilensteinen (3A Fokus, 3B Spektrum im Filterbild, 3C A/B und eigene Presets); hier 3A.
+
+- Bögen und Balken der Matrix an Reglern sind in Ruhe gedämpfte Tinte mit hellem Rand. Bernstein nur, solange die Maus über
+  dem Chip einer beteiligten Quelle steht (auch als „Via“). Ab zwei Verbindungen ein Zähler am Regler.
+- Steht die Maus über einem bewegten Regler, leuchten die Chips seiner Quellen.
+- `SourceStrip` ist jetzt `Live`: je Chip ein Bild der Quelle (Punkt für schwingende, Balken für die übrigen; ohne Note in
+  Ruhe) und ein Zähler der Verbindungen. Höhe unverändert.
+- Abweichung vom Plan: Für LFO 1–3 und die Hüllkurven gab es keine UI-Snapshots. Neu `SynthEngine::readSources` (nur lesend)
+  und `WTSynthProcessor::uiSources`, am Blockende neben `uiMoves`. Eine Quelle, die der Motor nicht rechnet (ohne
+  Verbindung), bewegt sich nicht.
+- Die Erklärtexte der früheren Reiter „Osz 2+3“ und „Unisono“ stehen im Hub als Zusatz in der Statuszeile (`ParamWidget::note`,
+  ersetzt dort die Gesten-Hinweise).
+- `StatusBar` prüft die Sichtbarkeit jetzt über die Elternkette statt `isShowing`, damit sie auch ohne Fenster arbeitet.
+- Falle: Die Quellenlisten haben Reserveeinträge bis 64, der Motor kennt `kNumModSources` = 38. Wer je Quelle zählt, muss
+  darauf begrenzen. Ohne die Grenze stürzte `UiRepaintTest` auf allen 25 Seiten ab (Zufallswerte).
+- Falle: `WTSynthMeasure` findet die Klangbibliothek nur, wenn sie daneben liegt. Wer nur dieses Ziel baut, bekommt für die
+  Aufnahme-Presets andere Prüfsummen.
+- Test `core3 73` (`auditFocusChecks`); `WTSYNTH_FOCUS_DIR=<ordner>` legt dabei drei Bilder ab.
+
+Messwerte (Linux, Release, beide Plugins): ctest 552/552 grün, darunter `UiRepaintTest` mit `stale: 0`, Seite 0 in Ruhe
+0,0 %. 343/343 Preset-Prüfsummen bitgleich zu `97b3f5a` (beide auf derselben Maschine, mit `WT-Synth-Klaenge.wtlib`).
+pluginval Strictness 10 einzeln für beide Plugins `RC:0`, `SUCCESS`. Windows-Build ungeprüft bis zur CI, Bedienung in FL
+ungeprüft. Offen: 3B und 3C.
