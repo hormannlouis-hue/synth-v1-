@@ -1624,13 +1624,140 @@ static void auditPointModChecks()
     report (ok, "auditPointModChecks (%s)", ok ? "ok" : why.c_str());
 }
 
+// Stage 4E: own presets (rename, delete), depth and polarity in the right-click menu, the wheel on an LFO chip, the balance in the diagram, the sheets of the effect page
+static void auditPolishChecks()
+{
+    bool ok = true; std::string why;
+    auto fail = [&] (const std::string& w) { ok = false; why += w + " "; };
+    using wts::finder::UserPresets;
+    const auto before = wts::finder::Favourites::file();
+    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wts_4e", ""); dir.createDirectory(); wts::finder::Favourites::file() = dir.getChildFile ("Lieblingspresets.txt");
+    auto p = std::make_unique<WTSynthProcessor>(); p->setPlayConfigDetails (0, 2, 48000.0, 512); p->prepareToPlay (48000.0, 512);
+    {
+        const int cats = wts::kArchiveCategory; bool exists = false;
+        const auto a = UserPresets::fileFor ("Erster", cats, exists); if (! p->saveUserPreset ("Erster", 0, a)) fail ("save");
+        const auto b = UserPresets::fileFor ("Zweiter", cats, exists); p->saveUserPreset ("Zweiter", 0, b);
+        if (UserPresets::rename (a, "zweiter", cats) != UserPresets::Renamed::taken || ! a.existsAsFile()) fail ("taken");
+        if (UserPresets::rename (a, "   ", cats) != UserPresets::Renamed::failed) fail ("empty");
+        if (UserPresets::rename (a, juce::String::fromUTF8 ("Gr\xc3\xbc" "n"), cats) != UserPresets::Renamed::done || a.existsAsFile()) fail ("rename");
+        auto list = UserPresets::list (cats); if (list.size() != 2 || list[0].name != juce::String::fromUTF8 ("Gr\xc3\xbc" "n") || ! p->loadUserPreset (list[0].file)) fail ("renamed_loads");
+        if (UserPresets::rename (list[0].file, juce::String::fromUTF8 ("GR\xc3\x9c" "N"), cats) != UserPresets::Renamed::done || UserPresets::list (cats).size() != 2) fail ("case_only");
+        if (! UserPresets::remove (b) || b.existsAsFile() || UserPresets::list (cats).size() != 1) fail ("remove");
+        if (UserPresets::remove (wts::finder::Favourites::file())) fail ("only_presets");
+    }
+    std::unique_ptr<juce::AudioProcessorEditor> ed;
+    WTSynthEditor* we = nullptr;
+    std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+    {
+        if (c.getComponentID() == id) return &c;
+        for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+        return nullptr;
+    };
+    auto open = [&] (int page)
+    {
+        ed.reset(); p->uiPage.store (page); ed.reset (p->createEditor()); we = dynamic_cast<WTSynthEditor*> (ed.get()); ed->setSize (960, 600); ed->setVisible (true); we->updateNow();
+    };
+    auto src = juce::Desktop::getInstance().getMainMouseSource();
+    auto ev = [&] (juce::Component* c, juce::Point<float> at, bool right = false)
+    { const auto t = juce::Time::getCurrentTime(); return juce::MouseEvent (src, at, juce::ModifierKeys (right ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c, t, at, t, 1, false); };
+    const auto to = juce::SystemStats::getEnvironmentVariable ("WTSYNTH_FOCUS_DIR", {});
+    auto shot = [&] (const char* file)
+    {
+        we->updateNow(); if (to.isEmpty()) return;
+        juce::PNGImageFormat png; juce::File f (to + "/" + file); f.deleteFile(); juce::FileOutputStream out (f); png.writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f), out);
+    };
+    p->undoMergeMs = 0.0;      // every gesture its own step
+    // the menu of a control: depth by dragging, polarity, the cross
+    {
+        turn (*p, "m1_src", 3.0f); turn (*p, "m1_dst", 7.0f); turn (*p, "m1_amt", 0.2f); open (0);
+        auto* cutoff = find (*ed, "cutoff"); auto* menu = find (*ed, "paramMenu");      // two entries of 26, then the connection with 48
+        if (cutoff == nullptr || menu == nullptr) fail ("widgets");
+        else
+        {
+            const juce::Point<float> mid { 20.0f, 20.0f }; cutoff->mouseDown (ev (cutoff, mid, true)); cutoff->mouseUp (ev (cutoff, mid, true));
+            if (! menu->isVisible() || menu->getWidth() != 240 || menu->getHeight() != 110) fail ("menu(" + std::to_string (menu->getHeight()) + ")");
+            else
+            {
+                const juce::Point<float> flip { 216.0f, 92.0f }; menu->mouseDown (ev (menu, flip)); menu->mouseUp (ev (menu, flip));
+                if (std::abs (plain (*p, "m1_amt") + 0.2f) > 0.002f) fail ("flip");
+                const juce::Point<float> a { 15.0f, 92.0f }, b { 15.0f + 0.75f * 174.0f, 92.0f };
+                const int depth = p->undoDepth(); menu->mouseDown (ev (menu, a)); menu->mouseDrag (ev (menu, b)); menu->mouseUp (ev (menu, b));
+                if (std::abs (plain (*p, "m1_amt") - 0.5f) > 0.02f) fail ("drag(" + std::to_string (plain (*p, "m1_amt")) + ")");
+                if (p->undoDepth() != depth + 1) fail ("one_step");
+                shot ("menue_tiefe.png");
+                const juce::Point<float> cross { 224.0f, 67.0f }; menu->mouseDown (ev (menu, cross));
+                if (plain (*p, "m1_src") != 0.0f || menu->isVisible()) fail ("cross");
+            }
+        }
+    }
+    // the wheel on the chip of LFO 1: free in Hz, in step with the song by note values
+    {
+        open (9); auto* strip = find (*ed, "sources");
+        if (strip == nullptr || ! strip->isVisible()) fail ("strip");
+        else
+        {
+            const juce::Point<float> chip { 20.0f, 10.0f }; juce::MouseWheelDetails up {}; up.deltaY = 0.2f; const float r0 = plain (*p, "lfo_rate");
+            strip->mouseWheelMove (ev (strip, chip), up); if (! (plain (*p, "lfo_rate") > r0)) fail ("wheel_hz");
+            turn (*p, "lfo_sync", 4.0f); strip->mouseWheelMove (ev (strip, chip), up); if ((int) plain (*p, "lfo_sync") != 3) fail ("wheel_sync");
+            turn (*p, "lfo_sync", 1.0f); strip->mouseWheelMove (ev (strip, chip), up); if ((int) plain (*p, "lfo_sync") != 1) fail ("wheel_end");
+        }
+    }
+    // the balance in the diagram, only when the filters stand side by side
+    {
+        turn (*p, "flt_route", 0.0f); open (3 + 12);
+        auto* view = find (*ed, "routingView"); auto* bal = view != nullptr ? find (*view, "flt_bal") : nullptr;
+        if (bal == nullptr || bal->isVisible()) fail ("balance_in_row");
+        else
+        {
+            turn (*p, "flt_route", 1.0f); we->updateNow(); if (! bal->isVisible()) fail ("balance_beside");
+            else
+            {
+                const juce::Point<float> a { 40.0f, 10.0f }; bal->mouseDown (ev (bal, a)); const auto t = juce::Time::getCurrentTime();
+                bal->mouseDrag (juce::MouseEvent (src, { 40.0f, -50.0f }, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, bal, bal, t, a, t, 1, true)); bal->mouseUp (ev (bal, a));
+                if (std::abs (plain (*p, "flt_bal") - 0.8f) > 0.02f) fail ("balance_drag(" + std::to_string (plain (*p, "flt_bal")) + ")");
+                shot ("wege_balance.png");
+                bal->mouseDoubleClick (ev (bal, a)); if (std::abs (plain (*p, "flt_bal") - 0.5f) > 0.001f) fail ("balance_middle");
+            }
+        }
+    }
+    // right click on an own preset
+    {
+        open (2); auto* save = find (*ed, "presetSave"); auto* page = save != nullptr ? save->getParentComponent() : nullptr;
+        auto* menu = page != nullptr ? find (*page, "presetMenu") : nullptr; auto* own = page != nullptr ? find (*page, "presetOwn") : nullptr;
+        if (menu == nullptr || own == nullptr) fail ("preset_widgets");
+        else
+        {
+            own->mouseDown (ev (own, { 10, 10 })); own->mouseUp (ev (own, { 10, 10 })); we->updateNow();
+            page->mouseDown (ev (page, { 80.0f, 120.0f }, true)); if (! menu->isVisible()) fail ("preset_menu");
+            shot ("presets_menue.png");
+            menu->mouseDown (ev (menu, { 20.0f, 46.0f })); if (UserPresets::list (wts::kArchiveCategory).size() != 1) fail ("asks_first");
+            menu->mouseDown (ev (menu, { 20.0f, 46.0f })); if (! UserPresets::list (wts::kArchiveCategory).empty() || menu->isVisible()) fail ("deleted");
+        }
+    }
+    // every sheet of the effect page closes at the same place
+    {
+        open (12); auto* ways = find (*ed, "fxWays"); auto* menu = find (*ed, "fxTemplates"); auto* listClose = find (*ed, "fxListClose"); auto* swap = find (*ed, "fxSwap");
+        if (ways == nullptr || menu == nullptr || listClose == nullptr || swap == nullptr) fail ("fx_widgets");
+        else
+        {
+            auto press = [&] (juce::Component* c) { c->mouseDown (ev (c, { 10, 10 })); c->mouseUp (ev (c, { 10, 10 })); we->updateNow(); };
+            const auto home = ways->getBounds();
+            press (ways); const auto cross = ways->getBounds(); if (cross == home) fail ("ways_cross"); shot ("fx_wege.png"); press (ways); if (ways->getBounds() != home) fail ("ways_closed");
+            press (menu); if (menu->getBounds() != cross) fail ("menu_cross"); shot ("fx_vorlagen.png"); press (menu);
+            press (swap); if (! listClose->isVisible() || listClose->getBounds() != cross) fail ("list_cross"); shot ("fx_tauschen.png"); press (listClose); if (listClose->isVisible()) fail ("list_closed");
+        }
+    }
+    ed.reset(); wts::finder::Favourites::file() = before; dir.deleteRecursively();
+    report (ok, "auditPolishChecks (%s)", ok ? "ok" : why.c_str());
+}
+
 static const Part parts[] = { { table }, { carried }, { places }, { thrown }, { blendLevel }, { sides }, { uniEverywhere<0> }, { uniEverywhere<1> }, { uniEverywhere<2> }, { uniEverywhere<3> }, { uniEverywhere<4> }, { uniMoved<0> }, { uniMoved<1> }, { uniMoved<2> }, { uniMoved<3> }, { uniMoved<4> }, { uniTorn },
     { oddEven }, { newLevels<wkOdd> }, { newLevels<wkEven> }, { newLevels<wkLevels> }, { newLevels<wkCurve1> }, { newAlias }, { [] { newTorn (wkOdd, wkLevels); } }, { [] { newTorn (wkLevels, wkCurve1); } }, { [] { newTorn (wkCurve1, kNumWarpKinds); } }, { redrawn }, { bentEverywhere<0> }, { bentEverywhere<1> }, { bentEverywhere<2> }, { bentEverywhere<3> }, { [] { shapedFm (1); } }, { [] { shapedFm (2); } }, { [] { shapedFm (3); } }, { [] { shapedFm (4); } },
     { smoothRead }, { smoothEverywhere<0> }, { smoothEverywhere<1> }, { smoothEverywhere<2> }, { original }, { originalLibrary<0> }, { originalLibrary<1> }, { originalLibrary<2> }, { originalLibrary<3> }, { files }, { filesInPlugin }, { newFormulas }, { spiral }, { spiralEnds<0> }, { spiralEnds<1> }, { spiralEnds<2> }, { spiralEnds<3> }, { spiralMoved<0> }, { spiralMoved<1> }, { spiralMoved<2> }, { spiralMoved<3> }, { front }, { frontInPlugin }, { combComesBack }, { combEven }, { spiralTold }, { roomLeaves },
     { inverterAt441 }, { subFmBlockExact }, { loopFollowsWays }, { drawnCurvePointMod }, { wavStereoReadsBoth }, { combBudgetAndFormCache },
     { auditStabilityFixes }, { auditProcessorAndFxSafety }, { auditRound2Checks }, { auditStage1UiChecks }, { auditOscHubChecks }, { auditFocusChecks }, { auditSpectrumChecks }, { auditAbAndPresetChecks }, { auditRoutingChecks },
     { auditImportChecks }, { auditMorphFilterChecks },
-    { auditPointModChecks },
+    { auditPointModChecks }, { auditPolishChecks },
 };
 int count() { return (int) (sizeof (parts) / sizeof (parts[0])); }
 bool judgesTimes (int part) { return parts[part].run == roomLeaves || parts[part].run == combBudgetAndFormCache; }

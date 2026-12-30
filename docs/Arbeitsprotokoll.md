@@ -1322,3 +1322,22 @@ Basis `2cdf394`. Vierter Meilenstein des Stufe-4-Plans.
   „Fuzz parameters“ ab (rc 139) und lief danach unter `gdb` (`--validate-in-process`) dreimal mit „SUCCESS“ durch. Die
   Stelle des Absturzes ist nicht bekannt; vermutet wird pluginvals eigene Ereignisschleife (Abschnitt 51).
 - Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft, Klang ungehört (`Hoer-Checkliste.md`, Punkt 65).
+
+## 66. UI/UX Stufe 4E: letzter Feinschliff (30.12.2026)
+
+Fünfter und letzter Meilenstein des Stufe-4-Plans. Keine neuen Parameter.
+
+- Rechtsklickmenü eines Reglers (`ParamMenu`): Jede Verbindung hat einen Tiefenregler (Mitte rastet) und „±“. „±“ kehrt
+  das Vorzeichen der Tiefe um. Das × entfernt wie bisher.
+- Mausrad auf den Chips LFO 1 bis 6 (`UiModStrip.h`): Tempo in Hz (Umschalt fein), bei Takt-Sync der nächste Notenwert.
+  Ziehen bleibt das Verbinden, deshalb kein senkrechtes Ziehen auf dem Chip.
+- Seite „Klänge“: Rechtsklick auf ein eigenes Preset öffnet „Umbenennen“ und „Löschen“ (zweiter Klick bestätigt, die
+  Datei geht in den Papierkorb, sonst wird sie gelöscht). Umbenennen überschreibt nie ein anderes Preset.
+- Effektseite: „Wege“, „Vorlagen“ und „Effekt tauschen“ haben eine Titelzeile mit Strich und × an derselben Stelle
+  (`fxListClose` ist neu).
+- Schaltbild: „Balance“ ist bei „Nebeneinander“ eine Pille zum Ziehen, Doppelklick = 50 %.
+- Test `core3 80` (`auditPolishChecks`).
+- Gemessen: `core3 80` grün. Volle Abnahme (`ctest`, `hash 0 400`, pluginval) steht bei diesem Stand noch aus.
+- Offen: Windows-Bau in der CI, Verhalten in FL ungeprüft (Mausrad, Papierkorb unter Windows), `Hoer-Checkliste.md`,
+  Punkt 66.
+

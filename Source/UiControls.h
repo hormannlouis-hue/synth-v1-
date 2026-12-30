@@ -418,7 +418,20 @@ struct ParamMenu final : Component
         setWantsKeyboardFocus (false);
     }
     struct Row { String text; bool hasRemove = false; int slot = -1; int action = 0; };
-    static constexpr int kW = 224, kRowH = 26, kPad = 5;
+    static constexpr int kW = 240, kRowH = 26, kWireH = 48, kPad = 5;      // a connection has a second line: depth and polarity
+    int rowH (size_t i) const { return rows[i].hasRemove ? kWireH : kRowH; }
+    int rowTop (size_t i) const { int y = kPad; for (size_t k = 0; k < i; ++k) y += rowH (k); return y; }
+    int fullH() const { return kPad + rowTop (rows.size()); }
+    Rectangle<int> track (size_t i) const { return { kPad + 10, rowTop (i) + kRowH, getWidth() - 2 * kPad - 56, 18 }; }
+    Rectangle<int> flip (size_t i) const { return { getWidth() - kPad - 32, rowTop (i) + kRowH - 1, 26, 20 }; }
+    float depthOf (int slot) const { auto* a = moveView->slot[slot].amt; return a->convertFrom0to1 (a->getValue()); }
+    String wireText (int src, int slot) const { const float amt = depthOf (slot); return moveView->sourceName (src) + " " + (amt >= 0.0f ? "+" : "") + String (amt, 2) + " (Pl. " + String (slot + 1) + ")"; }
+    void setDepth (int slot, float amt)
+    {
+        MoveView::put (moveView->slot[slot].amt, jlimit (-1.0f, 1.0f, amt)); moveView->update();
+        for (auto& r : rows) if (r.slot == slot) r.text = wireText (MoveView::whole (moveView->slot[slot].src), slot);
+        repaint();
+    }
 
     void rebuildRows (ParamWidget& w)
     {
@@ -434,9 +447,7 @@ struct ParamMenu final : Component
                 const int dst = MoveView::whole (moveView->slot[k].dst);
                 if (src > 0 && (dst == t1 || (t2 > 0 && dst == t2)))
                 {
-                    const float amt = moveView->slot[k].amt->convertFrom0to1 (moveView->slot[k].amt->getValue());
-                    const String txt = moveView->sourceName (src) + " " + (amt >= 0.0f ? "+" : "") + String (amt, 2) + " (Pl. " + String (k + 1) + ")";
-                    rows.push_back ({ txt, true, k, 3 });
+                    rows.push_back ({ wireText (src, k), true, k, 3 });
                 }
             }
         }
@@ -448,7 +459,7 @@ struct ParamMenu final : Component
         moveView = mv;
         hoverRow = -1;
         rebuildRows (w);
-        const int h = 2 * kPad + (int) rows.size() * kRowH;
+        const int h = fullH();
         const int y = control.getBottom() + h + 2 <= page.getBottom() - 20 ? control.getBottom() + 2 : jmax (4, control.getY() - h - 2);
         const int x = jlimit (page.getX() + 4, page.getRight() - kW - 4, control.getCentreX() - kW / 2);
         setBounds (x, y, kW, h);
@@ -463,14 +474,14 @@ struct ParamMenu final : Component
         target = nullptr;
         moveView = nullptr;
         hoverRow = -1;
+        drag = -1; hold.reset();
         setVisible (false);
     }
 
     int rowAt (Point<int> p) const
     {
-        if (p.y < kPad) return -1;
-        const int r = (p.y - kPad) / kRowH;
-        return r >= 0 && r < (int) rows.size() ? r : -1;
+        for (size_t i = 0; i < rows.size(); ++i) if (p.y >= rowTop (i) && p.y < rowTop (i) + rowH (i)) return (int) i;
+        return -1;
     }
 
     void paint (Graphics& g) override
@@ -482,11 +493,12 @@ struct ParamMenu final : Component
         g.setFont (handFont (assets, 16.0f));
         for (size_t i = 0; i < rows.size(); ++i)
         {
-            const Rectangle<int> rr (kPad, kPad + (int) i * kRowH, getWidth() - 2 * kPad, kRowH);
+            const Rectangle<int> all (kPad, rowTop (i), getWidth() - 2 * kPad, rowH (i));
+            const auto rr = all.withHeight (kRowH);
             if ((int) i == hoverRow)
             {
                 g.setColour (kAmber.withAlpha (0.22f));
-                g.fillRoundedRectangle (rr.toFloat(), 4.0f);
+                g.fillRoundedRectangle (all.toFloat(), 4.0f);
             }
             if (rows[i].hasRemove && i == 2)
             {
@@ -499,6 +511,10 @@ struct ParamMenu final : Component
             {
                 g.setColour (Colour (0xffff7a5c));
                 g.drawText (u8 ("\xc3\x97"), rr.withLeft (rr.getRight() - 24), Justification::centred, false);
+                const auto t = track (i).toFloat(); const float mid = t.getCentreX(), x = mid + 0.5f * t.getWidth() * depthOf (rows[i].slot);
+                g.setColour (kPaper.withAlpha (0.3f)); g.fillRoundedRectangle (t.getX(), t.getCentreY() - 2.0f, t.getWidth(), 4.0f, 2.0f);
+                g.setColour (kAmber); g.fillRect (jmin (mid, x), t.getCentreY() - 2.0f, std::abs (x - mid), 4.0f); g.fillEllipse (x - 6.0f, t.getCentreY() - 6.0f, 12.0f, 12.0f);
+                g.setColour (kPaper); g.drawRoundedRectangle (flip (i).toFloat(), 4.0f, 1.0f); g.drawText (u8 ("\xc2\xb1"), flip (i), Justification::centred, false);
             }
         }
     }
@@ -516,8 +532,15 @@ struct ParamMenu final : Component
     {
         auto* w = dynamic_cast<ParamWidget*> (target.getComponent());
         const int r = rowAt (e.getPosition());
+        drag = -1;
         if (w == nullptr || r < 0) { close(); return; }
         const auto row = rows[(size_t) r];
+        if (row.hasRemove && moveView != nullptr && e.y >= rowTop ((size_t) r) + kRowH - 2)      // the second line of a connection
+        {
+            if (flip ((size_t) r).contains (e.getPosition())) { setDepth (row.slot, -depthOf (row.slot)); proc.commitEdit (false); }
+            else if (track ((size_t) r).expanded (6, 4).contains (e.getPosition())) { drag = r; hold = proc.beginEdit(); mouseDrag (e); }
+            return;
+        }
         if (row.action == 1)
         {
             close();
@@ -529,7 +552,7 @@ struct ParamMenu final : Component
             w->resetToDefault();
             proc.commitEdit (false);
         }
-        else if (row.action == 3 && moveView != nullptr && row.slot >= 0 && row.slot < wts::kNumModSlots)
+        else if (row.action == 3 && moveView != nullptr && row.slot >= 0 && row.slot < wts::kNumModSlots && e.x >= getWidth() - kPad - 28)      // the cross
         {
             for (auto* prm : { moveView->slot[row.slot].src, moveView->slot[row.slot].dst, moveView->slot[row.slot].via, moveView->slot[row.slot].amt })
                 MoveView::put (prm, 0.0f);
@@ -539,13 +562,22 @@ struct ParamMenu final : Component
             if (rows.size() <= 2) close();
             else
             {
-                const int h = 2 * kPad + (int) rows.size() * kRowH;
+                const int h = fullH();
                 setSize (kW, h);
                 repaint();
             }
         }
     }
 
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (drag < 0 || drag >= (int) rows.size() || moveView == nullptr) return;
+        const auto t = track ((size_t) drag).toFloat(); const float amt = 2.0f * ((float) e.x - t.getCentreX()) / t.getWidth();
+        setDepth (rows[(size_t) drag].slot, std::abs (amt) < 0.04f ? 0.0f : amt);      // the middle catches
+    }
+    void mouseUp (const MouseEvent&) override { drag = -1; hold.reset(); }
+
+    int drag = -1; std::shared_ptr<void> hold;
     WTSynthProcessor& proc; const Assets& assets;
     std::function<void (ParamWidget&)> onEnterValue;
     Component::SafePointer<Component> target;

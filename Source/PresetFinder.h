@@ -92,5 +92,18 @@ struct UserPresets
         for (int i = 2; f.exists(); ++i) f = folder().getChildFile (stem + " " + juce::String (i) + ".wtpreset");
         return f;
     }
+    enum class Renamed { done, taken, failed };
+    // the name inside the file changes, and the file name follows it; another preset of that name is never overwritten
+    static Renamed rename (const juce::File& from, const juce::String& newName, int categories)
+    {
+        const auto name = newName.trim().substring (0, kMaxName); if (name.isEmpty() || ! from.existsAsFile() || from.getSize() > (juce::int64) 64 << 20) return Renamed::failed;
+        bool exists = false; auto to = fileFor (name, categories, exists);
+        if (exists && to != from) return Renamed::taken;
+        const auto xml = juce::XmlDocument::parse (from); if (xml == nullptr || ! xml->hasAttribute ("presetName")) return Renamed::failed;
+        xml->setAttribute ("presetName", name); if (! to.replaceWithText (xml->toString())) return Renamed::failed;
+        if (to != from) from.deleteFile();
+        return Renamed::done;
+    }
+    static bool remove (const juce::File& f) { return f.existsAsFile() && f.hasFileExtension ("wtpreset") && (f.moveToTrash() || f.deleteFile()); }
 };
 }

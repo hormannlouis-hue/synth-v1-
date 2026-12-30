@@ -66,6 +66,27 @@ struct SourceStrip final : Component, Live
     void mouseEnter (const MouseEvent& e) override { hot (e.getPosition()); }
     void mouseMove (const MouseEvent& e) override { hot (e.getPosition()); }
     void mouseExit (const MouseEvent&) override { view.hotSource = 0; }
+    // The wheel over an LFO chip turns its speed, so that the page need not be left. Dragging stays the way to connect it.
+    static int lfoOf (int source) { return source == 3 ? 1 : source == 4 ? 2 : source == 12 ? 3 : source >= wts::srcLfo4 && source <= wts::srcLfo6 ? 4 + source - wts::srcLfo4 : 0; }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        const int i = at (e.getPosition()), lfo = i >= 0 ? lfoOf (sourceAt (i)) : 0; const float d = w.deltaY != 0.0f ? w.deltaY : w.deltaX;
+        if (lfo == 0 || d == 0.0f) return;
+        const String id ("lfo" + (lfo == 1 ? String() : String (lfo)));
+        auto* rate = view.proc.apvts.getParameter (id + "_rate"); auto* sync = view.proc.apvts.getParameter (id + "_sync");
+        if (rate == nullptr || sync == nullptr) return;
+        const int step = MoveView::whole (sync); String said;
+        if (step > 0)      // in step with the song: the wheel takes the next note value, up is faster
+        {
+            MoveView::put (sync, (float) jlimit (1, 10, step + (d > 0.0f ? -1 : 1))); said = sync->getCurrentValueAsText();
+        }
+        else
+        {
+            const float to = jlimit (0.0f, 1.0f, rate->getValue() + (d > 0.0f ? 1.0f : -1.0f) * (e.mods.isShiftDown() ? 0.005f : 0.03f));
+            MoveView::put (rate, rate->convertFrom0to1 (to)); said = String (rate->convertFrom0to1 (rate->getValue()), 2) + " Hz";
+        }
+        view.say (view.sourceName (sourceAt (i)) + ": " + said, page (e) + Point<int> (0, -44)); getParentComponent()->repaint();
+    }
     Point<int> page (const MouseEvent& e) const { return e.getPosition() + getPosition(); }
     void mouseDown (const MouseEvent& e) override { if (cell (kCount).contains (e.getPosition())) { page_ = (page_ + 1) % kPages; view.hotSource = 0; repaint(); return; } const int i = at (e.getPosition()); if (i >= 0) { view.dragged = sourceAt (i); view.dragFrom = cell (i).getCentre() + getPosition(); view.dragAt = page (e); getParentComponent()->repaint(); } }
     void mouseDrag (const MouseEvent& e) override { if (view.dragged > 0) { view.dragAt = page (e); getParentComponent()->repaint(); } }

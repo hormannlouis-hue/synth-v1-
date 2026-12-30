@@ -238,23 +238,31 @@ struct SaveSheet final : Component
         addAndMakeVisible (name); name.setBounds (20, 48, 400, 32); name.setFont (handFont (as, 20.0f)); name.setInputRestrictions (wts::finder::UserPresets::kMaxName); name.setSelectAllWhenFocused (true); name.setComponentID ("presetName");
         name.setTextToShowWhenEmpty ("Name", kPaper.withAlpha (0.6f));
         name.setColour (TextEditor::backgroundColourId, kInk); name.setColour (TextEditor::textColourId, kPaper); name.setColour (TextEditor::outlineColourId, kPaper.withAlpha (0.6f)); name.setColour (TextEditor::focusedOutlineColourId, kAmber); name.setColour (CaretComponent::caretColourId, kAmber);
-        name.onTextChange = [this] { replace = false; problem = false; repaint(); };
+        name.onTextChange = [this] { replace = false; problem = false; taken = false; repaint(); };
         name.onReturnKey = [this] { store(); }; name.onEscapeKey = [this] { close(); };
         kind = std::make_unique<PencilButton> (as, [this] { return String ("Kategorie: ") + u8 (wts::kPresetCategories[category]); }, [this] { category = (category + 1) % wts::kArchiveCategory; });
-        ok = std::make_unique<PencilButton> (as, [this] { return u8 (replace ? "Ersetzen" : "Speichern"); }, [this] { store(); });
+        ok = std::make_unique<PencilButton> (as, [this] { return u8 (renaming != juce::File() ? "Umbenennen" : replace ? "Ersetzen" : "Speichern"); }, [this] { store(); });
         no = std::make_unique<PencilButton> (as, [] { return String ("Abbrechen"); }, [this] { close(); });
         int at = 0; for (auto* b : { kind.get(), ok.get(), no.get() }) { b->row = true; addAndMakeVisible (*b); b->setBounds (at == 0 ? Rectangle<int> (20, 90, 400, 34) : Rectangle<int> (20 + (at - 1) * 205, 134, 195, 34)); ++at; }
         kind->setComponentID ("presetKind"); ok->setComponentID ("presetStore"); no->setComponentID ("presetCancel");
     }
     void open (int startCategory, const String& current)
     {
-        category = jlimit (0, wts::kArchiveCategory - 1, startCategory); replace = problem = false; name.setText (current, false);
+        renaming = juce::File(); kind->setVisible (true);
+        category = jlimit (0, wts::kArchiveCategory - 1, startCategory); replace = problem = taken = false; name.setText (current, false);
         setVisible (true); toFront (false); repaint(); if (isShowing()) name.take();
     }
+    void openRename (const juce::File& file, const String& current) { open (0, current); renaming = file; before = current; kind->setVisible (false); repaint(); }
     void close() { if (! isVisible()) return; name.leave(); setVisible (false); }
     void store()
     {
         const auto n = name.getText().trim(); if (n.isEmpty()) return;
+        if (renaming != juce::File())
+        {
+            const auto r = wts::finder::UserPresets::rename (renaming, n, wts::kArchiveCategory);
+            if (r != wts::finder::UserPresets::Renamed::done) { taken = r == wts::finder::UserPresets::Renamed::taken; problem = ! taken; repaint(); return; }
+            proc.userPresetRenamed (before, n.substring (0, wts::finder::UserPresets::kMaxName)); close(); saved(); return;
+        }
         bool exists = false; const auto file = wts::finder::UserPresets::fileFor (n, wts::kArchiveCategory, exists);
         if (exists && ! replace) { replace = true; repaint(); return; }          // a second click replaces
         if (! proc.saveUserPreset (n, category, file)) { problem = true; repaint(); return; }
@@ -266,11 +274,43 @@ struct SaveSheet final : Component
         g.setColour (kInk.withAlpha (0.95f)); g.fillRoundedRectangle (r, 6.0f);
         std::vector<Point<float>> box { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() };
         pencilLine (g, box, kPaper, 1.5f, 4.0f);
-        g.setFont (handFont (assets, 22.0f)); g.setColour (kPaper); g.drawText ("Preset speichern", Rectangle<int> (20, 10, 400, 30), Justification::centredLeft, false);
+        g.setFont (handFont (assets, 22.0f)); g.setColour (kPaper); g.drawText (renaming != juce::File() ? "Preset umbenennen" : "Preset speichern", Rectangle<int> (20, 10, 400, 30), Justification::centredLeft, false);
         g.setFont (handFont (assets, 16.0f)); g.setColour (kAmber);
-        if (problem || replace) g.drawText (u8 (problem ? "Speichern fehlgeschlagen" : "Name gibt es schon"), Rectangle<int> (200, 10, 220, 30), Justification::centredRight, false);
+        if (problem || replace || taken) g.drawText (u8 (problem ? "Speichern fehlgeschlagen" : "Name gibt es schon"), Rectangle<int> (200, 10, 220, 30), Justification::centredRight, false);
     }
-    WTSynthProcessor& proc; const Assets& assets; std::function<void()> saved; HostField name; std::unique_ptr<PencilButton> kind, ok, no; int category = 0; bool replace = false, problem = false;
+    WTSynthProcessor& proc; const Assets& assets; std::function<void()> saved; HostField name; std::unique_ptr<PencilButton> kind, ok, no; int category = 0; bool replace = false, problem = false, taken = false; juce::File renaming; String before;
+};
+
+// right click on an own preset: rename, or delete after a second click
+struct PresetMenu final : Component
+{
+    static constexpr int kW = 190, kRowH = 28;
+    PresetMenu (const Assets& a) : assets (a) { setComponentID ("presetMenu"); setSize (kW, 2 * kRowH + 8); }
+    void open (const wts::finder::UserPreset& p, Point<int> at, Rectangle<int> page)
+    {
+        preset = p; sure = false; setTopLeftPosition (jlimit (page.getX(), page.getRight() - kW, at.x), jlimit (page.getY(), page.getBottom() - getHeight(), at.y)); setVisible (true); toFront (false); repaint();
+    }
+    Rectangle<int> row (int i) const { return { 4, 4 + i * kRowH, kW - 8, kRowH }; }
+    void paint (Graphics& g) override
+    {
+        const auto r = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (kInk.withAlpha (0.96f)); g.fillRoundedRectangle (r, 6.0f);
+        pencilLine (g, { r.getTopLeft(), r.getTopRight(), r.getBottomRight(), r.getBottomLeft(), r.getTopLeft() }, kPaper, 1.3f, 9.0f);
+        if (sure) { g.setColour (kAmber.withAlpha (0.35f)); g.fillRoundedRectangle (row (1).toFloat(), 4.0f); }
+        g.setFont (handFont (assets, 17.0f)); g.setColour (kPaper);
+        g.drawText (u8 ("Umbenennen \xe2\x80\xa6"), row (0).reduced (8, 0), Justification::centredLeft, false);
+        g.drawText (u8 (sure ? "Wirklich l\xc3\xb6schen?" : "L\xc3\xb6schen"), row (1).reduced (8, 0), Justification::centredLeft, false);
+    }
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (row (0).contains (e.getPosition())) { setVisible (false); if (onRename) onRename (preset); }
+        else if (row (1).contains (e.getPosition()))
+        {
+            if (! sure) { sure = true; repaint(); return; }
+            setVisible (false); wts::finder::UserPresets::remove (preset.file); if (onRemoved) onRemoved();
+        }
+    }
+    const Assets& assets; wts::finder::UserPreset preset; bool sure = false; std::function<void (const wts::finder::UserPreset&)> onRename; std::function<void()> onRemoved;
 };
 
 // ---------------------------------------------------------------- sound page: factory and own presets by category, dice, locks, undo
@@ -309,6 +349,9 @@ struct SoundPage final : Component, Live
         put (ownBtn.get(), { 226, 291, 120, 28 }); ownBtn->setComponentID ("presetOwn");
         saveBtn->fontHeight = ownBtn->fontHeight = 17.0f;
         sheet = std::make_unique<SaveSheet> (p, as, [this] { readOwn(); repaint(); }); addChildComponent (*sheet); sheet->setBounds (260, 110, 440, 182);
+        ownMenu = std::make_unique<PresetMenu> (as); addChildComponent (*ownMenu);
+        ownMenu->onRename = [this] (const wts::finder::UserPreset& u) { sheet->openRename (u.file, u.name); };
+        ownMenu->onRemoved = [this] { readOwn(); repaint(); };
         readOwn();
         setInterceptsMouseClicks (true, true);
     }
@@ -321,7 +364,7 @@ struct SoundPage final : Component, Live
     }
     ~SoundPage() override { removeMouseListener (&clickAway); }
     void leaveSearch() { search.leave(); }
-    void leaveFields() { leaveSearch(); sheet->close(); }
+    void leaveFields() { leaveSearch(); sheet->close(); ownMenu->setVisible (false); }
     struct ClickAway final : MouseListener
     {
         explicit ClickAway (SoundPage& o) : page (o) {}
@@ -366,6 +409,7 @@ struct SoundPage final : Component, Live
     static Rectangle<int> pagerRect() { return { 620, 294, 300, 24 }; }
     void mouseDown (const MouseEvent& e) override
     {
+        ownMenu->setVisible (false);
         for (int i = 0; i < wts::kNumPresetCategories; ++i) if (tabRect (i).contains (e.getPosition())) { cat = i; page = 0; favouritesOnly = ownOnly = false; search.setText ({}, false); repaint(); return; }
         const auto v = listed(); const int pages = pagesOf (v.size()); page = jlimit (0, pages - 1, page);
         if (pages > 1 && pagerRect().contains (e.getPosition())) { page = (page + 1) % pages; repaint(); return; }
@@ -373,7 +417,8 @@ struct SoundPage final : Component, Live
         {
             const auto r = cellRect (k); if (! r.contains (e.getPosition())) continue;
             const int i = v[(size_t) (page * kPerPage + k)];
-            if (i < 0) { if (! proc.loadUserPreset (own[(size_t) (-1 - i)].file)) readOwn(); }      // gone or damaged: the list is read anew
+            if (i < 0 && e.mods.isRightButtonDown()) { sheet->close(); ownMenu->open (own[(size_t) (-1 - i)], e.getPosition(), getLocalBounds()); }
+            else if (i < 0) { if (! proc.loadUserPreset (own[(size_t) (-1 - i)].file)) readOwn(); }      // gone or damaged: the list is read anew
             else if (e.x < r.getX() + 28) { wts::finder::Favourites::set (i, proc.getProgramName (i), favourites.count (i) == 0); favourites = wts::finder::Favourites::read(); }
             else proc.chooseProgram (i);
             repaint(); return;
@@ -404,6 +449,7 @@ struct SoundPage final : Component, Live
             g.setFont (handFont (assets, 14.0f)); g.setColour (kPaper); g.drawFittedText (String (wts::kPresetCategories[i]), tabRect (i).reduced (2, 0), Justification::centred, 1, 0.6f);
         }
         const auto v = listed(); const int pages = pagesOf (v.size()), at = jlimit (0, pages - 1, page);
+        for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k) if (v[(size_t) (at * kPerPage + k)] < 0) { text (u8 ("Rechtsklick: umbenennen, l\xc3\xb6schen"), { 356, 294, 260, 24 }, 15.0f, kPaper); break; }
         for (int k = 0; k < kPerPage && at * kPerPage + k < (int) v.size(); ++k)
         {
             const int i = v[(size_t) (at * kPerPage + k)]; const auto r = cellRect (k);
@@ -427,7 +473,7 @@ struct SoundPage final : Component, Live
         text (u8 ("Mutate: kleine Schritte (Klasse = Klang oder Ziel). Smart Dice: erst eine Klangklasse, dann Werte um sie herum. Die Arpeggiator-Sperre gilt bei ausgeschaltetem Arp automatisch."), { 40, 506, 880, 40 }, 16.0f, kInk);
     }
     WTSynthProcessor& proc; const Assets& assets; int cat = 0, page = 0; Drawn<State> shown;
-    HostField search; std::unique_ptr<PencilButton> saveBtn, ownBtn; std::unique_ptr<SaveSheet> sheet; std::vector<wts::finder::UserPreset> own; int ownRead = 0; bool ownOnly = false;
+    HostField search; std::unique_ptr<PencilButton> saveBtn, ownBtn; std::unique_ptr<PresetMenu> ownMenu; std::unique_ptr<SaveSheet> sheet; std::vector<wts::finder::UserPreset> own; int ownRead = 0; bool ownOnly = false;
     std::unique_ptr<PencilButton> favBtn; std::set<int> favourites; bool favouritesOnly = false; uint32 lastTurn = 0;
     std::unique_ptr<PencilButton> mutateBtn, smartBtn, undoBtn, targetBtn, locks[5], back;
 };

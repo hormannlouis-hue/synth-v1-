@@ -92,7 +92,7 @@ struct RouteDrive final : ParamWidget
 };
 
 // The pill on the way back: how much of filter 1 goes back into the phase of oscillator 1 (-100 to 100 %). Drag up and down.
-struct RouteFeedback final : ParamWidget
+struct RouteFeedback : ParamWidget
 {
     RouteFeedback (RangedAudioParameter& p, const Assets& a) : ParamWidget (p, a) {}
     bool isContinuousControl() const noexcept override { return true; }
@@ -138,6 +138,21 @@ struct RouteFeedback final : ParamWidget
     float dragNorm = 0.0f; int lastDy = 0;
 };
 
+// How much of each filter is heard when they stand side by side. Drag up and down, a double click puts it in the middle.
+struct RouteBalance final : RouteFeedback
+{
+    using RouteFeedback::RouteFeedback;
+    void paint (Graphics& g) override
+    {
+        const auto mv = movement(); way.painted (mv);
+        const auto r = getLocalBounds().toFloat().reduced (1.0f);
+        g.setColour (mv.on ? kAmber : kPaper); g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        g.setColour (kInk); g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.3f);
+        g.setFont (handFont (assets, 13.0f)); g.drawText ("Balance " + String (roundToInt (100.0f * param.convertFrom0to1 (norm))) + " %", getLocalBounds(), Justification::centred, false);
+        if (mv.on) { const float w = r.getWidth() - 20.0f, x0 = r.getX() + 10.0f; g.fillRect (x0 + w * jmin (mv.a, mv.b), r.getBottom() - 3.5f, jmax (2.0f, w * std::abs (mv.b - mv.a)), 2.0f); }
+    }
+};
+
 struct RoutingView final : Component, Live
 {
     static constexpr int kW = 888, kH = 134, kSources = 6;      // the sources with a way of their own; the sub has none
@@ -157,6 +172,7 @@ struct RoutingView final : Component, Live
         second = std::make_unique<RouteFilter2> (prm ("f2_type"), prm ("f2_ext"), as); addAndMakeVisible (*second); second->setBounds (644, routing::kF2y - 11, 68, 22);
         drive = std::make_unique<RouteDrive> (prm ("vs_type"), as); addAndMakeVisible (*drive);
         feedback = std::make_unique<RouteFeedback> (prm ("o1_fb"), as); addAndMakeVisible (*feedback); feedback->setBounds (222, routing::kLaneY - 12, 96, 24);
+        balance = std::make_unique<RouteBalance> (prm ("flt_bal"), as); addChildComponent (*balance); balance->setBounds (749, 102, 88, 19);
         spcPost = raw ("spc_route"); noisePost = raw ("noise_post"); routeNow = raw ("flt_route"); balNow = raw ("flt_bal"); placeNow = raw ("vs_pos"); driveNow = raw ("vs_type");
         mode = raw ("filter_mode"); f1Ext = raw ("f1_ext"); f2Ext = raw ("f2_ext"); f2Type = raw ("f2_type"); fbNow = raw ("o1_fb");
         refresh();
@@ -198,6 +214,7 @@ struct RoutingView final : Component, Live
         const bool on = RouteFilter2::isOn (s.f2Old, s.f2);
         const bool further = s.f2 > 0 && s.f2 < wts::kNumFilterKinds;
         second->show (on, "F2 " + (! on ? String ("aus") : further ? u8 (wts::hyn::filter[s.f2]) : String (s.f2Old >= 3 ? (s.f2Old == 3 ? "Leiter 2" : "S-K 2") : s.f2Old == 1 ? "Leiter" : "S-K")));
+        balance->setVisible (s.beside);
         repaint();
     }
     void look() override { refresh(); }
@@ -244,7 +261,6 @@ struct RoutingView final : Component, Live
         sketch (g, { 490.0f, kF1y - 11.0f, 64.0f, 22.0f }, true, assets, "F1 " + u8 (further ? wts::hyn::filter[s.f1] : modes[jlimit (0, 2, s.mode)]), 14.0f);
         sketch (g, { 854.0f, 77.0f, 30.0f, 22.0f }, true, assets, "Aus", 13.0f);
         g.setColour (kInk); g.setFont (handFont (assets, 13.0f));
-        if (s.beside) g.drawText ("Balance " + String (s.bal) + " %", 716, 104, 116, 16, Justification::centred, false);
         // the way back: from the output of filter 1 over everything to oscillator 1
         const float mid = 522.0f, to = (float) colMid (0), y = (float) kLaneY;
         if (s.back)
@@ -264,7 +280,7 @@ struct RoutingView final : Component, Live
     }
 
     const Assets& assets;
-    std::unique_ptr<RouteSource> sources[kSources]; std::unique_ptr<RouteOrder> order; std::unique_ptr<RouteFilter2> second; std::unique_ptr<RouteDrive> drive; std::unique_ptr<RouteFeedback> feedback;
+    std::unique_ptr<RouteSource> sources[kSources]; std::unique_ptr<RouteOrder> order; std::unique_ptr<RouteFilter2> second; std::unique_ptr<RouteDrive> drive; std::unique_ptr<RouteFeedback> feedback; std::unique_ptr<RouteBalance> balance;
     std::atomic<float>* wayNow[kSources] {}; std::atomic<float> *spcPost = nullptr, *noisePost = nullptr, *routeNow = nullptr, *balNow = nullptr, *placeNow = nullptr, *driveNow = nullptr, *mode = nullptr, *f1Ext = nullptr, *f2Ext = nullptr, *f2Type = nullptr, *fbNow = nullptr;
     State cur {}; Drawn<State> shown;
 };

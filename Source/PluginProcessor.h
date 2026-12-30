@@ -77,6 +77,7 @@ public:
     void abCopy();                                   // the present sound onto the other side
     bool saveUserPreset (const juce::String& name, int category, const juce::File&);
     bool loadUserPreset (const juce::File&);         // like choosing a preset: one step for undo, melody and generator stay
+    void userPresetRenamed (const juce::String& from, const juce::String& to) { if (userName == from) userName = to; }      // the header keeps naming the sound it plays
     juce::String userPresetName() const { return userShown.load() && historyEpoch.load() == historySeen ? userName : juce::String(); }      // empty: a program is shown
 
     // Generator page, shared with the editor (message thread writes ui*, audio thread writes the live values)

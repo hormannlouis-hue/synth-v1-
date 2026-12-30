@@ -205,7 +205,7 @@ struct FxTab final : Component, Live
         for (int w = 0; w < 2; ++w) { sheet (new PebbleSlider (prm (w == 0 ? "way_a" : "way_b"), as, false), { 604 + w * 160, 243, 108, 24 }); sheet (new PebbleSlider (prm (w == 0 ? "way_a_hp" : "way_b_hp"), as, false), { 604 + w * 160, 272, 108, 24 }); }
         for (const char* id : { "fx_send_src", "fx_send_slot" }) { auto* pb = new ProfileButton (prm (id), as); pb->onDark = true; sheet (pb, { String (id) == "fx_send_src" ? 604 : 764, 348, 130, 28 }); }
         sheet (new PebbleSlider (prm ("fx_send_lvl"), as, false), { 604, 384, 108, 24 }); sheet (new PebbleSlider (prm ("fx_send_hp"), as, false), { 764, 384, 108, 24 });
-        waysBtn = std::make_unique<PencilButton> (as, [this] { return u8 (waysOpen ? "Schlie\xc3\x9f" "en" : "Wege"); }, [this] { waysOpen = ! waysOpen; listOpen = menuOpen = browsing = false; show(); }, kPaper); addAndMakeVisible (*waysBtn); waysBtn->setBounds (806, 124, 118, 36); waysBtn->setComponentID ("fxWays");
+        waysBtn = std::make_unique<PencilButton> (as, [this] { return u8 (waysOpen ? "\xc3\x97" : "Wege"); }, [this] { waysOpen = ! waysOpen; listOpen = menuOpen = browsing = false; show(); }, kPaper); addAndMakeVisible (*waysBtn); waysBtn->setBounds (806, 124, 118, 36); waysBtn->setComponentID ("fxWays");
         for (auto& d : kFxPanels)
         {
             Panel q; q.def = &d; int x = 330;
@@ -226,8 +226,9 @@ struct FxTab final : Component, Live
         }
         moreBtn = std::make_unique<PencilButton> (as, [this] { return String (more ? "Weniger" : "Mehr"); }, [this] { more = ! more; show(); }, kPaper); addChildComponent (*moreBtn); moreBtn->setBounds (802, 408, 122, 36); moreBtn->setComponentID ("fxMore");
         swapBtn = std::make_unique<PencilButton> (as, [] { return String ("Effekt tauschen"); }, [this] { openList(); }, kPaper); addAndMakeVisible (*swapBtn); swapBtn->setBounds (36, 408, 170, 36); swapBtn->setComponentID ("fxSwap");
-        menuBtn = std::make_unique<PencilButton> (as, [this] { return u8 (menuOpen ? "Vorlagen schlie\xc3\x9f" "en" : "Vorlagen"); }, [this] { menuOpen = ! menuOpen; listOpen = waysOpen = false; if (menuOpen) menu->refresh(); show(); }, kPaper); addAndMakeVisible (*menuBtn); menuBtn->setComponentID ("fxTemplates");
+        menuBtn = std::make_unique<PencilButton> (as, [this] { return u8 (menuOpen ? "\xc3\x97" : "Vorlagen"); }, [this] { menuOpen = ! menuOpen; listOpen = waysOpen = false; if (menuOpen) menu->refresh(); show(); }, kPaper); addAndMakeVisible (*menuBtn); menuBtn->setComponentID ("fxTemplates");
         menu = std::make_unique<FxTemplateMenu> (p, as, [this] { show(); }); addChildComponent (*menu); menu->setBounds (36, 212, 888, 282); menu->setComponentID ("fxMenu");
+        listClose = std::make_unique<PencilButton> (as, [] { return u8 ("\xc3\x97"); }, [this] { listOpen = false; show(); }, kPaper); addChildComponent (*listClose); listClose->setBounds (kCloseAt); listClose->setComponentID ("fxListClose");
         if constexpr (wts::kFxEdition) { put (new ProfileButton (prm ("gen_root"), as), { 96, 506, 64, 30 }); put (new ProfileButton (prm ("gen_scale"), as), { 166, 506, 170, 30 }); }
         else put (new BudToggle (prm ("fx_hall2_presets"), as), { 36, 506, 32, 32 });
         for (int m = 0; m < wts::kNumFxModules; ++m)
@@ -254,6 +255,7 @@ struct FxTab final : Component, Live
         addChildComponent (browser); browser.setBounds (36, 92, 888, 414); browser.setComponentID ("roomBrowser");
         setInterceptsMouseClicks (false, true); show();
     }
+    static inline const Rectangle<int> kCloseAt { 888, 172, 36, 36 };
     void browse (int side) { pickFor = side; browsing = true; browser.refresh(); show(); }      // -1: the room, 0 and 1: the sounds of the body
     bool bodyShown() const { return wts::kFxEdition && shownPanel != nullptr && shownPanel->def->module == wts::fxBody; }
     String bodyLine() const
@@ -307,7 +309,8 @@ struct FxTab final : Component, Live
         const Panel* now = listOpen || menuOpen || waysOpen ? nullptr : panel(); shownPanel = now; if (now != nullptr && ! now->anyMore) more = false;
         for (auto& p : panels) for (auto& c : p.ctl) c.c->setVisible (&p == now && (c.head || c.more == more));
         moreBtn->setVisible (now != nullptr && now->anyMore); for (auto* b : list) b->setVisible (listOpen);
-        menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen && ! waysOpen); menuBtn->setVisible (! waysOpen); for (auto* c : waysCtl) c->setVisible (waysOpen); menuBtn->setBounds (menuOpen ? Rectangle<int> (740, 172, 184, 36) : Rectangle<int> (214, 408, 150, 36));
+        menu->setVisible (menuOpen); swapBtn->setVisible (! menuOpen && ! waysOpen); menuBtn->setVisible (! waysOpen); for (auto* c : waysCtl) c->setVisible (waysOpen); menuBtn->setBounds (menuOpen ? kCloseAt : Rectangle<int> (214, 408, 150, 36));
+        waysBtn->setBounds (waysOpen ? kCloseAt : Rectangle<int> (806, 124, 118, 36)); listClose->setVisible (listOpen);      // every sheet closes at the same place
         for (int k = 0; k < wts::kFxSlots; ++k) { tiles[k]->chosen = k == chosen; tiles[k]->repaint(); wayBtn[k]->setVisible (k == chosen); bandBtn[k]->setVisible (k == chosen); thruBtn[k]->setVisible (k == chosen && thruShown()); }
         if (! (pickFor < 0 ? roomShown() : bodyShown())) browsing = false;
         for (auto& b : bodyPick) if (b != nullptr) b->setVisible (bodyShown());
@@ -347,6 +350,7 @@ struct FxTab final : Component, Live
             line (u8 ("Echo, Hall, K\xc3\xb6rner, Spektral, Eigener Raum, Klangk\xc3\xb6rper und Akkordhall geben auf Weg A und B nur ihren Effekt aus, au\xc3\x9f" "er mit Original mitgeben."), { 50, 466, 868, 24 }, 16.0f);
         }
         const int m = tiles[chosen]->module();
+        if (waysOpen || menuOpen || listOpen) pen.box ({ 36, 210, 888, 1 }, kPaper.withAlpha (0.7f), 0.0f);      // one calm line under the title of a sheet
         if (thruBtn[chosen]->isVisible()) text ("Original mitgeben", { 68, 156, 150, 22 }, 16.0f);
         text (waysOpen ? String ("Wege und Send") : menuOpen ? String ("Effekt-Vorlagen") : listOpen ? "Platz " + String (chosen + 1) + String (": was soll hier hin?") : String (chosen + 1) + "  " + (wts::fxModuleExists (m) ? u8 (wts::kFxModuleNames[m]) : String ("leer")), { 36, 176, 290, 40 }, 30.0f);
         if (shownPanel != nullptr && ! listOpen)
@@ -370,5 +374,5 @@ struct FxTab final : Component, Live
     }
     WTSynthProcessor& proc; const Assets& assets; std::unique_ptr<FxTile> tiles[wts::kFxSlots]; OwnedArray<Component> owned; OwnedArray<PencilButton> list; std::vector<Panel> panels;
     ProfileButton *wayBtn[wts::kFxSlots] {}, *bandBtn[wts::kFxSlots] {}; BudToggle* thruBtn[wts::kFxSlots] {}; std::vector<Component*> waysCtl; bool waysOpen = false;
-    std::unique_ptr<PencilButton> waysBtn, moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], bodyPick[2], roomClose; int pickFor = -1; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
+    std::unique_ptr<PencilButton> listClose, waysBtn, moreBtn, swapBtn, menuBtn, roomPick, roomLoad[2], bodyPick[2], roomClose; int pickFor = -1; SoundBrowser browser; std::unique_ptr<FileChooser> chooser; bool browsing = false; std::unique_ptr<FxTemplateMenu> menu; const Panel* shownPanel = nullptr; int chosen = 0, flying = -1; Point<int> flyAt; bool more = false, listOpen = false, menuOpen = false; PageList written;
 };
